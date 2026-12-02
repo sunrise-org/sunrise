@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// or the player is in creative. Set `cancel` to fail the use.
     /// 375.
     pub(in crate::game) fn native_arrow_nock(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         bow: &ItemStack,

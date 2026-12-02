@@ -46,13 +46,18 @@ play_audio_forwards! {
 
 impl ClientGame<'_> {
     /// `PlaySoundEvent` (vanilla's `SoundEngine.play`): fired with the game's `ClientHost`.
-    pub(in crate::game) fn native_play_sound(&mut self, lp: &mut crate::game::ClientTurn, call: super::fire::PlaySoundCall<'_>) {
+    pub(in crate::game) fn native_play_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        call: super::fire::PlaySoundCall<'_>,
+    ) {
         self.fire_play_sound(lp, call);
     }
 
     /// `SoundManager.play` of a new instance: the hook fires, then the answer plays at once.
     pub(in crate::game) fn play_audio_instance(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         instance: SoundInstance,
         retain: bool,
     ) -> (InstanceId, PlayResult) {
@@ -61,21 +66,32 @@ impl ClientGame<'_> {
     }
 
     /// `SoundManager.play` of an instance the caller holds.
-    pub(in crate::game) fn start_sound(&mut self, lp: &mut crate::game::ClientTurn, id: InstanceId) -> PlayResult {
+    pub(in crate::game) fn start_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: InstanceId,
+    ) -> PlayResult {
         match self.client.audio.0.begin_play(id) {
             Some(prepared) => self.fire_start(lp, prepared),
             None => self.client.audio.0.play_id(id),
         }
     }
 
-    fn fire_start(&mut self, lp: &mut crate::game::ClientTurn, prepared: PreparedPlay) -> PlayResult {
+    fn fire_start(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        prepared: PreparedPlay,
+    ) -> PlayResult {
         let mut sound = Some(prepared.original.clone());
-        self.native_play_sound(lp, super::fire::PlaySoundCall {
-            instance: prepared.instance,
-            starting: true,
-            original: &prepared.original,
-            sound: &mut sound,
-        });
+        self.native_play_sound(
+            lp,
+            super::fire::PlaySoundCall {
+                instance: prepared.instance,
+                starting: true,
+                original: &prepared.original,
+                sound: &mut sound,
+            },
+        );
         self.client
             .audio
             .0
@@ -93,12 +109,15 @@ impl ClientGame<'_> {
     pub(in crate::game) fn dispatch_live_play_sounds(&mut self, lp: &mut crate::game::ClientTurn) {
         for prepared in self.client.audio.0.live_requests() {
             let mut sound = Some(prepared.original.clone());
-            self.native_play_sound(lp, super::fire::PlaySoundCall {
-                instance: prepared.instance,
-                starting: false,
-                original: &prepared.original,
-                sound: &mut sound,
-            });
+            self.native_play_sound(
+                lp,
+                super::fire::PlaySoundCall {
+                    instance: prepared.instance,
+                    starting: false,
+                    original: &prepared.original,
+                    sound: &mut sound,
+                },
+            );
             self.client
                 .audio
                 .0
@@ -108,7 +127,10 @@ impl ClientGame<'_> {
 }
 
 /// The sound manager the music, its layers and the ambience play through: `play_sound` fires.
-pub(in crate::game) struct HookedSounds<'g, 'a>(pub(in crate::game) &'g mut ClientGame<'a>, pub &'g mut crate::game::ClientTurn,);
+pub(in crate::game) struct HookedSounds<'g, 'a>(
+    pub(in crate::game) &'g mut ClientGame<'a>,
+    pub &'g mut crate::game::ClientTurn,
+);
 
 impl Sounds for HookedSounds<'_, '_> {
     fn engine(&mut self) -> &mut SoundEngine {

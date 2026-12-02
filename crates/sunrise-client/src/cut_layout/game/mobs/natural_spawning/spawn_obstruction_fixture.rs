@@ -107,7 +107,11 @@ impl mod_api::Hooks for DeclareRelay {
     }
 }
 
-fn admission_queries(lp: &sunrise_gameplay::game::server_side::ServerTurn, level: &GameLevel<'_, '_>, z: f64) -> String {
+fn admission_queries(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    level: &GameLevel<'_, '_>,
+    z: f64,
+) -> String {
     // Beyond the root zombie's box, but inside a shulker's box. Count all
     // shulkers in the two-attempt area (not the distant resident control).
     let pig = level.game.res.mob_types().get("minecraft:pig").unwrap();

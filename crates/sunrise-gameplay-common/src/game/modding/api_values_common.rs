@@ -4,7 +4,8 @@ use crate::game::native_hooks::anvil_update::GameHooks as _;
 
 pub trait ApiValuesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn api_anvil_update(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         player: u128,
         entity: i32,
         pos: [i32; 3],

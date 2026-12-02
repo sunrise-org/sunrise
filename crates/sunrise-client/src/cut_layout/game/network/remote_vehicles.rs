@@ -297,7 +297,7 @@ pub(crate) mod tests {
                     }
                 }
             }
-            drop(game);
+            let _ = game;
             let settings = Settings::default();
             let loaded = load_resources(
                 sunrise_assets::resource_source::ResourceRoot::directory(root.clone()),

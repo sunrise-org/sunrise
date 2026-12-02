@@ -11,7 +11,7 @@ use sunrise_gameplay::game::game_tests::tests::server_game;
 fn compute_sources_store_the_providers_value() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     let store = "h_compute:values";

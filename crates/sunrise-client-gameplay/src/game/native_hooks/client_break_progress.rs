@@ -6,7 +6,8 @@ impl crate::game::ClientGame<'_> {
     /// single player's server thread never tells it; with no listener it costs one flag check.
     /// Client-side.
     pub(in crate::game) fn native_client_break_progress(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         breaker: i32,
         pos: [i32; 3],
         progress: i32,
@@ -22,7 +23,8 @@ impl crate::game::ClientGame<'_> {
         else {
             return;
         };
-        self.fire_client_break_progress(lp, 
+        self.fire_client_break_progress(
+            lp,
             dimension,
             breaker,
             BlockPos::new(pos[0], pos[1], pos[2]),
@@ -32,7 +34,12 @@ impl crate::game::ClientGame<'_> {
 
     /// The local player's dig told mods as `MultiPlayerGameMode` tells its level: the dig's
     /// stage (`getDestroyStage`), -1 before it has any progress.
-    pub(in crate::game) fn native_local_break_progress(&self, lp: &crate::game::ClientTurn, pos: [i32; 3], progress: f32) {
+    pub(in crate::game) fn native_local_break_progress(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+        progress: f32,
+    ) {
         let stage = if progress > 0.0 {
             (progress * 10.0) as i32
         } else {

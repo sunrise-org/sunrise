@@ -234,7 +234,7 @@ fn custom_id_reads_a_mid_command_identifier_and_sends_its_vanilla_parser() {
 
             let mut resources = None;
             let (mut fixture, rx) = game_with_guest(&mut resources, "IdTester");
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             game.with_turn(|game, lp| {
                 game.ui.dispatcher.0 = Arc::new(dispatcher);
                 game.server
@@ -369,7 +369,7 @@ impl mod_api::CommandArgumentType for OversizedAndMany {
 fn oversized_entries_drop_individually_and_large_regular_replies_sort_before_truncation() {
     let mut resources = None;
     let (mut fixture, rx) = game_with_guest(&mut resources, "Alex");
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let arguments: CommandArguments = std::collections::HashMap::from([
         (
             "test:mixed".to_owned(),
@@ -460,7 +460,7 @@ fn an_identifier_listener_replies_on_the_wire_and_leaves_room_for_the_next_argum
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let (mut fixture, rx) = game_with_guest(&mut resources, "Alex");
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let arguments = CommandArguments::new();
         let (tree, _, problems) = command_tree(
             &[mod_api::Command::new("probe <value:id> <count:integer>")],
@@ -613,7 +613,7 @@ fn a_quotable_argument_reads_a_quoted_phrase_mid_command_and_goes_out_as_a_quota
 
             let mut resources = None;
             let (mut fixture, rx) = game_with_guest(&mut resources, "QuestTester");
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             // Vanilla's en_us text for `readerExpectedEndOfQuote`, in the game's language.
             assert_eq!(
                 sunrise_game_data::text::Text::tr("parsing.quote.expected.end", &[]).plain(),
@@ -719,7 +719,7 @@ fn a_quotable_argument_reads_a_quoted_phrase_mid_command_and_goes_out_as_a_quota
 fn a_plain_players_tree_and_completions_leave_out_the_paths_they_may_not_run() {
     let mut resources = None;
     let (mut fixture, rx) = game_with_guest(&mut resources, "Alex");
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         install_warps(game, lp);
         assert_eq!(children(&last_tree(&rx), "warp"), ["go"]);

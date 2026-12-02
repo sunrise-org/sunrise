@@ -459,7 +459,7 @@ fn a_hit_listener_reads_its_victim_and_causer_live_and_their_attachments_read_on
                 );
 
                 // A lent attacker that is removed is no causing entity.
-                let set_removed = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                let set_removed = |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                    removed: bool| {
                     lp.common
@@ -569,7 +569,7 @@ fn the_acting_guest_is_read_with_its_holder() {
                         let effect = ActiveEffect::new(speed(), 300, 2, false, true, true);
                         assert!(g.living_add_effect(lp, living, &effect));
                         mark.set(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             Holder::Player(13),
                             4,
                         )
@@ -605,7 +605,7 @@ fn the_acting_guest_is_read_with_its_holder() {
                 let saved = game
                     .as_guest(lp, 13, |g, lp| {
                         mark.get_existing(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             Holder::Player(13),
                             |value| value.copied(),
                         )

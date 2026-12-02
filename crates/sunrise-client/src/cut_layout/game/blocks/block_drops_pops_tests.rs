@@ -127,7 +127,7 @@ fn stack(meal: bool) -> Option<ItemStack> {
 fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "gamerule block_drops false"));
         for (block, _, _, meal, off, _) in CASES {
@@ -181,7 +181,7 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
 fn block_drops_on_keeps_the_pop() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(
             game.ui

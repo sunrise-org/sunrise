@@ -20,7 +20,8 @@ fn with_tables(
 ) {
     crate::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
-            let root = std::env::temp_dir().join(format!("loot-context-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("loot-context-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             game.options.game_dir = Some(root.join("game"));
             game.build_registries();
@@ -114,13 +115,14 @@ fn match_block_reads_the_block_entitys_full_data() {
         lp.common.lv.world.with_chunk_extras((4, 100, 4), |extras| {
             extras.block_entity_sources.push(((4, 100, 4), stored))
         });
-        let drops = |game: &mut ServerGame<'_>,
-                     lp: &mut crate::game::server_side::ServerTurn,
-                     x: i32| {
-            let at = BlockPos::new(x, 100, 4);
-            let state = lp.common.lv.world.block(x, 100, 4);
-            game.with_level(lp, |_, level, _| block_drops_of(level, at, state, None, None))
-        };
+        let drops =
+            |game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, x: i32| {
+                let at = BlockPos::new(x, 100, 4);
+                let state = lp.common.lv.world.block(x, 100, 4);
+                game.with_level(lp, |_, level, _| {
+                    block_drops_of(level, at, state, None, None)
+                })
+            };
         assert_eq!(
             names(&drops(game, lp, 4)),
             ["minecraft:diamond", "minecraft:gold_ingot"]
@@ -324,7 +326,9 @@ fn weather_check_through_loot_place_at_picks_the_vanilla_drop() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
-            let place = game.common.loot_place_at(&lp.common, [2.5, 100.5, 2.5], None);
+            let place = game
+                .common
+                .loot_place_at(&lp.common, [2.5, 100.5, 2.5], None);
             assert_eq!(place.level.as_ref().map(|level| level.raining), Some(true));
             let mut random = sunrise_core::random::LegacyRandom::new(1);
             let drops = sunrise_world::loot::with_native_loot_place(place, || {

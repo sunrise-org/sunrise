@@ -5,7 +5,12 @@ use sunrise_sim::mobs::{Species, Who};
 impl ServerGame<'_> {
     /// `Armadillo.mobInteract`: a brush brushes a scute off an adult
     /// (`brushOffScute`) and loses 16 durability.
-    pub(in crate::game) fn interact_armadillo(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub(in crate::game) fn interact_armadillo(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let m = &lp.common.lv.entities.mobs[index];
         if !self.common.held(&lp.common).is_some_and(|s| {
             self.stack_can_perform(lp, s, ability::BRUSH_BRUSH, item == "minecraft:brush")
@@ -21,10 +26,12 @@ impl ServerGame<'_> {
         let table = "minecraft:brush/armadillo";
         let target = self.target_loot_entity(lp, crate::game::commands::Target::Mob(id));
         let actor = self.interacting_loot_entity(lp);
-        let mut stacks = self.entity_interact_loot_at(lp, table, target, Some(actor), tool.as_ref());
+        let mut stacks =
+            self.entity_interact_loot_at(lp, table, target, Some(actor), tool.as_ref());
         let kind = crate::game::native_hooks::mob_kind(&lp.common.lv.entities.mobs[index]);
         let player = Some(self.native_acting_id(lp));
-        self.native_use_drops(lp, 
+        self.native_use_drops(
+            lp,
             table,
             feet,
             None,

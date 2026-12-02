@@ -1583,81 +1583,81 @@ impl ServerState {
         let chunk_ticking = ws.chunk_ticking;
         let others = ServerShared::new(Default::default());
         let lv = Box::new(levels::ServerLevel {
-                streaming,
-                save,
-                tick_chunks,
-                chunk_ticking,
-                portal_states,
-                others,
-                hoppers,
-                knot_state,
-                lectern_pulses: Vec::new(),
-                lid_openers,
-                lid_opener_entities,
-                lan_events: Vec::new(),
-                lan_queues,
-                anims: Default::default(),
-                raiding: raid_level,
-                chunk_spawn_enemies: true,
-                sculk: sculk_level,
-                creaking: creaking_level,
-                spawn_scratch,
-            });
+            streaming,
+            save,
+            tick_chunks,
+            chunk_ticking,
+            portal_states,
+            others,
+            hoppers,
+            knot_state,
+            lectern_pulses: Vec::new(),
+            lid_openers,
+            lid_opener_entities,
+            lan_events: Vec::new(),
+            lan_queues,
+            anims: Default::default(),
+            raiding: raid_level,
+            chunk_spawn_enemies: true,
+            sculk: sculk_level,
+            creaking: creaking_level,
+            spawn_scratch,
+        });
         let pl = Box::new(ServerPlayer {
-                craft_table: None,
-                destroy_delay: 0,
-                attack_ticks: 100,
-                attack_item: None,
-                shield_cooldown: 0,
-                applied_modifiers: Vec::new(),
-                xp_delay: 0,
-                level_up_sound,
-                respawn_config: None,
-                location_armor,
-                ender_items,
-                ender_open: None,
-                known_movement: Vec3::ZERO,
-                lan_acting: None,
-                acting_abilities: None,
-                lan_acting_name: None,
-                lan_acting_uuid: None,
-                lan_acting_permission: None,
-                lan_acting_spawn_protection: None,
-                lan_acting_entity: None,
-                lan_acting_fake: false,
-                guest_packets: Vec::new(),
-                guest_cooldowns: Vec::new(),
-                guest_entity_events: Vec::new(),
-                guest_equipment_breaks: Vec::new(),
-                guest_block_sounds: Vec::new(),
-                guest_player_sounds: Vec::new(),
-                acting_input,
-                pending_guest_ui,
-                lan_building_boxes: ws.lan_building_boxes,
-                combat: ws.combat,
-                sculk_steps: Default::default(),
-                sculk_last_health: Default::default(),
-                creative_drops: Default::default(),
-                chat_spam: Default::default(),
-                command_spam: Default::default(),
-                recipe_checks: Default::default(),
-                suggestion: Default::default(),
-                suggestion_budget: Default::default(),
-                digging: Default::default(),
-                dig_start: Default::default(),
-                destroy_pos: Default::default(),
-                delayed: Default::default(),
-                last_progress: Default::default(),
-                swings: Default::default(),
-                mount_window: Default::default(),
-                lectern: Default::default(),
-                last_equipment: Default::default(),
-                inventory_heard: Default::default(),
-                left_game: Default::default(),
-                score_recorded: Default::default(),
-                sculk_mount: Default::default(),
-                parked_in: None,
-            });
+            craft_table: None,
+            destroy_delay: 0,
+            attack_ticks: 100,
+            attack_item: None,
+            shield_cooldown: 0,
+            applied_modifiers: Vec::new(),
+            xp_delay: 0,
+            level_up_sound,
+            respawn_config: None,
+            location_armor,
+            ender_items,
+            ender_open: None,
+            known_movement: Vec3::ZERO,
+            lan_acting: None,
+            acting_abilities: None,
+            lan_acting_name: None,
+            lan_acting_uuid: None,
+            lan_acting_permission: None,
+            lan_acting_spawn_protection: None,
+            lan_acting_entity: None,
+            lan_acting_fake: false,
+            guest_packets: Vec::new(),
+            guest_cooldowns: Vec::new(),
+            guest_entity_events: Vec::new(),
+            guest_equipment_breaks: Vec::new(),
+            guest_block_sounds: Vec::new(),
+            guest_player_sounds: Vec::new(),
+            acting_input,
+            pending_guest_ui,
+            lan_building_boxes: ws.lan_building_boxes,
+            combat: ws.combat,
+            sculk_steps: Default::default(),
+            sculk_last_health: Default::default(),
+            creative_drops: Default::default(),
+            chat_spam: Default::default(),
+            command_spam: Default::default(),
+            recipe_checks: Default::default(),
+            suggestion: Default::default(),
+            suggestion_budget: Default::default(),
+            digging: Default::default(),
+            dig_start: Default::default(),
+            destroy_pos: Default::default(),
+            delayed: Default::default(),
+            last_progress: Default::default(),
+            swings: Default::default(),
+            mount_window: Default::default(),
+            lectern: Default::default(),
+            last_equipment: Default::default(),
+            inventory_heard: Default::default(),
+            left_game: Default::default(),
+            score_recorded: Default::default(),
+            sculk_mount: Default::default(),
+            parked_in: None,
+        });
         let server = Box::new(Self {
             wind_bursts,
             wind_source,
@@ -1842,14 +1842,19 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     type Nominal<'g> = crate::game::ServerGame<'g>;
 
     #[inline(always)]
-    fn streaming_state<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> &'a sunrise_level::chunk_streamer::ChunkState {
+    fn streaming_state<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> &'a sunrise_level::chunk_streamer::ChunkState {
         lp.lv.streaming.state()
     }
 
     #[inline(always)]
     fn shulkers<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
-    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker>
+    {
         &lp.lv.anims.shulkers
     }
 
@@ -1921,7 +1926,10 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn lan_guest_swaps(&self) -> &[u32] {
         &self.lan_guest_swaps
     }
-    fn acting_abilities(&self, lp: &crate::game::server_side::ServerTurn) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
+    fn acting_abilities(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
         lp.pl.acting_abilities
     }
     fn native_command_filter(&self) -> bool {

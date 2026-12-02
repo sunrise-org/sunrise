@@ -28,7 +28,11 @@ pub fn rim_target_valid(
 
 impl ClientGame<'_> {
     /// Frame-local requests never persist after a mod is removed or a world changes.
-    pub fn native_frame_visuals(&self, lp: &crate::game::ClientTurn, lines: &mut Vec<gizmos::Line>) -> FrameVisuals {
+    pub fn native_frame_visuals(
+        &self,
+        lp: &crate::game::ClientTurn,
+        lines: &mut Vec<gizmos::Line>,
+    ) -> FrameVisuals {
         let mut visuals = FrameVisuals::default();
         let Some(position) = lp.common.pl.player.as_ref().map(|player| player.position) else {
             return visuals;
@@ -52,7 +56,8 @@ impl ClientGame<'_> {
                 || !(0.5..=4.0).contains(&rim.width)
                 || !close(pos.map(|v| f64::from(v) + 0.5))
                 || !rim_target_valid(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .world
                         .chunks
                         .contains_key(&(pos[0].div_euclid(16), pos[2].div_euclid(16))),

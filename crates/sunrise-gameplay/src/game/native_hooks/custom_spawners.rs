@@ -5,7 +5,8 @@ impl crate::game::ServerGame<'_> {
     /// built-ins for the Overworld and empty for other dimensions; a mod inserts, removes and
     /// moves built-ins and owned `CustomSpawner` objects.
     pub(in crate::game) fn native_modify_custom_spawners(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         spawners: &mut mod_api::CustomSpawnersEditor,
     ) {

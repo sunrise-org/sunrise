@@ -123,28 +123,30 @@ fn damage_command_uses_the_worlds_fall_tags() {
     with_game(|game| {
         game.build_registries();
         game.with_turn(|game, lp| {
-        game.as_console(lp, |game, lp| {
-            for (id, ty, health) in [
-                (1, "minecraft:ender_pearl", 7.4),
-                (2, "minecraft:fly_into_wall", 5.0),
-            ] {
-                assert!(game.run_command(lp, &format!(
-                    "summon pig 0.5 64 0.5 {{UUID:[I;83,0,0,{id}],NoAI:1b}}"
-                )));
-                let pig = lp.common.lv.entities.mobs.last_mut().unwrap();
-                pig.extra.set_slot_id(
-                    sunrise_core::equipment_slot::EquipmentSlot::Feet as usize,
-                    Some("minecraft:leather_boots".into()),
-                );
-                gear::upgrade(pig, gear::FEET, "minecraft:feather_falling", 4);
-                assert!(
-                    game.run_command(lp, &format!("damage 00000053-0000-0000-0000-{id:012x} 5 {ty}"))
-                );
-                let pig = lp.common.lv.entities.mobs.last().unwrap();
-                assert_eq!(pig.health, health, "{ty}");
-                assert_eq!(source_damage_type(pig.last_damage.unwrap().0), ty);
-            }
-        });
+            game.as_console(lp, |game, lp| {
+                for (id, ty, health) in [
+                    (1, "minecraft:ender_pearl", 7.4),
+                    (2, "minecraft:fly_into_wall", 5.0),
+                ] {
+                    assert!(game.run_command(
+                        lp,
+                        &format!("summon pig 0.5 64 0.5 {{UUID:[I;83,0,0,{id}],NoAI:1b}}")
+                    ));
+                    let pig = lp.common.lv.entities.mobs.last_mut().unwrap();
+                    pig.extra.set_slot_id(
+                        sunrise_core::equipment_slot::EquipmentSlot::Feet as usize,
+                        Some("minecraft:leather_boots".into()),
+                    );
+                    gear::upgrade(pig, gear::FEET, "minecraft:feather_falling", 4);
+                    assert!(game.run_command(
+                        lp,
+                        &format!("damage 00000053-0000-0000-0000-{id:012x} 5 {ty}")
+                    ));
+                    let pig = lp.common.lv.entities.mobs.last().unwrap();
+                    assert_eq!(pig.health, health, "{ty}");
+                    assert_eq!(source_damage_type(pig.last_damage.unwrap().0), ty);
+                }
+            });
         });
     });
 }
@@ -442,7 +444,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             wolf.extra.owner = None;
         }
 
-        let clear_anim = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+        let clear_anim = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
             let c = lp.common.lv
                 .entities
                 .mobs
@@ -451,7 +453,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 .unwrap();
             c.extra.ints[0] = 0;
         };
-        let creaking_state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+        let creaking_state = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             let c = lp.common.lv
                 .entities
                 .mobs

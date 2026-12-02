@@ -14,7 +14,8 @@ impl crate::game::ServerGame<'_> {
     /// owned menu. Returns `false` when a listener panicked (contained and disabled for
     /// `menu_slot_take` for the rest of the session) so an enclosing click transaction can abort.
     pub(in crate::game::server_side) fn mod_menu_slot_take(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         backing: Option<Pos>,
         player: u128,
         menu: &str,

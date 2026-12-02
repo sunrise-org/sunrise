@@ -15,7 +15,7 @@ fn a_given_invisibility_hides_a_mobs_waypoint_and_a_loaded_one_does_not() {
         assert!(game.run_command(
             lp, r#"summon minecraft:zombie 4.5 64 2.5 {NoAI:1b,Tags:["loaded"],UUID:[I;1988,0,0,4],active_effects:[{id:"minecraft:invisibility",amplifier:0b,duration:-1}]}"#
         ));
-        let mob = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
+        let mob = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
             let m = lp.common.lv
                 .entities
                 .mobs

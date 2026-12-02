@@ -5,7 +5,8 @@ use sunrise_world::registry::BlockStateId;
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_player_destroy_progress(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
@@ -21,7 +22,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_has_correct_tool_for_drops(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],

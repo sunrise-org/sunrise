@@ -3,7 +3,11 @@ use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `C::DamageEvent`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_damage_event_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::DamageEvent) {
+    pub(in crate::game) fn apply_damage_event_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::DamageEvent,
+    ) {
         // ClientPacketListener.handleDamageEvent: LivingEntity.handleDamageEvent
         // jolts the walk animation and restarts the hurt flash, and the
         // hurt player's own client plays its hurt sound (`Player.getHurtSound`:
@@ -55,7 +59,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::EntityEvent`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_entity_event_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::EntityEvent,
     ) -> Result<()> {
         if p.event == super::super::fireworks::FIREWORK_EXPLODE_EVENT {
@@ -228,7 +233,9 @@ impl crate::game::ClientGame<'_> {
         }
         // Mob.handleEntityEvent 20: the spawn poof.
         if p.event == 20
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -244,7 +251,9 @@ impl crate::game::ClientGame<'_> {
         // Snowball and ThrownEgg.handleEntityEvent 3: the crumbs where
         // the projectile is (the server removes it right after).
         if p.event == 3 {
-            let crumbs = lp.common.lv
+            let crumbs = lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -278,12 +287,14 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|r| r.entity_id == p.id)
             {
-                lp.common.pl
+                lp.common
+                    .pl
                     .player
                     .as_ref()
                     .map(|q| [q.position.x, q.position.y, q.position.z])
             } else {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -307,7 +318,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::RemoveMobEffect` (`LivingEntity.removeEffectNoUpdate`): from the player itself or
     /// from another living entity whose effects this client keeps.
-    pub(in crate::game) fn apply_remove_mob_effect_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::RemoveMobEffect) {
+    pub(in crate::game) fn apply_remove_mob_effect_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::RemoveMobEffect,
+    ) {
         let Some(id) = self.remote_effect_id(p.effect) else {
             return;
         };
@@ -324,7 +339,9 @@ impl crate::game::ClientGame<'_> {
             .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             m.extra.client_effects.list.retain(|e| e.id != id);
-        } else if let Some(a) = lp.common.lv
+        } else if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -335,7 +352,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Apply one validated `SynchedEntityData` entry (`assignValue` + `onSyncedDataUpdated`).
     pub(in crate::game::client_side) fn apply_set_entity_data_entry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         entry: &(u8, i32, Value),
     ) {
@@ -383,7 +401,9 @@ impl crate::game::ClientGame<'_> {
         }
         // An item body may not exist until DATA_ITEM arrives; the tracker already has the flag.
         if let (5, Value::Bool(no_gravity)) = (index, value)
-            && let Some(item) = lp.common.lv
+            && let Some(item) = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -422,7 +442,9 @@ impl crate::game::ClientGame<'_> {
         }
         // LivingEntity.DATA_LIVING_ENTITY_FLAGS: for another player
         // too, remote_mob_data's apply reads index 8 above.
-        let mannequin = lp.common.lv
+        let mannequin = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -635,7 +657,9 @@ impl crate::game::ClientGame<'_> {
             self.remote_item_data(lp, id, stack);
         }
         if matches!(*index, 1 | 5 | 8)
-            && let Some(orb) = lp.common.lv
+            && let Some(orb) = lp
+                .common
+                .lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -658,7 +682,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ClientPacketListener.handleSetEntityData`: require an active level, ignore absent entities,
     /// and validate/assign each entry in wire order (`SynchedEntityData.assignValues`).
-    pub fn apply_set_entity_data_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetEntityData) -> Result<()> {
+    pub fn apply_set_entity_data_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::SetEntityData,
+    ) -> Result<()> {
         if !self
             .client
             .remote
@@ -701,7 +729,11 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// `C::SetEquipment`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_set_equipment_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetEquipment) {
+    pub(in crate::game) fn apply_set_equipment_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::SetEquipment,
+    ) {
         // ClientPacketListener.handleSetEquipment: what a mob or another
         // player holds and wears (EquipmentSlot ordinals).
         self.remote_object_equipment(lp, p.id, &p.slots);
@@ -745,7 +777,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::UpdateAttributes`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_update_attributes_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::UpdateAttributes,
     ) -> Result<()> {
         // The player's own instances: its maximum health (the hearts the
@@ -774,7 +807,11 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// The entity type of a resident remote entity (`ClientLevel.getEntity`), if present.
-    pub(in crate::game::client_side) fn remote_entity_kind(&self, lp: &crate::game::ClientTurn, id: i32) -> Option<String> {
+    pub(in crate::game::client_side) fn remote_entity_kind(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: i32,
+    ) -> Option<String> {
         let r = self.client.remote.as_ref()?;
         if id == r.entity_id {
             return Some("minecraft:player".to_owned());
@@ -785,7 +822,8 @@ impl crate::game::ClientGame<'_> {
         if let Some(row) = r.general.rows.get(&id) {
             return Some(row.kind().to_owned());
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()

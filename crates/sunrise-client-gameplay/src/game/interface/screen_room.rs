@@ -34,7 +34,11 @@ pub(in crate::game::client_side) fn room_offset(
 
 impl crate::game::ClientGame<'_> {
     /// Ask once per frame for left and right room beside an eligible inventory screen.
-    pub(in crate::game::client_side) fn mod_room(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> [f32; 2] {
+    pub(in crate::game::client_side) fn mod_room(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> [f32; 2] {
         let kind = lp.common.pl.station.as_ref().map(|s| s.kind);
         if self.client.screen != Screen::Inventory
             || matches!(
@@ -58,11 +62,18 @@ impl crate::game::ClientGame<'_> {
         let image = self.native_screen_width(lp).unwrap_or(176.0);
         let height = self.screen_height(lp);
         let (x, y) = batch.centered_origin(image, height);
-        let rect = [x + self.recipe_book_shift(lp, batch.width), y, image, height];
+        let rect = [
+            x + self.recipe_book_shift(lp, batch.width),
+            y,
+            image,
+            height,
+        ];
         // Asked while the screen is laid out: nothing is drawn beside it yet.
-        let view = super::screen_backgrounds::without_regions(
-            &self.screen_view_at(lp, self.client.screen, rect),
-        );
+        let view = super::screen_backgrounds::without_regions(&self.screen_view_at(
+            lp,
+            self.client.screen,
+            rect,
+        ));
         // Memoize zero during dispatch to stop recursive layout queries from firing the hook again.
         let build = &self.client.screen_state.0.build;
         build.keep_room_answer(self.client.frames, self.client.screen, [0.0; 2]);
@@ -74,7 +85,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The signed offset of the container and open book after the mods reserve room.
-    pub(in crate::game::client_side) fn screen_room_offset(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> f32 {
+    pub(in crate::game::client_side) fn screen_room_offset(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> f32 {
         let rooms = self.mod_room(lp, batch);
         if rooms == [0.0; 2] {
             return 0.0;
@@ -82,7 +97,10 @@ impl crate::game::ClientGame<'_> {
         let image = self.native_screen_width(lp).unwrap_or(176.0);
         let (x, _) = batch.centered_origin(image, self.screen_height(lp));
         let x = x + self.recipe_book_shift(lp, batch.width);
-        let (book, toggle) = (self.open_book_left(lp, batch), self.mod_book_toggle_span(lp, batch));
+        let (book, toggle) = (
+            self.open_book_left(lp, batch),
+            self.mod_book_toggle_span(lp, batch),
+        );
         room_offset(batch.width, x, image, book, toggle, rooms)
     }
 }

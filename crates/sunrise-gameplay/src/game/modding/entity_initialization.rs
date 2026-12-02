@@ -13,7 +13,11 @@ use std::collections::HashSet;
 use sunrise_gameplay_common::game::entity_initialization_common::Construction;
 
 impl ServerGame<'_> {
-    pub(in crate::game) fn server_bind_constructed_entity_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game) fn server_bind_constructed_entity_attachments(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         if self.native_authoritative()
             && self
                 .common
@@ -27,7 +31,11 @@ impl ServerGame<'_> {
     }
 
     /// Forget destroyed objects in this level before its UUID metadata is pruned.
-    pub fn prune_entity_initializations(&mut self, lp: &mut crate::game::server_side::ServerTurn, retained: &HashSet<u32>) {
+    pub fn prune_entity_initializations(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        retained: &HashSet<u32>,
+    ) {
         self.common
             .entity_initialization
             .initialized
@@ -40,12 +48,18 @@ impl ServerGame<'_> {
     }
 
     /// A LAN guest's player, its file just read for connection `conn`.
-    pub fn initialize_server_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: u128, conn: u32) {
+    pub fn initialize_server_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        uuid: u128,
+        conn: u32,
+    ) {
         if self.common.entity_initialization.players.insert(uuid, conn) != Some(conn) {
             self.common
                 .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
         }
-        self.initialize_construction(lp, 
+        self.initialize_construction(
+            lp,
             Construction::ServerPlayer { uuid, conn },
             "minecraft:player",
         );
@@ -54,13 +68,15 @@ impl ServerGame<'_> {
     /// `PlayerList.respawn` constructs another `ServerPlayer` before `restoreFrom`,
     /// even though the replacement uses the same connection and UUID.
     pub(in crate::game::server_side) fn reinitialize_server_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         conn: u32,
     ) {
         self.common
             .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
-        self.initialize_construction(lp, 
+        self.initialize_construction(
+            lp,
             Construction::ServerPlayer { uuid, conn },
             "minecraft:player",
         );
@@ -105,7 +121,11 @@ impl ServerGame<'_> {
     /// Inside a transaction the take is journaled: the map's writes in the action roll back
     /// wherever the map is, and the source level's index keeps its rows until the root closes
     /// (`defer_departure`). Travel itself is not undone, so the map stays with the entity.
-    pub fn take_transferred_entity_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> TransferredEntityState {
+    pub fn take_transferred_entity_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> TransferredEntityState {
         let journaled = (!self.common.transactions.is_empty()).then(|| {
             self.journal_attachments(lp, Holder::Entity(id));
             id
@@ -139,7 +159,12 @@ impl ServerGame<'_> {
 
     /// Install before `remember_uuid`: the destination is the same logical entity,
     /// so neither construction nor the saved overlay may replace its runtime values.
-    pub fn adopt_transferred_entity_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, state: TransferredEntityState) {
+    pub fn adopt_transferred_entity_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        state: TransferredEntityState,
+    ) {
         self.common.journal_arrival(&mut lp.common, id);
         let level = lp.common.lv.dim;
         self.common.entity_attachments.move_collider(id, level);

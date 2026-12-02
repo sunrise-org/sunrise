@@ -109,45 +109,47 @@ fn name_tag_lines_are_asked_in_order_and_draw_as_before_unless_canceled() {
         Box::new(Listener(script.clone())),
     )];
     mod_platform::testing::with_mods(mods.into(), || {
-        with_client_game(|game| game.with_here(|game, lp| {
-            add_bob(game, lp);
-            assert_eq!(
-                tags(game, lp),
-                (out.clone(), see_through.clone()),
-                "a listener that only reads"
-            );
-            let heard = std::mem::take(&mut script.lock().unwrap().heard);
-            let lines: Vec<_> = heard.iter().map(|h| (h.0, h.1.as_str(), h.2)).collect();
-            assert_eq!(
-                lines,
-                [
-                    (77, "minecraft:mannequin", NameTagLine::Score),
-                    (77, "minecraft:mannequin", NameTagLine::Name)
-                ]
-            );
-            assert!(!heard[0].3.is_empty());
-            assert_eq!(heard[1].3, "Bob");
-            assert_eq!(heard[0].4, heard[1].4);
-            assert!(
-                heard[0].4[1] > 1.0,
-                "the attachment is the mannequin's height"
-            );
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                add_bob(game, lp);
+                assert_eq!(
+                    tags(game, lp),
+                    (out.clone(), see_through.clone()),
+                    "a listener that only reads"
+                );
+                let heard = std::mem::take(&mut script.lock().unwrap().heard);
+                let lines: Vec<_> = heard.iter().map(|h| (h.0, h.1.as_str(), h.2)).collect();
+                assert_eq!(
+                    lines,
+                    [
+                        (77, "minecraft:mannequin", NameTagLine::Score),
+                        (77, "minecraft:mannequin", NameTagLine::Name)
+                    ]
+                );
+                assert!(!heard[0].3.is_empty());
+                assert_eq!(heard[1].3, "Bob");
+                assert_eq!(heard[0].4, heard[1].4);
+                assert!(
+                    heard[0].4[1] > 1.0,
+                    "the attachment is the mannequin's height"
+                );
 
-            // The score line canceled: the name alone, where it was.
-            script.lock().unwrap().cancel = Some(NameTagLine::Score);
-            let (name, name_see_through) = tags(game, lp);
-            assert!(!name.is_empty() && name.len() < out.len());
-            assert!(out.ends_with(&name), "the name keeps its lift");
-            assert!(see_through.ends_with(&name_see_through));
+                // The score line canceled: the name alone, where it was.
+                script.lock().unwrap().cancel = Some(NameTagLine::Score);
+                let (name, name_see_through) = tags(game, lp);
+                assert!(!name.is_empty() && name.len() < out.len());
+                assert!(out.ends_with(&name), "the name keeps its lift");
+                assert!(see_through.ends_with(&name_see_through));
 
-            // The name line canceled and a quad drawn in its place: the score line and the quad.
-            {
-                let mut script = script.lock().unwrap();
-                script.cancel = Some(NameTagLine::Name);
-                script.draw = true;
-            }
-            let (drawn, _) = tags(game, lp);
-            assert_eq!(drawn.len(), out.len() - name.len() + 4 * size);
-        }))
+                // The name line canceled and a quad drawn in its place: the score line and the quad.
+                {
+                    let mut script = script.lock().unwrap();
+                    script.cancel = Some(NameTagLine::Name);
+                    script.draw = true;
+                }
+                let (drawn, _) = tags(game, lp);
+                assert_eq!(drawn.len(), out.len() - name.len() + 4 * size);
+            })
+        })
     });
 }

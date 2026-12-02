@@ -26,7 +26,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub fn apply_staged_attachment_sync(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         staged: sunrise_protocol::attachment_sync::StagedMessage,
     ) {
         let (message, payload) = staged.into_message();
@@ -34,7 +35,8 @@ impl crate::game::ClientGame<'_> {
         self.remote_attachment_sync(lp, message);
     }
     pub(in crate::game::client_side) fn dispatch_packet_turn(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mut events: VecDeque<Received>,
         overdue: bool,
         before_tick: bool,
@@ -69,7 +71,9 @@ impl crate::game::ClientGame<'_> {
                 forgotten_credits.push(item.into_event_credit());
                 continue;
             }
-            sunrise_level::spans::time("pr_forget", || self.forget_remote_packets(lp, &mut forgotten));
+            sunrise_level::spans::time("pr_forget", || {
+                self.forget_remote_packets(lp, &mut forgotten)
+            });
             forgotten_credits.clear();
             let chunk = matches!(item, Received::Chunk(_, _));
             if chunk && !overdue && !before_tick && *chunks >= CHUNK_PACKETS_PER_FRAME {
@@ -143,7 +147,8 @@ impl crate::game::ClientGame<'_> {
                         self.handle_remote_event(lp, event, &mut turn)?;
                     }
                 }
-                self.install_remote_transfer(lp, 
+                self.install_remote_transfer(
+                    lp,
                     turn.opening.take().expect("handoff kept its first opening"),
                 )?;
                 return Ok(());
@@ -158,7 +163,9 @@ impl crate::game::ClientGame<'_> {
             return Ok(());
         }
         if self.client.remote.is_some() {
-            sunrise_level::spans::time("pr_forget", || self.forget_remote_packets(lp, &mut forgotten));
+            sunrise_level::spans::time("pr_forget", || {
+                self.forget_remote_packets(lp, &mut forgotten)
+            });
         }
         if let Some(r) = self.client.remote.as_mut() {
             r.backlog_since = if events.is_empty() {
@@ -171,7 +178,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub(in crate::game::client_side) fn finish_remote_disconnect(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event: Event,
     ) -> Result<()> {
         let Event::Disconnected {
@@ -224,7 +232,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleBundlePacket`: use one main-thread turn, so
     /// the chunk decoder/frame quota cannot split a bundle at a column packet.
     pub fn handle_play_bundle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         bundle: sunrise_client_lib::net::CompletedBundle,
         turn: &mut ListenerTurn,
     ) -> Result<()> {
@@ -265,7 +274,8 @@ impl crate::game::ClientGame<'_> {
                 })
                 .collect::<Option<Vec<_>>>()
             else {
-                return self.refuse_remote_input(lp, "connection groups: unexpected packet in bundle");
+                return self
+                    .refuse_remote_input(lp, "connection groups: unexpected packet in bundle");
             };
             self.route_connection_group_bundle(lp, &group_packets, negotiated)?;
             return Ok(());
@@ -304,7 +314,8 @@ impl crate::game::ClientGame<'_> {
                             }
                         }
                         Ok(Classified::Other(payload)) => {
-                            self.handle_remote_event(lp, 
+                            self.handle_remote_event(
+                                lp,
                                 Event::Packet(Box::new(C::CustomPayload(payload))),
                                 turn,
                             )?;
@@ -334,7 +345,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub(in crate::game::client_side) fn handle_remote_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event: Event,
         turn: &mut ListenerTurn,
     ) -> Result<()> {
@@ -585,7 +597,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Minecraft.runTick`: exhaust the packet phase before starting client tasks. A
     /// worker-decoded column defers its position, every later packet and the task phase.
-    pub fn poll_remote_events(&mut self, lp: &mut crate::game::ClientTurn, before_tick: bool) -> Result<()> {
+    pub fn poll_remote_events(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        before_tick: bool,
+    ) -> Result<()> {
         let mut receive = !before_tick;
         let mut chunks = Duration::ZERO;
         loop {
@@ -625,7 +641,10 @@ impl crate::game::ClientGame<'_> {
         while self.client.client_tasks.0.is_open()
             && let Some(task) = self.client.pending_client_tasks.0.pop_front()
         {
-            task.run(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
+            task.run(&mut crate::game::client_side::ClientAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            });
         }
         Ok(())
     }

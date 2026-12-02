@@ -137,7 +137,7 @@ fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str) {
 }
 
 fn health(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> f32 {

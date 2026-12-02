@@ -1,7 +1,7 @@
 //! Server-side `PlayerRef` post-effect methods (`ServerPlayer.{get,add,remove,clear}PostEffects`).
 
 use super::native_guest_turn_tests::with_guests;
-use mod_api::{Identifier, PlayerWorldRefusal, prelude::*};
+use mod_api::{Identifier, PlayerWorldRefusal};
 use std::sync::{Arc, mpsc::Receiver};
 use sunrise_gameplay::game::ServerGame;
 use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};

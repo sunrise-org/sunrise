@@ -43,7 +43,10 @@ pub(in crate::game::server_side) fn charge_sounds(
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn server_projectile_player_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Option<u128> {
+    pub(in crate::game) fn server_projectile_player_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<u128> {
         Some(sunrise_sim::lan::playerdata::ints_uuid(
             self.acting_player_uuid(lp),
         ))
@@ -75,7 +78,8 @@ impl crate::game::ServerGame<'_> {
     /// `AbstractSkeleton.performRangedAttack`'s `getProjectile`: the arrow
     /// `mob` shot becomes the replaced ammunition's (`ProjectileUtil.getMobArrow`).
     pub(in crate::game::server_side) fn mob_bow_ammo(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         weapon: &ItemStack,
         arrow: &mut Projectile,
@@ -83,12 +87,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::LivingGetProjectile) {
             return;
         }
-        let Some(shooter) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == mob)
-        else {
+        let Some(shooter) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == mob) else {
             return;
         };
         let kind = shooter.kind.id.clone();
@@ -141,16 +140,12 @@ impl crate::game::ServerGame<'_> {
     /// replaced ammunition is what the crossbow holds; none leaves it uncharged
     /// and returns false (`tryLoadProjectiles`).
     pub(in crate::game::server_side) fn mob_crossbow_ammo(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         weapon: &ItemStack,
     ) -> bool {
-        let Some(shooter) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == mob)
-        else {
+        let Some(shooter) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == mob) else {
             return false;
         };
         let kind = shooter.kind.id.clone();
@@ -163,7 +158,9 @@ impl crate::game::ServerGame<'_> {
         // A crossbow takes arrows and firework rockets only.
         let projectile = projectile
             .filter(|ammo| is_arrow(world_items!(self), ammo) || &*ammo.item == FIREWORK_ROCKET);
-        let Some(shooter) = lp.common.lv
+        let Some(shooter) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -184,7 +181,11 @@ impl crate::game::ServerGame<'_> {
         loaded
     }
     /// `CrossbowItem.use`: shoot when charged, else start charging.
-    pub fn use_crossbow(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
+    pub fn use_crossbow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) -> bool {
         if &*stack.item != CROSSBOW {
             return false;
         }
@@ -200,14 +201,22 @@ impl crate::game::ServerGame<'_> {
         true
     }
     /// `CrossbowItem.onUseTick` for the charge in progress.
-    pub fn tick_crossbow(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: usize, ticks: u32, stack: &ItemStack) {
+    pub fn tick_crossbow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: usize,
+        ticks: u32,
+        stack: &ItemStack,
+    ) {
         // getUseDuration - the ticks left, as a mod's Start or Tick left them.
         let held = self.ticks_held(lp, stack, ticks);
         lp.common.pl.using = Some((slot, ticks + 1));
         let charge = sunrise_gameplay_common::game::CommonGame::charge_ticks(stack).max(1) as f32;
         let now = (held + 1) as f32 / charge;
         let sounds = Self::charging_sounds(stack);
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -231,7 +240,8 @@ impl crate::game::ServerGame<'_> {
             {
                 return;
             }
-            let (drawn, debit) = self.draw_weapon_ammo(lp, 
+            let (drawn, debit) = self.draw_weapon_ammo(
+                lp,
                 stack,
                 &ammo.stack,
                 self.own_entity_id(lp) as u32,
@@ -307,7 +317,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             3.15
         };
-        let spread = self.entity_enchantment_value(lp, 
+        let spread = self.entity_enchantment_value(
+            lp,
             &weapon,
             self.own_entity_id(lp) as u32,
             "minecraft:player",
@@ -322,8 +333,7 @@ impl crate::game::ServerGame<'_> {
         };
         let offset = ((count - 1) % 2) as f32 * step / 2.0;
         let view = glam::DVec3::from_array(view_vector(lp.common.pl.yaw, lp.common.pl.pitch));
-        let up =
-            glam::DVec3::from_array(view_vector(lp.common.pl.yaw, lp.common.pl.pitch - 90.0));
+        let up = glam::DVec3::from_array(view_vector(lp.common.pl.yaw, lp.common.pl.pitch - 90.0));
         let mut direction = 1.0;
         for (index, ammo) in charged.iter().enumerate() {
             let angle = offset + direction * index.div_ceil(2) as f32 * step;
@@ -380,7 +390,9 @@ impl crate::game::ServerGame<'_> {
                     + if high { 0.63 } else { 0.43 }
             };
             // CrossbowItem.performShooting: at the shooter's getX/Y/Z (feet).
-            let feet = lp.common.pl
+            let feet = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(eye, |pl| [pl.position.x, pl.position.y, pl.position.z]);

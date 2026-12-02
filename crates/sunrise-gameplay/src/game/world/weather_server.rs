@@ -1,7 +1,11 @@
 use super::Dim;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn tick_level_weather(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game) fn tick_level_weather(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         let _rng = crate::rng_count::guard_consumer(crate::rng_count::Consumer::WeatherCycle);
         let parameters = lp.common.lv.world.weather;
         let advance = self
@@ -28,15 +32,13 @@ impl crate::game::ServerGame<'_> {
         world.weather.tick_levels();
         if dim != lp.common.lv.dim {
             let parameters = world.weather;
-            lp.common.lv
-                .world
-                .weather
-                .copy_parameters_from(parameters);
+            lp.common.lv.world.weather.copy_parameters_from(parameters);
         }
     }
 
     pub(in crate::game) fn set_weather_parameters(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         origin_dimension: &str,
         clear_ticks: i32,
         weather_ticks: i32,
@@ -44,7 +46,8 @@ impl crate::game::ServerGame<'_> {
         thundering: bool,
     ) -> bool {
         let mut cancel = false;
-        self.native_weather_change(lp, 
+        self.native_weather_change(
+            lp,
             origin_dimension,
             clear_ticks,
             weather_ticks,

@@ -27,13 +27,21 @@ pub(in crate::game) use sunrise_gameplay::structure_blocks::{
 pub use sunrise_gameplay::structure_blocks::{create_seed, template_size};
 
 impl ServerGame<'_> {
-    fn structure_block_at<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, pos: Pos) -> Option<&'a StructureBlock> {
+    fn structure_block_at<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<&'a StructureBlock> {
         match lp.common.lv.world.block_entities.get(&pos)? {
             BlockEntity::StructureBlock(b) => Some(b),
             _ => None,
         }
     }
-    fn structure_block_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, pos: Pos) -> Option<&'a mut StructureBlock> {
+    fn structure_block_mut<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<&'a mut StructureBlock> {
         match lp.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::StructureBlock(b) => Some(b),
             _ => None,
@@ -41,8 +49,13 @@ impl ServerGame<'_> {
     }
 
     /// `StructureBlock.setPlacedBy`: the placing player is the author.
-    pub(in crate::game) fn structure_block_placed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
-        let author = lp.pl
+    pub(in crate::game) fn structure_block_placed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
+        let author = lp
+            .pl
             .lan_acting_name
             .clone()
             .unwrap_or_else(|| self.common.options.player_name());
@@ -86,7 +99,8 @@ impl ServerGame<'_> {
     /// but structure voids with its block entity's data, and the entities
     /// (never players) in it.
     fn template_from_world(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         origin: [i32; 3],
         size: [i32; 3],
         include_entities: bool,
@@ -108,7 +122,8 @@ impl ServerGame<'_> {
                     }
                     let nbt = lp.common.lv.world.block_entities.get(&at).map(|entity| {
                         let name = &*self.common.res.facts().get(state).name;
-                        let mut tag = self.encode_live_block_entity(lp, 
+                        let mut tag = self.encode_live_block_entity(
+                            lp,
                             at,
                             entity,
                             name,
@@ -150,7 +165,12 @@ impl ServerGame<'_> {
 
     /// `StructureTemplate.fillEntityList`: the entities inside the box, at
     /// positions relative to its minimum corner.
-    fn template_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, origin: [i32; 3], size: [i32; 3]) -> Vec<EntityInfo> {
+    fn template_entities(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        origin: [i32; 3],
+        size: [i32; 3],
+    ) -> Vec<EntityInfo> {
         let min = origin.map(f64::from);
         let max = [0, 1, 2].map(|i| min[i] + f64::from(size[i]));
         let chunks: HashSet<(i32, i32)> = (origin[0] >> 4..=(origin[0] + size[0] - 1) >> 4)
@@ -195,7 +215,12 @@ impl ServerGame<'_> {
 
     /// `StructureBlockEntity.saveStructure(boolean)`: the template under the
     /// block's name takes the area, and is written when `to_disk`.
-    fn save_structure(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, to_disk: bool) -> bool {
+    fn save_structure(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        to_disk: bool,
+    ) -> bool {
         let Some(b) = self.structure_block_at(lp, pos).cloned() else {
             return false;
         };
@@ -203,7 +228,8 @@ impl ServerGame<'_> {
             return false;
         };
         let origin = [pos.0 + b.pos[0], pos.1 + b.pos[1], pos.2 + b.pos[2]];
-        self.save_structure_area(lp, 
+        self.save_structure_area(
+            lp,
             &name,
             origin,
             b.size,
@@ -219,7 +245,8 @@ impl ServerGame<'_> {
     /// is empty; `ignore_air` is `ignoreBlocks = [AIR]`.
     #[allow(clippy::too_many_arguments)]
     pub fn save_structure_area(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         origin: [i32; 3],
         size: [i32; 3],
@@ -259,7 +286,12 @@ impl ServerGame<'_> {
     }
 
     /// `StructureBlockEntity.loadStructureInfo(template)`.
-    fn load_structure_info(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, entry: &TemplateEntry) {
+    fn load_structure_info(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        entry: &TemplateEntry,
+    ) {
         let size = template_size(&entry.tag);
         if let Some(b) = self.structure_block_mut(lp, pos) {
             b.author = entry.author.clone();
@@ -268,7 +300,12 @@ impl ServerGame<'_> {
     }
 
     /// `StructureBlockEntity.placeStructure(level, template)`.
-    fn place_structure(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, entry: &TemplateEntry) {
+    fn place_structure(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        entry: &TemplateEntry,
+    ) {
         self.load_structure_info(lp, pos, entry);
         let Some(b) = self.structure_block_at(lp, pos).cloned() else {
             return;
@@ -283,7 +320,8 @@ impl ServerGame<'_> {
     /// it brings are spawned and the block entities it loaded sent to the
     /// clients. Returns whether it placed.
     pub fn place_template_entry(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entry: &TemplateEntry,
         at: BlockPos,
         settings: TemplateSettings,
@@ -304,7 +342,8 @@ impl ServerGame<'_> {
     /// entities it brings spawned, and the block entities it loaded sent to the
     /// clients. Returns whether it placed.
     pub fn place_template_object(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         template: &StructureTemplate,
         at: BlockPos,
         settings: TemplateSettings,
@@ -323,7 +362,9 @@ impl ServerGame<'_> {
         }
         // The block entities the template loaded reach the clients.
         let area = template.bounding_box([at.x, at.y, at.z], rotation, settings.pivot, mirror);
-        let keys: Vec<Pos> = lp.common.lv
+        let keys: Vec<Pos> = lp
+            .common
+            .lv
             .world
             .block_entities
             .keys()
@@ -337,7 +378,11 @@ impl ServerGame<'_> {
     }
 
     /// `StructureBlockEntity.placeStructureIfSameSize`.
-    fn place_structure_if_same_size(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    fn place_structure_if_same_size(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         let Some(b) = self.structure_block_at(lp, pos) else {
             return false;
         };
@@ -358,7 +403,11 @@ impl ServerGame<'_> {
     }
 
     /// `StructureBlockEntity.isStructureLoadable`.
-    fn structure_loadable(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    fn structure_loadable(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         let Some(b) = self.structure_block_at(lp, pos) else {
             return false;
         };
@@ -368,7 +417,11 @@ impl ServerGame<'_> {
 
     /// `StructureBlockEntity.detectSize`: the box the corner blocks of this
     /// structure's name enclose.
-    fn detect_structure_size(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    fn detect_structure_size(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         let Some(b) = self.structure_block_at(lp, pos) else {
             return false;
         };
@@ -404,7 +457,12 @@ impl ServerGame<'_> {
     }
 
     /// `StructureBlockEntity.setMode`: the entity's and the block state's.
-    fn set_structure_mode(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, mode: StructureMode) {
+    fn set_structure_mode(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        mode: StructureMode,
+    ) {
         if let Some(b) = self.structure_block_mut(lp, pos) {
             b.mode = mode;
         }
@@ -413,7 +471,13 @@ impl ServerGame<'_> {
 
     /// The `mode` of the block state at `pos` (if it is `block`), set with
     /// `UPDATE_CLIENTS` and the block entity kept.
-    pub(in crate::game) fn set_mode_property(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, block: &str, mode: &str) {
+    pub(in crate::game) fn set_mode_property(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        block: &str,
+        mode: &str,
+    ) {
         let registry = self.common.pack.assets.registry;
         let current = registry.state(lp.common.lv.world.block(pos.0, pos.1, pos.2));
         let Some(current) = current.filter(|s| s.name == block) else {
@@ -448,7 +512,9 @@ impl ServerGame<'_> {
                 self.save_structure(lp, pos, false);
             }
             StructureMode::Load => {
-                if let Some(name) = self.structure_block_at(lp, pos).and_then(|b| b.name.clone())
+                if let Some(name) = self
+                    .structure_block_at(lp, pos)
+                    .and_then(|b| b.name.clone())
                     && let Some(entry) = self.template_entry(&name)
                 {
                     self.place_structure(lp, pos, &entry);
@@ -456,7 +522,10 @@ impl ServerGame<'_> {
             }
             // `unloadStructure`: the manager forgets it, the next use reads the file.
             StructureMode::Corner => {
-                if let Some(name) = self.structure_block_at(lp, pos).and_then(|b| b.name.clone()) {
+                if let Some(name) = self
+                    .structure_block_at(lp, pos)
+                    .and_then(|b| b.name.clone())
+                {
                     self.server.structure_templates.remove(&name);
                 }
             }
@@ -466,12 +535,18 @@ impl ServerGame<'_> {
 
     /// `StructureBlock.neighborChanged` (the level's neighbour hook): a rising
     /// signal triggers the block once.
-    pub(in crate::game::server_side) fn structure_block_neighbor_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn structure_block_neighbor_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         if self.structure_block_at(lp, pos).is_none() {
             return;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        let signal = self.with_level(lp, |b, level, ticks| b.has_neighbor_signal(level, ticks, at));
+        let signal = self.with_level(lp, |b, level, ticks| {
+            b.has_neighbor_signal(level, ticks, at)
+        });
         let powered = self.structure_block_at(lp, pos).is_some_and(|b| b.powered);
         if signal && !powered {
             if let Some(b) = self.structure_block_mut(lp, pos) {
@@ -489,7 +564,8 @@ impl ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.handleSetStructureBlock` for a guest:
     /// only a creative player with game master commands edits the block.
     pub(in crate::game::server_side) fn lan_set_structure_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::SetStructureBlock,
     ) {
@@ -510,7 +586,11 @@ impl ServerGame<'_> {
     }
 
     /// What `handleSetStructureBlock` does once the player may edit blocks.
-    fn apply_set_structure_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &play::SetStructureBlock) {
+    fn apply_set_structure_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &play::SetStructureBlock,
+    ) {
         let pos = (p.pos[0], p.pos[1], p.pos[2]);
         if self.structure_block_at(lp, pos).is_none() {
             return;
@@ -539,7 +619,10 @@ impl ServerGame<'_> {
             b.seed = p.seed;
         }
         let message = |key: &str, name: &str| Text::translate(key, &[Text::literal(name)]);
-        match self.structure_block_at(lp, pos).and_then(|b| b.name.clone()) {
+        match self
+            .structure_block_at(lp, pos)
+            .and_then(|b| b.name.clone())
+        {
             Some(name) => match update {
                 UpdateType::SaveArea => {
                     let saved = self
@@ -565,21 +648,24 @@ impl ServerGame<'_> {
                 }
                 UpdateType::ScanArea => {
                     if self.detect_structure_size(lp, pos) {
-                        self.server_system_message(lp, message("structure_block.size_success", &name));
+                        self.server_system_message(
+                            lp,
+                            message("structure_block.size_success", &name),
+                        );
                     } else {
-                        self.server_system_message(lp, Text::translate(
-                            "structure_block.size_failure",
-                            &[],
-                        ));
+                        self.server_system_message(
+                            lp,
+                            Text::translate("structure_block.size_failure", &[]),
+                        );
                     }
                 }
                 UpdateType::UpdateData => {}
             },
             None => {
-                self.server_system_message(lp, message(
-                    "structure_block.invalid_structure_name",
-                    &p.name,
-                ));
+                self.server_system_message(
+                    lp,
+                    message("structure_block.invalid_structure_name", &p.name),
+                );
             }
         }
         // `setChanged` and `sendBlockUpdated`: the clients get the new data.

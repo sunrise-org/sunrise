@@ -60,7 +60,8 @@ impl ServerGame<'_> {
     /// `Hub::set_viewed_areas`. Refused, changing nothing, for a player not online, a level
     /// handle of an earlier open, a call outside a mod's hook, and what the hub refuses.
     pub(in crate::game) fn player_set_chunk_areas(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         areas: &[ChunkArea],
     ) -> Result<(), ChunkAreaRefusal> {

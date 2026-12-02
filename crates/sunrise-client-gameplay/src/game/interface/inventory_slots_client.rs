@@ -5,7 +5,10 @@ use sunrise_gameplay_common::game::inventory_slots::SLOT_POSITIONS;
 use sunrise_gameplay_common::game::inventory_slots::container_slot_index;
 
 fn open_container_entity(lp: &crate::game::ClientTurn) -> Option<&BlockEntity> {
-    lp.common.pl.container.and_then(|k| lp.common.lv.world.block_entities.get(&k))
+    lp.common
+        .pl
+        .container
+        .and_then(|k| lp.common.lv.world.block_entities.get(&k))
 }
 
 impl crate::game::ClientGame<'_> {
@@ -17,7 +20,10 @@ impl crate::game::ClientGame<'_> {
         self.craft_recipe(lp).map(|(_, result)| result)
     }
     /// The quick craft drag in progress, as the menu engine previews it.
-    pub(in crate::game) fn drag_view(&mut self, lp: &mut crate::game::ClientTurn) -> Option<DragView> {
+    pub(in crate::game) fn drag_view(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<DragView> {
         let (ty, slots) = self.client.inv_drag.clone()?;
         let mut view = None;
         self.menu_session(lp, |menu, env, to_menu| {
@@ -53,7 +59,8 @@ impl crate::game::ClientGame<'_> {
             }
             stack.count = left;
         }
-        self.draw_item(lp, 
+        self.draw_item(
+            lp,
             batch,
             &stack,
             self.client.cursor.0 - 8.0,
@@ -64,7 +71,8 @@ impl crate::game::ClientGame<'_> {
     /// slots all sit in `slot_at`'s grid. `Slot.isHighlightable` is false
     /// for the crafter's result (`NonInteractiveResultSlot`).
     pub(in crate::game) fn draw_hovered_slot_highlight(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         front: bool,
         ox: f32,
@@ -73,14 +81,23 @@ impl crate::game::ClientGame<'_> {
         let Some(slot) = self.slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1) else {
             return;
         };
-        if slot == 309 && matches!(self.container_kind(&lp.common), Some(BlockEntity::Crafter(_))) {
+        if slot == 309
+            && matches!(
+                self.container_kind(&lp.common),
+                Some(BlockEntity::Crafter(_))
+            )
+        {
             return;
         }
         let (sx, sy) = self.slot_position(lp, slot);
         self.draw_slot_highlight(batch, front, ox + sx, oy + sy);
     }
     /// True when the inventory painter ran, not a station without its side regions.
-    pub(in crate::game) fn draw_inventory(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) -> bool {
+    pub(in crate::game) fn draw_inventory(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> bool {
         screen_info::begin_container("container");
         if self.draw_station(lp, batch) {
             return false;
@@ -107,7 +124,8 @@ impl crate::game::ClientGame<'_> {
                 }
             };
             let grey = rgba(64, 64, 64, 255);
-            let handled = (open_container_entity(lp).is_some() && self.draw_native_screen(lp, batch, ox, oy))
+            let handled = (open_container_entity(lp).is_some()
+                && self.draw_native_screen(lp, batch, ox, oy))
                 || (matches!(open_container_entity(lp), Some(BlockEntity::Chest(_)))
                     && self.draw_machine_screen(lp, batch, ox, oy));
             if !handled {
@@ -128,17 +146,20 @@ impl crate::game::ClientGame<'_> {
                             }
                         };
                         part(batch, tex, 0.0, 0.0, 176.0, 166.0, ox, oy);
-                        self.draw_screen_phase(lp, 
+                        self.draw_screen_phase(
+                            lp,
                             batch,
                             sunrise_client::screen_draw::RenderPhase::Background,
                         );
                         // A server's furnace menu has the title it was given.
-                        let title = self.remote_menu_title().unwrap_or_else(|| {
-                            sunrise_game_data::text::Text::literal(
-                                self.container_title(lp, self.translate_with_fallback(key, fallback)),
-                            )
-                            .resolve_legacy()
-                        });
+                        let title =
+                            self.remote_menu_title().unwrap_or_else(|| {
+                                sunrise_game_data::text::Text::literal(self.container_title(
+                                    lp,
+                                    self.translate_with_fallback(key, fallback),
+                                ))
+                                .resolve_legacy()
+                            });
                         screen_info::name_container(|| title.plain());
                         let tw = atlas.font.width_text(&title);
                         batch.text_styled(
@@ -153,34 +174,36 @@ impl crate::game::ClientGame<'_> {
                             self.translate_with_fallback("container.inventory", "Inventory");
                         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
                         if let Some(BlockEntity::Furnace(f)) = open_container_entity(lp) {
-                        if f.lit_remaining > 0 {
-                            // AbstractFurnaceScreen: flame height ceil(lit * 13) + 1.
-                            let total = if f.lit_total == 0 { 200 } else { f.lit_total };
-                            let h = ((f.lit_remaining as f32 / total as f32) * 13.0).ceil() + 1.0;
-                            part(
-                                batch,
-                                "container/furnace/lit_progress",
-                                0.0,
-                                14.0 - h,
-                                14.0,
-                                h,
-                                ox + 56.0,
-                                oy + 36.0 + 14.0 - h,
-                            );
-                        }
-                        if f.cooking_timer > 0 && f.cooking_total > 0 {
-                            let w = ((f.cooking_timer as f32 / f.cooking_total as f32) * 24.0).ceil();
-                            part(
-                                batch,
-                                "container/furnace/burn_progress",
-                                0.0,
-                                0.0,
-                                w,
-                                16.0,
-                                ox + 79.0,
-                                oy + 34.0,
-                            );
-                        }
+                            if f.lit_remaining > 0 {
+                                // AbstractFurnaceScreen: flame height ceil(lit * 13) + 1.
+                                let total = if f.lit_total == 0 { 200 } else { f.lit_total };
+                                let h =
+                                    ((f.lit_remaining as f32 / total as f32) * 13.0).ceil() + 1.0;
+                                part(
+                                    batch,
+                                    "container/furnace/lit_progress",
+                                    0.0,
+                                    14.0 - h,
+                                    14.0,
+                                    h,
+                                    ox + 56.0,
+                                    oy + 36.0 + 14.0 - h,
+                                );
+                            }
+                            if f.cooking_timer > 0 && f.cooking_total > 0 {
+                                let w = ((f.cooking_timer as f32 / f.cooking_total as f32) * 24.0)
+                                    .ceil();
+                                part(
+                                    batch,
+                                    "container/furnace/burn_progress",
+                                    0.0,
+                                    0.0,
+                                    w,
+                                    16.0,
+                                    ox + 79.0,
+                                    oy + 34.0,
+                                );
+                            }
                         }
                     }
                     Some(BlockEntity::Brewing(_)) => {}
@@ -216,8 +239,11 @@ impl crate::game::ClientGame<'_> {
                         | BlockEntity::JigsawBlock(_)
                         | BlockEntity::TestBlock(_)
                         | BlockEntity::TestInstanceBlock(_),
-                    ) => self
-                        .draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background),
+                    ) => self.draw_screen_phase(
+                        lp,
+                        batch,
+                        sunrise_client::screen_draw::RenderPhase::Background,
+                    ),
                     None if self.mount_active() => self.draw_mount_background(lp, batch, ox, oy),
                     None => {
                         let texture = if lp.common.pl.craft_size == 3 {
@@ -226,7 +252,8 @@ impl crate::game::ClientGame<'_> {
                             "gui/container/inventory"
                         };
                         part(batch, texture, 0.0, 0.0, 176.0, 166.0, ox, oy);
-                        self.draw_screen_phase(lp, 
+                        self.draw_screen_phase(
+                            lp,
                             batch,
                             sunrise_client::screen_draw::RenderPhase::Background,
                         );
@@ -247,9 +274,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
         }
-        if lp.common.pl.container.is_none()
-            && lp.common.pl.craft_size != 3
-            && !self.mount_active()
+        if lp.common.pl.container.is_none() && lp.common.pl.craft_size != 3 && !self.mount_active()
         {
             self.draw_inventory_player(lp, batch, ox, oy);
         }
@@ -266,22 +291,44 @@ impl crate::game::ClientGame<'_> {
             None
         };
         let browser_tip = self.draw_mod_browser(lp, batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if let Some(lines) = book_tip {
-            self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+            self.draw_tooltip_lines(
+                lp,
+                batch,
+                &lines,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
         self.draw_carried(lp, batch);
         self.draw_slot_tooltip(lp, batch);
         self.draw_native_screen_tooltip(lp, batch);
         if let Some(lines) = effect_tip {
-            self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+            self.draw_tooltip_lines(
+                lp,
+                batch,
+                &lines,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
         if let Some(tooltip) = browser_tip {
             self.draw_mod_browser_tooltip(lp, batch, tooltip);
         }
         true
     }
-    pub(in crate::game) fn draw_inventory_slots(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, ox: f32, oy: f32) {
+    pub(in crate::game) fn draw_inventory_slots(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        ox: f32,
+        oy: f32,
+    ) {
         let drag = self.drag_view(lp);
         for i in self.slots(lp) {
             let (sx, sy) = self.slot_position(lp, i);
@@ -307,7 +354,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game) fn draw_item(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         x: f32,
@@ -321,7 +369,8 @@ impl crate::game::ClientGame<'_> {
     /// `GuiGraphicsExtractor.itemDecorations`: the count (or `count_text`)
     /// and damage bar.
     pub(in crate::game) fn draw_item_decorations(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         x: f32,
@@ -340,7 +389,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Draws the standard suffix before a scoped caller lends its canvas to a decorator.
     pub(in crate::game) fn draw_vanilla_item_decorations(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         x: f32,
@@ -412,7 +462,8 @@ impl crate::game::ClientGame<'_> {
     /// highlight (its count yellow when the slot caps it), and hides while
     /// it is the drag's only slot.
     pub(in crate::game) fn draw_slot_item(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         drag: Option<&DragView>,
         slot: usize,
@@ -432,7 +483,9 @@ impl crate::game::ClientGame<'_> {
                     16.0,
                     rgba(255, 255, 255, 128),
                 );
-                carried = lp.common.pl
+                carried = lp
+                    .common
+                    .pl
                     .carried
                     .clone()
                     .map(|c| ItemStack { count: *count, ..c });
@@ -461,7 +514,8 @@ impl crate::game::ClientGame<'_> {
     /// first, then the main inventory, then the hotbar, as the menu lists
     /// them, so the lowest index wins.
     pub(in crate::game) fn first_hovered(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mut hits: impl Iterator<Item = usize>,
     ) -> Option<usize> {
         if !self.native_screen_shown(lp) {
@@ -487,7 +541,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Recompute the origin when no build holds this size, including the book shift and signed mod offset.
-    pub(in crate::game) fn inventory_origin_unbuilt(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> (f32, f32) {
+    pub(in crate::game) fn inventory_origin_unbuilt(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> (f32, f32) {
         if self.client.screen == Screen::Creative {
             return Self::creative_origin(batch);
         }
@@ -500,7 +558,8 @@ impl crate::game::ClientGame<'_> {
     /// (`shouldAddSlotToQuickCraft`); screens the menu engine doesn't
     /// model take every slot.
     pub(in crate::game) fn quick_craft_accepts(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         slot: usize,
         ty: i32,
         dragged: usize,
@@ -516,12 +575,19 @@ impl crate::game::ClientGame<'_> {
     /// from the build's slot boxes rather than a fresh grid, so the hit test
     /// is the one the frame draws with. None while the recipe book covers the
     /// menu in a narrow window (`AbstractRecipeBookScreen.isHovering`).
-    pub fn slot_at(&self, lp: &crate::game::ClientTurn, batch: &HudBatch, x: f32, y: f32) -> Option<usize> {
+    pub fn slot_at(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+        x: f32,
+        y: f32,
+    ) -> Option<usize> {
         if self.book_covers_menu(lp, batch.width) {
             return None;
         }
         match self.built_container(batch) {
-            Some(layout) => self.first_hovered(lp, 
+            Some(layout) => self.first_hovered(
+                lp,
                 layout
                     .slots
                     .iter()
@@ -538,7 +604,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `slot_at` from the game's state alone, without a build.
     pub(in crate::game) fn slot_at_unbuilt(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         x: f32,
         y: f32,
@@ -617,7 +684,11 @@ impl crate::game::ClientGame<'_> {
         };
         inventory + container
     }
-    pub fn slot_mut<'a>(&'a mut self, lp: &'a mut crate::game::ClientTurn, i: usize) -> &'a mut Option<ItemStack> {
+    pub fn slot_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::ClientTurn,
+        i: usize,
+    ) -> &'a mut Option<ItemStack> {
         if i >= MOD_MENU_SLOT_BASE && !self.is_mount_chest_slot(i) {
             return self.container_slot_mut(lp, i - MOD_MENU_SLOT_BASE);
         }
@@ -697,15 +768,17 @@ impl crate::game::ClientGame<'_> {
             {
                 p
             }
-            i if let Some(idx) = container_slot_index(i) => match self.common.container_kind(&lp.common) {
-                Some(BlockEntity::Furnace(_)) => {
-                    [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)][idx.min(2)]
+            i if let Some(idx) = container_slot_index(i) => {
+                match self.common.container_kind(&lp.common) {
+                    Some(BlockEntity::Furnace(_)) => {
+                        [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)][idx.min(2)]
+                    }
+                    _ => (
+                        8.0 + (idx % 9) as f32 * 18.0,
+                        18.0 + (idx / 9) as f32 * 18.0,
+                    ),
                 }
-                _ => (
-                    8.0 + (idx % 9) as f32 * 18.0,
-                    18.0 + (idx / 9) as f32 * 18.0,
-                ),
-            },
+            }
             200 => {
                 if table {
                     (124.0, 35.0)
@@ -728,7 +801,11 @@ impl crate::game::ClientGame<'_> {
     pub fn slot_view(&self, lp: &crate::game::ClientTurn, i: usize) -> Option<ItemStack> {
         match i {
             200 => self.craft_result(lp),
-            309 if matches!(self.container_kind(&lp.common), Some(BlockEntity::Crafter(_))) => {
+            309 if matches!(
+                self.container_kind(&lp.common),
+                Some(BlockEntity::Crafter(_))
+            ) =>
+            {
                 self.crafter_result(lp)
             }
             i if i >= MOD_MENU_SLOT_BASE && !self.is_mount_chest_slot(i) => {
@@ -798,9 +875,7 @@ impl crate::game::ClientGame<'_> {
                 | BlockEntity::TestInstanceBlock(_),
             ) => {}
             None => {
-                v.extend(
-                    (0..lp.common.pl.craft_size * lp.common.pl.craft_size).map(|i| 100 + i),
-                );
+                v.extend((0..lp.common.pl.craft_size * lp.common.pl.craft_size).map(|i| 100 + i));
                 v.push(200);
                 if lp.common.pl.craft_size == 2 {
                     v.extend(500..505);
@@ -829,107 +904,109 @@ mod plain_stack_decorations_tests {
         ) {
             return;
         }
-        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| g.with_here(|g, lp| {
-            let plain = ItemStack::new("minecraft:stone", 1);
+        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| {
+            g.with_here(|g, lp| {
+                let plain = ItemStack::new("minecraft:stone", 1);
 
-            // Plain stack with count 1 and no count_text (or empty count_text): 0 vertices.
-            let mut batch = HudBatch::scratch([320, 240]);
-            g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, None);
-            assert!(batch.vertices.is_empty());
-            g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, Some(""));
-            assert!(batch.vertices.is_empty());
+                // Plain stack with count 1 and no count_text (or empty count_text): 0 vertices.
+                let mut batch = HudBatch::scratch([320, 240]);
+                g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, None);
+                assert!(batch.vertices.is_empty());
+                g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, Some(""));
+                assert!(batch.vertices.is_empty());
 
-            // Non-unit count still renders count glyphs.
-            let stacked = ItemStack::new("minecraft:stone", 12);
-            g.draw_vanilla_item_decorations(lp, &mut batch, &stacked, 16.0, 24.0, None);
-            assert!(!batch.vertices.is_empty(), "count > 1 must still draw");
+                // Non-unit count still renders count glyphs.
+                let stacked = ItemStack::new("minecraft:stone", 12);
+                g.draw_vanilla_item_decorations(lp, &mut batch, &stacked, 16.0, 24.0, None);
+                assert!(!batch.vertices.is_empty(), "count > 1 must still draw");
 
-            // Damaged tool still renders durability bar.
-            batch.vertices.clear();
-            let mut damaged = ItemStack::new("minecraft:diamond_pickaxe", 1);
-            damaged.damage = 10;
-            g.draw_vanilla_item_decorations(lp, &mut batch, &damaged, 16.0, 24.0, Some(""));
-            assert!(!batch.vertices.is_empty(), "damage > 0 must still draw bar");
+                // Damaged tool still renders durability bar.
+                batch.vertices.clear();
+                let mut damaged = ItemStack::new("minecraft:diamond_pickaxe", 1);
+                damaged.damage = 10;
+                g.draw_vanilla_item_decorations(lp, &mut batch, &damaged, 16.0, 24.0, Some(""));
+                assert!(!batch.vertices.is_empty(), "damage > 0 must still draw bar");
 
-            // Active cooldown still renders cooldown overlay on an otherwise plain stack.
-            batch.vertices.clear();
-            lp.common.pl.cooldowns.add(Arc::from("minecraft:stone"), 40);
-            g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, Some(""));
-            assert!(
-                !batch.vertices.is_empty(),
-                "active cooldown must bypass plain-stack fast path"
-            );
+                // Active cooldown still renders cooldown overlay on an otherwise plain stack.
+                batch.vertices.clear();
+                lp.common.pl.cooldowns.add(Arc::from("minecraft:stone"), 40);
+                g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, Some(""));
+                assert!(
+                    !batch.vertices.is_empty(),
+                    "active cooldown must bypass plain-stack fast path"
+                );
 
-            // Production composition (S6 + crossing CoW mutation): draw a component stack via
-            // `GameDrawContext::item_stack`, clone it, mutate via set/remove/clear components,
-            // and verify the rendered vertices update.
-            use mod_api::DrawContext as _;
-            use sunrise_core::nbt::{Compound, JavaString, Tag};
-            let potion_key = mod_api::__private::item_key("minecraft:potion").unwrap();
-            let mut api_potion = mod_api::ItemStack::new(potion_key, 1).unwrap();
-            let mut pc_red = Compound::new();
-            pc_red.insert(
-                JavaString::from("potion"),
-                Tag::String("minecraft:healing".into()),
-            );
-            pc_red.insert(JavaString::from("custom_color"), Tag::Int(0x00FF_0000));
-            let mut patch_red = Compound::new();
-            patch_red.insert(
-                JavaString::from("minecraft:potion_contents"),
-                Tag::Compound(pc_red),
-            );
-            api_potion.set_components(patch_red).unwrap();
+                // Production composition (S6 + crossing CoW mutation): draw a component stack via
+                // `GameDrawContext::item_stack`, clone it, mutate via set/remove/clear components,
+                // and verify the rendered vertices update.
+                use mod_api::DrawContext as _;
+                use sunrise_core::nbt::{Compound, JavaString, Tag};
+                let potion_key = mod_api::__private::item_key("minecraft:potion").unwrap();
+                let mut api_potion = mod_api::ItemStack::new(potion_key, 1).unwrap();
+                let mut pc_red = Compound::new();
+                pc_red.insert(
+                    JavaString::from("potion"),
+                    Tag::String("minecraft:healing".into()),
+                );
+                pc_red.insert(JavaString::from("custom_color"), Tag::Int(0x00FF_0000));
+                let mut patch_red = Compound::new();
+                patch_red.insert(
+                    JavaString::from("minecraft:potion_contents"),
+                    Tag::Compound(pc_red),
+                );
+                api_potion.set_components(patch_red).unwrap();
 
-            let draw_api = |s: &mod_api::ItemStack| -> Vec<u8> {
-                let mut b = HudBatch::scratch([320, 240]);
-                b.scale = 2.0;
-                let mut ctx = crate::game::host::draw::GameDrawContext {
-                    game: g,
-                    surface: &mut b,
-                    clip: None,
-                    tooltip_font: None,
-                    lp: &*lp,
+                let draw_api = |s: &mod_api::ItemStack| -> Vec<u8> {
+                    let mut b = HudBatch::scratch([320, 240]);
+                    b.scale = 2.0;
+                    let mut ctx = crate::game::host::draw::GameDrawContext {
+                        game: g,
+                        surface: &mut b,
+                        clip: None,
+                        tooltip_font: None,
+                        lp: &*lp,
+                    };
+                    assert!(ctx.item_stack(s, [16.0, 24.0], 16.0));
+                    drop(ctx);
+                    bytemuck::cast_slice::<_, u8>(&b.vertices).to_vec()
                 };
-                assert!(ctx.item_stack(s, [16.0, 24.0], 16.0));
-                drop(ctx);
-                bytemuck::cast_slice::<_, u8>(&b.vertices).to_vec()
-            };
 
-            let v_red = draw_api(&api_potion);
-            assert!(!v_red.is_empty());
-            let v_clone = draw_api(&api_potion.clone());
-            assert_eq!(
-                v_red, v_clone,
-                "cloned stack must produce identical vertices"
-            );
+                let v_red = draw_api(&api_potion);
+                assert!(!v_red.is_empty());
+                let v_clone = draw_api(&api_potion.clone());
+                assert_eq!(
+                    v_red, v_clone,
+                    "cloned stack must produce identical vertices"
+                );
 
-            // Mutate via set_components (blue custom_color) -> must miss and draw blue.
-            let mut pc_blue = Compound::new();
-            pc_blue.insert(
-                JavaString::from("potion"),
-                Tag::String("minecraft:healing".into()),
-            );
-            pc_blue.insert(JavaString::from("custom_color"), Tag::Int(0x0000_00FF));
-            let mut patch_blue = Compound::new();
-            patch_blue.insert(
-                JavaString::from("minecraft:potion_contents"),
-                Tag::Compound(pc_blue),
-            );
-            api_potion.set_components(patch_blue).unwrap();
-            let v_blue = draw_api(&api_potion);
-            assert_ne!(
-                v_red, v_blue,
-                "mutated stack via set_components must draw new color"
-            );
+                // Mutate via set_components (blue custom_color) -> must miss and draw blue.
+                let mut pc_blue = Compound::new();
+                pc_blue.insert(
+                    JavaString::from("potion"),
+                    Tag::String("minecraft:healing".into()),
+                );
+                pc_blue.insert(JavaString::from("custom_color"), Tag::Int(0x0000_00FF));
+                let mut patch_blue = Compound::new();
+                patch_blue.insert(
+                    JavaString::from("minecraft:potion_contents"),
+                    Tag::Compound(pc_blue),
+                );
+                api_potion.set_components(patch_blue).unwrap();
+                let v_blue = draw_api(&api_potion);
+                assert_ne!(
+                    v_red, v_blue,
+                    "mutated stack via set_components must draw new color"
+                );
 
-            // Mutate via clearing components -> must draw default potion.
-            api_potion.set_components(Compound::new()).unwrap();
-            let v_clear = draw_api(&api_potion);
-            assert_ne!(
-                v_blue, v_clear,
-                "clearing components must draw default potion"
-            );
-        }));
+                // Mutate via clearing components -> must draw default potion.
+                api_potion.set_components(Compound::new()).unwrap();
+                let v_clear = draw_api(&api_potion);
+                assert_ne!(
+                    v_blue, v_clear,
+                    "clearing components must draw default potion"
+                );
+            })
+        });
     }
 
     #[test]
@@ -1095,7 +1172,8 @@ mod plain_stack_decorations_tests {
             s
         }
 
-        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| g.with_here(|g, lp| {
+        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| {
+            g.with_here(|g, lp| {
             let (rss0, _hwm0) = rss_kib();
             let plain_ids: Vec<Arc<str>> = g
                 .common
@@ -1391,6 +1469,7 @@ mod plain_stack_decorations_tests {
                 (rss1 as i64 - rss0 as i64) as f64 / 1024.0,
                 hwm1 as f64 / 1024.0,
             );
-        }));
+        })
+        });
     }
 }

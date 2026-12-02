@@ -49,7 +49,10 @@ pub(in crate::game::server_side) fn fallback_spawn(
 impl crate::game::ServerGame<'_> {
     /// `EyeOfEnder.tick` for the summoned and loaded eyes: they fly on by
     /// their motion and shatter on tick 81, dropping nothing.
-    pub(in crate::game::server_side) fn tick_summoned_eyes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_summoned_eyes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let ticking = self.entity_ticking_area(lp);
         let mut shattered = Vec::new();
         #[cfg(feature = "state-digest")]
@@ -88,17 +91,19 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// EnderEyeItem.useOn: fill an empty End portal frame, then light the
     /// portal when the ring of twelve filled frames is complete.
-    pub fn use_ender_eye(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, use_on_block: bool) -> Result<bool> {
+    pub fn use_ender_eye(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        use_on_block: bool,
+    ) -> Result<bool> {
         if &*stack.item != "minecraft:ender_eye" {
             return Ok(false);
         }
         let registry = self.common.pack.assets.registry;
         let target = self.pick(lp).and_then(|hit| {
-            let state = registry.state(
-                lp.common.lv
-                    .world
-                    .block(hit.pos[0], hit.pos[1], hit.pos[2]),
-            )?;
+            let state =
+                registry.state(lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))?;
             (state.name == "minecraft:end_portal_frame").then(|| (hit, state.clone()))
         });
         let Some((hit, state)) = target else {
@@ -167,7 +172,8 @@ impl crate::game::ServerGame<'_> {
     /// ring (corners free) of filled frames, all facing the centre or all
     /// facing away from it. Returns the centre of the 3×3 opening.
     pub(in crate::game::server_side) fn portal_ring_center(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         frame: [i32; 3],
     ) -> Option<[i32; 3]> {
         let registry = self.common.pack.assets.registry;
@@ -207,7 +213,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// End portals, End gateways and the exit portal, once per tick.
-    pub(in crate::game::server_side) fn tick_end(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game::server_side) fn tick_end(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         self.common.end.gateway_cooldown = self.common.end.gateway_cooldown.saturating_sub(1);
         if self.dimension_type(lp).has_ender_dragon_fight {
             // The fireballs fly with the other projectiles; the breath
@@ -229,7 +238,8 @@ impl crate::game::ServerGame<'_> {
     /// Whether a `width` by `height` box at `position` is inside an End
     /// portal (its entity-inside shape), and the End gateway it touches.
     pub(in crate::game::server_side) fn inside_end_portals(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         position: Vec3,
         width: f64,
         height: f64,
@@ -262,7 +272,8 @@ impl crate::game::ServerGame<'_> {
     /// the End when `entering`, else out of it to `target`, the respawn point's
     /// level or the world spawn's (which may be the End itself).
     pub(in crate::game::server_side) fn end_destination(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entering: bool,
         target: Dim,
     ) -> Option<Vec3> {
@@ -300,7 +311,8 @@ impl crate::game::ServerGame<'_> {
     /// None while a candidate of the world spawn's search loads (`finder`
     /// keeps it, see `search_spawn`).
     pub(in crate::game::server_side) fn end_arrival(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entering: bool,
         target: Vec3,
         finder: &mut Option<PlayerSpawnFinder>,
@@ -339,10 +351,7 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.findRespawnPositionAndUseSpawnBlock: where the bed or
         // anchor puts the player, facing it; else onto the spawn column.
         let mut target = target;
-        if let Some(c) = lp.pl
-            .respawn_config
-            .filter(|c| c.dim == lp.common.lv.dim)
-        {
+        if let Some(c) = lp.pl.respawn_config.filter(|c| c.dim == lp.common.lv.dim) {
             if let Some((at, yaw, pitch)) = self.find_respawn_and_use(lp, c, false)? {
                 return Ok(Some((at, [Some(yaw), Some(pitch)])));
             }
@@ -369,7 +378,8 @@ impl crate::game::ServerGame<'_> {
     /// elsewhere, use the personal column's surface or its saved height if it has none.
     /// Returns the next chunk to load if the shared spawn search is still pending.
     pub(in crate::game::server_side) fn end_exit_landing(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: Vec3,
         finder: &mut Option<PlayerSpawnFinder>,
     ) -> std::result::Result<Vec3, (i32, i32)> {
@@ -382,7 +392,10 @@ impl crate::game::ServerGame<'_> {
         {
             return self.search_spawn(lp, world, finder);
         }
-        let y = self.common.land_column(&lp.common, x, z).map_or(target.y, f64::from);
+        let y = self
+            .common
+            .land_column(&lp.common, x, z)
+            .map_or(target.y, f64::from);
         Ok(Vec3::new(target.x, y, target.z))
     }
 
@@ -391,7 +404,10 @@ impl crate::game::ServerGame<'_> {
     /// first gateway (spawnNewGateway) if the portal is not there yet. Like
     /// scanState and spawnExitPortal, only while the fight has no exit portal
     /// location: a podium that is later broken stays broken.
-    pub(in crate::game::server_side) fn ensure_exit_portal(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game::server_side) fn ensure_exit_portal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         if !(-1..=0).all(|cz| (-1..=0).all(|cx| lp.lv.streaming.is_lit(cx, cz)))
             || !self.fight_ready(lp)
         {
@@ -444,7 +460,10 @@ impl crate::game::ServerGame<'_> {
     /// The portal level of the podium around the centre column, read from the
     /// bedrock that EndPodiumFeature places (rim at the portal level, disc
     /// below it, the torch column) so a broken column does not hide it.
-    pub(in crate::game::server_side) fn podium_level(&self, lp: &crate::game::server_side::ServerTurn) -> Option<i32> {
+    pub(in crate::game::server_side) fn podium_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<i32> {
         let mut offsets: Vec<[i32; 3]> = (0..4).map(|dy| [0, dy, 0]).collect();
         for z in -4..=4i32 {
             for x in -4..=4i32 {
@@ -460,7 +479,9 @@ impl crate::game::ServerGame<'_> {
             .map(|y| {
                 let score = offsets
                     .iter()
-                    .filter(|o| &*self.block_name(lp, [o[0], y + o[1], o[2]]) == "minecraft:bedrock")
+                    .filter(|o| {
+                        &*self.block_name(lp, [o[0], y + o[1], o[2]]) == "minecraft:bedrock"
+                    })
                     .count();
                 (score, y)
             })
@@ -469,7 +490,10 @@ impl crate::game::ServerGame<'_> {
             .map(|(_, y)| y)
     }
     /// `spawnExitPortal(true)` after the dragon dies.
-    pub(in crate::game::server_side) fn activate_exit_portal(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game::server_side) fn activate_exit_portal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         let origin = match self.exit_portal() {
             Some(o) => o,
             None => {
@@ -479,7 +503,11 @@ impl crate::game::ServerGame<'_> {
         };
         self.place_podium(lp, origin, true)
     }
-    pub(in crate::game::server_side) fn place_gateway_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<()> {
+    pub(in crate::game::server_side) fn place_gateway_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Result<()> {
         self.place_gateway(lp, pos)
     }
 
@@ -503,7 +531,8 @@ impl crate::game::ServerGame<'_> {
 
     /// EndPodiumFeature(active).place at `origin` (the portal level).
     pub(in crate::game::server_side) fn place_podium(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         origin: [i32; 3],
         active: bool,
     ) -> Result<()> {
@@ -537,7 +566,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for dy in 0..4 {
-            self.set_state_named(lp, 
+            self.set_state_named(
+                lp,
                 [origin[0], origin[1] + dy, origin[2]],
                 "minecraft:bedrock",
                 &[],
@@ -562,7 +592,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// EndGatewayFeature.place: the gateway block in a bedrock cross.
-    pub(in crate::game::server_side) fn place_gateway(&mut self, lp: &mut crate::game::server_side::ServerTurn, origin: [i32; 3]) -> Result<()> {
+    pub(in crate::game::server_side) fn place_gateway(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        origin: [i32; 3],
+    ) -> Result<()> {
         for y in -2i32..=2 {
             for z in -1..=1 {
                 for x in -1..=1 {
@@ -577,11 +611,17 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         "minecraft:air"
                     };
-                    self.set_state_named(lp, [origin[0] + x, origin[1] + y, origin[2] + z], name, &[])?;
+                    self.set_state_named(
+                        lp,
+                        [origin[0] + x, origin[1] + y, origin[2] + z],
+                        name,
+                        &[],
+                    )?;
                 }
             }
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .get_or_insert_with((origin[0], origin[1], origin[2]), || {
@@ -592,7 +632,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `TheEndGatewayBlockEntity.setExitPosition`: the block entity alone owns the exit.
     pub(in crate::game::server_side) fn set_gateway_exit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gateway: [i32; 3],
         exit: [i32; 3],
         exact: bool,
@@ -605,7 +646,9 @@ impl crate::game::ServerGame<'_> {
         if &*self.block_name(lp, gateway) != "minecraft:end_gateway" {
             return Ok(());
         }
-        if let BlockEntity::EndGateway(g) = lp.common.lv
+        if let BlockEntity::EndGateway(g) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_or_insert_with((gateway[0], gateway[1], gateway[2]), || {
@@ -620,10 +663,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn known_gateway_exit(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         gateway: [i32; 3],
     ) -> Option<([i32; 3], bool)> {
-        match lp.common.lv
+        match lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(gateway[0], gateway[1], gateway[2]))
@@ -637,12 +683,14 @@ impl crate::game::ServerGame<'_> {
     /// its exit, or the search for one, and the spot to load before either
     /// is resolved ([`Game::resolve_gateway`]).
     pub(in crate::game::server_side) fn gateway_job(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gateway: [i32; 3],
     ) -> (GatewayJob, Vec3) {
         let job = GatewayJob::for_gateway(
             gateway,
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .get(&(gateway[0], gateway[1], gateway[2])),
@@ -669,8 +717,15 @@ impl crate::game::ServerGame<'_> {
         (job, destination)
     }
 
-    pub(in crate::game::server_side) fn chunk_empty(&self, lp: &crate::game::server_side::ServerTurn, x: f64, z: f64) -> Option<bool> {
-        let chunk = lp.common.lv
+    pub(in crate::game::server_side) fn chunk_empty(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        x: f64,
+        z: f64,
+    ) -> Option<bool> {
+        let chunk = lp
+            .common
+            .lv
             .world
             .chunks
             .get(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32))?;
@@ -679,7 +734,8 @@ impl crate::game::ServerGame<'_> {
 
     /// TheEndGatewayBlockEntity.findTallestBlock.
     pub(in crate::game::server_side) fn tallest_block(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         around: [i32; 3],
         dist: i32,
         allow_bedrock: bool,
@@ -719,7 +775,8 @@ impl crate::game::ServerGame<'_> {
     /// The teleport position of a gateway job, creating the exit gateway (and
     /// an island when the chunk has no landing spot) for new destinations.
     pub(in crate::game::server_side) fn resolve_gateway(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         job: GatewayJob,
         target: Vec3,
     ) -> Result<Vec3> {
@@ -733,7 +790,9 @@ impl crate::game::ServerGame<'_> {
                 find_exit(self, &*lp, e)
             }))),
             GatewayJob::Find { gateway, exact } => {
-                if !lp.common.lv
+                if !lp
+                    .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(gateway[0] >> 4, gateway[2] >> 4))
@@ -820,7 +879,8 @@ impl crate::game::ServerGame<'_> {
 
     /// EndIslandFeature with RandomSource.create(pos.asLong()).
     pub(in crate::game::server_side) fn place_end_island(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         origin: [i32; 3],
     ) -> Result<()> {
         let packed = ((i64::from(origin[0]) & 0x3FF_FFFF) << 38)
@@ -833,7 +893,8 @@ impl crate::game::ServerGame<'_> {
             for x in (-size).floor() as i32..=size.ceil() as i32 {
                 for z in (-size).floor() as i32..=size.ceil() as i32 {
                     if (x * x + z * z) as f32 <= (size + 1.0) * (size + 1.0) {
-                        self.set_state_named(lp, 
+                        self.set_state_named(
+                            lp,
                             [origin[0] + x, origin[1] + y, origin[2] + z],
                             "minecraft:end_stone",
                             &[],
@@ -870,25 +931,32 @@ impl crate::game::ServerGame<'_> {
         };
         let ticking = self.entity_ticking_area(lp);
         let ticks = |at: Vec3| ticking(at.x.floor() as i32, at.z.floor() as i32);
-        let items: Vec<(u32, Vec3, f32, f32)> = lp.common.lv
+        let items: Vec<(u32, Vec3, f32, f32)> = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
             .filter(|e| ticks(e.core.position))
             .map(|e| (e.core.id, e.core.position, 0.25, 0.25))
             .collect();
-        let mobs: Vec<(u32, Vec3, f32, f32)> = lp.common.lv
+        let mobs: Vec<(u32, Vec3, f32, f32)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .filter(|m| ticks(m.core.position) && self.mob_portal_eligible(lp, m))
             .map(|m| (m.core.id, m.core.position, m.width(), m.height()))
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .iter()
-                    .filter(|b| ticks(b.core.position) && self.vehicle_can_use_portal(lp, b.core.id))
+                    .filter(|b| {
+                        ticks(b.core.position) && self.vehicle_can_use_portal(lp, b.core.id)
+                    })
                     .map(|b| {
                         (
                             b.core.id,
@@ -899,11 +967,14 @@ impl crate::game::ServerGame<'_> {
                     }),
             )
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .carts
                     .iter()
-                    .filter(|c| ticks(c.core.position) && self.vehicle_can_use_portal(lp, c.core.id))
+                    .filter(|c| {
+                        ticks(c.core.position) && self.vehicle_can_use_portal(lp, c.core.id)
+                    })
                     .map(|c| {
                         (
                             c.core.id,
@@ -925,7 +996,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // A pearl's move this tick, from where it started it.
-        let pearls: Vec<(u32, Option<Who>, Option<u32>, BlockPos)> = lp.common.lv
+        let pearls: Vec<(u32, Option<Who>, Option<u32>, BlockPos)> = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -967,7 +1040,8 @@ impl crate::game::ServerGame<'_> {
     /// walked in. A guest's pearl triggers theirs; one whose guest has left
     /// has no owner.
     pub(in crate::game::server_side) fn pearl_owner_in_gateway(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         guest: Option<u32>,
         pos: BlockPos,
     ) {
@@ -995,7 +1069,11 @@ impl crate::game::ServerGame<'_> {
         self.handle_end_gateway_portals_phase(lp, false);
     }
 
-    pub fn handle_end_gateway_portals_phase(&mut self, lp: &mut crate::game::server_side::ServerTurn, after_move: bool) {
+    pub fn handle_end_gateway_portals_phase(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        after_move: bool,
+    ) {
         // Nobody in a gateway: nothing to look up.
         if !self.common.is_logical_server()
             || lp.common.lv.dim != Dim::End
@@ -1007,7 +1085,9 @@ impl crate::game::ServerGame<'_> {
         // distance waits in its gateway, its state kept as it is.
         let ticking = self.entity_ticking_area(lp);
         let ticks = |at: Vec3| ticking(at.x.floor() as i32, at.z.floor() as i32);
-        let ids: Vec<(u32, bool, bool)> = lp.common.lv
+        let ids: Vec<(u32, bool, bool)> = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -1034,7 +1114,8 @@ impl crate::game::ServerGame<'_> {
                 )
             }))
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -1063,7 +1144,9 @@ impl crate::game::ServerGame<'_> {
             if !self.common.end.gateways.contains_key(&id) {
                 continue;
             }
-            let is_pearl = lp.common.lv
+            let is_pearl = lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -1091,7 +1174,8 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.teleportToPortalDestination` for an entity that goes through an
     /// End gateway: an ordinary same-level entity stays live while the exit loads.
     pub(in crate::game::server_side) fn send_through_gateway(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         gateway: BlockPos,
     ) {
@@ -1116,7 +1200,9 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -1158,7 +1244,10 @@ impl crate::game::ServerGame<'_> {
 
     /// The entities that reached a gateway's exit: they land where the
     /// gateway leads, once its chunks have loaded.
-    pub(in crate::game::server_side) fn resolve_end_gateway_arrivals(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game::server_side) fn resolve_end_gateway_arrivals(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         if !self.common.is_logical_server() || lp.common.lv.dim != Dim::End {
             return Ok(());
         }
@@ -1174,11 +1263,14 @@ impl crate::game::ServerGame<'_> {
     /// loaded: the ordinary entity moves live and a pearl flies on from there.
     /// The traveller comes back while it still waits.
     pub(in crate::game::server_side) fn arrive_through_gateway(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         arrival: GatewayArrival,
     ) -> Option<GatewayArrival> {
         let chunk = |at: Vec3| ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
-        if !lp.common.lv
+        if !lp
+            .common
+            .lv
             .world
             .chunks
             .contains_key(&chunk(arrival.target))
@@ -1203,11 +1295,20 @@ impl crate::game::ServerGame<'_> {
                 if let Some(target) = self.level_entity(lp, id as i32) {
                     // Entity.teleportSameDimension keeps the live entity and
                     // its motion, and moves every passenger in the same operation.
-                    self.teleport_to_in_level(lp, target, [at.x, at.y, at.z], None, [false; 3], false);
+                    self.teleport_to_in_level(
+                        lp,
+                        target,
+                        [at.x, at.y, at.z],
+                        None,
+                        [false; 3],
+                        false,
+                    );
                     self.set_portal_cooldown(lp, id);
-                    if let Some(level) =
-                        crate::game::server_side::levels::LevelId::loaded(lp, self, lp.common.lv.dim)
-                    {
+                    if let Some(level) = crate::game::server_side::levels::LevelId::loaded(
+                        lp,
+                        self,
+                        lp.common.lv.dim,
+                    ) {
                         self.place_portal_ticket(lp, level, key);
                     }
                 }
@@ -1226,7 +1327,10 @@ impl crate::game::ServerGame<'_> {
 
     /// The chunks the entities waiting to arrive need, kept loaded like the
     /// areas a server keeps around its players.
-    pub(in crate::game::server_side) fn keep_gateway_destinations(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn keep_gateway_destinations(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let areas = &self.common.end.areas;
         lp.lv
             .streaming
@@ -1327,24 +1431,24 @@ pub(in crate::game) mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::End).unwrap();
-            let platform = [END_SPAWN[0], END_SPAWN[1] - 2, END_SPAWN[2]];
-            let chunk = (platform[0] >> 4, platform[2] >> 4);
-            lp.common.lv.world.chunks.insert(
-                chunk,
-                Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
-            );
-            lp.pl.respawn_config = None;
-            lp.common.pl.spawn = None;
-            game.level.world_spawn = None;
-            game.level.world_spawn_angle = [45.0, -10.0];
-            let target = Vec3::new(9.5, 70.0, -3.5);
-            let exit = game.end_arrival(lp, false, target, &mut None).unwrap();
-            assert_eq!(exit, Some((target, [Some(45.0), Some(-10.0)])));
-            assert_eq!(&*game.block_name(lp, platform), "minecraft:air");
-            let entry = game.end_arrival(lp, true, target, &mut None).unwrap();
-            assert_eq!(entry, Some((target, [Some(90.0), None])));
-            assert_eq!(&*game.block_name(lp, platform), "minecraft:obsidian");
+                game.enter_level(lp, Dim::End).unwrap();
+                let platform = [END_SPAWN[0], END_SPAWN[1] - 2, END_SPAWN[2]];
+                let chunk = (platform[0] >> 4, platform[2] >> 4);
+                lp.common.lv.world.chunks.insert(
+                    chunk,
+                    Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
+                );
+                lp.pl.respawn_config = None;
+                lp.common.pl.spawn = None;
+                game.level.world_spawn = None;
+                game.level.world_spawn_angle = [45.0, -10.0];
+                let target = Vec3::new(9.5, 70.0, -3.5);
+                let exit = game.end_arrival(lp, false, target, &mut None).unwrap();
+                assert_eq!(exit, Some((target, [Some(45.0), Some(-10.0)])));
+                assert_eq!(&*game.block_name(lp, platform), "minecraft:air");
+                let entry = game.end_arrival(lp, true, target, &mut None).unwrap();
+                assert_eq!(entry, Some((target, [Some(90.0), None])));
+                assert_eq!(&*game.block_name(lp, platform), "minecraft:obsidian");
             });
         });
     }
@@ -1356,23 +1460,23 @@ pub(in crate::game) mod tests {
 
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-            game.add_projectile(
-                lp,
-                Projectile::new(ProjectileKind::EnderPearl, Vec3::ZERO, None),
-            );
-            let id = lp.common.lv.entities.projectiles[0].core.id;
-            let pearl = game.entity(lp, id).unwrap();
-            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
-            // The write refuses a pearl by name: its cooldown is the End
-            // gateway traveller's, not the level's portal state.
-            assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
-            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
-            let traveller = game.end.gateways.entry(id).or_default();
-            traveller.enter(BlockPos::new(0, 64, 0));
-            assert!(traveller.travel(true).is_some());
-            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
-            assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
-            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
+                game.add_projectile(
+                    lp,
+                    Projectile::new(ProjectileKind::EnderPearl, Vec3::ZERO, None),
+                );
+                let id = lp.common.lv.entities.projectiles[0].core.id;
+                let pearl = game.entity(lp, id).unwrap();
+                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
+                // The write refuses a pearl by name: its cooldown is the End
+                // gateway traveller's, not the level's portal state.
+                assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
+                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
+                let traveller = game.end.gateways.entry(id).or_default();
+                traveller.enter(BlockPos::new(0, 64, 0));
+                assert!(traveller.travel(true).is_some());
+                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
+                assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
+                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
             });
         });
     }

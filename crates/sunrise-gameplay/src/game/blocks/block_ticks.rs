@@ -8,14 +8,18 @@ impl crate::game::ServerGame<'_> {
     /// The length the block log had after the changed blocks went out
     /// (`ServerChunkCache.tick`'s broadcast), before the block events and the
     /// block entities ran.
-    pub fn tick_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<Option<usize>> {
+    pub fn tick_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<Option<usize>> {
         let mut scratch = std::mem::take(&mut self.server.tick_scratch);
         let result = self.tick_blocks_with_scratch(lp, &mut scratch);
         self.server.tick_scratch = scratch;
         result
     }
     pub(in crate::game::server_side) fn tick_blocks_with_scratch(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         scratch: &mut TickScratch,
     ) -> Result<Option<usize>> {
         let mut laps = sunrise_level::spans::laps();
@@ -34,7 +38,9 @@ impl crate::game::ServerGame<'_> {
         // below).
         scratch.inside.clear();
         let guests = self.lan_block_trigger_boxes();
-        let boxes = lp.common.pl
+        let boxes = lp
+            .common
+            .pl
             .player
             .iter()
             .filter(|_| !self.common.spectator(&lp.common))
@@ -66,7 +72,9 @@ impl crate::game::ServerGame<'_> {
         // AbstractArrow.applyEffectsFromBlocks: the blocks every arrow passed
         // through this tick (a wooden button is pressed by one inside it), and
         // the ones a thrown trident is in.
-        for p in lp.common.lv
+        for p in lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -91,7 +99,9 @@ impl crate::game::ServerGame<'_> {
         // the ground and how high its feet are: the leaves its box's feet
         // layer is inside (the host and the LAN guests).
         scratch.standing.clear();
-        let feet = lp.common.pl
+        let feet = lp
+            .common
+            .pl
             .player
             .iter()
             .filter(|_| !self.common.spectator(&lp.common))
@@ -319,7 +329,11 @@ impl crate::game::ServerGame<'_> {
     /// blocks from one run of a world to the next (#15164). Chunk position
     /// order is the same every run; vanilla's exact order is its fastutil
     /// table's slot order, which follows that table's whole history.
-    pub fn random_tick_chunks(&self, lp: &crate::game::server_side::ServerTurn, out: &mut Vec<(i32, i32)>) {
+    pub fn random_tick_chunks(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        out: &mut Vec<(i32, i32)>,
+    ) {
         let levels = lp.lv.chunk_ticking.tickets.levels();
         out.clear();
         if let Some(keys) = levels.random_tick_keys() {
@@ -331,7 +345,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         out.extend(
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .keys()
@@ -342,10 +357,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Track which chunks are ticking (Ticks needs chunk load/unload).
     pub fn sync_tick_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if !lp.lv
-            .tick_chunks
-            .synchronize(&lp.common.lv.world.chunks)
-        {
+        if !lp.lv.tick_chunks.synchronize(&lp.common.lv.world.chunks) {
             return;
         }
         // Move only the added keys out so registration can borrow all of Game.
@@ -354,23 +366,21 @@ impl crate::game::ServerGame<'_> {
             self.register_chunk_ticks(lp, key);
         }
         for &key in lp.lv.tick_chunks.removed() {
-            lp.lv
-                .chunk_ticking
-                .random_tick_sections
-                .remove(&key);
+            lp.lv.chunk_ticking.random_tick_sections.remove(&key);
             self.common.portal_sections.remove(&key);
-            lp.common.lv
+            lp.common
+                .lv
                 .block_ticks
                 .remove_chunk(sunrise_core::position::ChunkPos::new(key.0, key.1));
-            lp.common.lv
+            lp.common
+                .lv
                 .block_ticks
                 .comparator_outputs
                 .retain(|p, _| (p.x >> 4, p.z >> 4) != key);
-            lp.lv
-                .hoppers
-                .retain(|p, _| (p.0 >> 4, p.2 >> 4) != key);
+            lp.lv.hoppers.retain(|p, _| (p.0 >> 4, p.2 >> 4) != key);
             // Its moving pistons were saved with it and load back with it.
-            lp.common.lv
+            lp.common
+                .lv
                 .block_ticks
                 .moving_pistons
                 .retain(|(p, _)| (p.x >> 4, p.z >> 4) != key);
@@ -379,7 +389,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ServerLevel.tick`: moving block entities push after entity travel.
-    pub fn tick_moving_pistons(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub fn tick_moving_pistons(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         self.with_level(lp, |b, level, ticks| b.tick_block_entities(level, ticks));
         let pushes = std::mem::take(&mut lp.common.lv.block_ticks.piston_pushes);
         self.push_piston_entities(lp, pushes);
@@ -400,7 +413,9 @@ impl crate::game::ServerGame<'_> {
             });
             let mut laps = sunrise_level::spans::laps();
             let name = if fluids { "tb_fluids" } else { "tb_scheduled" };
-            if !self.with_level(lp, |b, level, ticks| b.scheduled_begin(level, ticks, fluids)) {
+            if !self.with_level(lp, |b, level, ticks| {
+                b.scheduled_begin(level, ticks, fluids)
+            }) {
                 laps.lap(name);
                 continue;
             }

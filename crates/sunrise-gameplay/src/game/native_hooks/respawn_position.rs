@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// respawn point is `state` at `pos`, saved facing `orientation`, stands up. `position` is
     /// vanilla's answer (position, yaw, pitch), which the block's parts may change.
     pub(in crate::game) fn native_respawn_position(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         state: BlockStateId,
         pos: BlockPos,
         entity_type: &str,

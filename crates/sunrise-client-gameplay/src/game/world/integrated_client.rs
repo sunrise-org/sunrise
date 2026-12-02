@@ -226,7 +226,8 @@ impl crate::game::ClientGame<'_> {
     /// `Minecraft.doWorldLoad`: start the server thread on the world; the
     /// window joins it through memory once it is ready (`poll_integrated_start`).
     pub fn open_integrated(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         folder: &str,
         name: Option<&str>,
         seed: Option<i64>,
@@ -387,7 +388,10 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// The starting server's answer, polled each frame: joined once it is ready.
-    pub(in crate::game::client_side) fn poll_integrated_start(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn poll_integrated_start(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         if self.client.integrated_starting.is_none() {
             return Ok(());
         }

@@ -50,7 +50,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             [84, 0, 0, 4],
         );
 
-        let reset_warden = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+        let reset_warden = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
             let w = lp.common.lv
                 .entities
                 .mobs
@@ -63,7 +63,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             w.extra.warden.as_mut().unwrap().anger = Default::default();
             assert!(ai::set_brain_target(w, None, None));
         };
-        let warden_state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+        let warden_state = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             let st = lp.common.lv
                 .entities
                 .mobs

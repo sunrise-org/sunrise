@@ -1,5 +1,3 @@
-#[cfg(feature = "client")]
-use super::ClientGame;
 use mod_api::__private::game::*;
 use mod_api::*;
 
@@ -43,9 +41,9 @@ sunrise_gameplay_common::game::native_tags::impl_tags!(
 sunrise_gameplay_common::game::native_tags::impl_tags!(
     crate::game::client_side::ClientAtRef<'_, '_>,
     view,
-    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(&*view.g),
-    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(&*view.g),
-    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(&*view.g),
+    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(view.g),
+    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(view.g),
+    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(view.g),
     |registry, tag| view.g.client_registry_tag(registry, tag),
     |registry| view.g.client_registry_tag_names(registry)
 );

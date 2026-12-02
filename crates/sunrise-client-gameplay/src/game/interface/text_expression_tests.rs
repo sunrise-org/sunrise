@@ -100,7 +100,9 @@ fn a_packs_text_draws_its_expression_uniforms() {
             display.metadata(&[(
                 23,
                 0,
-                sunrise_protocol::entity_data::Value::Text(sunrise_core::nbt::Tag::String("W".into())),
+                sunrise_protocol::entity_data::Value::Text(sunrise_core::nbt::Tag::String(
+                    "W".into(),
+                )),
             )]);
             game.client.text_displays.0.insert(1, display);
             game.tick_text_displays(lp, game.clock.runs_normally());

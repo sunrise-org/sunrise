@@ -38,7 +38,7 @@ pub(crate) mod tests {
             (55, "minecraft:pig", [14.5, 65.5, 3.0]),
             (11, "minecraft:text_display", [13.5, 65.5, 3.0]),
         ];
-        let chunks = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+        let chunks = |_game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                       lp: &mut sunrise_client_gameplay::game::ClientTurn| {
             for x in 0..=1 {
                 lp.common
@@ -383,7 +383,7 @@ pub(crate) mod tests {
                         }))
                         .unwrap();
                         let near = |game: &sunrise_client_gameplay::game::ClientGame<'_>, lp: &sunrise_client_gameplay::game::ClientTurn| {
-                            ids(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, [39.5, 60.0, 2.0], [41.5, 70.0, 4.0])
+                            ids(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp }, [39.5, 60.0, 2.0], [41.5, 70.0, 4.0])
                         };
                         assert!(near(game, lp).is_empty());
                         // No teleport duration: the display snaps, and its rider with it.

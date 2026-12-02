@@ -26,7 +26,11 @@ pub enum Body<'a> {
 }
 
 pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn native_target_body<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>, target: Target) -> Option<Body<'__loan>>
+    fn native_target_body<'__loan>(
+        &'__loan self,
+        lp: &'__loan crate::game::Turn<Self::TurnSide>,
+        target: Target,
+    ) -> Option<Body<'__loan>>
     where
         '__sg: '__loan,
     {
@@ -38,14 +42,22 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     conn,
                 )?,
             ),
-            Target::Mob(id) => Body::Mob(lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)?),
+            Target::Mob(id) => Body::Mob(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?,
+            ),
             t => Body::Other(t),
         })
     }
 
     /// The armor stand an entity handle names, on either side.
     fn native_armor_stand<'__loan>(
-        &'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>,
+        &'__loan self,
+        lp: &'__loan crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Option<&'__loan sunrise_sim::entities::ArmorStand>
     where
@@ -54,7 +66,8 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Target::Stand(id) = self.native_entity_read_target(lp, entity)? else {
             return None;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -62,7 +75,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `ArmorStand.getHeadPose` ... `getRightLegPose`, in `POSE_KEYS` order.
-    fn entity_armor_stand_pose(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<mod_api::ArmorStandPose> {
+    fn entity_armor_stand_pose(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<mod_api::ArmorStandPose> {
         let [head, body, left_arm, right_arm, left_leg, right_leg] =
             self.native_armor_stand(lp, entity)?.pose;
         Some(mod_api::ArmorStandPose {
@@ -76,7 +93,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `ArmorStand.DATA_CLIENT_FLAGS`.
-    fn entity_armor_stand_flags(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<mod_api::ArmorStandFlags> {
+    fn entity_armor_stand_flags(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<mod_api::ArmorStandFlags> {
         let stand = self.native_armor_stand(lp, entity)?;
         Some(mod_api::ArmorStandFlags {
             small: stand.small,
@@ -88,7 +109,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Whether the entity touched water at its last fluid update
     /// (`Entity.isInWater`): players and mobs.
-    fn entity_is_in_water(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+    fn entity_is_in_water(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.fluids.was_touching_water),
             Body::Mob(m) => Some(m.fluids.in_water),
@@ -100,7 +125,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The player's swimming flag, distinct from its pose (which also covers crawling).
-    fn entity_is_swimming(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+    fn entity_is_swimming(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.swimming),
             _ => None,
@@ -109,7 +138,8 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Visit the cached fluid contacts of the player or mob, highest first.
     fn entity_visit_fluid_heights(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         visit: &mut dyn FnMut(&str, f64) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
@@ -125,7 +155,9 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 (m.fluids.lava, m.fluids.in_lava),
             ),
             Some(Body::Other(Target::General(id))) => {
-                let fluids = lp.common.lv
+                let fluids = lp
+                    .common
+                    .lv
                     .entities
                     .general
                     .row(id)
@@ -144,7 +176,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The fluid at the entity's eyes from its last fluid update
     /// (`IEntityExtension.getFirstEyeInFluidType`): water or lava, none in air. Players and mobs.
     /// On a client this reads its own cached fluid update, without sampling the world again.
-    fn entity_eye_fluid(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<Option<&'static str>> {
+    fn entity_eye_fluid(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<Option<&'static str>> {
         use sunrise_sim::motion::{LAVA, WATER};
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
@@ -160,18 +196,28 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Entity.isUnderWater uses eye sample AND contact; LocalPlayer's override uses the sample alone.
-    fn entity_is_under_water(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+    fn entity_is_under_water(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) if !self.is_logical_server() => Some(p.is_under_water()),
             Body::Player(p) => Some(p.fluids.was_eye_in_water && p.fluids.was_touching_water),
             Body::Mob(m) => Some(m.was_eye_in_water && m.fluids.in_water),
-            Body::Other(Target::General(id)) => Some(lp.common.lv.entities.general.row(id)?.under_water),
+            Body::Other(Target::General(id)) => {
+                Some(lp.common.lv.entities.general.row(id)?.under_water)
+            }
             Body::Other(_) => None,
         }
     }
 
     /// `Entity.isOnFire`: remaining ticks or the client's synced flag, unless fire immune.
-    fn entity_is_on_fire(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+    fn entity_is_on_fire(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<bool> {
         let (ticks, immune, kind) = match self.native_entity_read_target(lp, entity) {
             Some(target) => self.side_entity_body_fire_facts(lp, entity, target)?,
             None => (
@@ -190,7 +236,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Entity.fireImmune`: effective immunity on the side of the host.
-    fn entity_fire_immune(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+    fn entity_fire_immune(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_entity_read_target(lp, entity) {
             Some(target) => self
                 .side_entity_body_fire_facts(lp, entity, target)
@@ -219,7 +269,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Returns the entity's frozen ticks (`Entity.getTicksFrozen`): this side's own count on a
     /// server, the synced `DATA_TICKS_FROZEN` of the local player and tracked mobs on a client.
-    fn entity_ticks_frozen(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<i32> {
+    fn entity_ticks_frozen(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<i32> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.ticks_frozen),
             Body::Mob(m) => Some(m.ticks_frozen),
@@ -228,7 +282,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The entity's air (`Entity.getAirSupply`): players and mobs.
-    fn entity_air_supply(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<i32> {
+    fn entity_air_supply(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<i32> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.air),
             Body::Mob(m) => Some(m.air),
@@ -238,7 +296,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The most air the entity holds (`Entity.getMaxAirSupply`): 300, a
     /// dolphin's 4800, an axolotl's 6000.
-    fn entity_max_air_supply(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<i32> {
+    fn entity_max_air_supply(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<i32> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Mob(m) => Some(max_air(Some(m.species()))),
             _ => Some(max_air(None)),
@@ -248,7 +310,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Ticks the entity has lived (`Entity.tickCount`): on a server, living entities, item
     /// entities, experience orbs and minecarts; on a client, every entity of the level it
     /// shows (`side_client_entity_tick_count`). Wraps as vanilla's `int` does.
-    fn entity_tick_count(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<i32> {
+    fn entity_tick_count(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<i32> {
         if !self.is_logical_server() {
             return self.side_client_entity_tick_count(entity);
         }
@@ -260,9 +326,18 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     conn,
                 )?
             }
-            Target::Mob(id) => lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)?.age as i32,
+            Target::Mob(id) => {
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?
+                    .age as i32
+            }
             Target::Stand(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -270,7 +345,8 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .tick_count
             }
             Target::Dragon(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -278,7 +354,8 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .ticks
             }
             Target::Item(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -286,7 +363,8 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .ticks as i32
             }
             Target::Orb(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -294,7 +372,8 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .ticks as i32
             }
             Target::Cart(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .carts
                     .iter()

@@ -78,7 +78,7 @@ fn assert_blend(
     for (partial, expected) in [-1.0, 0.0, 0.25, 0.5, 1.0, 2.0].into_iter().zip(expected) {
         assert_eq!(
             living.effect_blend_factor(
-                &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
+                &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp },
                 effect_key("minecraft:speed"),
                 partial
             ),
@@ -89,7 +89,7 @@ fn assert_blend(
     assert!(
         living
             .effect_blend_factor(
-                &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
+                &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp },
                 effect_key("speed"),
                 f32::NAN
             )
@@ -114,7 +114,7 @@ fn ordinary_effect_blends_follow_the_client_lifecycle() {
             // Independent expected factors from vanilla 26.3 BlendState: its
             // constructor starts at (0, 0); tickClient counts down before blending.
             for duration in [3, -1] {
-                update(game, lp, speed,duration, 10);
+                update(game, lp, speed, duration, 10);
                 assert_blend(game, lp, living, [0.0; 6]);
                 // Repeated reads before ticking cannot start or advance a blend.
                 assert_blend(game, lp, living, [0.0; 6]);
@@ -156,7 +156,7 @@ fn ordinary_effect_blends_follow_the_client_lifecycle() {
             }
             // A duration of one expires before its first blend tick can rise.
             for duration in [0, 1] {
-                update(game, lp, speed,duration, 10);
+                update(game, lp, speed, duration, 10);
                 assert_blend(game, lp, living, [0.0; 6]);
                 game.tick_client_effects(lp);
                 assert_blend(game, lp, living, [0.0; 6]);
@@ -173,7 +173,7 @@ fn ordinary_effect_first_read_does_not_restart_the_blend() {
         for ticks in [1, 2] {
             with_client(|game, living, speed| {
                 game.with_here(|game, lp| {
-                    update(game, lp, speed,duration, 10);
+                    update(game, lp, speed, duration, 10);
                     for _ in 0..ticks {
                         game.tick_client_effects(lp);
                     }
@@ -199,7 +199,7 @@ fn ordinary_effect_first_read_does_not_restart_the_blend() {
 fn ordinary_effect_infinite_partial_ticks_follow_the_blend_direction() {
     with_client(|game, living, speed| {
         game.with_here(|game, lp| {
-            update(game, lp, speed,100, 10);
+            update(game, lp, speed, 100, 10);
             // Mth.lerp: infinite partial ticks produce NaN for a flat blend,
             // but signed infinities when the two factors differ.
             for partial in [f32::INFINITY, f32::NEG_INFINITY] {
@@ -250,7 +250,7 @@ fn ordinary_effect_infinite_partial_ticks_follow_the_blend_direction() {
                         .is_nan()
                 );
             }
-            update(game, lp, speed,1, 10);
+            update(game, lp, speed, 1, 10);
             game.tick_client_effects(lp);
             assert_eq!(
                 living.effect_blend_factor(
@@ -292,25 +292,25 @@ fn ordinary_effect_packets_preserve_or_skip_the_blend() {
     with_client(|game, living, speed| {
         game.with_here(|game, lp| {
             // forceAddEffect copies the old blend, even when shouldBlend is false.
-            update(game, lp, speed,100, 10);
-            update(game, lp, speed,200, 2);
+            update(game, lp, speed, 100, 10);
+            update(game, lp, speed, 200, 2);
             assert_blend(game, lp, living, [0.0; 6]);
             game.tick_client_effects(lp);
-            update(game, lp, speed,-1, 2);
+            update(game, lp, speed, -1, 2);
             assert_blend(game, lp, living, [-1.0, 0.0, 0.25, 0.5, 1.0, 2.0]);
             game.tick_client_effects(lp);
-            update(game, lp, speed,1, 10);
+            update(game, lp, speed, 1, 10);
             assert_blend(game, lp, living, [1.0; 6]);
             game.tick_client_effects(lp);
             assert_blend(game, lp, living, [2.0, 1.0, 0.75, 0.5, 0.0, -1.0]);
-            update(game, lp, speed,100, 10);
+            update(game, lp, speed, 100, 10);
             assert_blend(game, lp, living, [2.0, 1.0, 0.75, 0.5, 0.0, -1.0]);
             game.tick_client_effects(lp);
             assert_blend(game, lp, living, [-1.0, 0.0, 0.25, 0.5, 1.0, 2.0]);
             remove(game, lp, speed);
             // A genuinely new, unblended packet starts at its target immediately.
             for duration in [100, -1, 1, 0] {
-                update(game, lp, speed,duration, 2);
+                update(game, lp, speed, duration, 2);
                 assert_blend(game, lp, living, [if duration == 0 { 0.0 } else { 1.0 }; 6]);
                 if duration == 1 {
                     game.tick_client_effects(lp);
@@ -319,7 +319,7 @@ fn ordinary_effect_packets_preserve_or_skip_the_blend() {
                 remove(game, lp, speed);
             }
             // Removing and re-adding the same id gets a fresh instance's blend.
-            update(game, lp, speed,100, 10);
+            update(game, lp, speed, 100, 10);
             assert_blend(game, lp, living, [0.0; 6]);
         });
     });

@@ -61,14 +61,18 @@ impl Hooks for Probe {
     }
 }
 
-fn heard(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &Mutex<Heard>)) -> Heard {
+fn heard(
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &Mutex<Heard>),
+) -> Heard {
     let log = Arc::new(Mutex::new(Heard::default()));
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
         "probe",
         Box::new(Probe(log.clone())),
     )]
     .into();
-    mod_platform::testing::with_mods(mods, || with_game(|game| game.with_turn(|game, lp| test(game, lp, &log))));
+    mod_platform::testing::with_mods(mods, || {
+        with_game(|game| game.with_turn(|game, lp| test(game, lp, &log)))
+    });
     std::mem::take(&mut *log.lock().unwrap())
 }
 
@@ -77,11 +81,15 @@ fn player_with_sword(game: &mut ServerGame<'_>, lp: &mut crate::game::server_sid
     let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
     player.entity_id = 7;
     lp.common.pl.player = Some(Box::new(player));
-    lp.common.pl.inventory[lp.common.pl.selected] =
-        Some(ItemStack::new("minecraft:iron_sword", 1));
+    lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new("minecraft:iron_sword", 1));
 }
 
-fn zombie_at(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, at: Vec3) {
+fn zombie_at(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    at: Vec3,
+) {
     let kind = game
         .res
         .mob_types()

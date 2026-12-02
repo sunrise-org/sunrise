@@ -56,7 +56,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The locator bar's tracked waypoints; None outside a logged-in client world.
-    pub(in crate::game) fn native_client_waypoints(&self, lp: &crate::game::ClientTurn) -> Option<mod_api::ClientWaypoints> {
+    pub(in crate::game) fn native_client_waypoints(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<mod_api::ClientWaypoints> {
         self.native_session()?;
         Some(waypoints(
             &self.client.waypoints,
@@ -74,7 +77,10 @@ impl crate::game::ClientGame<'_> {
     /// The local player's item use (`isUsingItem`, `getUsedItemHand`, `getTicksUsingItem`,
     /// `getUseItemRemainingTicks`); None when no item is in use or outside a logged-in client
     /// world.
-    pub(in crate::game) fn local_item_use(&self, lp: &crate::game::ClientTurn) -> Option<mod_api::ItemUse> {
+    pub(in crate::game) fn local_item_use(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<mod_api::ItemUse> {
         self.native_session()?;
         let (_, ticks) = lp.common.pl.using?;
         let ticks_used = i32::try_from(ticks).unwrap_or(i32::MAX);
@@ -91,7 +97,10 @@ impl crate::game::ClientGame<'_> {
 
     /// The local player's fishing hook: its position and whether a fish is biting. None
     /// when no hook is out or outside a logged-in client world.
-    pub(in crate::game) fn native_client_fishing_hook(&self, lp: &crate::game::ClientTurn) -> Option<mod_api::ClientFishingHook> {
+    pub(in crate::game) fn native_client_fishing_hook(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<mod_api::ClientFishingHook> {
         self.native_session()?;
         let (position, biting) = self.local_fishing_hook(lp)?;
         Some(mod_api::ClientFishingHook::new(
@@ -108,7 +117,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Sets `Minecraft.rightClickDelay`; false, changing nothing, outside a client world.
-    pub(in crate::game) fn set_right_click_delay(&mut self, lp: &mut crate::game::ClientTurn, ticks: u32) -> bool {
+    pub(in crate::game) fn set_right_click_delay(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ticks: u32,
+    ) -> bool {
         if self.native_session().is_none() || lp.common.pl.player.is_none() {
             return false;
         }
@@ -120,7 +133,8 @@ impl crate::game::ClientGame<'_> {
     /// clamped to -90..90, the previous angles moved by as much (`Entity.turn`). Sends nothing:
     /// the tick's player sync (`remote_send_state`) carries the look.
     pub fn set_local_rotation(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         yaw: f32,
         pitch: f32,
     ) -> Result<(), mod_api::LocalRotationError> {
@@ -214,12 +228,14 @@ impl crate::game::ClientGame<'_> {
     /// The local player's predicted breaking state, including Idle. None for
     /// stale, nonlocal or fake handles and outside a logged-in client world.
     pub(in crate::game) fn player_block_breaking(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<BlockBreakingState> {
         self.native_local_status(player)?;
         Some(
-            lp.common.pl
+            lp.common
+                .pl
                 .mining
                 .as_ref()
                 .map_or(BlockBreakingState::Idle, |mining| {
@@ -242,41 +258,44 @@ impl crate::game::ClientGame<'_> {
 
 macro_rules! impl_client_tab_list {
     ($view:ty) => {
-impl ClientTabList for $view {
-    fn visit_entries(
-        &self,
-        visit: &mut dyn FnMut(&dyn ClientTabListEntry) -> ControlFlow<()>,
-    ) -> ControlFlow<()> {
-        visit_tab_entries(
-            self.g.client
-                .remote
-                .iter()
-                .flat_map(Remote::listed_tab_player_refs),
-            &self.g.common.score.board,
-            visit,
-        )
-    }
+        impl ClientTabList for $view {
+            fn visit_entries(
+                &self,
+                visit: &mut dyn FnMut(&dyn ClientTabListEntry) -> ControlFlow<()>,
+            ) -> ControlFlow<()> {
+                visit_tab_entries(
+                    self.g
+                        .client
+                        .remote
+                        .iter()
+                        .flat_map(Remote::listed_tab_player_refs),
+                    &self.g.common.score.board,
+                    visit,
+                )
+            }
 
-    fn copy_header(&self) -> Result<Option<Text>, TextFormError> {
-        self.g.client
-            .tab_list
-            .0
-            .header
-            .as_ref()
-            .map(TryIntoApi::try_into_api)
-            .transpose()
-    }
+            fn copy_header(&self) -> Result<Option<Text>, TextFormError> {
+                self.g
+                    .client
+                    .tab_list
+                    .0
+                    .header
+                    .as_ref()
+                    .map(TryIntoApi::try_into_api)
+                    .transpose()
+            }
 
-    fn copy_footer(&self) -> Result<Option<Text>, TextFormError> {
-        self.g.client
-            .tab_list
-            .0
-            .footer
-            .as_ref()
-            .map(TryIntoApi::try_into_api)
-            .transpose()
-    }
-}
+            fn copy_footer(&self) -> Result<Option<Text>, TextFormError> {
+                self.g
+                    .client
+                    .tab_list
+                    .0
+                    .footer
+                    .as_ref()
+                    .map(TryIntoApi::try_into_api)
+                    .transpose()
+            }
+        }
     };
 }
 
@@ -537,7 +556,11 @@ pub mod tests {
                 for (event, level) in [(26, 2), (28, 4), (24, 0)] {
                     game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 7, event }))
                         .unwrap();
-                    assert_eq!(player.permission_level(&game.at_ref(lp)), Some(level), "event {event}");
+                    assert_eq!(
+                        player.permission_level(&game.at_ref(lp)),
+                        Some(level),
+                        "event {event}"
+                    );
                 }
                 // Another entity's event leaves the local player's level alone.
                 game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 8, event: 28 }))
@@ -745,56 +768,85 @@ pub mod tests {
                     .expect("the builtin registries list the fishing bobber");
                 // The server's add packet for the local player's bobber: the owner's id
                 // is the data, and the local player's entity id is 7 here.
-                game.handle_packet(lp, C::AddEntity(play::AddEntity {
-                    id: 11,
-                    uuid: 1,
-                    kind,
-                    position: [4.0, 5.0, 6.0],
-                    velocity: [0.0, 0.0, 0.0],
-                    pitch: 0,
-                    yaw: 0,
-                    head_yaw: 0,
-                    data: 7,
-                }))
+                game.handle_packet(
+                    lp,
+                    C::AddEntity(play::AddEntity {
+                        id: 11,
+                        uuid: 1,
+                        kind,
+                        position: [4.0, 5.0, 6.0],
+                        velocity: [0.0, 0.0, 0.0],
+                        pitch: 0,
+                        yaw: 0,
+                        head_yaw: 0,
+                        data: 7,
+                    }),
+                )
                 .unwrap();
-                let hook = game.at_ref(lp).client_session().client_fishing_hook().unwrap();
+                let hook = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_fishing_hook()
+                    .unwrap();
                 assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
                 assert!(!hook.biting, "no bite yet");
 
                 // DATA_BITING from the server.
-                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
-                    id: 11,
-                    values: vec![(9, serializer::BOOLEAN, Value::Bool(true))],
-                }))
+                game.handle_packet(
+                    lp,
+                    C::SetEntityData(play::SetEntityData {
+                        id: 11,
+                        values: vec![(9, serializer::BOOLEAN, Value::Bool(true))],
+                    }),
+                )
                 .unwrap();
                 assert!(
-                    game.at_ref(lp).client_session().client_fishing_hook().unwrap().biting,
+                    game.at_ref(lp)
+                        .client_session()
+                        .client_fishing_hook()
+                        .unwrap()
+                        .biting,
                     "the server's bite shows"
                 );
-                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
-                    id: 11,
-                    values: vec![(9, serializer::BOOLEAN, Value::Bool(false))],
-                }))
+                game.handle_packet(
+                    lp,
+                    C::SetEntityData(play::SetEntityData {
+                        id: 11,
+                        values: vec![(9, serializer::BOOLEAN, Value::Bool(false))],
+                    }),
+                )
                 .unwrap();
                 assert!(
-                    !game.at_ref(lp).client_session().client_fishing_hook().unwrap().biting,
+                    !game
+                        .at_ref(lp)
+                        .client_session()
+                        .client_fishing_hook()
+                        .unwrap()
+                        .biting,
                     "the bite ends"
                 );
 
                 // Another player's bobber does not move the read.
-                game.handle_packet(lp, C::AddEntity(play::AddEntity {
-                    id: 12,
-                    uuid: 2,
-                    kind,
-                    position: [40.0, 50.0, 60.0],
-                    velocity: [0.0, 0.0, 0.0],
-                    pitch: 0,
-                    yaw: 0,
-                    head_yaw: 0,
-                    data: 8,
-                }))
+                game.handle_packet(
+                    lp,
+                    C::AddEntity(play::AddEntity {
+                        id: 12,
+                        uuid: 2,
+                        kind,
+                        position: [40.0, 50.0, 60.0],
+                        velocity: [0.0, 0.0, 0.0],
+                        pitch: 0,
+                        yaw: 0,
+                        head_yaw: 0,
+                        data: 8,
+                    }),
+                )
                 .unwrap();
-                let hook = game.at_ref(lp).client_session().client_fishing_hook().unwrap();
+                let hook = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_fishing_hook()
+                    .unwrap();
                 assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
             });
         });
@@ -859,7 +911,10 @@ pub mod tests {
 
         with_client_game(|game| {
             game.with_here(|game, lp| {
-                assert!(matches!(game.at_ref(lp).client_session().client_tab_list(), Ok(None)));
+                assert!(matches!(
+                    game.at_ref(lp).client_session().client_tab_list(),
+                    Ok(None)
+                ));
                 assert_eq!(game.at_ref(lp).client_session().client_server(), None);
                 assert_eq!(game.at_ref(lp).client_session().client_language(), None);
                 assert_eq!(game.at_ref(lp).client_session().client_frame_stats(), None);
@@ -876,23 +931,26 @@ pub mod tests {
                 );
                 assert_eq!(empty_list.copy_header(), Ok(None));
                 assert_eq!(empty_list.copy_footer(), Ok(None));
-                game.apply_packet(lp, Clientbound::PlayerInfoUpdate(PlayerInfoUpdate {
-                    actions: 1 | 8,
-                    entries: vec![
-                        PlayerInfo {
-                            uuid: 1,
-                            name: Some("Hidden".to_owned()),
-                            listed: Some(false),
-                            ..PlayerInfo::default()
-                        },
-                        PlayerInfo {
-                            uuid: 2,
-                            name: Some("Listed".to_owned()),
-                            listed: Some(true),
-                            ..PlayerInfo::default()
-                        },
-                    ],
-                }))
+                game.apply_packet(
+                    lp,
+                    Clientbound::PlayerInfoUpdate(PlayerInfoUpdate {
+                        actions: 1 | 8,
+                        entries: vec![
+                            PlayerInfo {
+                                uuid: 1,
+                                name: Some("Hidden".to_owned()),
+                                listed: Some(false),
+                                ..PlayerInfo::default()
+                            },
+                            PlayerInfo {
+                                uuid: 2,
+                                name: Some("Listed".to_owned()),
+                                listed: Some(true),
+                                ..PlayerInfo::default()
+                            },
+                        ],
+                    }),
+                )
                 .unwrap();
                 let at = game.at_ref(lp);
                 let list = at.client_session().client_tab_list().unwrap().unwrap();
@@ -909,19 +967,25 @@ pub mod tests {
                     [2],
                     "only players the server marked listed are exposed"
                 );
-                game.apply_packet(lp, Clientbound::TabList(TabList {
-                    header: Tag::String("Header".into()),
-                    footer: Tag::String("Footer".into()),
-                }))
+                game.apply_packet(
+                    lp,
+                    Clientbound::TabList(TabList {
+                        header: Tag::String("Header".into()),
+                        footer: Tag::String("Footer".into()),
+                    }),
+                )
                 .unwrap();
                 let at = game.at_ref(lp);
                 let list = at.client_session().client_tab_list().unwrap().unwrap();
                 assert_eq!(list.copy_header(), Ok(Some(Text::literal("Header"))));
                 assert_eq!(list.copy_footer(), Ok(Some(Text::literal("Footer"))));
-                game.apply_packet(lp, Clientbound::TabList(TabList {
-                    header: Tag::String("".into()),
-                    footer: Tag::String("".into()),
-                }))
+                game.apply_packet(
+                    lp,
+                    Clientbound::TabList(TabList {
+                        header: Tag::String("".into()),
+                        footer: Tag::String("".into()),
+                    }),
+                )
                 .unwrap();
                 let at = game.at_ref(lp);
                 let list = at.client_session().client_tab_list().unwrap().unwrap();
@@ -995,7 +1059,10 @@ pub mod tests {
                     assert_eq!(inner.as_ref(), "de_de");
                     lang::scoped(Language::of("ja_jp", []), || {
                         assert_eq!(
-                            game.at_ref(lp).client_session().client_language().as_deref(),
+                            game.at_ref(lp)
+                                .client_session()
+                                .client_language()
+                                .as_deref(),
                             Some("ja_jp")
                         );
                     });
@@ -1008,7 +1075,10 @@ pub mod tests {
                     "the snapshot outlives its publication"
                 );
                 assert_eq!(
-                    game.at_ref(lp).client_session().client_language().as_deref(),
+                    game.at_ref(lp)
+                        .client_session()
+                        .client_language()
+                        .as_deref(),
                     Some("es_es")
                 );
                 assert_eq!(
@@ -1018,7 +1088,8 @@ pub mod tests {
                 );
                 game.client.debug_charts.frame_times.reset();
                 assert_eq!(
-                    game.at_ref(lp).client_session()
+                    game.at_ref(lp)
+                        .client_session()
                         .client_frame_stats()
                         .unwrap()
                         .frame_time_ns,
@@ -1052,7 +1123,10 @@ pub mod tests {
                     "the existing applied pause read remains canonical"
                 );
                 game.client.remote.as_mut().unwrap().logged_in = false;
-                assert!(matches!(game.at_ref(lp).client_session().client_tab_list(), Ok(None)));
+                assert!(matches!(
+                    game.at_ref(lp).client_session().client_tab_list(),
+                    Ok(None)
+                ));
                 assert_eq!(game.at_ref(lp).client_session().client_server(), None);
                 assert_eq!(game.at_ref(lp).client_session().client_language(), None);
                 assert_eq!(game.at_ref(lp).client_session().client_frame_stats(), None);
@@ -1086,11 +1160,22 @@ pub mod tests {
 
         with_client_game(|game| {
             game.with_here(|game, lp| {
-                assert!(matches!(game.at_ref(lp).client_session().client_titles(), Ok(None)));
-                assert!(matches!(game.at_ref(lp).client_session().client_boss_bars(), Ok(None)));
+                assert!(matches!(
+                    game.at_ref(lp).client_session().client_titles(),
+                    Ok(None)
+                ));
+                assert!(matches!(
+                    game.at_ref(lp).client_session().client_boss_bars(),
+                    Ok(None)
+                ));
                 let _server = logged_client(game, lp);
                 // Nothing shown yet: an empty snapshot, not None.
-                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                let titles = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_titles()
+                    .unwrap()
+                    .unwrap();
                 assert!(titles.title.is_none());
                 assert!(titles.subtitle.is_none());
                 assert!(titles.action_bar.is_none());
@@ -1104,7 +1189,8 @@ pub mod tests {
                     .unwrap();
                 // A subtitle alone is not shown: the HUD draws it under a title.
                 assert!(
-                    game.at_ref(lp).client_session()
+                    game.at_ref(lp)
+                        .client_session()
                         .client_titles()
                         .unwrap()
                         .unwrap()
@@ -1115,7 +1201,12 @@ pub mod tests {
                     .unwrap();
                 game.handle_packet(lp, C::SetActionBarText(play::Text { text: s("bar") }))
                     .unwrap();
-                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                let titles = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_titles()
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(titles.title.as_ref().map(plain).as_deref(), Some("big"));
                 assert_eq!(titles.subtitle.as_ref().map(plain).as_deref(), Some("sub"));
                 assert_eq!(
@@ -1127,34 +1218,53 @@ pub mod tests {
                 for _ in 0..60 {
                     game.client.titles.tick();
                 }
-                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                let titles = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_titles()
+                    .unwrap()
+                    .unwrap();
                 assert!(titles.action_bar.is_none());
                 assert!(titles.title.is_some());
                 for _ in 0..40 {
                     game.client.titles.tick();
                 }
-                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                let titles = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_titles()
+                    .unwrap()
+                    .unwrap();
                 assert!(titles.title.is_none());
                 assert!(titles.subtitle.is_none());
                 assert!(titles.action_bar.is_none());
 
                 // Boss bars, in the order the server added them, with their progress.
-                for (id, name, progress) in [(1u128, "Dragon", 0.5f32), (2u128, "Wither", 0.25f32)] {
-                    game.handle_packet(lp, C::BossEvent(play::BossEvent {
-                        id,
-                        action: play::BossAction::Add {
-                            name: s(name),
-                            progress,
-                            color: 5,
-                            overlay: 0,
-                            darken: false,
-                            music: false,
-                            fog: false,
-                        },
-                    }))
+                for (id, name, progress) in [(1u128, "Dragon", 0.5f32), (2u128, "Wither", 0.25f32)]
+                {
+                    game.handle_packet(
+                        lp,
+                        C::BossEvent(play::BossEvent {
+                            id,
+                            action: play::BossAction::Add {
+                                name: s(name),
+                                progress,
+                                color: 5,
+                                overlay: 0,
+                                darken: false,
+                                music: false,
+                                fog: false,
+                            },
+                        }),
+                    )
                     .unwrap();
                 }
-                let bars = game.at_ref(lp).client_session().client_boss_bars().unwrap().unwrap();
+                let bars = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_boss_bars()
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(bars.len(), 2);
                 assert_eq!(plain(&bars[0].name), "Dragon");
                 assert_eq!(bars[0].progress, 0.5);
@@ -1203,7 +1313,8 @@ pub mod tests {
                     game.local_item_use(lp),
                     Some(mod_api::ItemUse::new(mod_api::Hand::Main, 7, 71_993))
                 );
-                lp.common.pl.using = Some((sunrise_gameplay_common::game::held_items::OFFHAND_SLOT, 3));
+                lp.common.pl.using =
+                    Some((sunrise_gameplay_common::game::held_items::OFFHAND_SLOT, 3));
                 assert_eq!(
                     game.local_item_use(lp).map(|u| u.hand),
                     Some(mod_api::Hand::Off)
@@ -1227,16 +1338,22 @@ pub mod tests {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
                 let player = PlayerIdentityGameExt1::local_player(game).unwrap();
-                assert_eq!(player.block_breaking(&game.at_ref(lp)), Some(BlockBreakingState::Idle));
+                assert_eq!(
+                    player.block_breaking(&game.at_ref(lp)),
+                    Some(BlockBreakingState::Idle)
+                );
                 game.client.ambience.moodiness = 0.375;
                 assert_eq!(player.ambient_mood(&game.at_ref(lp)), Some(0.375));
                 for (progress, stage) in [(0.0, None), (0.45, Some(4)), (1.0, Some(9))] {
-                    game.set_client_mining(lp, Some(super::super::Mining {
-                        pos: [4, 65, -2],
-                        progress,
-                        per_tick: 0.0,
-                        ticks: 3,
-                    }));
+                    game.set_client_mining(
+                        lp,
+                        Some(super::super::Mining {
+                            pos: [4, 65, -2],
+                            progress,
+                            per_tick: 0.0,
+                            ticks: 3,
+                        }),
+                    );
                     assert_eq!(
                         player.block_breaking(&game.at_ref(lp)),
                         Some(BlockBreakingState::Breaking {
@@ -1248,7 +1365,10 @@ pub mod tests {
                 }
                 game.set_client_mining(lp, None);
                 game.client.ambience.moodiness = 0.0;
-                assert_eq!(player.block_breaking(&game.at_ref(lp)), Some(BlockBreakingState::Idle));
+                assert_eq!(
+                    player.block_breaking(&game.at_ref(lp)),
+                    Some(BlockBreakingState::Idle)
+                );
                 assert_eq!(player.ambient_mood(&game.at_ref(lp)), Some(0.0));
                 let fields = mod_api::__private::game::player_ref;
                 let epoch = player.entity().epoch();
@@ -1261,7 +1381,11 @@ pub mod tests {
                     assert_eq!(other.ambient_mood(&game.at_ref(lp)), None);
                 }
                 game.native_lifecycle.begin_open(None);
-                assert_eq!(player.block_breaking(&game.at_ref(lp)), None, "the old epoch is stale");
+                assert_eq!(
+                    player.block_breaking(&game.at_ref(lp)),
+                    None,
+                    "the old epoch is stale"
+                );
                 assert_eq!(player.ambient_mood(&game.at_ref(lp)), None);
                 let current = PlayerIdentityGameExt1::local_player(game).unwrap();
                 assert_eq!(current.ambient_mood(&game.at_ref(lp)), Some(0.0));

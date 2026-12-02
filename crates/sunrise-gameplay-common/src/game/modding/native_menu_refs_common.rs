@@ -5,7 +5,8 @@ use sunrise_items::items::ItemStack;
 impl crate::game::CommonGame<'_> {
     /// Returns the block at `pos` if its declared container opens `menu`.
     pub fn menu_opener_block(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         pos: crate::game::native_menu_data::ContainerPos,
         menu: &str,
     ) -> Option<&str> {
@@ -22,12 +23,20 @@ impl crate::game::CommonGame<'_> {
 
 pub trait NativeMenuRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// A player's current supported menu.
-    fn player_container_menu(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<MenuRef> {
+    fn player_container_menu(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<MenuRef> {
         self.side_player_container_menu(lp, player)
     }
 
     /// Registry menu type (`AbstractContainerMenu.getType`); outer None means unavailable.
-    fn menu_kind(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<Option<String>> {
+    fn menu_kind(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        menu: MenuRef,
+    ) -> Option<Option<String>> {
         self.side_menu_kind(lp, menu)
     }
 
@@ -36,17 +45,30 @@ pub trait NativeMenuRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Number of slots in `AbstractContainerMenu.slots`.
-    fn menu_slot_count(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<usize> {
+    fn menu_slot_count(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        menu: MenuRef,
+    ) -> Option<usize> {
         self.side_menu_slot_count(lp, menu)
     }
 
     /// Carried (cursor) stack; outer None means unavailable.
-    fn menu_carried(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<Option<ItemStack>> {
+    fn menu_carried(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        menu: MenuRef,
+    ) -> Option<Option<ItemStack>> {
         self.side_menu_carried(lp, menu)
     }
 
     /// Full stack at a menu index; outer None means unavailable or out of range.
-    fn menu_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef, slot: usize) -> Option<Option<ItemStack>> {
+    fn menu_slot(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        menu: MenuRef,
+        slot: usize,
+    ) -> Option<Option<ItemStack>> {
         self.side_menu_slot(lp, menu, slot)
     }
 }

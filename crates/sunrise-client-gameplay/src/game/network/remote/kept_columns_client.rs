@@ -16,7 +16,8 @@ impl crate::game::ClientGame<'_> {
     /// entities, each store once for all of them. Returns only positions still resident,
     /// so a later forget of the same positions frees nothing.
     pub fn forget_remote_columns(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         gone: &mut FxHashSet<Column>,
         level_stays: bool,
     ) -> Vec<Column> {
@@ -39,7 +40,8 @@ impl crate::game::ClientGame<'_> {
     /// Explicit Forget always removes the requested column's queued light. Only a
     /// visible, exact-coordinate block column can be dropped from the ring.
     pub(in crate::game::client_side) fn forget_remote_packets(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         positions: &mut FxHashSet<Column>,
     ) {
         self.forget_remote_light(positions);
@@ -49,7 +51,8 @@ impl crate::game::ClientGame<'_> {
         self.forget_remote_columns(lp, positions, true);
     }
     pub(in crate::game::client_side) fn free_remote_columns(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         gone: &mut FxHashSet<Column>,
     ) {
         if gone.is_empty() {
@@ -84,7 +87,12 @@ impl crate::game::ClientGame<'_> {
         }
         gone.clear();
     }
-    pub(in crate::game::client_side) fn remote_chunk_in_range(&self, lp: &crate::game::ClientTurn, x: i32, z: i32) -> bool {
+    pub(in crate::game::client_side) fn remote_chunk_in_range(
+        &self,
+        lp: &crate::game::ClientTurn,
+        x: i32,
+        z: i32,
+    ) -> bool {
         lp.common.lv.world.chunks.is_far((x, z))
             || self.client.remote.as_ref().is_none_or(|r| {
                 ClientChunkRange::new(r.chunk_center, r.view_distance).contains((x, z))
@@ -95,11 +103,14 @@ impl crate::game::ClientGame<'_> {
     /// on, and `released` no more; a released column outside the view goes, as a forget. False,
     /// keeping none of `kept`, when they would pass `MAX_COLUMNS`: the connection closes.
     pub(in crate::game) fn remote_far_columns(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         kept: &[Column],
         released: &[Column],
     ) -> bool {
-        let mut gone: FxHashSet<Column> = lp.common.lv
+        let mut gone: FxHashSet<Column> = lp
+            .common
+            .lv
             .world
             .chunks
             .release_far(released)
@@ -124,7 +135,11 @@ impl crate::game::ClientGame<'_> {
         within
     }
 
-    pub(in crate::game) fn set_remote_chunk_cache_center(&mut self, lp: &mut crate::game::ClientTurn, center: Column) {
+    pub(in crate::game) fn set_remote_chunk_cache_center(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        center: Column,
+    ) {
         if let Some(r) = self.client.remote.as_mut() {
             r.chunk_center = center;
             let range = ClientChunkRange::new(center, r.view_distance);
@@ -143,7 +158,11 @@ impl crate::game::ClientGame<'_> {
             self.update_remote_chunk_view(lp, range);
         }
     }
-    pub(in crate::game) fn set_remote_chunk_cache_radius(&mut self, lp: &mut crate::game::ClientTurn, distance: i32) {
+    pub(in crate::game) fn set_remote_chunk_cache_radius(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        distance: i32,
+    ) {
         self.client.streaming.radius =
             sunrise_gameplay_common::game::streaming_radius::streaming_radius_for(
                 self.client.settings.render_distance,
@@ -171,7 +190,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn update_remote_chunk_view(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         range: ClientChunkRange,
     ) {
         let (hidden, shown) = lp.common.lv.world.chunks.set_client_chunk_range(range);

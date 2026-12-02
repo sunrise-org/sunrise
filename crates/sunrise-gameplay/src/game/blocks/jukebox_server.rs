@@ -14,7 +14,12 @@ use {
 
 impl ServerGame<'_> {
     #[inline(always)]
-    pub(in crate::game) fn start_song_server(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], song: &str) {
+    pub(in crate::game) fn start_song_server(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        song: &str,
+    ) {
         self.common.notify_record_playing(&mut lp.common, pos, true);
         if self.server.audio_capture_active {
             self.server.lan_songs.push((pos, Some(song.to_owned())));
@@ -22,19 +27,35 @@ impl ServerGame<'_> {
     }
 
     /// Level event 1011: the song ends, here and for the guests.
-    pub(in crate::game) fn stop_song(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
-        self.common.notify_record_playing(&mut lp.common, pos, false);
+    pub(in crate::game) fn stop_song(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
+        self.common
+            .notify_record_playing(&mut lp.common, pos, false);
         if self.server.audio_capture_active {
             self.server.lan_songs.push((pos, None));
         }
     }
 
-    pub fn set_has_record(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], has: bool) -> bool {
+    pub fn set_has_record(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        has: bool,
+    ) -> bool {
         self.set_has_record_notify(lp, pos, has, true)
     }
 
     /// The state change alone (`level.setBlock` with flag 2); `notify` adds `block_change`.
-    pub fn set_has_record_notify(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], has: bool, notify: bool) -> bool {
+    pub fn set_has_record_notify(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        has: bool,
+        notify: bool,
+    ) -> bool {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let registry = self.common.pack.assets.registry;
         let Some(mut s) = registry.state(state).cloned() else {
@@ -59,19 +80,33 @@ impl ServerGame<'_> {
     }
 
     /// `JukeboxBlockEntity.notifyItemChangedInJukebox`.
-    pub(in crate::game) fn jukebox_record_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], has: bool) {
+    pub(in crate::game) fn jukebox_record_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        has: bool,
+    ) {
         self.set_has_record(lp, pos, has);
     }
 
     /// `JukeboxBlock.setPlacedBy`.
-    pub(in crate::game) fn jukebox_placed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], stack: &ItemStack) {
+    pub(in crate::game) fn jukebox_placed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        stack: &ItemStack,
+    ) {
         if block_entity_item::carries_record(stack) {
             self.set_has_record_notify(lp, pos, true, false);
         }
     }
 
     /// `onSongChanged`: neighbours (the signal) and comparators.
-    pub(in crate::game) fn jukebox_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn jukebox_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let p = BlockPos::new(pos[0], pos[1], pos[2]);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.with_level(lp, |b, level, ticks| {
@@ -79,14 +114,19 @@ impl ServerGame<'_> {
             b.update_neighbors_at(level, ticks, p, block);
         });
         self.container_changed(lp, (pos[0], pos[1], pos[2]));
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
     }
 
     /// `JukeboxBlockEntity.setTheItem` from a container (hopper/dropper).
-    pub(in crate::game) fn jukebox_inserted(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn jukebox_inserted(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let Some(song) = self
             .common
             .jukebox(&lp.common, pos)
@@ -96,7 +136,9 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        if let Some(BlockEntity::Jukebox(j)) = lp.common.lv
+        if let Some(BlockEntity::Jukebox(j)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -112,7 +154,11 @@ impl ServerGame<'_> {
     }
 
     /// `JukeboxBlockEntity.setTheItem(EMPTY)` from a container.
-    pub(in crate::game) fn jukebox_taken(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn jukebox_taken(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         if self
             .common
             .jukebox(&lp.common, pos)
@@ -124,9 +170,15 @@ impl ServerGame<'_> {
     }
 
     /// Stop song and clear `has_record`.
-    pub(in crate::game) fn jukebox_stopped(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn jukebox_stopped(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let mut was_playing = false;
-        if let Some(BlockEntity::Jukebox(j)) = lp.common.lv
+        if let Some(BlockEntity::Jukebox(j)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -146,10 +198,17 @@ impl ServerGame<'_> {
         self.jukebox_changed(lp, pos);
     }
 
-    pub fn jukebox_set_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], stack: Option<ItemStack>) {
+    pub fn jukebox_set_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        stack: Option<ItemStack>,
+    ) {
         let song = stack.as_ref().and_then(|s| song_of_record(s, self.items()));
         let has_record = stack.is_some();
-        let Some(BlockEntity::Jukebox(j)) = lp.common.lv
+        let Some(BlockEntity::Jukebox(j)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -173,7 +232,8 @@ impl ServerGame<'_> {
 
     /// The jukebox's item or empty-hand method, on the captured block state.
     pub fn use_jukebox(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: sunrise_world::registry::BlockStateId,
         held: Option<&ItemStack>,
@@ -235,7 +295,8 @@ impl ServerGame<'_> {
             self.start_song_server(lp, pos, &song);
         }
         self.jukebox_changed(lp, pos);
-        self.post_block_game_event(lp, 
+        self.post_block_game_event(
+            lp,
             "minecraft:block_change",
             pos,
             Some(Who::Player),
@@ -246,14 +307,22 @@ impl ServerGame<'_> {
     }
 
     /// `JukeboxSongPlayer.stop` posting `jukebox_stop_play`.
-    pub(in crate::game::server_side) fn stop_song_heard(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn stop_song_heard(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         self.stop_song(lp, pos);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.post_block_game_event(lp, "minecraft:jukebox_stop_play", pos, None, Some(state));
     }
 
     /// `popOutTheItem`: pop disc above the jukebox and stop the song.
-    pub(in crate::game::server_side) fn eject_record(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn eject_record(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let key = (pos[0], pos[1], pos[2]);
         let (record, was_playing) = match lp.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Jukebox(j)) => {
@@ -286,12 +355,20 @@ impl ServerGame<'_> {
     }
 
     /// A broken jukebox stops its song (its disc drops with the contents).
-    pub fn jukebox_removed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub fn jukebox_removed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         self.stop_song(lp, pos);
     }
 
     /// `JukeboxSongPlayer.tick` of the jukebox at `key`, while it plays.
-    pub fn tick_jukebox(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
+    pub fn tick_jukebox(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) {
         let playing = match lp.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Jukebox(j)) if j.playing => j.record().and_then(|r| {
                 let song = song_of_record(r, self.items())?;
@@ -307,8 +384,7 @@ impl ServerGame<'_> {
             return;
         };
         if s.finished(ticks) {
-            if let Some(BlockEntity::Jukebox(j)) = lp.common.lv.world.block_entities.get_mut(&key)
-            {
+            if let Some(BlockEntity::Jukebox(j)) = lp.common.lv.world.block_entities.get_mut(&key) {
                 j.playing = false;
                 j.song_clock_present = false;
                 j.loaded_clock = false;
@@ -329,14 +405,14 @@ impl ServerGame<'_> {
         if ticks % 20 == 0 {
             let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.post_block_game_event(lp, "minecraft:jukebox_play", pos, None, Some(state));
-            let color =
-                f64::from(lp.common.lv.world.random.next_int_bound(4).unwrap_or(0)) / 24.0;
+            let color = f64::from(lp.common.lv.world.random.next_int_bound(4).unwrap_or(0)) / 24.0;
             let at = [
                 f64::from(pos[0]) + 0.5,
                 f64::from(pos[1]) + f64::from(1.2_f32),
                 f64::from(pos[2]) + 0.5,
             ];
-            self.server_particle_at(lp, 
+            self.server_particle_at(
+                lp,
                 sunrise_sim::lan::server_effects::ServerParticle::simple(ParticleType::Note),
                 at,
                 [color, 0.0, 0.0],

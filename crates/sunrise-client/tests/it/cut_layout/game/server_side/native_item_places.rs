@@ -282,9 +282,16 @@ pub(crate) mod tests {
                     assert_eq!(
                         game.storage_transaction(lp, |game, lp, _| {
                             let child = game.storage_transaction(lp, |game, lp, tx| {
-                                hand.edit(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, tx, |stack| {
-                                    stack.copy_component_from(&source, "minecraft:custom_name");
-                                })
+                                hand.edit(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp,
+                                    },
+                                    tx,
+                                    |stack| {
+                                        stack.copy_component_from(&source, "minecraft:custom_name");
+                                    },
+                                )
                                 .unwrap();
                                 assert_eq!(inventory(game), expected);
                                 assert_eq!(lp.common.pl.inventory, acting_before);
@@ -293,7 +300,14 @@ pub(crate) mod tests {
                             });
                             assert_eq!(child, Err(()));
                             assert_eq!(
-                                hand.with_stack(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, |stack| stack.project()).flatten(),
+                                hand.with_stack(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp
+                                    },
+                                    |stack| stack.project()
+                                )
+                                .flatten(),
                                 Some(original_stack)
                             );
                             assert_eq!(inventory(game), before);
@@ -373,7 +387,7 @@ pub(crate) mod tests {
                         .inventory
                         .clone()
                 };
-                let block = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let block = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
                              pos: [i32; 3]| {
                     lp.common.lv.world.block(pos[0], pos[1], pos[2])
@@ -2337,7 +2351,7 @@ pub(crate) mod tests {
                             id: u32| {
                     let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
                     let host: &dyn mod_api::Host =
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
                     living.attribute_value(host, "minecraft:armor")
                 };
                 assert_eq!(read(game, lp, 30), read(game, lp, 31));
@@ -3195,9 +3209,11 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 // Catch the refusal and commit the caller's transaction anyway.
                 assert_eq!(
-                    game.storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(
-                        place.on_crafted_by(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, tx, 3)
-                    )),
+                    game.storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(place.on_crafted_by(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        tx,
+                        3
+                    ))),
                     Ok(Err(CraftedByError::Unavailable))
                 );
                 assert_eq!(
@@ -3252,7 +3268,7 @@ pub(crate) mod tests {
                     let mut original = ItemStack::new("minecraft:filled_map", 1);
                     original.data_mut().map_id = Some(source);
                     original.data_mut().map_post_processing = Some(1);
-                    game.as_guest(lp, 12, |_, lp| {}).unwrap(); // Initialize the parked guest's body.
+                    game.as_guest(lp, 12, |_, _lp| {}).unwrap(); // Initialize the parked guest's body.
                     game.server
                         .lan
                         .as_mut()
@@ -4665,7 +4681,7 @@ pub(crate) mod tests {
                     .entities
                     .armor_stands
                     .push(ArmorStand::new(41, Vec3::ZERO, 0.0));
-                let stand_slot = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let stand_slot = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                   lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                   id: usize| {
                     lp.common.lv.entities.armor_stands[id]
@@ -5018,17 +5034,20 @@ pub(crate) mod tests {
                 // transaction (whether it commits or aborts) leaves zero live scratch slots and zero
                 // `scratch_kept` entries on the outer frame while that outer frame is still open.
                 let outer_journal = game.storage_transaction(lp, |game, lp, outer_tx| {
-                    let (escaped, published) = sunrise_gameplay::game::server_side::ServerAt { g: game, lp: &mut *lp }
-                        .scratch_stack(bucket.clone(), |host, tx, place| {
-                            host.transaction(|host, inner_tx| {
-                                assert_eq!(place.insert(host, inner_tx, &buckets, 2), Ok(2));
-                                Ok::<_, ()>(())
-                            })
-                            .unwrap();
-                            assert_eq!(place.insert(host, tx, &buckets, 1), Ok(1));
-                            Ok::<_, ()>(place.clone())
+                    let (escaped, published) = sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp: &mut *lp,
+                    }
+                    .scratch_stack(bucket.clone(), |host, tx, place| {
+                        host.transaction(|host, inner_tx| {
+                            assert_eq!(place.insert(host, inner_tx, &buckets, 2), Ok(2));
+                            Ok::<_, ()>(())
                         })
                         .unwrap();
+                        assert_eq!(place.insert(host, tx, &buckets, 1), Ok(1));
+                        Ok::<_, ()>(place.clone())
+                    })
+                    .unwrap();
                     assert_eq!(published, Some(api("minecraft:bucket", 4)));
                     assert_eq!(
                         escaped.amount(&mut sunrise_gameplay::game::server_side::ServerAt {
@@ -5052,8 +5071,11 @@ pub(crate) mod tests {
                     assert_eq!(game.live_scratch_count(), 0);
                     assert_eq!(game.current_scratch_kept_count(), 0);
 
-                    let aborted = sunrise_gameplay::game::server_side::ServerAt { g: game, lp: &mut *lp }
-                        .scratch_stack(bucket.clone(), |host, tx, place| {
+                    let aborted = sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp: &mut *lp,
+                    }
+                    .scratch_stack(bucket.clone(), |host, tx, place| {
                         assert_eq!(place.insert(host, tx, &buckets, 2), Ok(2));
                         Err::<(), _>(place.clone())
                     });
@@ -5062,10 +5084,12 @@ pub(crate) mod tests {
                         other => panic!("expected aborted nested scratch stack, got {other:?}"),
                     };
                     assert_eq!(
-                        aborted_escaped.amount(&mut sunrise_gameplay::game::server_side::ServerAt {
-                            g: game,
-                            lp: &mut *lp
-                        }),
+                        aborted_escaped.amount(
+                            &mut sunrise_gameplay::game::server_side::ServerAt {
+                                g: game,
+                                lp: &mut *lp
+                            }
+                        ),
                         0
                     );
                     assert_eq!(
@@ -5144,7 +5168,7 @@ pub(crate) mod tests {
                     Ok(true)
                 );
                 let slots =
-                    |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         let Some(BlockEntity::Chest(items)) =
                             lp.common.lv.world.block_entities.get_mut(&(0, 64, 0))

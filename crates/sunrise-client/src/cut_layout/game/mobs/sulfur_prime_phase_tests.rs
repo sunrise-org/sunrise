@@ -65,7 +65,7 @@ fn game<'a>(
 }
 
 fn fuse(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> i32 {
     let cube = lp

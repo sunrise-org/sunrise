@@ -566,7 +566,8 @@ pub(crate) mod interact_vibration_tests {
                     player.health.food.food = 10;
                     lp.common.pl.player = Some(Box::new(player));
                     lp.common.pl.creative = false;
-                    *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:rotten_flesh", 1));
+                    *game.held_mut(&mut lp.common) =
+                        Some(ItemStack::new("minecraft:rotten_flesh", 1));
                     lp.common
                         .lv
                         .world

@@ -189,7 +189,8 @@ pub(in crate::game) fn rotate_passenger(c: &mut Minecart, yaw: &mut f32) {
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_cart_rail_direction(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         cart: Option<u32>,
         state: BlockStateId,
         pos: sunrise_core::position::BlockPos,
@@ -381,7 +382,8 @@ impl ClientGame<'_> {
     /// `AbstractMinecartRenderer` (old render): on the rail between the
     /// front and back points, pitched on slopes, with the display block.
     pub(in crate::game::client_side) fn cart_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -634,7 +636,8 @@ impl ClientGame<'_> {
     }
     /// `OldMinecartBehavior.getPosOffs`.
     pub(in crate::game::client_side) fn rail_pos_offs(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         cart: Option<u32>,
         mut x: f64,
         y: f64,
@@ -662,11 +665,18 @@ impl ClientGame<'_> {
     /// `MinecartTNT.handleEntityEvent`: event 70 calls `primeFuse`, which on a
     /// client only sets the fuse to 80. The window then counts it down
     /// (`MinecartTNT.tick`) for the smoke, the flash and the swell.
-    pub(in crate::game::client_side) fn remote_tnt_cart_event(&mut self, lp: &mut crate::game::ClientTurn, id: i32, event: i8) {
+    pub(in crate::game::client_side) fn remote_tnt_cart_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        event: i8,
+    ) {
         if event != TNT_PRIME_EVENT {
             return;
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -678,7 +688,8 @@ impl ClientGame<'_> {
     /// The model of a block drawn by its block-entity renderer, as a chest
     /// minecart shows its chest and a block display its special block.
     pub(in crate::game::client_side) fn special_block_model(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: BlockStateId,
         m: glam::Mat4,
         light: u8,
@@ -699,9 +710,14 @@ impl ClientGame<'_> {
     /// joined the level since the last tick, and `LocalPlayer.startRiding`'s
     /// two inside sounds when the player got in one; then what the sound
     /// instances read this tick (the ridden cart and every cart).
-    pub fn start_cart_sounds(&mut self, lp: &mut crate::game::ClientTurn) -> (Option<u32>, Vec<CartSound>) {
+    pub fn start_cart_sounds(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> (Option<u32>, Vec<CartSound>) {
         let improved = self.minecart_improvements();
-        let carts: Vec<CartSound> = lp.common.lv
+        let carts: Vec<CartSound> = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -728,7 +744,9 @@ impl ClientGame<'_> {
                 }
             }
         }
-        let vehicle = lp.common.pl
+        let vehicle = lp
+            .common
+            .pl
             .riding
             .filter(|id| carts.iter().any(|c| c.id == *id));
         if vehicle != self.client.riding_cart_sounds

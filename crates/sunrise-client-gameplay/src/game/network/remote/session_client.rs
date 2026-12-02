@@ -6,14 +6,18 @@ use sunrise_protocol::packets::configuration::Transfer;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn client_refresh_infiniburn(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn client_refresh_infiniburn(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         lp.common.lv.world.infiniburn =
             Some(self.resolve_level_infiniburn(self.dimension_type(lp)));
     }
     /// Close the transport before finishing any pack feedback, but keep the pack manager's
     /// prompt state until that feedback has been processed.
     pub(in crate::game::client_side) fn close_server_session(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         reason: Option<Text>,
         before_pack_cleanup: impl FnOnce(&mut crate::game::server_packs::ServerPackState),
     ) -> Result<()> {
@@ -26,12 +30,17 @@ impl crate::game::ClientGame<'_> {
     /// server close), and for aborted or failed `ConnectScreen` / login-handshake
     /// attempts that never reached `ClientCommonPacketListenerImpl` or
     /// `Minecraft.disconnect`.
-    pub(in crate::game) fn finish_leave_server(&mut self, lp: &mut crate::game::ClientTurn, reason: Option<Text>) -> Result<()> {
+    pub(in crate::game) fn finish_leave_server(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        reason: Option<Text>,
+    ) -> Result<()> {
         self.finish_leave_server_with(lp, reason, |_| {})
     }
 
     fn finish_leave_server_with(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         reason: Option<Text>,
         before_pack_cleanup: impl FnOnce(&mut crate::game::server_packs::ServerPackState),
     ) -> Result<()> {
@@ -186,7 +195,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub fn connect_remote_session(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         address: &str,
         name: &str,
         local: Option<sunrise_protocol::connection::Pipe>,
@@ -201,7 +211,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Switch to a (possibly new) dimension: a fresh client level.
     pub fn enter_remote_dimension(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         spawn: &play::SpawnInfo,
         entry: RemoteDimensionEntry,
         reason: sunrise_client_render::level_loading::Reason,
@@ -245,7 +256,9 @@ impl crate::game::ClientGame<'_> {
         let previous = spawn
             .previous_game_type
             .map(sunrise_gameplay_common::game_modes::mode_from_id);
-        let body_flight = lp.common.pl
+        let body_flight = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| (p.flying, p.flying_speed));
@@ -361,7 +374,8 @@ impl crate::game::ClientGame<'_> {
             level.world.day_time = lp.common.lv.world.day_time;
             self.install_client_world(lp, level.world);
             if let Some(remote) = self.client.remote.as_ref() {
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .track_connection_groups(remote.group_count.clone());
@@ -454,7 +468,13 @@ impl crate::game::ClientGame<'_> {
                 || {
                     sunrise_client_render::dimension_transition::ActiveTransitionScreen::new(
                         registration.draw_owner.clone(),
-                        registration.factory.create(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, reason.into()),
+                        registration.factory.create(
+                            &crate::game::client_side::ClientAt {
+                                g: &mut *self,
+                                lp: &mut *lp,
+                            },
+                            reason.into(),
+                        ),
                     )
                 },
             )
@@ -463,7 +483,10 @@ impl crate::game::ClientGame<'_> {
             r.level_load.set_transition_screen(presentation);
         }
     }
-    pub(in crate::game::client_side) fn finish_remote_level(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn finish_remote_level(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.client_refresh_infiniburn(lp);
         self.apply_settings(lp);
     }
@@ -524,7 +547,8 @@ impl crate::game::ClientGame<'_> {
         self.client.streaming = streaming;
         self.reset_client_world(lp, 0);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .chunks
             .track_connection_groups(group_count.clone());
@@ -597,7 +621,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub(in crate::game::client_side) fn install_remote_session(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         opening: RemoteOpening,
         lan: bool,
         realm: bool,
@@ -644,7 +669,8 @@ impl crate::game::ClientGame<'_> {
         self.client.streaming = streaming;
         self.reset_client_world(lp, 0);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .chunks
             .track_connection_groups(group_count.clone());
@@ -730,7 +756,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub(in crate::game::client_side) fn install_remote_transfer(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         opening: RemoteOpening,
     ) -> Result<()> {
         self.connection_left(sunrise_hooks::connection::Left::Transferred);
@@ -739,7 +766,11 @@ impl crate::game::ClientGame<'_> {
         self.install_remote_session(lp, opening, false, false)
     }
     /// Disconnect and return to the multiplayer screen (DisconnectedScreen).
-    pub fn leave_server(&mut self, lp: &mut crate::game::ClientTurn, reason: Option<Text>) -> Result<()> {
+    pub fn leave_server(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        reason: Option<Text>,
+    ) -> Result<()> {
         if reason.is_none()
             && self
                 .client
@@ -835,17 +866,24 @@ impl crate::game::ClientGame<'_> {
     }
     /// Refuse invalid server data with the normal connection-error screen.
     pub(in crate::game) fn refuse_remote_input(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         error: impl std::fmt::Display,
     ) -> Result<()> {
         log::warn!("Sunrise: {error}");
-        self.leave_server(lp, Some(Text::translate(
-            "disconnect.genericReason",
-            &[Text::literal(error.to_string())],
-        )))
+        self.leave_server(
+            lp,
+            Some(Text::translate(
+                "disconnect.genericReason",
+                &[Text::literal(error.to_string())],
+            )),
+        )
     }
     /// `ClientPacketListener.handleLogin` when `Minecraft.player != null`: retain the live player, run `resetPos`, rebind residency, and reset input.
-    pub(in crate::game::client_side) fn retain_remote_player_on_login(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn retain_remote_player_on_login(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.side_reset_client_item_use(lp);
         lp.common.pl.hook.discard();
         if let Some(r) = self.client.remote.as_mut() {

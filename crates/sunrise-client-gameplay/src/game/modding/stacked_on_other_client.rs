@@ -10,7 +10,8 @@ impl crate::game::ClientGame<'_> {
     /// The clicks `menu_ops` was asked for, when they resolve to a pickup of a slot of the local
     /// or creative menu.
     pub(in crate::game::client_side) fn stacked_menu_ops(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         ops: &[(Option<usize>, i32, Input)],
     ) -> Option<bool> {
         if self.client.remote.is_some() && self.client.screen != Screen::Creative {
@@ -29,7 +30,11 @@ impl crate::game::ClientGame<'_> {
         self.stacked_menu_gesture(lp, ops)
     }
 
-    fn stacked_menu_gesture(&mut self, lp: &mut crate::game::ClientTurn, ops: &[(Option<usize>, i32, Input)]) -> Option<bool> {
+    fn stacked_menu_gesture(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ops: &[(Option<usize>, i32, Input)],
+    ) -> Option<bool> {
         let server = self.common.is_logical_server();
         let mut found = None;
         let mut mapped = Vec::new();
@@ -78,10 +83,11 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|game_slot| Self::menu_slot_index("inventory", game_slot))?;
         }
         let clicks = mapped;
-        let pickup = self.stacked_pickup(lp, 
+        let pickup = self.stacked_pickup(
+            lp,
             local_pickup_id(),
             frozen.clone(),
-            move |game, lp| (lp.common.pl.carried == carried).then(|| frozen.clone()),
+            move |_game, lp| (lp.common.pl.carried == carried).then(|| frozen.clone()),
             |game, lp, carried, clicked| {
                 let mut took = false;
                 let _ = game.menu_session(lp, |menu, env, _| {

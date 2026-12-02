@@ -12,7 +12,8 @@ impl crate::game::ServerGame<'_> {
     /// Part is asked in a transaction with the use's apply: one that changed
     /// the hand it was asked about is refused and undone, never re-decided.
     pub fn player_empty_contents(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         target: [i32; 3],
         hit: &Hit,
@@ -39,7 +40,9 @@ impl crate::game::ServerGame<'_> {
                 Some(false) => return Ok(Some(UseResult::Fail)),
                 Some(true) => {}
             }
-            if game.held_slot(&lp.common) != slot || game.stack_in(&lp.common, slot) != held.as_ref() {
+            if game.held_slot(&lp.common) != slot
+                || game.stack_in(&lp.common, slot) != held.as_ref()
+            {
                 return Err(());
             }
             game.trigger_block(lp, "minecraft:placed_block", target, stack);
@@ -55,7 +58,11 @@ impl crate::game::ServerGame<'_> {
     /// `BucketItem.emptyContents` plays `playSound(player, …)`: a guest's own client already
     /// played the empty or evaporate `sound` from its prediction (#4684), so those go to the
     /// guest's own list instead of being sent back to them.
-    pub(in crate::game::server_side) fn keep_guest_bucket_sounds(&mut self, lp: &mut crate::game::server_side::ServerTurn, sound: &str) {
+    pub(in crate::game::server_side) fn keep_guest_bucket_sounds(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        sound: &str,
+    ) {
         if lp.pl.lan_acting.is_none() {
             return;
         }

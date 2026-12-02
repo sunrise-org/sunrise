@@ -37,7 +37,8 @@ impl crate::game::ServerGame<'_> {
                         }
                         // Griefing, then what the block's parts answer.
                         let is_immune = immune.contains(&**name);
-                        if griefing && self.entity_may_destroy(lp, dragon_id, [x, y, z], !is_immune) {
+                        if griefing && self.entity_may_destroy(lp, dragon_id, [x, y, z], !is_immune)
+                        {
                             removed.push(([x, y, z], is_immune));
                         } else {
                             in_wall = true;
@@ -67,7 +68,8 @@ impl crate::game::ServerGame<'_> {
         if broke && let Some(d) = lp.common.lv.entities.dragon.as_ref() {
             let p = d.parts[0].0;
             // Level event 2008: an explosion puff where a block broke.
-            self.server_particle_at(lp, 
+            self.server_particle_at(
+                lp,
                 sunrise_sim::lan::server_effects::ServerParticle::simple(ParticleType::Explosion),
                 [p.x, p.y, p.z],
                 [0.0; 3],

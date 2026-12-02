@@ -87,7 +87,7 @@ pub(crate) fn portal_on(
 }
 
 pub(crate) fn spawned(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<String> {
     lp.common

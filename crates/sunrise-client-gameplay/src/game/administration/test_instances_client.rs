@@ -23,7 +23,8 @@ impl ClientGame<'_> {
     /// translucent red box (`out`, blending) and its text as a billboard over
     /// everything (`see_through`).
     pub(in crate::game::client_side) fn test_instance_marker_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         out: &mut Vec<Vertex>,
         see_through: &mut super::text_displays::SeeThroughCollector,
@@ -91,7 +92,8 @@ impl ClientGame<'_> {
             // without a background.
             let o = glam::DVec3::from_array(text_at) - camera;
             let st_start = see_through.start();
-            patches.extend(self.name_tag_quads(lp, 
+            patches.extend(self.name_tag_quads(
+                lp,
                 o,
                 &[(Text::literal(text), 0.0)],
                 0xFF,

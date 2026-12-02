@@ -7,13 +7,18 @@ pub(in crate::game) use sunrise_gameplay_common::structures::structures_reaching
 impl crate::game::CommonGame<'_> {
     /// Structures reaching `pos`: (id, inside a piece). `getStructureAt`
     /// tests the start's whole box, `getStructureWithPieceAt` a piece's.
-    pub(super) fn structures_reaching(&self, lp: &crate::game::CommonTurn, pos: [i32; 3]) -> Vec<(String, bool)> {
+    pub(super) fn structures_reaching(
+        &self,
+        lp: &crate::game::CommonTurn,
+        pos: [i32; 3],
+    ) -> Vec<(String, bool)> {
         self.structures_reaching_where(lp, pos, &|_| true)
     }
     /// The same, for the structures whose id `wanted` takes: the others'
     /// starts aren't looked up.
     pub fn structures_reaching_where(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         pos: [i32; 3],
         wanted: &dyn Fn(&str) -> bool,
     ) -> Vec<(String, bool)> {

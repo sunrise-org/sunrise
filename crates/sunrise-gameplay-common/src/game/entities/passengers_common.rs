@@ -27,7 +27,8 @@ impl crate::game::CommonGame<'_> {
         lp.lv.entities.boats.iter().any(|b| b.core.id == vehicle)
             || lp.lv.entities.carts.iter().any(|c| c.core.id == vehicle)
             || lp.lv.entities.cushions.iter().any(|c| c.id == vehicle)
-            || lp.lv
+            || lp
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -87,7 +88,8 @@ impl crate::game::CommonGame<'_> {
 pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Shared per-boat mob seating loop parameterized by the side's passenger order reader.
     fn seat_boat_mobs_with_order(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         riding: &Riders,
         order_of: impl Fn(&Self, &crate::game::Turn<Self::TurnSide>, u32) -> Vec<u32>,
     ) {
@@ -98,7 +100,9 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 .into_iter()
                 .flatten()
                 .copied()
-                .filter(|&j| !lp.common.lv.entities.mobs[j].removed && lp.common.lv.entities.mobs[j].alive())
+                .filter(|&j| {
+                    !lp.common.lv.entities.mobs[j].removed && lp.common.lv.entities.mobs[j].alive()
+                })
                 .collect();
             if mobs.is_empty() {
                 continue;
@@ -171,7 +175,8 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getPassengerRidingPosition` of a vehicle.
     fn passenger_riding_position(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
@@ -186,7 +191,12 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Entity.positionRider` for a general passenger, whose own vehicle attachment is zero.
-    fn general_passenger_position(&self, lp: &crate::game::Turn<Self::TurnSide>, vehicle: u32, rider: u32) -> Option<Vec3> {
+    fn general_passenger_position(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        vehicle: u32,
+        rider: u32,
+    ) -> Option<Vec3> {
         self.side_general_passenger_position(lp, vehicle, rider)
     }
 }
@@ -219,7 +229,9 @@ pub trait PassengersCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             crate::game::Side::lan_acting_entity(self.side_state(), lp),
             crate::game::Side::lan_acting(self.side_state(), lp),
         ) {
-            (Some(id), _) if crate::game::Side::lan_acting_uuid(self.side_state(), lp).is_some() => {
+            (Some(id), _)
+                if crate::game::Side::lan_acting_uuid(self.side_state(), lp).is_some() =>
+            {
                 Some((id, i64::MIN))
             }
             (_, None) => lp.common.pl.player.as_ref().map(|p| {

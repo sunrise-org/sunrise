@@ -7,7 +7,8 @@ impl ClientGame<'_> {
     /// Visit each column's height by `heightmap` in the client's open level, `None` where its
     /// chunk is not loaded. Loads nothing.
     pub(in crate::game) fn level_visit_surface_heights(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: mod_api::LevelRef,
         columns: &[(i32, i32)],
         heightmap: mod_api::Heightmap,

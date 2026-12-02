@@ -25,7 +25,11 @@ pub trait PlayerEquipGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// server does for the creative screen, which sends each changed slot
     /// (`handleSetCreativeModeSlot` sets it by player).
     #[allow(dead_code)]
-    fn player_equipment_changed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, before: &[Option<ItemStack>; 5]) {
+    fn player_equipment_changed(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        before: &[Option<ItemStack>; 5],
+    ) {
         let after = self.player_equipment(&lp.common);
         for (i, slot) in ARMOR.into_iter().chain([OFFHAND]).enumerate() {
             self.player_on_equip(lp, slot, before[i].as_ref(), after[i].as_ref());
@@ -34,18 +38,23 @@ pub trait PlayerEquipGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `LivingEntity.onEquipItem(slot, old, new)` for the player in place
     /// (the host, or a guest inside `as_guest`).
-    fn player_on_equip(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, slot: &str, old: Option<&ItemStack>, new: Option<&ItemStack>) {
+    fn player_on_equip(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        slot: &str,
+        old: Option<&ItemStack>,
+        new: Option<&ItemStack>,
+    ) {
         if !same(old, new) {
             if self.transactions.is_empty() {
                 self.player_equipped(lp, slot, new);
                 return;
             }
             let uuid = self.native_acting_id(lp);
-            self.after_commit(lp, super::transactions::After::PlayerEquip(
-                uuid,
-                slot.to_owned(),
-                new.cloned(),
-            ));
+            self.after_commit(
+                lp,
+                super::transactions::After::PlayerEquip(uuid, slot.to_owned(), new.cloned()),
+            );
         }
     }
 }
@@ -53,7 +62,12 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> PlayerEquipGameExt1<'__sg> for G {}
 
 pub trait PlayerEquipGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// The body of `onEquipItem` once the item changed.
-    fn player_equipped(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, slot: &str, new: Option<&ItemStack>) {
+    fn player_equipped(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        slot: &str,
+        new: Option<&ItemStack>,
+    ) {
         self.side_player_equipped(lp, slot, new);
     }
 }

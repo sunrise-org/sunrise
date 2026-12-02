@@ -14,14 +14,22 @@ type Pos = (i32, i32, i32);
 pub(in crate::game) use sunrise_gameplay::test_blocks::own_signal;
 
 impl ServerGame<'_> {
-    fn test_block_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, pos: Pos) -> Option<&'a mut TestBlock> {
+    fn test_block_mut<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<&'a mut TestBlock> {
         match lp.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::TestBlock(b) => Some(b),
             _ => None,
         }
     }
 
-    fn test_block_at<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, pos: Pos) -> Option<&'a TestBlock> {
+    fn test_block_at<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<&'a TestBlock> {
         match lp.common.lv.world.block_entities.get(&pos)? {
             BlockEntity::TestBlock(b) => Some(b),
             _ => None,
@@ -29,19 +37,32 @@ impl ServerGame<'_> {
     }
 
     /// `TestBlockEntity.hasTriggered`.
-    pub(in crate::game) fn test_block_triggered(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub(in crate::game) fn test_block_triggered(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         self.test_block_at(lp, pos).is_some_and(|b| b.triggered)
     }
 
     /// `TestBlockEntity.getMessage`.
-    pub(in crate::game) fn test_block_message(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> String {
+    pub(in crate::game) fn test_block_message(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> String {
         self.test_block_at(lp, pos)
             .map_or_else(String::new, |b| b.message.clone())
     }
 
     /// What a `TestBlockEntity` call asked of the level: its neighbours
     /// update (`level.updateNeighborsAt`) and the log line.
-    fn apply_test_block_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, effects: Effects) {
+    fn apply_test_block_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        effects: Effects,
+    ) {
         if effects.update_neighbors {
             let at = BlockPos::new(pos.0, pos.1, pos.2);
             let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
@@ -66,7 +87,11 @@ impl ServerGame<'_> {
     }
 
     /// `TestBlockEntity.trigger`.
-    pub(in crate::game) fn trigger_test_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game) fn trigger_test_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let Some(effects) = self.test_block_mut(lp, pos).map(TestBlock::trigger) else {
             return;
         };
@@ -74,7 +99,11 @@ impl ServerGame<'_> {
     }
 
     /// `TestBlockEntity.reset`, which `TestBlock.tick` runs.
-    pub(in crate::game) fn reset_test_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game) fn reset_test_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let Some(effects) = self.test_block_mut(lp, pos).map(TestBlock::reset) else {
             return;
         };
@@ -82,12 +111,18 @@ impl ServerGame<'_> {
     }
 
     /// `TestBlock.neighborChanged`: a rising signal triggers the block.
-    pub(in crate::game) fn test_block_neighbor_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game) fn test_block_neighbor_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         if self.test_block_at(lp, pos).is_none() {
             return;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        let signal = self.with_level(lp, |b, level, ticks| b.has_neighbor_signal(level, ticks, at));
+        let signal = self.with_level(lp, |b, level, ticks| {
+            b.has_neighbor_signal(level, ticks, at)
+        });
         let Some(effects) = self
             .test_block_mut(lp, pos)
             .and_then(|b| b.neighbor_changed(signal))
@@ -99,7 +134,12 @@ impl ServerGame<'_> {
 
     /// `handleSetTestBlock` for a guest: only a creative player with game
     /// master commands edits the block.
-    pub(in crate::game) fn lan_set_test_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, p: play::SetTestBlock) {
+    pub(in crate::game) fn lan_set_test_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        p: play::SetTestBlock,
+    ) {
         let Some(g) = self
             .server
             .lan
@@ -116,7 +156,11 @@ impl ServerGame<'_> {
         });
     }
 
-    fn apply_set_test_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &play::SetTestBlock) {
+    fn apply_set_test_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &play::SetTestBlock,
+    ) {
         let pos = (p.pos[0], p.pos[1], p.pos[2]);
         if self.test_block_mut(lp, pos).is_none() {
             return;

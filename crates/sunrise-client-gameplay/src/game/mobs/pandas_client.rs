@@ -9,7 +9,9 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn panda_effects(&mut self, lp: &mut crate::game::ClientTurn) {
         let mut bites = Vec::new();
         let mut sneezes = Vec::new();
-        for m in lp.common.lv
+        for m in lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()

@@ -5,7 +5,8 @@ use sunrise_game_data::text::Text;
 impl crate::game::ClientGame<'_> {
     /// `ToastAddEvent`: admit one client toast before it enters a visible queue.
     pub(in crate::game) fn native_toast_add(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         kind: mod_api::ToastKind,
         title: &mut Text,
         description: &mut Option<Text>,

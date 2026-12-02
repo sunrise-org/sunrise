@@ -84,14 +84,20 @@ pub(in crate::game::client_side) fn position(p: &Pickup, partial: f64) -> [f64; 
 
 impl ClientGame<'_> {
     /// `ItemPickupParticle.updatePosition`: the collector's x and z, halfway up to its eyes.
-    fn collector_target(&self, lp: &crate::game::ClientTurn, collector: Collector) -> Option<[f64; 3]> {
+    fn collector_target(
+        &self,
+        lp: &crate::game::ClientTurn,
+        collector: Collector,
+    ) -> Option<[f64; 3]> {
         let (p, eye) = match collector {
             Collector::Player => {
                 let p = lp.common.pl.player.as_ref()?;
                 (p.position, f64::from(p.dimensions.eye_height))
             }
             Collector::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -103,25 +109,34 @@ impl ClientGame<'_> {
     }
     /// `handleTakeItemEntity`: `particleEngine.add(new ItemPickupParticle(...))` when the
     /// collector is known; it joins the group at the end of the next particle tick.
-    pub(in crate::game) fn add_pickup(&mut self, lp: &mut crate::game::ClientTurn, taken: Taken, collector: Collector) {
+    pub(in crate::game) fn add_pickup(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        taken: Taken,
+        collector: Collector,
+    ) {
         if let Some(target) = self.collector_target(lp, collector) {
             self.add_pickup_toward(lp, taken, collector, target);
         }
     }
     /// [`Self::add_pickup`] with the collector's first target given.
     pub(in crate::game) fn add_pickup_toward(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         taken: Taken,
         collector: Collector,
         target: [f64; 3],
     ) {
         let item_render = match &taken {
             Taken::Item(item) => {
-                let scene_light = self.dropped_item_eye_light(lp, [
-                    item.core.position.x,
-                    item.core.position.y,
-                    item.core.position.z,
-                ]);
+                let scene_light = self.dropped_item_eye_light(
+                    lp,
+                    [
+                        item.core.position.x,
+                        item.core.position.y,
+                        item.core.position.z,
+                    ],
+                );
                 let on_fire = self.dropped_item_is_on_fire(item);
                 Some((scene_light, on_fire))
             }

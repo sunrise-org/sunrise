@@ -120,7 +120,6 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn item_tag_lists_follow_server_reload_and_client_packets() {
-        use mod_api::Tags;
         use {
             sunrise_gameplay::game::lan::sync,
             sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
@@ -302,10 +301,7 @@ pub(crate) mod tests {
                     .typed();
                     assert_eq!(
                         mod_api::Tags::items(
-                            &mut sunrise_client_gameplay::game::client_side::ClientAt {
-                                g: game,
-                                lp
-                            },
+                            &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                             tag
                         ),
                         TagMembers::Unavailable
@@ -417,7 +413,7 @@ pub(crate) mod tests {
                         .typed();
                         assert_eq!(
                             mod_api::Tags::items(
-                                &mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                &sunrise_client_gameplay::game::client_side::ClientAt {
                                     g: game,
                                     lp
                                 },
@@ -470,10 +466,7 @@ pub(crate) mod tests {
                     assert_eq!(item_reads(game), (Some(false), Some(vec![])));
                     assert_eq!(
                         mod_api::Tags::items(
-                            &mut sunrise_client_gameplay::game::client_side::ClientAt {
-                                g: game,
-                                lp
-                            },
+                            &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                             empty_tag
                         ),
                         TagMembers::Missing

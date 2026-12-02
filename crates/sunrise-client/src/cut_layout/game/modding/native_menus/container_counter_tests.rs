@@ -62,7 +62,7 @@ fn the_container_counter_is_the_last_window_and_advances_as_an_open_does() {
                 let rx = watched_guest(game, lp);
                 let player = game.player(lp, 123).unwrap();
                 let counter = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                    player.container_counter(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp } as &dyn Host)
+                    player.container_counter(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp } as &dyn Host)
                 };
                 assert_eq!(counter(game, lp), Some(0), "no menu has opened yet");
                 let first = open(game, lp);

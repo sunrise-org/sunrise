@@ -112,7 +112,7 @@ mod blocked_hit_use_tests {
     fn a_blocked_hit_counts_the_shield_as_used() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));

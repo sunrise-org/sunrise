@@ -68,7 +68,12 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `RespawnAnchorBlock.useItemOn`'s test: `held` is glowstone and the anchor can be charged.
-    pub fn anchor_takes(&self, lp: &crate::game::CommonTurn, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
+    pub fn anchor_takes(
+        &self,
+        lp: &crate::game::CommonTurn,
+        pos: [i32; 3],
+        held: Option<&ItemStack>,
+    ) -> bool {
         let state = lp.lv.world.block(pos[0], pos[1], pos[2]);
         held.is_some_and(|s| &*s.item == "minecraft:glowstone")
             && self.is_anchor(state)
@@ -121,7 +126,8 @@ pub trait BlockPropsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             SleepOn::Foot => foot_at,
         };
         shape_top(
-            self.outline_boxes_iter(lp, 
+            self.outline_boxes_iter(
+                lp,
                 &lp.common.lv.world,
                 lp.common.lv.world.block(at[0], at[1], at[2]),
                 crate::game::Side::shulkers(self.side_state(), lp),
@@ -133,7 +139,11 @@ pub trait BlockPropsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Where the sleeper lies (`setPosToBed`), when the bed gives it a shape.
-    fn sleeping_position(&self, lp: &crate::game::Turn<Self::TurnSide>, head: [i32; 3]) -> Option<Vec3> {
+    fn sleeping_position(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        head: [i32; 3],
+    ) -> Option<Vec3> {
         self.sleep_height(lp, head)
             .map(|height| pos_to_bed(head, height))
     }
@@ -153,7 +163,11 @@ pub trait BlockPropsGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// `canUsePortal(false)` of a mob: what the mob itself decides
     /// (`mobs::mob_can_use_portal`), riding nothing, not asleep, and not
     /// carrying the players this side does.
-    fn mob_portal_eligible(&self, lp: &crate::game::Turn<Self::TurnSide>, m: &sunrise_sim::mobs::Mob) -> bool {
+    fn mob_portal_eligible(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        m: &sunrise_sim::mobs::Mob,
+    ) -> bool {
         sunrise_sim::mobs::mob_can_use_portal(m)
             && m.extra.mount.is_none()
             && lp.common.pl.riding != Some(m.core.id)

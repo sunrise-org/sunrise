@@ -180,7 +180,7 @@ pub(crate) mod changed_tests {
     fn a_released_bee_marks_the_chunk() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let key = (8, 64, 8);
         game.with_turn(|game, lp| {
             hive_at(
@@ -224,7 +224,7 @@ pub(crate) mod changed_tests {
     fn a_bee_going_in_marks_the_chunk() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let key = (8, 64, 8);
         game.with_turn(|game, lp| {
             hive_at(game, lp, key, Beehive::default());

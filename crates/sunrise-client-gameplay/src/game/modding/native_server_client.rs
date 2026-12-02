@@ -143,7 +143,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Reads live `Remote::abilities` with predicted `flying` and `flying_speed` from the body.
-    pub(in crate::game) fn client_abilities(&self, lp: &crate::game::ClientTurn) -> Option<PlayerAbilities> {
+    pub(in crate::game) fn client_abilities(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<PlayerAbilities> {
         let mut a = *self.remote_abilities()?;
         if let Some(body) = lp.common.pl.player.as_ref() {
             a.flying = body.flying;
@@ -166,7 +169,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_read_both<'a>(
-        &'a self, lp: &'a crate::game::ClientTurn,
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<PlayerRead<'a>> {
         (self.local_player()? == player).then(|| PlayerRead::Acting {
@@ -180,7 +184,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_dimension_key(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<mod_api::DimensionKey> {
         let epoch = self.common.native_lifecycle.epoch()?;
@@ -191,7 +196,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_collision_flags(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Result<Option<mod_api::CollisionFlags>, mod_api::LevelReadError> {
         Ok(self.client_player_read_both(lp, player).and_then(|read| {
@@ -250,7 +256,8 @@ impl crate::game::ClientGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn client_level_containers<'w>(
-        &'w self, lp: &'w crate::game::ClientTurn,
+        &'w self,
+        lp: &'w crate::game::ClientTurn,
         world: &'w World,
     ) -> Containers<'w> {
         Containers {
@@ -264,7 +271,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_signal_container_size(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         world: &World,
         at: mod_api::BlockSide,
     ) -> Option<usize> {
@@ -273,7 +281,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_signal_lend_container_stack(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         world: &World,
         at: mod_api::BlockSide,
         slot: usize,
@@ -287,7 +296,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_level_block_face_sturdy(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
         face: mod_api::BlockFace,
@@ -304,7 +314,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_signal_block_entity(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<mod_api::BlockEntityRef> {
@@ -315,7 +326,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_signal_block_entity_data(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: mod_api::BlockEntityRef,
     ) -> Option<mod_api::Compound> {
         let world = self.client_level_view_world(lp, entity.fields().level)?;
@@ -328,7 +340,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_level_is_raining_at(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
@@ -358,7 +371,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn level_is_raining_at(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
@@ -368,18 +382,19 @@ impl crate::game::ClientGame<'_> {
     /// `ItemCooldowns.isOnCooldown`: on a client, answers for the local player alone from its
     /// synced cooldown table.
     pub(in crate::game) fn player_has_item_cooldown(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
         group: &str,
     ) -> Option<bool> {
-        (self.local_player() == Some(player))
-            .then(|| lp.common.pl.cooldowns.is_on_cooldown(group))
+        (self.local_player() == Some(player)).then(|| lp.common.pl.cooldowns.is_on_cooldown(group))
     }
 
     /// `Player.mayUseItemAt(pos, face, stack)`: on a client, answers for the local player alone
     /// against the loaded local level.
     pub(in crate::game) fn player_may_use_item_at(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
         pos: [i32; 3],
         face: mod_api::BlockFace,
@@ -390,7 +405,7 @@ impl crate::game::ClientGame<'_> {
         }
         let may_build =
             sunrise_gameplay_common::game::native_server::NativeServerGameExt1::player_may_build(
-                self,lp,  player,
+                self, lp, player,
             )?;
         let dir =
             sunrise_gameplay_common::game::native_world_read_common::block_face_direction(face);
@@ -401,7 +416,8 @@ impl crate::game::ClientGame<'_> {
     /// vanilla/common clone stack for the local player without firing the server-only
     /// `clone_item_stack` block Part hook.
     pub(in crate::game) fn player_clone_item_stack(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
@@ -415,7 +431,8 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         sunrise_gameplay_common::game::block_items::BlockItemsGameExt1::clone_stack(
-            self,lp, 
+            self,
+            lp,
             pos,
             include_data,
         )
@@ -551,7 +568,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn resolve_client_native_command(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         context: Context,
     ) -> Result<mod_api::CommandInvocation, sunrise_command::CommandError> {
         use mod_api::CommandArgument;
@@ -586,7 +604,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn client_command_syntax_failure(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         error: &sunrise_command::CommandError,
         command: &str,
     ) {
@@ -599,14 +618,16 @@ impl crate::game::ClientGame<'_> {
     /// `ClientCommandHandler.runCommand`: only Brigadier's unknown command and unknown argument
     /// outcomes leave the line to the server. All other failures stay on this client.
     pub(in crate::game) fn run_client_native_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         line: &str,
     ) -> Option<ClientCommandOutcome> {
         self.run_client_native_command_in_chain(lp, line, None)
     }
 
     pub(in crate::game) fn run_client_native_command_in_chain(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         line: &str,
         ancestors: Option<Arc<ClientCommandChain>>,
     ) -> Option<ClientCommandOutcome> {
@@ -668,7 +689,13 @@ impl crate::game::ClientGame<'_> {
             executor: executor.callback.clone(),
             parent: ancestors,
         }));
-        let executed = executor.execute(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &invocation);
+        let executed = executor.execute(
+            &mut crate::game::client_side::ClientAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
+            &invocation,
+        );
         self.client.native_client_commands.active_chain = None;
         match executed {
             Ok(Some(result)) => Some(ClientCommandOutcome::Success(result)),
@@ -888,317 +915,352 @@ mod tests {
         let _ = mod_api::testing::rebuild_parts(|| -> Result<(), ()> {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             mod_platform::testing::with_mods(mods, || {
-                crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                    let _ = mod_api::__private::take_hook_panics();
-                    let chat_tree = game.chat_tree_for(lp, None);
-                    assert!(chat_tree.find("cmach").is_some());
-                    assert!(chat_tree.find("cpanic").is_some());
-                    assert!(chat_tree.find("csibling").is_some());
-                    // An operator-level client usage is in the tree behind its level (#5654).
-                    let cop = chat_tree.find("cop").expect("an operator client command");
-                    assert_eq!(chat_tree.nodes[cop].permission, 2);
-                    assert!(chat_tree.find("cserver").is_none());
-                    let tp = chat_tree.find("tp").expect("tp redirect preserved");
-                    let tp_target = chat_tree.nodes[tp].redirect.expect("tp redirect preserved");
-                    assert_eq!(chat_tree.nodes[tp_target].name(), "teleport");
-                    assert_eq!(chat_tree.nodes[tp].permission, 2);
+                crate::game::native_entity_refs::tests::with_client_game(|game| {
+                    game.with_here(|game, lp| {
+                        let _ = mod_api::__private::take_hook_panics();
+                        let chat_tree = game.chat_tree_for(lp, None);
+                        assert!(chat_tree.find("cmach").is_some());
+                        assert!(chat_tree.find("cpanic").is_some());
+                        assert!(chat_tree.find("csibling").is_some());
+                        // An operator-level client usage is in the tree behind its level (#5654).
+                        let cop = chat_tree.find("cop").expect("an operator client command");
+                        assert_eq!(chat_tree.nodes[cop].permission, 2);
+                        assert!(chat_tree.find("cserver").is_none());
+                        let tp = chat_tree.find("tp").expect("tp redirect preserved");
+                        let tp_target =
+                            chat_tree.nodes[tp].redirect.expect("tp redirect preserved");
+                        assert_eq!(chat_tree.nodes[tp_target].name(), "teleport");
+                        assert_eq!(chat_tree.nodes[tp].permission, 2);
 
-                    // Unregistered or rejected roots return false so they proceed to the server.
-                    assert_eq!(game.run_client_native_command(lp, "unknown_root foo"), None);
-                    // Below its level the local player can't run it; at the level it runs.
-                    game.ui.registries.permission = 0;
-                    assert_eq!(game.run_client_native_command(lp, "cop"), None);
-                    game.ui.registries.permission = 2;
-                    assert_eq!(
-                        game.run_client_native_command(lp, "cop"),
-                        Some(ClientCommandOutcome::Success(1))
-                    );
-                    game.ui.registries.permission = 0;
-                    assert_eq!(game.run_client_native_command(lp, "cserver @a"), None);
-                    // A resource-or-tag argument tells a `#tag` from an id (#5654).
-                    for (text, tag, id) in [
-                        ("cbiome #minecraft:is_ocean", true, "minecraft:is_ocean"),
-                        ("cbiome minecraft:plains", false, "minecraft:plains"),
-                    ] {
+                        // Unregistered or rejected roots return false so they proceed to the server.
+                        assert_eq!(game.run_client_native_command(lp, "unknown_root foo"), None);
+                        // Below its level the local player can't run it; at the level it runs.
+                        game.ui.registries.permission = 0;
+                        assert_eq!(game.run_client_native_command(lp, "cop"), None);
+                        game.ui.registries.permission = 2;
                         assert_eq!(
-                            game.run_client_native_command(lp, text),
-                            Some(ClientCommandOutcome::Success(1)),
-                            "{text}"
+                            game.run_client_native_command(lp, "cop"),
+                            Some(ClientCommandOutcome::Success(1))
                         );
-                        let invocation = heard.lock().unwrap().pop().unwrap();
-                        assert_eq!(
-                            invocation.argument("biome"),
-                            Some(&mod_api::CommandArgumentValue::ResourceOrTag {
-                                tag,
-                                id: mod_api::Identifier::parse(id).unwrap(),
-                            }),
-                            "{text}"
-                        );
-                    }
-
-                    // Typed client invocation parses custom arguments, coordinates and optionals.
-                    assert_eq!(
-                        game.run_client_native_command(lp, "cmach press 1 2 3 7"),
-                        Some(ClientCommandOutcome::Success(1))
-                    );
-                    {
-                        let heard = heard.lock().unwrap();
-                        assert_eq!(heard.len(), 1);
-                        assert_eq!(heard[0].literals, ["cmach"]);
-                        assert_eq!(
-                            heard[0].argument("machine"),
-                            Some(&mod_api::CommandArgumentValue::Custom {
-                                kind: "client_cmd_fixture:machine".into(),
-                                value: "press".into(),
-                            })
-                        );
-                        assert_eq!(
-                            heard[0].argument("pos"),
-                            Some(&mod_api::CommandArgumentValue::BlockPos([1, 2, 3]))
-                        );
-                        assert_eq!(
-                            heard[0].argument("count"),
-                            Some(&mod_api::CommandArgumentValue::Integer(7))
-                        );
-                    }
-
-                    // A syntax error on a registered client root reports locally and never calls the executor.
-                    let before_err = game.client.chat_ui.chat.recent_lines(50).len();
-                    assert_eq!(
-                        game.run_client_native_command(lp, "cmach nope 1 2 3"),
-                        Some(ClientCommandOutcome::Failed)
-                    );
-                    assert_eq!(heard.lock().unwrap().len(), 1);
-                    assert!(game.client.chat_ui.chat.recent_lines(50).len() > before_err);
-
-                    // A panicking client executor disables only itself, emits a notice, and leaves siblings working.
-                    let before_panic = game.client.chat_ui.chat.recent_lines(50).len();
-                    assert_eq!(
-                        game.run_client_native_command(lp, "cpanic"),
-                        Some(ClientCommandOutcome::Failed)
-                    );
-                    assert!(game.client.chat_ui.chat.recent_lines(50).len() > before_panic);
-                    let notices: Vec<_> = mod_api::__private::take_hook_panics()
-                        .into_iter()
-                        .filter(|notice| notice.mod_id == "client_cmd_fixture")
-                        .collect();
-                    assert_eq!(notices.len(), 1);
-                    assert_eq!(notices[0].hook, "client_command.execute");
-
-                    // Disabled executor is not invoked again, and sibling commands still run.
-                    assert_eq!(
-                        game.run_client_native_command(lp, "cpanic"),
-                        Some(ClientCommandOutcome::Failed)
-                    );
-                    assert!(
-                        mod_api::__private::take_hook_panics()
-                            .into_iter()
-                            .all(|notice| notice.mod_id != "client_cmd_fixture")
-                    );
-                    assert_eq!(
-                        game.run_client_native_command(lp, "csibling ok"),
-                        Some(ClientCommandOutcome::Success(1))
-                    );
-                    {
-                        let sibling = sibling.lock().unwrap();
-                        assert_eq!(sibling.len(), 1);
-                        assert_eq!(
-                            sibling[0].argument("word"),
-                            Some(&mod_api::CommandArgumentValue::String("ok".into()))
-                        );
-                    }
-
-                    // Rebuilding the client tree invalidates parsed executor keys from the previous generation.
-                    let old_key = game
-                        .client
-                        .native_client_commands
-                        .dispatcher
-                        .parse("cmach press 1 2 3", &game.ui.registries)
-                        .executable()
-                        .unwrap()
-                        .0
-                        .executor
-                        .expect("client command binds an executor key");
-                    assert!(
-                        game.client
-                            .native_client_commands
-                            .dispatcher
-                            .owns_executor(old_key)
-                    );
-                    let mut server = Dispatcher::new();
-                    let shared = server.literal(0, "shared");
-                    let remote = server.literal(shared, "server");
-                    let target = server.literal(0, "target");
-                    let shared_alias = server.literal(0, "shared_alias");
-                    server.requires(shared, 2);
-                    server.requires(remote, 3);
-                    server.requires_execution(remote, 3);
-                    server.executes(remote, "remote");
-                    server.redirect(remote, target);
-                    server.redirect(shared_alias, shared);
-                    // Refresh the local usage after a connection rebuild without claiming the shared root.
-                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                    game.connect_local(lp, client, "CommandsTest").unwrap();
-                    game.client.remote.as_mut().unwrap().joined = true;
-                    assert!(dropped.load(Ordering::Relaxed));
-                    let notices: Vec<_> = mod_api::__private::take_hook_panics()
-                        .into_iter()
-                        .filter(|notice| notice.mod_id == "client_cmd_fixture")
-                        .collect();
-                    assert_eq!(notices.len(), 1);
-                    assert_eq!(notices[0].hook, "client_command.drop");
-                    let display = game.chat_tree_for(lp, Some(&server));
-                    let children = &display.nodes[shared].children;
-                    assert!(
-                        children
-                            .iter()
-                            .any(|&id| display.nodes[id].name() == "local")
-                    );
-                    assert!(children.contains(&remote));
-                    assert_eq!(display.nodes[shared].permission, 2);
-                    assert_eq!(display.nodes[remote].execution_permission, 3);
-                    let remote_target = display.nodes[remote]
-                        .redirect
-                        .expect("server redirect preserved");
-                    assert_eq!(display.nodes[remote_target].name(), "target");
-                    let op_reg = sunrise_command::args::Registries {
-                        permission: 3,
-                        ..Default::default()
-                    };
-                    assert_eq!(
-                        display
-                            .parse("shared_alias server", &op_reg)
-                            .executable()
-                            .unwrap()
-                            .1,
-                        "remote"
-                    );
-                    assert!(
-                        display
-                            .parse("shared_alias local 7", &op_reg)
-                            .executable()
-                            .is_err()
-                    );
-                    let alias_suggestions: Vec<String> = display
-                        .client_suggestions(&display.parse("shared_alias ", &op_reg), 13, &op_reg)
-                        .1
-                        .into_iter()
-                        .map(|s| s.text)
-                        .collect();
-                    assert_eq!(alias_suggestions, ["server"]);
-
-                    assert_eq!(game.run_client_native_command(lp, "shared server"), None);
-                    assert_eq!(game.run_client_native_command(lp, "shared"), None);
-                    assert_eq!(
-                        game.run_client_native_command(lp, "shared local nope"),
-                        Some(ClientCommandOutcome::Failed)
-                    );
-                    assert_eq!(
-                        game.send_signed_chat_input(lp, "/shared local 7"),
-                        Some(ClientCommandOutcome::Success(42))
-                    );
-                    assert_eq!(
-                        game.send_signed_chat_input(lp, "/shared refused"),
-                        Some(ClientCommandOutcome::Failed)
-                    );
-                    assert_eq!(
-                        game.run_client_native_command(lp, "cpanic"),
-                        Some(ClientCommandOutcome::Failed)
-                    );
-                    assert!(
-                        mod_api::__private::take_hook_panics()
-                            .into_iter()
-                            .all(|notice| notice.mod_id != "client_cmd_fixture")
-                    );
-                    assert_eq!(
-                        game.send_signed_chat_input(lp, "/csibling signed"),
-                        Some(ClientCommandOutcome::Success(1))
-                    );
-                    game.send_unattended_command(lp, "/csibling unattended");
-                    // Ordinary top-level Host submission intercepts locally without waiting for a frame.
-                    assert!(NetworkClientHost::send_chat(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, "/csibling host_top").is_ok());
-                    {
-                        let sibling = sibling.lock().unwrap();
-                        assert_eq!(sibling.len(), 4);
-                        assert_eq!(
-                            sibling[2].argument("word"),
-                            Some(&mod_api::CommandArgumentValue::String("unattended".into()))
-                        );
-                        assert_eq!(
-                            sibling[3].argument("word"),
-                            Some(&mod_api::CommandArgumentValue::String("host_top".into()))
-                        );
-                    }
-                    assert!(game.command_prompt_message().is_none());
-
-                    // Submitting the same executor defers the attempt, then refuses it locally.
-                    assert!(NetworkClientHost::send_chat(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, "/crecurse").is_ok());
-                    assert_eq!(recursed.load(Ordering::Relaxed), 1);
-                    let chain = game.client.native_client_commands.pending_commands[0]
-                        .chain
-                        .clone();
-                    game.native_frame_end(lp).unwrap();
-                    assert_eq!(recursed.load(Ordering::Relaxed), 1);
-                    assert!(
-                        game.client
-                            .native_client_commands
-                            .pending_commands
-                            .is_empty()
-                    );
-                    for (line, kind) in [
-                        ("crecurse", PendingClientCommandKind::Signed),
-                        ("/crecurse", PendingClientCommandKind::Unattended),
-                    ] {
-                        assert_eq!(
-                            game.submit_client_command(lp, line, kind, Some(chain.clone())),
-                            Ok(Some(ClientCommandOutcome::Failed))
-                        );
-                    }
-                    assert!(game.command_prompt_message().is_none());
-
-                    // A tree refresh between frames must preserve each branch’s executor ancestry.
-                    assert!(NetworkClientHost::send_chat(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, "/cping").is_ok());
-                    assert_eq!(*ping_pong.lock().unwrap(), ["ping"]);
-                    game.native_frame_end(lp).unwrap();
-                    assert_eq!(*ping_pong.lock().unwrap(), ["ping", "pong", "pong"]);
-                    assert_eq!(sibling.lock().unwrap().len(), 4);
-                    game.chat_tree_for(lp, Some(&server));
-                    let before_refusals = game.client.chat_ui.chat.recent_lines(50).len();
-                    game.native_frame_end(lp).unwrap();
-                    assert_eq!(*ping_pong.lock().unwrap(), ["ping", "pong", "pong"]);
-                    assert_eq!(
-                        game.client.chat_ui.chat.recent_lines(50).len(),
-                        before_refusals + 4
-                    );
-                    assert!(
-                        game.client
-                            .native_client_commands
-                            .pending_commands
-                            .is_empty()
-                    );
-                    {
-                        let sibling = sibling.lock().unwrap();
-                        let nested = Some(mod_api::CommandArgumentValue::String("nested".into()));
-                        assert_eq!(sibling.len(), 6);
-                        for invocation in &sibling[4..] {
-                            assert_eq!(invocation.argument("word"), nested.as_ref());
+                        game.ui.registries.permission = 0;
+                        assert_eq!(game.run_client_native_command(lp, "cserver @a"), None);
+                        // A resource-or-tag argument tells a `#tag` from an id (#5654).
+                        for (text, tag, id) in [
+                            ("cbiome #minecraft:is_ocean", true, "minecraft:is_ocean"),
+                            ("cbiome minecraft:plains", false, "minecraft:plains"),
+                        ] {
+                            assert_eq!(
+                                game.run_client_native_command(lp, text),
+                                Some(ClientCommandOutcome::Success(1)),
+                                "{text}"
+                            );
+                            let invocation = heard.lock().unwrap().pop().unwrap();
+                            assert_eq!(
+                                invocation.argument("biome"),
+                                Some(&mod_api::CommandArgumentValue::ResourceOrTag {
+                                    tag,
+                                    id: mod_api::Identifier::parse(id).unwrap(),
+                                }),
+                                "{text}"
+                            );
                         }
-                    }
-                    // A fresh player submission has no ancestors and still intercepts locally.
-                    assert_eq!(
-                        game.send_signed_chat_input(lp, "/cping"),
-                        Some(ClientCommandOutcome::Success(1))
-                    );
-                    assert_eq!(*ping_pong.lock().unwrap(), ["ping", "pong", "pong", "ping"]);
 
-                    assert!(
-                        !game
+                        // Typed client invocation parses custom arguments, coordinates and optionals.
+                        assert_eq!(
+                            game.run_client_native_command(lp, "cmach press 1 2 3 7"),
+                            Some(ClientCommandOutcome::Success(1))
+                        );
+                        {
+                            let heard = heard.lock().unwrap();
+                            assert_eq!(heard.len(), 1);
+                            assert_eq!(heard[0].literals, ["cmach"]);
+                            assert_eq!(
+                                heard[0].argument("machine"),
+                                Some(&mod_api::CommandArgumentValue::Custom {
+                                    kind: "client_cmd_fixture:machine".into(),
+                                    value: "press".into(),
+                                })
+                            );
+                            assert_eq!(
+                                heard[0].argument("pos"),
+                                Some(&mod_api::CommandArgumentValue::BlockPos([1, 2, 3]))
+                            );
+                            assert_eq!(
+                                heard[0].argument("count"),
+                                Some(&mod_api::CommandArgumentValue::Integer(7))
+                            );
+                        }
+
+                        // A syntax error on a registered client root reports locally and never calls the executor.
+                        let before_err = game.client.chat_ui.chat.recent_lines(50).len();
+                        assert_eq!(
+                            game.run_client_native_command(lp, "cmach nope 1 2 3"),
+                            Some(ClientCommandOutcome::Failed)
+                        );
+                        assert_eq!(heard.lock().unwrap().len(), 1);
+                        assert!(game.client.chat_ui.chat.recent_lines(50).len() > before_err);
+
+                        // A panicking client executor disables only itself, emits a notice, and leaves siblings working.
+                        let before_panic = game.client.chat_ui.chat.recent_lines(50).len();
+                        assert_eq!(
+                            game.run_client_native_command(lp, "cpanic"),
+                            Some(ClientCommandOutcome::Failed)
+                        );
+                        assert!(game.client.chat_ui.chat.recent_lines(50).len() > before_panic);
+                        let notices: Vec<_> = mod_api::__private::take_hook_panics()
+                            .into_iter()
+                            .filter(|notice| notice.mod_id == "client_cmd_fixture")
+                            .collect();
+                        assert_eq!(notices.len(), 1);
+                        assert_eq!(notices[0].hook, "client_command.execute");
+
+                        // Disabled executor is not invoked again, and sibling commands still run.
+                        assert_eq!(
+                            game.run_client_native_command(lp, "cpanic"),
+                            Some(ClientCommandOutcome::Failed)
+                        );
+                        assert!(
+                            mod_api::__private::take_hook_panics()
+                                .into_iter()
+                                .all(|notice| notice.mod_id != "client_cmd_fixture")
+                        );
+                        assert_eq!(
+                            game.run_client_native_command(lp, "csibling ok"),
+                            Some(ClientCommandOutcome::Success(1))
+                        );
+                        {
+                            let sibling = sibling.lock().unwrap();
+                            assert_eq!(sibling.len(), 1);
+                            assert_eq!(
+                                sibling[0].argument("word"),
+                                Some(&mod_api::CommandArgumentValue::String("ok".into()))
+                            );
+                        }
+
+                        // Rebuilding the client tree invalidates parsed executor keys from the previous generation.
+                        let old_key = game
                             .client
                             .native_client_commands
                             .dispatcher
-                            .owns_executor(old_key)
-                    );
-                }));
+                            .parse("cmach press 1 2 3", &game.ui.registries)
+                            .executable()
+                            .unwrap()
+                            .0
+                            .executor
+                            .expect("client command binds an executor key");
+                        assert!(
+                            game.client
+                                .native_client_commands
+                                .dispatcher
+                                .owns_executor(old_key)
+                        );
+                        let mut server = Dispatcher::new();
+                        let shared = server.literal(0, "shared");
+                        let remote = server.literal(shared, "server");
+                        let target = server.literal(0, "target");
+                        let shared_alias = server.literal(0, "shared_alias");
+                        server.requires(shared, 2);
+                        server.requires(remote, 3);
+                        server.requires_execution(remote, 3);
+                        server.executes(remote, "remote");
+                        server.redirect(remote, target);
+                        server.redirect(shared_alias, shared);
+                        // Refresh the local usage after a connection rebuild without claiming the shared root.
+                        let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                        game.connect_local(lp, client, "CommandsTest").unwrap();
+                        game.client.remote.as_mut().unwrap().joined = true;
+                        assert!(dropped.load(Ordering::Relaxed));
+                        let notices: Vec<_> = mod_api::__private::take_hook_panics()
+                            .into_iter()
+                            .filter(|notice| notice.mod_id == "client_cmd_fixture")
+                            .collect();
+                        assert_eq!(notices.len(), 1);
+                        assert_eq!(notices[0].hook, "client_command.drop");
+                        let display = game.chat_tree_for(lp, Some(&server));
+                        let children = &display.nodes[shared].children;
+                        assert!(
+                            children
+                                .iter()
+                                .any(|&id| display.nodes[id].name() == "local")
+                        );
+                        assert!(children.contains(&remote));
+                        assert_eq!(display.nodes[shared].permission, 2);
+                        assert_eq!(display.nodes[remote].execution_permission, 3);
+                        let remote_target = display.nodes[remote]
+                            .redirect
+                            .expect("server redirect preserved");
+                        assert_eq!(display.nodes[remote_target].name(), "target");
+                        let op_reg = sunrise_command::args::Registries {
+                            permission: 3,
+                            ..Default::default()
+                        };
+                        assert_eq!(
+                            display
+                                .parse("shared_alias server", &op_reg)
+                                .executable()
+                                .unwrap()
+                                .1,
+                            "remote"
+                        );
+                        assert!(
+                            display
+                                .parse("shared_alias local 7", &op_reg)
+                                .executable()
+                                .is_err()
+                        );
+                        let alias_suggestions: Vec<String> = display
+                            .client_suggestions(
+                                &display.parse("shared_alias ", &op_reg),
+                                13,
+                                &op_reg,
+                            )
+                            .1
+                            .into_iter()
+                            .map(|s| s.text)
+                            .collect();
+                        assert_eq!(alias_suggestions, ["server"]);
+
+                        assert_eq!(game.run_client_native_command(lp, "shared server"), None);
+                        assert_eq!(game.run_client_native_command(lp, "shared"), None);
+                        assert_eq!(
+                            game.run_client_native_command(lp, "shared local nope"),
+                            Some(ClientCommandOutcome::Failed)
+                        );
+                        assert_eq!(
+                            game.send_signed_chat_input(lp, "/shared local 7"),
+                            Some(ClientCommandOutcome::Success(42))
+                        );
+                        assert_eq!(
+                            game.send_signed_chat_input(lp, "/shared refused"),
+                            Some(ClientCommandOutcome::Failed)
+                        );
+                        assert_eq!(
+                            game.run_client_native_command(lp, "cpanic"),
+                            Some(ClientCommandOutcome::Failed)
+                        );
+                        assert!(
+                            mod_api::__private::take_hook_panics()
+                                .into_iter()
+                                .all(|notice| notice.mod_id != "client_cmd_fixture")
+                        );
+                        assert_eq!(
+                            game.send_signed_chat_input(lp, "/csibling signed"),
+                            Some(ClientCommandOutcome::Success(1))
+                        );
+                        game.send_unattended_command(lp, "/csibling unattended");
+                        // Ordinary top-level Host submission intercepts locally without waiting for a frame.
+                        assert!(
+                            NetworkClientHost::send_chat(
+                                &mut crate::game::client_side::ClientAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp
+                                },
+                                "/csibling host_top"
+                            )
+                            .is_ok()
+                        );
+                        {
+                            let sibling = sibling.lock().unwrap();
+                            assert_eq!(sibling.len(), 4);
+                            assert_eq!(
+                                sibling[2].argument("word"),
+                                Some(&mod_api::CommandArgumentValue::String("unattended".into()))
+                            );
+                            assert_eq!(
+                                sibling[3].argument("word"),
+                                Some(&mod_api::CommandArgumentValue::String("host_top".into()))
+                            );
+                        }
+                        assert!(game.command_prompt_message().is_none());
+
+                        // Submitting the same executor defers the attempt, then refuses it locally.
+                        assert!(
+                            NetworkClientHost::send_chat(
+                                &mut crate::game::client_side::ClientAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp
+                                },
+                                "/crecurse"
+                            )
+                            .is_ok()
+                        );
+                        assert_eq!(recursed.load(Ordering::Relaxed), 1);
+                        let chain = game.client.native_client_commands.pending_commands[0]
+                            .chain
+                            .clone();
+                        game.native_frame_end(lp).unwrap();
+                        assert_eq!(recursed.load(Ordering::Relaxed), 1);
+                        assert!(
+                            game.client
+                                .native_client_commands
+                                .pending_commands
+                                .is_empty()
+                        );
+                        for (line, kind) in [
+                            ("crecurse", PendingClientCommandKind::Signed),
+                            ("/crecurse", PendingClientCommandKind::Unattended),
+                        ] {
+                            assert_eq!(
+                                game.submit_client_command(lp, line, kind, Some(chain.clone())),
+                                Ok(Some(ClientCommandOutcome::Failed))
+                            );
+                        }
+                        assert!(game.command_prompt_message().is_none());
+
+                        // A tree refresh between frames must preserve each branch’s executor ancestry.
+                        assert!(
+                            NetworkClientHost::send_chat(
+                                &mut crate::game::client_side::ClientAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp
+                                },
+                                "/cping"
+                            )
+                            .is_ok()
+                        );
+                        assert_eq!(*ping_pong.lock().unwrap(), ["ping"]);
+                        game.native_frame_end(lp).unwrap();
+                        assert_eq!(*ping_pong.lock().unwrap(), ["ping", "pong", "pong"]);
+                        assert_eq!(sibling.lock().unwrap().len(), 4);
+                        game.chat_tree_for(lp, Some(&server));
+                        let before_refusals = game.client.chat_ui.chat.recent_lines(50).len();
+                        game.native_frame_end(lp).unwrap();
+                        assert_eq!(*ping_pong.lock().unwrap(), ["ping", "pong", "pong"]);
+                        assert_eq!(
+                            game.client.chat_ui.chat.recent_lines(50).len(),
+                            before_refusals + 4
+                        );
+                        assert!(
+                            game.client
+                                .native_client_commands
+                                .pending_commands
+                                .is_empty()
+                        );
+                        {
+                            let sibling = sibling.lock().unwrap();
+                            let nested =
+                                Some(mod_api::CommandArgumentValue::String("nested".into()));
+                            assert_eq!(sibling.len(), 6);
+                            for invocation in &sibling[4..] {
+                                assert_eq!(invocation.argument("word"), nested.as_ref());
+                            }
+                        }
+                        // A fresh player submission has no ancestors and still intercepts locally.
+                        assert_eq!(
+                            game.send_signed_chat_input(lp, "/cping"),
+                            Some(ClientCommandOutcome::Success(1))
+                        );
+                        assert_eq!(*ping_pong.lock().unwrap(), ["ping", "pong", "pong", "ping"]);
+
+                        assert!(
+                            !game
+                                .client
+                                .native_client_commands
+                                .dispatcher
+                                .owns_executor(old_key)
+                        );
+                    })
+                });
             });
             Ok(())
         });

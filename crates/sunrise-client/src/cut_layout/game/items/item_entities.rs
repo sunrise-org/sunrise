@@ -10,7 +10,7 @@ pub(crate) mod destroyed_contents_tests {
 
     /// The motion of each spilled stack, in the order the spill made them.
     fn spilled_motions(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> Vec<[f64; 3]> {
         lp.common
@@ -39,7 +39,7 @@ pub(crate) mod destroyed_contents_tests {
     fn spilled_stacks_rise_from_their_own_randoms() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let at = Vec3::new(8.5, 70.0, 8.5);
         let stacks = ["minecraft:stone", "minecraft:dirt", "minecraft:glass"]
             .into_iter()
@@ -72,7 +72,7 @@ pub(crate) mod destroyed_contents_tests {
     fn a_damaged_shulker_box_spills_its_stacks_upward() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -138,7 +138,7 @@ pub(crate) mod escape_tests {
     fn an_item_escapes_a_block_at_its_own_randoms_speed() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let feet = sunrise_core::geometry::Vec3::new(8.5, 70.0, 8.5);
         game.with_turn(|game, lp| {
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(

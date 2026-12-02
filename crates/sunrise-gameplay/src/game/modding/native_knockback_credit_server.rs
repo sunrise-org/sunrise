@@ -9,13 +9,21 @@ use sunrise_sim::{
 
 impl crate::game::ServerGame<'_> {
     /// The attacking entity's canonical UUID, already assigned on creation or admission.
-    pub fn known_attacker_uuid(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<[i32; 4]> {
+    pub fn known_attacker_uuid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<[i32; 4]> {
         self.known_resident_entity_uuid_at(lp, lp.common.lv.dim.key(), id)
             .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
     }
     /// The credited entity and its main hand: in the level in place, or a mob
     /// a kill credit found in another loaded level.
-    pub(in crate::game::server_side) fn knockback_credit_entity(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> CreditEntity {
+    pub(in crate::game::server_side) fn knockback_credit_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: i32,
+    ) -> CreditEntity {
         if id == 0 {
             return CreditEntity::default();
         }
@@ -32,7 +40,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn knockback_player_credit(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         credit: PlayerCredit,
     ) -> (PlayerCredit, CreditEntity) {
         let id = self
@@ -44,7 +53,8 @@ impl crate::game::ServerGame<'_> {
     /// Capture only this victim's possible credit holders, not a table of every entity.
     /// UUID responsibility is committed by the loan at the accepted-hit memory point.
     pub fn prepare_knockback_credit(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         victim: i32,
         attacker: Option<Who>,
         attack: &Attack,
@@ -52,7 +62,8 @@ impl crate::game::ServerGame<'_> {
         let observed = mod_api::__private::listened(mod_api::HookId::LivingKnockback);
         let mob = observed
             .then(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -71,7 +82,9 @@ impl crate::game::ServerGame<'_> {
             Some(Who::Player) => attack
                 .player_uuid
                 .map(|uuid| Some(PlayerCredit(sunrise_sim::lan::playerdata::ints_uuid(uuid)))),
-            Some(Who::Mob(id)) => lp.common.lv
+            Some(Who::Mob(id)) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -110,7 +123,9 @@ impl crate::game::ServerGame<'_> {
                 let credited = self.credited_entity(lp, id).map_or(0, |e| e.id() as i32);
                 (id, entity(credited))
             });
-        let hurt_by = lp.common.lv
+        let hurt_by = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -123,9 +138,9 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 },
                 trade_feedback: attacker == Some(Who::Player)
-                    && attack
-                        .player_uuid
-                        .is_some_and(|uuid| self.villager_trade_will_notify(lp, victim as u32, uuid)),
+                    && attack.player_uuid.is_some_and(|uuid| {
+                        self.villager_trade_will_notify(lp, victim as u32, uuid)
+                    }),
             });
         let fixed = if observed && mob.is_none() {
             self.entity(lp, victim as u32)

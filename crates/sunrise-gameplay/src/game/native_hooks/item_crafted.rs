@@ -15,7 +15,8 @@ impl crate::game::ServerGame<'_> {
     /// included, and not for a stonecutter's, a smithing table's or a
     /// furnace's result. Server-side.
     pub(in crate::game) fn native_item_crafted(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         recipe: &str,
         stack: &ItemStack,

@@ -52,7 +52,8 @@ impl crate::game::ClientGame<'_> {
     /// before it does. Built where that base changes — once per connection —
     /// rather than at each keystroke, and asking the mods then, not per key.
     pub(in crate::game) fn chat_tree_for(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         base: Option<&sunrise_command::Dispatcher>,
     ) -> sunrise_command::Dispatcher {
         let base = match base {
@@ -329,7 +330,10 @@ impl crate::game::ClientGame<'_> {
     /// `ClientSuggestionProvider.getRelevantCoordinates` and
     /// `getAbsoluteCoordinates` read `Minecraft.hitResult` only when it is a
     /// block: an entity in front of the block leaves the `~` defaults.
-    pub(in crate::game::client_side) fn refresh_dynamic_registries(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn refresh_dynamic_registries(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let hit = if self.pick_entity_hit(lp).is_some() {
             None
         } else {
@@ -386,11 +390,22 @@ impl crate::game::ClientGame<'_> {
     /// Open the chat box on `initial`; `is_draft` when that text is the saved
     /// draft (`ChatComponent.createScreen`), which draws grey italic until it
     /// is edited.
-    pub fn begin_chat_screen(&mut self, lp: &mut crate::game::ClientTurn, initial: &str, is_draft: bool) -> bool {
+    pub fn begin_chat_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        initial: &str,
+        is_draft: bool,
+    ) -> bool {
         self.replace_chat_screen(lp, initial, is_draft, ChatExit::Interrupted)
     }
 
-    fn replace_chat_screen(&mut self, lp: &mut crate::game::ClientTurn, initial: &str, is_draft: bool, reason: ChatExit) -> bool {
+    fn replace_chat_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        initial: &str,
+        is_draft: bool,
+        reason: ChatExit,
+    ) -> bool {
         if lp.common.pl.player.is_none() {
             return false;
         }
@@ -491,7 +506,10 @@ impl crate::game::ClientGame<'_> {
     /// `Gui.tick`: a sleeper gets `InBedChatScreen`; when the player has
     /// woken (`onPlayerWokeUp`) it closes, or turns into the plain chat
     /// screen if something was typed.
-    pub(in crate::game::client_side) fn tick_in_bed_chat(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_in_bed_chat(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.client.screen != Screen::Chat {
             self.remove_chat_screen(ChatExit::Interrupted);
         }
@@ -602,7 +620,12 @@ impl crate::game::ClientGame<'_> {
     /// the control socket like a new line; otherwise the line is added as `chat_line` adds it.
     /// Outside a mod's call it is a plain `chat_line`. (The Chat option never hides it:
     /// `ChatAbilities::shows` lets the client's own lines through.)
-    pub(in crate::game) fn chat_line_tagged(&mut self, lp: &mut crate::game::ClientTurn, tag: &str, text: Text) {
+    pub(in crate::game) fn chat_line_tagged(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: &str,
+        text: Text,
+    ) {
         let Some(owner) = mod_api::content::crash::current_native_mod() else {
             self.chat_line(lp, text);
             return;
@@ -651,7 +674,8 @@ impl crate::game::ClientGame<'_> {
     /// A line on the window's own chat when the Chat option lets `source`
     /// through.
     pub(in crate::game) fn local_chat_line(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         text: Text,
         indicator: Option<u32>,
         source: ChatSource,
@@ -671,7 +695,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Keys while the chat screen is open.
     pub(in crate::game::client_side) fn chat_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
     ) -> bool {
@@ -690,7 +715,12 @@ impl crate::game::ClientGame<'_> {
         self.chat_key_code(lp, key, None)
     }
     /// A key (and the text it typed) while the chat screen is open.
-    pub fn chat_key_code(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, typed_text: Option<&str>) -> bool {
+    pub fn chat_key_code(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        typed_text: Option<&str>,
+    ) -> bool {
         // The live modifiers, not `self.keys`: every ModifiersChanged runs
         // sync_toggle, which drops ShiftLeft and ControlLeft from `self.keys`
         // while a screen is open.
@@ -784,7 +814,10 @@ impl crate::game::ClientGame<'_> {
         self.notify_chat_suggestion_completion(lp);
         handled
     }
-    pub(in crate::game::client_side) fn notify_chat_suggestion_completion(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn notify_chat_suggestion_completion(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if let Some(completion) = self
             .client
             .chat_ui
@@ -792,7 +825,8 @@ impl crate::game::ClientGame<'_> {
             .as_mut()
             .and_then(ChatScreen::take_suggestion_completion)
         {
-            self.native_chat_suggestion_applied(lp, 
+            self.native_chat_suggestion_applied(
+                lp,
                 &completion.original,
                 completion.range.0,
                 completion.range.1,
@@ -885,7 +919,8 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.chat.scroll_by(amount as i32, true);
     }
     pub(in crate::game) fn chat_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         mapped_cursor: (f32, f32),
     ) -> bool {
@@ -1091,7 +1126,8 @@ impl crate::game::ClientGame<'_> {
     /// the chat's link options do not apply (they gate chat click events only). Only http and
     /// https pass, as `Util.parseAndValidateUntrustedUri` has it.
     pub(in crate::game) fn confirm_link(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         uri: &str,
         trusted: bool,
     ) -> Result<(), mod_api::OpenLinkError> {
@@ -1150,7 +1186,11 @@ impl crate::game::ClientGame<'_> {
             100.0,
         )
     }
-    pub(in crate::game::client_side) fn draw_link_prompt(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_link_prompt(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let Some(prompt) = &self.client.link_prompt else {
             return;
         };
@@ -1182,7 +1222,11 @@ impl crate::game::ClientGame<'_> {
             super::packs::open_uri(&prompt.url);
         }
     }
-    pub(in crate::game) fn link_prompt_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
+    pub(in crate::game) fn link_prompt_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> bool {
         let Some(prompt) = self.client.link_prompt.clone() else {
             return false;
         };
@@ -1198,7 +1242,10 @@ impl crate::game::ClientGame<'_> {
         self.answer_link_prompt(lp, button == LINK_YES);
         true
     }
-    pub(in crate::game::client_side) fn link_prompt_click(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn link_prompt_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(prompt) = self.client.link_prompt.clone() else {
             return false;
         };
@@ -1220,7 +1267,11 @@ impl crate::game::ClientGame<'_> {
     /// without adding it to the chat history. A client mod's command goes
     /// first, as `ClientPacketListener.sendUnattendedCommand` lets client
     /// commands take it.
-    pub(in crate::game::client_side) fn click_command(&mut self, lp: &mut crate::game::ClientTurn, command: &str) {
+    pub(in crate::game::client_side) fn click_command(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        command: &str,
+    ) {
         if self.client.remote.is_some() {
             self.send_unattended_command(lp, command);
         } else {
@@ -1249,7 +1300,11 @@ impl crate::game::ClientGame<'_> {
         screen.suggest_command(&m, &c, &next);
     }
     /// Chat lines over the HUD (focused while the chat screen is open).
-    pub(in crate::game) fn draw_chat(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_chat(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let focused = self.client.screen == Screen::Chat;
         let options = self.client.settings.extras.chat;
         self.client
@@ -1346,12 +1401,24 @@ impl crate::game::ClientGame<'_> {
         }
         Some(sunrise_protocol::crypto::uuid_string(bits))
     }
-    pub(in crate::game::client_side) fn draw_chat_screen(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+    pub(in crate::game::client_side) fn draw_chat_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         // ChatScreen extracts focused chat separately, outside the HUD chat slot.
         self.draw_chat(lp, batch);
         let Some(mut screen) = self.client.chat_ui.chat_screen.take() else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         // ChatScreen.updateNarrationState: the restricted prompt is
@@ -1397,7 +1464,11 @@ impl crate::game::ClientGame<'_> {
                 sunrise_client::screen_draw::paint(batch, &self.client.gui.atlas, &button)
             });
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         sunrise_client::screen_draw::paint_tooltip(batch, &self.client.gui.atlas, &draws, tooltip);
         // The hovered message part's tooltip (`renderComponentHoverEffect`),
         // or the text of the message tag under the cursor.
@@ -1436,7 +1507,13 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(tag) = &tag_tooltip {
             // The message tag's text, split at 210.
             let lines = self.wrapped_rows(tag, 210);
-            self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+            self.draw_tooltip_lines(
+                lp,
+                batch,
+                &lines,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
     }
     /// `GuiGraphicsExtractor.componentHoverEffect`: the hover of the text component under the
@@ -1445,7 +1522,8 @@ impl crate::game::ClientGame<'_> {
     /// least 200), an item hover draws its stack's tooltip, and an entity hover its name, type
     /// and UUID while advanced tooltips are on.
     pub fn component_hover_effect(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         style: &sunrise_game_data::text::Style,
         at: (f32, f32),
@@ -1476,7 +1554,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `component_hover`, only while a mod listens: true when a mod cancelled the hover.
     pub(in crate::game::client_side) fn component_hover_canceled(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         style: &sunrise_game_data::text::Style,
         at: (f32, f32),
@@ -1489,13 +1568,16 @@ impl crate::game::ClientGame<'_> {
         };
         let mut cancel = false;
         let mut draw = crate::game::host::draw::GameDrawContext::new(lp, self, batch);
-        self.native_component_hover(lp, mod_api::__private::ComponentHoverCall {
-            draw: &mut draw,
-            hover: &hover,
-            x: at.0 as i32,
-            y: at.1 as i32,
-            cancel: &mut cancel,
-        });
+        self.native_component_hover(
+            lp,
+            mod_api::__private::ComponentHoverCall {
+                draw: &mut draw,
+                hover: &hover,
+                x: at.0 as i32,
+                y: at.1 as i32,
+                cancel: &mut cancel,
+            },
+        );
         cancel
     }
     /// `Font.split`: a tooltip text wrapped at `width`, one white row per line.
@@ -1572,7 +1654,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Readback is complete: fire the client hook, then save the image it left.
     pub(in crate::game::client_side) fn save_screenshot(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mut pending: sunrise_client::gfx::PendingScreenshot,
     ) -> Option<std::result::Result<[u32; 2], String>> {
         if !self
@@ -1604,7 +1687,8 @@ impl crate::game::ClientGame<'_> {
             .into_owned();
         let mut message = None;
         let mut cancel = false;
-        self.native_screenshot(lp, 
+        self.native_screenshot(
+            lp,
             pending.image_mut(),
             &mut file_name,
             &mut message,
@@ -1628,7 +1712,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// After a frame: report a finished F2 screenshot in chat.
     pub(in crate::game) fn finish_screenshot(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         result: &std::result::Result<[u32; 2], String>,
         message: Option<Text>,
     ) {
@@ -1655,7 +1740,11 @@ impl crate::game::ClientGame<'_> {
         self.post_screenshot_chat(lp, message);
     }
 
-    pub(in crate::game::client_side) fn post_screenshot_chat(&mut self, lp: &mut crate::game::ClientTurn, message: Text) {
+    pub(in crate::game::client_side) fn post_screenshot_chat(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        message: Text,
+    ) {
         let focused = self.client.screen == Screen::Chat;
         self.client.chat_ui.chat.add(
             &self.client.gui.atlas,
@@ -2372,30 +2461,32 @@ mod link_and_path_tests {
     #[test]
     #[ignore = "daily"]
     fn a_mod_link_must_be_http_or_https() {
-        with_client_game(|game| game.with_here(|game, lp| {
-            game.common.options.headless = true;
-            (
-                game.client.settings.chat_links,
-                game.client.settings.chat_links_prompt,
-            ) = (false, false);
-            assert_eq!(game.confirm_link(lp, "HTTPS://Example.com", false), Ok(()));
-            assert!(game.client.link_prompt.is_some());
-            game.answer_link_prompt(lp, false);
-            for bad in [
-                "file:///etc/passwd",
-                "javascript:alert(1)",
-                "example.com",
-                "ftp://example.com",
-                "http://a b",
-            ] {
-                assert_eq!(
-                    game.confirm_link(lp, bad, false),
-                    Err(OpenLinkError::Invalid),
-                    "{bad}"
-                );
-                assert!(game.client.link_prompt.is_none(), "{bad}");
-            }
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                game.common.options.headless = true;
+                (
+                    game.client.settings.chat_links,
+                    game.client.settings.chat_links_prompt,
+                ) = (false, false);
+                assert_eq!(game.confirm_link(lp, "HTTPS://Example.com", false), Ok(()));
+                assert!(game.client.link_prompt.is_some());
+                game.answer_link_prompt(lp, false);
+                for bad in [
+                    "file:///etc/passwd",
+                    "javascript:alert(1)",
+                    "example.com",
+                    "ftp://example.com",
+                    "http://a b",
+                ] {
+                    assert_eq!(
+                        game.confirm_link(lp, bad, false),
+                        Err(OpenLinkError::Invalid),
+                        "{bad}"
+                    );
+                    assert!(game.client.link_prompt.is_none(), "{bad}");
+                }
+            })
+        });
     }
 
     /// A path that does not exist is refused before any process starts.
@@ -2417,18 +2508,20 @@ mod link_and_path_tests {
             ExecutionRole::IntegratedServer,
             ExecutionRole::DedicatedServer,
         ] {
-            with_client_game(|game| game.with_here(|game, lp| {
-                game.common.options.execution_role = role;
-                assert_eq!(
-                    game.confirm_link(lp, "https://example.com", false),
-                    Err(OpenLinkError::Unavailable)
-                );
-                assert!(game.client.link_prompt.is_none());
-                assert_eq!(
-                    game.open_path(Path::new(".")),
-                    Err(OpenPathError::Unavailable)
-                );
-            }));
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    game.common.options.execution_role = role;
+                    assert_eq!(
+                        game.confirm_link(lp, "https://example.com", false),
+                        Err(OpenLinkError::Unavailable)
+                    );
+                    assert!(game.client.link_prompt.is_none());
+                    assert_eq!(
+                        game.open_path(Path::new(".")),
+                        Err(OpenPathError::Unavailable)
+                    );
+                })
+            });
         }
     }
 }

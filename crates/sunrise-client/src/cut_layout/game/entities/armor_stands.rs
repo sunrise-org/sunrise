@@ -120,7 +120,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             let sequence = 207 + i as i32;
             game.lan_guest_packet(lp, 2, Serverbound::UseItem(UseItem { hand: 0, yaw: 0.0, pitch: 0.0, sequence }));
             assert!(game.server.lan.as_ref().unwrap().hub.guest(2).unwrap().ack_up_to.get() >= sequence);
-            game.as_guest(lp, 2, |g, lp| {
+            game.as_guest(lp, 2, |_g, lp| {
                 let mut expected_inventory = before.0.clone();
                 let mut expected_armor = before.1.clone();
                 if changed {
@@ -156,7 +156,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
     fn actual_stand_equipment_compasses_tick_after_loaded_lodestone_removal() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         game.level.health = 20.0;
@@ -343,11 +343,11 @@ pub(crate) mod postbaseline_lodestone_controls {
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::entities::ArmorStand;
 
-    fn stack<'g>(
-        lp: &'g sunrise_gameplay::game::server_side::ServerTurn,
+    fn stack(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
         slot: usize,
-    ) -> &'g ItemStack {
+    ) -> &ItemStack {
         lp.common
             .lv
             .entities
@@ -379,7 +379,7 @@ pub(crate) mod postbaseline_lodestone_controls {
     fn postbaseline_six_slots_noncompass_guard_and_dimension_preservation() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         lp.common.lv

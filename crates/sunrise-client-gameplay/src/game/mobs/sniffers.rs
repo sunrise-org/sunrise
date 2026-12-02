@@ -66,7 +66,8 @@ impl ClientGame<'_> {
                             f64::from(head[1]) + 0.5 - f64::from(0.65_f32),
                             f64::from(head[2]) + 0.5,
                         ];
-                        self.client_landing_dust(lp, 
+                        self.client_landing_dust(
+                            lp,
                             below,
                             Vec3::new(dust[0], dust[1], dust[2]),
                             30,
@@ -76,7 +77,9 @@ impl ClientGame<'_> {
                     if age.is_multiple_of(10) {
                         let sniffer = Some((id, lp.common.lv.entities.mobs[i].kind.id.as_str()));
                         let hit = self
-                            .selected_block_sound(lp, &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+                            .selected_block_sound(
+                                lp,
+                                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
                                 ground,
                                 below,
                                 sniffer,

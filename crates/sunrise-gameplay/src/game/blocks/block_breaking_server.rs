@@ -2,14 +2,19 @@ use super::*;
 use sunrise_gameplay_common::game::item_abilities::ItemAbilitiesGameExt1 as _;
 
 impl crate::game::ServerGame<'_> {
-    pub fn break_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<()> {
+    pub fn break_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Result<()> {
         self.carrier_break_block(lp, pos)
     }
     /// `ServerPlayerGameMode.tick` while a player digs: level event 2020 every
     /// fourth tick since the START (the hit sound), else 2019 (the crack only),
     /// for everyone around, the digger included (`levelEvent(null, ...)`).
     pub(in crate::game) fn destroy_progress_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: [i32; 3],
         ticks: u32,
@@ -23,7 +28,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BundleItem.dropContent`: `removeOneItemFromBundle` and `Player.drop`,
     /// then the drop sound and the used statistic.
-    pub(in crate::game::server_side) fn drop_bundle_content(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: usize) {
+    pub(in crate::game::server_side) fn drop_bundle_content(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: usize,
+    ) {
         let items = self.items();
         let Some(mut bundle) = self.common.stack_in(&lp.common, slot).cloned() else {
             return;
@@ -60,7 +69,12 @@ impl crate::game::ServerGame<'_> {
     /// mined the block `name`: an item with a `tool` component counts as used
     /// and loses its `damage_per_block` on a block that doesn't break
     /// instantly (`ShearsItem`: on any block but fire).
-    pub fn mine_block_with_held(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str, hardness: f32) -> Option<ItemStack> {
+    pub fn mine_block_with_held(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+        hardness: f32,
+    ) -> Option<ItemStack> {
         let stack = lp.common.pl.inventory[lp.common.pl.selected].clone()?;
         let per_block = self.items().mining_damage(&stack)?;
         let max = self.items().mining_damage_capacity(&stack);
@@ -71,7 +85,8 @@ impl crate::game::ServerGame<'_> {
         };
         let broken = if wears && per_block > 0 && max > 0 {
             self.with_hand(lp, Hand::Main, |game, lp| {
-                game.apply_held_damage(lp, 
+                game.apply_held_damage(
+                    lp,
                     per_block,
                     sunrise_core::equipment_slot::EquipmentSlot::MainHand,
                 )
@@ -86,7 +101,8 @@ impl crate::game::ServerGame<'_> {
     /// A break inside another (a mod breaking more blocks from its
     /// `native_destroy_block`) keeps the outer break's own events.
     pub fn player_break_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         collect: Option<&mut Vec<ItemStack>>,
     ) -> Result<bool> {

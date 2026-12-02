@@ -66,7 +66,7 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 /// The pig with `[I;0,248,0,n]`: its health and its hurt cooldown state
 /// (`invulnerableTime`, `lastHurt`).
 fn pig(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     n: i32,
 ) -> (f32, i32, f32) {

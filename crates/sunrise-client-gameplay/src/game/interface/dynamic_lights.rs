@@ -35,7 +35,8 @@ impl ClientGame<'_> {
     /// The player's, mobs' and dropped items' sources in their original order, with borrowed
     /// item names (none for fire). Nothing, including luminance, is visited while disabled.
     pub(in crate::game::client_side) fn dynamic_light_sources<'a>(
-        &self, lp: &'a crate::game::ClientTurn,
+        &self,
+        lp: &'a crate::game::ClientTurn,
         alpha: f64,
     ) -> impl Iterator<Item = (Source, Option<&'a str>)> {
         let lum = self
@@ -45,7 +46,9 @@ impl ClientGame<'_> {
             .dynamic_lights
             .then(|| self.luminance());
         lum.into_iter().flat_map(move |lum| {
-            let player = lp.common.pl
+            let player = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| !p.spectator)
@@ -60,7 +63,9 @@ impl ClientGame<'_> {
                             self.common
                                 .stack_in(&lp.common, lp.common.pl.selected)
                                 .map(|s| &*s.item),
-                            self.common.stack_in(&lp.common, OFFHAND_SLOT).map(|s| &*s.item),
+                            self.common
+                                .stack_in(&lp.common, OFFHAND_SLOT)
+                                .map(|s| &*s.item),
                         ],
                         p.is_on_fire(),
                     );
@@ -72,7 +77,9 @@ impl ClientGame<'_> {
                         item,
                     )
                 });
-            let mobs = lp.common.lv
+            let mobs = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -95,7 +102,9 @@ impl ClientGame<'_> {
                         item,
                     ))
                 });
-            let dropped = lp.common.lv
+            let dropped = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -122,7 +131,8 @@ impl ClientGame<'_> {
     }
     /// The nearest MAX sources, without building an intermediate list or owning item names.
     pub(in crate::game::client_side) fn gather_dynamic_lights(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: DVec3,
         alpha: f64,
     ) {

@@ -363,12 +363,9 @@ fn pathfinding_stands_on_the_published_collision_top() {
             let floor = |game: &sunrise_gameplay::game::ServerGame<'_>,
                          lp: &sunrise_gameplay::game::server_side::ServerTurn,
                          x: i32| {
-                sunrise_gameplay::game::server_side::ServerAtRef {
-                    g: &*game,
-                    lp: &*lp,
-                }
-                .mob_world_base(&[])
-                .floor_level(x, 65, 2)
+                sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }
+                    .mob_world_base(&[])
+                    .floor_level(x, 65, 2)
             };
             assert_eq!((floor(game, lp, 5), floor(game, lp, 6)), (65.0, 64.5));
             assert_eq!(

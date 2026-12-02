@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// respawned player is left with none). `player_entity_id` is the server's entity id for
     /// the player. Server-side.
     pub(in crate::game) fn native_player_set_spawn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::PlayerSetSpawnCall<'_>,
     ) {
         self.fire_player_set_spawn(lp, call);

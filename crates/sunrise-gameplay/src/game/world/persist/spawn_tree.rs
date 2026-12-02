@@ -132,7 +132,11 @@ impl SpawnTree {
         })
     }
 
-    pub(in crate::game) fn install(self, lp: &mut crate::game::server_side::ServerTurn, game: &mut crate::game::ServerGame<'_>) -> u32 {
+    pub(in crate::game) fn install(
+        self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut crate::game::ServerGame<'_>,
+    ) -> u32 {
         let mut ids = Vec::with_capacity(self.0.len());
         for Member {
             node,
@@ -164,7 +168,8 @@ impl SpawnTree {
                             );
                         }
                     }
-                    let id = game.install_loaded_mob(lp, 
+                    let id = game.install_loaded_mob(
+                        lp,
                         (*mob, uuid),
                         tag,
                         mount,
@@ -192,7 +197,8 @@ impl SpawnTree {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn install_generated_mobs(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pack: Vec<sunrise_sim::vanillagen::GeneratedMob>,
     ) {
         let mut ids = Vec::new();
@@ -209,8 +215,15 @@ impl crate::game::ServerGame<'_> {
             let provisional = body.core.id;
             body.extra.rider = None;
             body.core.id = commit_next_entity_id(&mut self.server.next_entity);
-            let id =
-                self.install_loaded_mob(lp, (body, uuid), Tag::Compound(tag), mount, None, false, None);
+            let id = self.install_loaded_mob(
+                lp,
+                (body, uuid),
+                Tag::Compound(tag),
+                mount,
+                None,
+                false,
+                None,
+            );
             ids.push((provisional, id));
             if let Some(vehicle) = mount.and_then(|id| self.mob_object_mut(lp, id)) {
                 vehicle.extra.rider.get_or_insert(id);

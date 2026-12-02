@@ -465,7 +465,6 @@ mod owner {
     #[test]
     #[ignore = "daily"]
     fn a_non_owner_guest_in_another_level_keeps_their_stack_through_an_abort() {
-        use mod_api::prelude::*;
         use sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases;
 
         if run_fresh_cases(
@@ -488,7 +487,7 @@ mod owner {
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
                              snbt: &str| {
                     let host: &dyn mod_api::Host =
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
                     host.item_from_snbt(snbt).unwrap()
                 };
                 let stone = stack(game, lp, r#"{id:"minecraft:stone",count:64}"#);
@@ -527,12 +526,13 @@ mod owner {
                             lp: &*lp,
                         },
                         |view| {
-                        let mut slots = view.iter();
-                        let (slot, stack) = slots.next().unwrap();
-                        assert_eq!(slot, 0);
-                        assert_eq!(stack.project(), Some(stone));
-                        assert!(slots.next().is_none());
-                    })
+                            let mut slots = view.iter();
+                            let (slot, stack) = slots.next().unwrap();
+                            assert_eq!(slot, 0);
+                            assert_eq!(stack.project(), Some(stone));
+                            assert!(slots.next().is_none());
+                        },
+                    )
                     .unwrap();
 
                 game.server

@@ -613,7 +613,7 @@ pub(in crate::game) mod families {
         }
     }
 
-    fn cursor(game: &crate::game::ServerGame<'_>, lp: &ServerTurn) -> Option<(String, u32)> {
+    fn cursor(game: &crate::game::ServerGame<'_>, _lp: &ServerTurn) -> Option<(String, u32)> {
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
         guest
             .carried
@@ -650,7 +650,7 @@ pub(in crate::game) mod families {
                 );
                 PLAYER.set(12);
                 open(game, lp);
-                let give = |game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn| {
+                let give = |game: &mut crate::game::ServerGame<'_>, _lp: &mut ServerTurn| {
                     game.server
                         .lan
                         .as_mut()
@@ -1060,7 +1060,7 @@ pub(in crate::game) mod families {
                     item_id("minecraft:emerald"),
                 );
                 let mount =
-                    |game: &crate::game::ServerGame<'_>, lp: &ServerTurn, id, name: &str| {
+                    |game: &crate::game::ServerGame<'_>, _lp: &ServerTurn, id, name: &str| {
                         let kind = game.res.mob_types().get(name).unwrap().clone();
                         let mut mob = Mob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                         mob.extra.tame = true;
@@ -1076,7 +1076,7 @@ pub(in crate::game) mod families {
                         .unwrap()
                         .window
                 };
-                let guest_items = |game: &crate::game::ServerGame<'_>, lp: &ServerTurn| {
+                let guest_items = |game: &crate::game::ServerGame<'_>, _lp: &ServerTurn| {
                     let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     (g.inventory[9].clone(), g.carried.clone())
                 };
@@ -1364,7 +1364,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
                     carried: None,
                 })
             };
-            let give = |game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn| {
+            let give = |game: &mut crate::game::ServerGame<'_>, _lp: &mut ServerTurn| {
                 game.server
                     .lan
                     .as_mut()

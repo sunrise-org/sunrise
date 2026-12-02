@@ -97,12 +97,20 @@ impl AsyncChunkRequests {
 }
 
 impl ServerGame<'_> {
-    fn native_server_level_dim(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<Dim> {
+    fn native_server_level_dim(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<Dim> {
         self.native_level_world(lp, level)?;
         Some(dim_of(level.dimension()))
     }
 
-    fn level_streaming_and_world<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, dim: Dim) -> Option<(&'a ChunkStreamer, &'a World)> {
+    fn level_streaming_and_world<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> Option<(&'a ChunkStreamer, &'a World)> {
         if dim == lp.common.lv.dim {
             Some((&lp.lv.streaming, &lp.common.lv.world))
         } else {
@@ -115,7 +123,11 @@ impl ServerGame<'_> {
         }
     }
 
-    fn level_streaming_mut<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut ChunkStreamer> {
+    fn level_streaming_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> Option<&'a mut ChunkStreamer> {
         if dim == lp.common.lv.dim {
             Some(&mut lp.lv.streaming)
         } else {
@@ -135,7 +147,8 @@ impl ServerGame<'_> {
 
     /// Enqueue a non-blocking server chunk request (`LevelRef::request_chunk`).
     pub(in crate::game) fn level_request_chunk(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 2],
     ) -> Result<ChunkRequestRef, ChunkLoadError> {
@@ -199,7 +212,8 @@ impl ServerGame<'_> {
 
     /// Drain all completed or failed chunk requests owned by the calling mod on `level`.
     pub(in crate::game) fn level_drain_chunk_requests(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<Vec<CompletedChunkRequest>> {
         let mod_id = calling_mod()?;
@@ -219,7 +233,11 @@ impl ServerGame<'_> {
 
     /// Cancel a pending or undrained chunk request owned by the calling mod and release its
     /// level-33 ticket immediately if no other request still holds that chunk.
-    pub(in crate::game) fn chunk_request_cancel(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: ChunkRequestRef) -> bool {
+    pub(in crate::game) fn chunk_request_cancel(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        request: ChunkRequestRef,
+    ) -> bool {
         let Some(mod_id) = calling_mod() else {
             return false;
         };
@@ -274,7 +292,10 @@ impl ServerGame<'_> {
 
     /// Drop pending and undrained requests owned by any mod that has been disabled, releasing
     /// their level-33 tickets immediately. O(1) when no mod was toggled since the last check.
-    pub(in crate::game) fn prune_disabled_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn prune_disabled_async_chunk_requests(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let switched = mod_api::__private::mods_switched();
         if self.server.async_chunk_requests.last_mods_switched == switched {
             return;
@@ -283,7 +304,11 @@ impl ServerGame<'_> {
         self.prune_async_chunk_requests_where(lp, mod_is_disabled);
     }
 
-    fn prune_async_chunk_requests_where(&mut self, lp: &mut crate::game::server_side::ServerTurn, is_disabled: impl Fn(&str) -> bool) {
+    fn prune_async_chunk_requests_where(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        is_disabled: impl Fn(&str) -> bool,
+    ) {
         if self.server.async_chunk_requests.pending.is_empty()
             && self.server.async_chunk_requests.completed.is_empty()
         {
@@ -335,7 +360,11 @@ impl ServerGame<'_> {
     }
 
     /// Drop all pending and undrained requests for a closing level and clear its streaming tickets.
-    pub(in crate::game) fn clear_async_chunk_requests_for_dim(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game) fn clear_async_chunk_requests_for_dim(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         self.server.async_chunk_requests.pending.remove(&dim);
         self.server
             .async_chunk_requests
@@ -357,7 +386,10 @@ impl ServerGame<'_> {
     }
 
     /// Drop all pending and undrained async chunk requests across every dimension.
-    pub(in crate::game) fn clear_all_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn clear_all_async_chunk_requests(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.server.async_chunk_requests.pending.clear();
         self.server.async_chunk_requests.pending_by_handle.clear();
         self.server.async_chunk_requests.active_counts.clear();
@@ -372,7 +404,10 @@ impl ServerGame<'_> {
     /// Capture ready (or failed) pending async chunk requests for the level in place (`self.common.dim`)
     /// during spare tick time (`server_has_time()`), releasing their level-33 tickets once
     /// captured so the chunks unload and save through vanilla's ordinary path.
-    pub(in crate::game) fn process_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn process_async_chunk_requests(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.prune_disabled_async_chunk_requests(lp);
         let dim = lp.common.lv.dim;
         if !self.server.async_chunk_requests.has_pending_in(dim) {

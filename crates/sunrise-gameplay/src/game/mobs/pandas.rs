@@ -43,7 +43,9 @@ impl ServerGame<'_> {
                 && m.extra.main_hand_id().is_none()
             {
                 let reach = m.bounds().inflate(Vec3::new(1.0, 0.0, 1.0));
-                let taken = lp.common.lv
+                let taken = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -66,12 +68,16 @@ impl ServerGame<'_> {
             let m = &lp.common.lv.entities.mobs[i];
             let area = |r: f64| m.bounds().inflate(Vec3::new(r, r, r));
             let (near, wide) = (area(6.0), area(8.0));
-            let food_near = lp.common.lv
+            let food_near = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
                 .any(|e| wants(self, e) && near.intersects(e.bounds()));
-            let food_at = lp.common.lv
+            let food_at = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -82,7 +88,8 @@ impl ServerGame<'_> {
     }
     /// `Panda.mobInteract` for a click with `item`; whether the click is taken.
     pub(in crate::game::server_side) fn interact_panda(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         item: &str,
     ) -> bool {
@@ -135,7 +142,9 @@ impl ServerGame<'_> {
         }
         if loved {
             self.server.love_cause.insert(id, lp.pl.lan_acting);
-            let kind = lp.common.lv
+            let kind = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -154,7 +163,9 @@ impl ServerGame<'_> {
     }
     /// `Panda.afterSneeze`: the grown pandas within 10 blocks of a cub jump.
     pub fn panda_sneezed(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(area) = lp.common.lv
+        let Some(area) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -163,12 +174,16 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        self.with_lifted_mobs(lp, 
+        self.with_lifted_mobs(
+            lp,
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                let mob_at = crate::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let w = mob_at.mob_world_base(&[]);
                 for m in mobs.iter_mut() {
                     if m.species() == Species::Panda

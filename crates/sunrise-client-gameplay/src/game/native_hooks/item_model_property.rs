@@ -6,7 +6,8 @@ impl crate::game::ClientGame<'_> {
     /// The owned stack snapshot is the one being resolved, including nested bundle items.
     /// `bundle_selected` is the runtime bundle selection index; -1 means none.
     pub(in crate::game) fn native_item_model_property(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         property: &str,
         stack: &mod_api::ItemStack,
         bundle_selected: i32,

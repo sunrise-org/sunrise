@@ -11,12 +11,14 @@ impl ServerGame<'_> {
     /// a mod block's included); no neighbour is told, and changed chunks go to players whole.
     /// Runs in unloaded chunks and parts of runs outside the column are skipped.
     pub(in crate::game) fn level_edit_blocks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         edit: &mod_api::BlockEdit,
     ) -> Result<u64, mod_api::BlockEditError> {
         let started = std::time::Instant::now();
-        let changed = self.with_server_level_mut(lp, 
+        let changed = self.with_server_level_mut(
+            lp,
             level,
             mod_api::BlockEditError::Unavailable,
             mod_api::BlockEditError::Stale,
@@ -40,9 +42,11 @@ impl ServerGame<'_> {
     /// Resolve an open server level, its streaming scheduler, and its server's hub, without
     /// switching levels.
     fn resolve_chunk_level_mut<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
-    ) -> Result<(&'a mut World, &'a mut ChunkStreamer, Option<&'a Hub>), mod_api::ChunkRefusal> {
+    ) -> Result<(&'a mut World, &'a mut ChunkStreamer, Option<&'a Hub>), mod_api::ChunkRefusal>
+    {
         use mod_api::ChunkRefusal;
         if !self.common.is_logical_server() {
             return Err(ChunkRefusal::Client);
@@ -74,7 +78,8 @@ impl ServerGame<'_> {
     /// this call. Returns how many columns were newly queued (ring included, columns already
     /// waiting not counted).
     pub(in crate::game) fn level_relight_chunks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         chunks: &[[i32; 2]],
     ) -> Result<u32, mod_api::ChunkRefusal> {
@@ -104,7 +109,8 @@ impl ServerGame<'_> {
     /// Queue a loaded chunk to go whole to the players who hold it, on its level's block-change
     /// broadcast after the column's pending light work (`ChunkMap.waitForLightBeforeSending`).
     pub(in crate::game) fn chunk_resend(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         chunk: mod_api::ChunkRef,
     ) -> Result<(), mod_api::ChunkRefusal> {
         let level = chunk.level();

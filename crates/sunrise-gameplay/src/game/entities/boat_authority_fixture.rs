@@ -35,7 +35,8 @@ struct Attack {
 impl ServerGame<'_> {
     /// Runs authoritative boat-attack cases on a server-role `Game`.
     pub(in crate::game::server_side) fn run_boat_authority_attacks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         directory: &Path,
         out: &Arc<Mutex<Vec<(usize, serde_json::Value)>>>,
     ) -> Result<()> {

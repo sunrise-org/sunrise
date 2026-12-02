@@ -83,7 +83,7 @@ fn right_arm_drawn(
         glam::DVec3::ZERO,
         &lookup,
         0xf0f0,
-        &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
+        &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp },
         &[],
         &mut draw,
         &mut Vec::new(),

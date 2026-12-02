@@ -255,7 +255,7 @@ pub(crate) mod tests {
                 sync_guests(game, lp);
                 assert_eq!(spin_flag(&packets(&observer)), Some(true));
                 game.tick_guests(lp);
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_guest(lp, 12, |_game, lp| {
                     let player = lp.common.pl.player.as_ref().unwrap();
                     assert_eq!(player.auto_spin_attack_ticks, 19);
                     assert_eq!(player.auto_spin_attack_dmg, 8.0);
@@ -270,7 +270,7 @@ pub(crate) mod tests {
                 game.lan_living_flags();
                 sync_guests(game, lp);
                 assert_eq!(spin_flag(&packets(&observer)), Some(false));
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_guest(lp, 12, |_game, lp| {
                     let player = lp.common.pl.player.as_ref().unwrap();
                     assert_eq!(player.auto_spin_attack_ticks, 0);
                     assert_eq!(player.auto_spin_attack_dmg, 0.0);
@@ -279,7 +279,7 @@ pub(crate) mod tests {
                 .unwrap();
                 // A spin started without a stack records none.
                 assert!(game.living_set_riptiding(lp, spinner, 20, 8.0, None));
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_guest(lp, 12, |_game, lp| {
                     assert!(
                         lp.common
                             .pl
@@ -353,7 +353,7 @@ pub(crate) mod tests {
                 guest.placed = true;
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                 // A first turn starts a fresh combat record: take it first.
-                game.as_guest(lp, 12, |_, lp| {}).unwrap();
+                game.as_guest(lp, 12, |_, _lp| {}).unwrap();
                 let player = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
 
                 // Between its turns the guest's counts are in its combat record.
@@ -380,7 +380,7 @@ pub(crate) mod tests {
 
                 // Between its turns its use is in its own record too: a bow's is 72000.
                 assert_eq!(game.living_used_item_hand(lp, player), None);
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_guest(lp, 12, |_game, lp| {
                     lp.common.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
                 })
                 .unwrap();

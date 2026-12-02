@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// accepts it. `applicable` starts unanswered: leave it and the vanilla
     /// tag check decides; `Allow` or `Deny` overrides it. Server-side.
     pub(in crate::game) fn native_mob_effect_applicable(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: EffectKey,
         applicable: &mut Option<mod_api::EffectApplicable>,
@@ -22,7 +23,8 @@ impl crate::game::ServerGame<'_> {
     /// with the previous active instance if any, the incoming instance, and
     /// the causing entity when known. Server-side.
     pub(in crate::game) fn native_mob_effect_added(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         old_effect: Option<&ActiveEffect>,
         new_effect: &ActiveEffect,
@@ -35,7 +37,8 @@ impl crate::game::ServerGame<'_> {
     /// `effect` after `LivingEntity.addEffect` newly inserts `effect` onto
     /// `entity`. Server-side.
     pub(in crate::game) fn native_on_effect_added(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         effect: EffectKey,
         entity: LivingRef,
         amplifier: i32,
@@ -90,7 +93,8 @@ impl crate::game::ServerGame<'_> {
     /// expiry runs. It runs inside the entity's tick, so the game is
     /// read-only there. Server-side.
     pub(in crate::game) fn native_mob_effect_expired(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: EffectKey,
         amplifier: i32,
@@ -104,7 +108,8 @@ impl crate::game::ServerGame<'_> {
     /// for the player, a cure for a zombie villager, a mod's removal
     /// helper. Cancel and the effect stays. Server-side.
     pub(in crate::game) fn native_mob_effect_remove(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         effect: EffectKey,
         amplifier: i32,

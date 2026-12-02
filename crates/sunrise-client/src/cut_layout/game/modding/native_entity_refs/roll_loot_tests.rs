@@ -148,8 +148,8 @@ fn game<'a>(
         .tables;
     // The command's table argument knows the pack's tables, as after a world opens.
     game.sync_loot_table_ids();
-    let level = game.level(lp, "minecraft:overworld").unwrap();
-    level
+
+    game.level(lp, "minecraft:overworld").unwrap()
     });
     (game, level)
 }

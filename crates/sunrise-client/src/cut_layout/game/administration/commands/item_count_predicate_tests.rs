@@ -8,7 +8,7 @@ use sunrise_items::items::ItemStack;
 fn count_equality_uses_live_stack_bounds_and_command_flow() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     lp.common.lv
@@ -21,7 +21,7 @@ fn count_equality_uses_live_stack_bounds_and_command_flow() {
     assert!(game.run_command(lp, "setblock 4 200 4 chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:1},{Slot:1b,id:\"minecraft:diamond\",count:3},{Slot:2b,id:\"minecraft:diamond\",count:4},{Slot:3b,id:\"minecraft:dirt\",count:3},{Slot:5b,id:\"minecraft:stone\",count:2,components:{\"minecraft:custom_data\":{h194:1}}}]}"));
     assert!(game.run_command(lp, "scoreboard objectives add h194 dummy"));
     let clock = lp.common.lv.world.game_time;
-    let counts = |g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+    let counts = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
         let sunrise_level::containers::BlockEntity::Chest(slots) =
             lp.common.lv.world.block_entities.get(&(4, 200, 4)).unwrap()
         else {

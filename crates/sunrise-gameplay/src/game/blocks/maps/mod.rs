@@ -72,7 +72,10 @@ pub(in crate::game::server_side) fn target_decoration(decoration: &str, at: [i32
     )])
 }
 impl ServerGame<'_> {
-    pub(in crate::game) fn dimension_id(&self, lp: &crate::game::server_side::ServerTurn) -> &'static str {
+    pub(in crate::game) fn dimension_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> &'static str {
         lp.common.lv.dim.id()
     }
     pub(in crate::game::server_side) fn map_path(&self, name: &str) -> std::path::PathBuf {
@@ -170,7 +173,11 @@ impl ServerGame<'_> {
         }
     }
     /// Maps made by exploration map trades: (id, target, zoom, decoration).
-    pub fn register_exploration_maps(&mut self, lp: &mut crate::game::server_side::ServerTurn, made: Vec<(i32, [i32; 3], u8, String)>) {
+    pub fn register_exploration_maps(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        made: Vec<(i32, [i32; 3], u8, String)>,
+    ) {
         let dimension = self.dimension_id(lp).to_owned();
         for (id, at, zoom, _) in made {
             // MapItem.applyNewSavedData: tracking, unlimited tracking.
@@ -185,7 +192,12 @@ impl ServerGame<'_> {
     /// structure of the tag around `origin`, a new map centred on it with its
     /// biome preview and target decoration. False when nothing is found: the
     /// loot table's `filtered` map_id check would have discarded the item.
-    pub fn resolve_pending_map(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: &mut ItemStack, origin: [f64; 3]) -> bool {
+    pub fn resolve_pending_map(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &mut ItemStack,
+        origin: [f64; 3],
+    ) -> bool {
         let Some(map) = sunrise_sim::structure_blocks::take_pending_map(item) else {
             return true;
         };
@@ -193,14 +205,17 @@ impl ServerGame<'_> {
     }
     /// The existing exploration-map materialization, shared with command modifiers.
     pub(in crate::game::server_side) fn materialize_exploration_map(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemStack,
         map: &sunrise_world::loot::ExplorationMap,
         origin: [f64; 3],
     ) -> bool {
         let names = self.structure_tag(&map.destination);
         let from = origin.map(|v| v.floor() as i32);
-        let found = lp.common.lv
+        let found = lp
+            .common
+            .lv
             .end
             .locator()
             .filter(|_| !names.is_empty())
@@ -229,7 +244,12 @@ impl ServerGame<'_> {
     }
     /// The unsearched exploration maps of a container being opened
     /// (`RandomizableContainer.unpackLootTable` runs the function then).
-    pub fn resolve_container_maps(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), origin: [f64; 3]) {
+    pub fn resolve_container_maps(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+        origin: [f64; 3],
+    ) {
         use sunrise_level::containers::BlockEntity;
         let Some(BlockEntity::Chest(slots)) = lp.common.lv.world.block_entities.get(&key) else {
             return;
@@ -252,8 +272,7 @@ impl ServerGame<'_> {
                 continue;
             };
             let keep = self.resolve_pending_map(lp, &mut item, origin);
-            if let Some(BlockEntity::Chest(slots)) =
-                lp.common.lv.world.block_entities.get_mut(&key)
+            if let Some(BlockEntity::Chest(slots)) = lp.common.lv.world.block_entities.get_mut(&key)
             {
                 slots[i] = keep.then_some(item);
             }
@@ -261,7 +280,11 @@ impl ServerGame<'_> {
     }
     /// `MapItem.renderBiomePreviewMap`: the map's biomes at sea level, water
     /// outlines (`#water_on_map_outlines`) drawn in orange and brown.
-    pub(in crate::game::server_side) fn render_biome_preview(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
+    pub(in crate::game::server_side) fn render_biome_preview(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+    ) {
         let Some(terrain) = lp.common.lv.end.locator() else {
             return;
         };
@@ -355,7 +378,11 @@ impl ServerGame<'_> {
         id
     }
     /// `EmptyMapItem.use`: a new map centred around the player.
-    pub fn use_empty_map(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
+    pub fn use_empty_map(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) -> bool {
         if &*stack.item != "minecraft:map" {
             return false;
         }
@@ -375,13 +402,11 @@ impl ServerGame<'_> {
         }
         // EmptyMapItem.use: consumed, then counted.
         self.award_stat(lp, "used", "minecraft:map", 1);
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             self.native_player_map_filled(lp, player, &name, id);
         }
-        self.server_play_player_bound_sound(lp, 
+        self.server_play_player_bound_sound(
+            lp,
             "minecraft:ui.cartography_table.take_result",
             7,
             1.0,
@@ -407,7 +432,8 @@ impl ServerGame<'_> {
     /// on the map; when the map's data says no (`toggleBanner` fails) the use
     /// ends without a swing, and nothing else is done with the map either way.
     pub fn use_map_on_banner(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hit: &super::Hit,
         stack: &ItemStack,
         before: &ItemStack,
@@ -451,7 +477,9 @@ impl ServerGame<'_> {
             self.common.res.facts(),
             lp.common.lv.dim.id(),
         );
-        let stacks = lp.common.pl
+        let stacks = lp
+            .common
+            .pl
             .inventory
             .iter_mut()
             .chain([&mut lp.common.pl.offhand]);
@@ -459,11 +487,21 @@ impl ServerGame<'_> {
             super::inventory_tick::compass_inventory_tick(world, facts, dim, stack);
         }
     }
-    pub(in crate::game::server_side) fn give_or_drop_stack(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: ItemStack) {
+    pub(in crate::game::server_side) fn give_or_drop_stack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: ItemStack,
+    ) {
         if let Some(rest) = self.add_stack_to_inventory(lp, stack)
             && let Some(eye) = self.common.eye_position(&lp.common)
         {
-            self.spawn_item(lp, rest, [eye[0], eye[1] - 0.3, eye[2]], [0.0, 0.1, 0.0], 40);
+            self.spawn_item(
+                lp,
+                rest,
+                [eye[0], eye[1] - 0.3, eye[2]],
+                [0.0, 0.1, 0.0],
+                40,
+            );
         }
     }
     /// `MapItemSavedData.hasMapInvisibilityItemEquipped`: a piece of
@@ -484,7 +522,10 @@ impl ServerGame<'_> {
             .any(|s| tag.is_some_and(|t| t.contains(&*s.item)))
     }
     /// Held maps update; every carried map tracks the player marker.
-    pub(in crate::game::server_side) fn tick_maps(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_maps(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
@@ -508,7 +549,9 @@ impl ServerGame<'_> {
         .flatten()
         .filter_map(|i| self.common.stack_in(&lp.common, i).and_then(map_id))
         .collect();
-        let carried: Vec<(i32, Vec<StaticDecoration>)> = lp.common.pl
+        let carried: Vec<(i32, Vec<StaticDecoration>)> = lp
+            .common
+            .pl
             .inventory
             .iter()
             .chain(std::iter::once(&lp.common.pl.offhand))
@@ -551,7 +594,11 @@ impl ServerGame<'_> {
     /// carries, and every 10 ticks (`ServerEntity.sendChanges`) for each map
     /// framed in the level: a `ClientboundMapItemDataPacket` when something
     /// changed since the guest's last one.
-    pub(in crate::game::server_side) fn lan_map_updates(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game::server_side) fn lan_map_updates(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -567,7 +614,9 @@ impl ServerGame<'_> {
             .collect();
         let now = lp.common.lv.world.game_time;
         if now % 10 == 0 && host.hub.here(g) {
-            let framed: Vec<(i32, Framed, bool)> = lp.common.lv
+            let framed: Vec<(i32, Framed, bool)> = lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -631,7 +680,13 @@ impl ServerGame<'_> {
     }
     /// `MapItemSavedData.checkBanners` on map `id` for the column `x`, `z`
     /// that `MapItem.update` is reading.
-    pub(in crate::game::server_side) fn check_banners(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, x: i32, z: i32) {
+    pub(in crate::game::server_side) fn check_banners(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        x: i32,
+        z: i32,
+    ) {
         let (world, res) = (&lp.common.lv.world, &self.common.res);
         let Some(m) = self.common.maps.data.get_mut(&id) else {
             return;
@@ -649,7 +704,11 @@ impl ServerGame<'_> {
         });
     }
     /// `MapItem.update` for the player holding map `id`.
-    pub(in crate::game::server_side) fn update_map(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
+    pub(in crate::game::server_side) fn update_map(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+    ) {
         let dim = self.dimension_id(lp);
         let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
@@ -688,7 +747,9 @@ impl ServerGame<'_> {
                 let dither_black = d2 > (radius - 2) * (radius - 2);
                 let min_x = (cx / scale + img_x - 64) * scale;
                 let min_z = (cz / scale + img_y - 64) * scale;
-                if !lp.common.lv
+                if !lp
+                    .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(min_x >> 4, min_z >> 4))
@@ -711,12 +772,22 @@ impl ServerGame<'_> {
                     // Dirt (10) or stone (11) noise under a ceiling.
                     if noise >> 20 & 1 == 0 {
                         add(
-                            self.default_map_color(lp, "minecraft:dirt", 10, BlockPos::new(0, 0, 0)),
+                            self.default_map_color(
+                                lp,
+                                "minecraft:dirt",
+                                10,
+                                BlockPos::new(0, 0, 0),
+                            ),
                             10,
                         );
                     } else {
                         add(
-                            self.default_map_color(lp, "minecraft:stone", 11, BlockPos::new(0, 0, 0)),
+                            self.default_map_color(
+                                lp,
+                                "minecraft:stone",
+                                11,
+                                BlockPos::new(0, 0, 0),
+                            ),
                             100,
                         );
                     }
@@ -728,7 +799,8 @@ impl ServerGame<'_> {
                             let mut y = self.world_surface(&lp.common, x, z);
                             let min_y = lp.common.lv.world.bottom_y();
                             let color = if y <= min_y {
-                                self.default_map_color(lp, 
+                                self.default_map_color(
+                                    lp,
                                     "minecraft:bedrock",
                                     11,
                                     BlockPos::new(x, 0, z),
@@ -852,7 +924,8 @@ impl ServerGame<'_> {
     /// `CompassItem.useOn`: a compass used on a lodestone locks onto it (a
     /// single one in survival changes in place, else one is split off).
     pub(in crate::game::server_side) fn use_lodestone_compass(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hit: &super::Hit,
         stack: &ItemStack,
         before: &ItemStack,

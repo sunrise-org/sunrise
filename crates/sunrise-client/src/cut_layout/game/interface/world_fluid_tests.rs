@@ -125,20 +125,26 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
                 assert_eq!(lp.common.lv.world.block(4, 64, 4), oil);
 
                 // It flows by what it declares: 2 lost per block, where water loses 1.
-                game.with_level(lp, |b, level, ticks| b.scheduled_fluid_tick(level, ticks, at));
+                game.with_level(lp, |b, level, ticks| {
+                    b.scheduled_fluid_tick(level, ticks, at)
+                });
                 let beside = fluid_at(game, lp, 5, 4);
                 assert_eq!(beside.kind().name(), "oily:flowing_oil");
                 assert_eq!(beside.amount(), 6);
                 lp.common.lv.world.set(4, 64, 12, water).unwrap();
                 let pool = BlockPos::new(4, 64, 12);
-                game.with_level(lp, |b, level, ticks| b.scheduled_fluid_tick(level, ticks, pool));
+                game.with_level(lp, |b, level, ticks| {
+                    b.scheduled_fluid_tick(level, ticks, pool)
+                });
                 assert_eq!(fluid_at(game, lp, 5, 12).kind(), FluidKind::FlowingWater);
                 assert_eq!(fluid_at(game, lp, 5, 12).amount(), 7);
 
                 // Its part answers where it asks to: twice that in one row.
                 lp.common.lv.world.set(4, 64, THICK_ROW, oil).unwrap();
                 let thick = BlockPos::new(4, 64, THICK_ROW);
-                game.with_level(lp, |b, level, ticks| b.scheduled_fluid_tick(level, ticks, thick));
+                game.with_level(lp, |b, level, ticks| {
+                    b.scheduled_fluid_tick(level, ticks, thick)
+                });
                 assert_eq!(fluid_at(game, lp, 5, THICK_ROW).amount(), 4);
                 assert_eq!(fluid_at(game, lp, 4, THICK_ROW + 1).amount(), 6);
 
@@ -147,16 +153,20 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
                 lp.common.lv.world.set(11, 64, 2, oil).unwrap();
                 lp.common.lv.world.set(10, 64, 2, flowing).unwrap();
                 let between = BlockPos::new(10, 64, 2);
-                game.with_level(lp, |b, level, ticks| b.scheduled_fluid_tick(level, ticks, between));
+                game.with_level(lp, |b, level, ticks| {
+                    b.scheduled_fluid_tick(level, ticks, between)
+                });
                 assert!(!fluid_at(game, lp, 10, 2).is_source());
 
                 // A bucket collects a source, not what flows from it.
                 let beside_pos = BlockPos::new(5, 64, 4);
-                let none = game
-                    .with_level(lp, |b, level, ticks| b.bucket_pickup(level, ticks, beside_pos, false));
+                let none = game.with_level(lp, |b, level, ticks| {
+                    b.bucket_pickup(level, ticks, beside_pos, false)
+                });
                 assert_eq!(none, None);
-                let filled =
-                    game.with_level(lp, |b, level, ticks| b.bucket_pickup(level, ticks, at, false));
+                let filled = game.with_level(lp, |b, level, ticks| {
+                    b.bucket_pickup(level, ticks, at, false)
+                });
                 assert_eq!(filled, Some("oily:oil_bucket"));
                 assert_eq!(lp.common.lv.world.block(4, 64, 4), air);
 

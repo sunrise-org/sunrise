@@ -43,7 +43,7 @@ fn mob_at(
 
 /// A rideable minecart with id `id` at `at`.
 fn cart_at(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     at: [f64; 3],

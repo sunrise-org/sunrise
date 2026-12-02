@@ -152,7 +152,9 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
             return Residence::Missing;
         }
         // The body in place is the acting player's, whoever it is: it is here by being in place.
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|body| u32::try_from(body.entity_id) == Ok(holder.id()))

@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// `drops` starts with any vanilla container spills and returns the validated stacks to spawn.
     #[inline(never)]
     pub(in crate::game) fn native_item_destroyed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         item: ItemEntityRef,
         damage_type: &str,
@@ -23,7 +24,8 @@ impl crate::game::ServerGame<'_> {
     /// listening part on this item, spills built-in contents in place with no transaction or
     /// extra clone.
     pub(in crate::game) fn destroy_item_entity_drops(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         damage_type: &str,
     ) -> Vec<ItemStack> {
@@ -37,8 +39,13 @@ impl crate::game::ServerGame<'_> {
         let id = entry.core.id;
         let vanilla_spilled = entry.peek_destroyed_contents(items.items());
         let stack = entry.stack.clone();
-        let Some(handle) = self.entity(lp, id).and_then(|entity| self.item_entity(lp, entity)) else {
-            if let Some(entry) = lp.common.lv
+        let Some(handle) = self
+            .entity(lp, id)
+            .and_then(|entity| self.item_entity(lp, entity))
+        else {
+            if let Some(entry) = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .get_mut(index)
@@ -73,7 +80,9 @@ impl crate::game::ServerGame<'_> {
                 vanilla_spilled
             }
         };
-        if let Some(entry) = lp.common.lv
+        if let Some(entry) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter_mut()

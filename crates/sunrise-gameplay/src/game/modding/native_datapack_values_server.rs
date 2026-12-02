@@ -31,7 +31,8 @@ impl<'g> DatapackValuesSide<'g> for ServerGame<'g> {
     /// `EntityGetter.isUnobstructed(null, Shapes.block().move(pos))`: the unit cell at
     /// `position` through [`ServerGame::is_shape_unobstructed`].
     fn is_datapack_block_unobstructed(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         world: &World,
         position: [i32; 3],
@@ -54,7 +55,8 @@ impl ServerGame<'_> {
     /// not from a walk over every mob. An empty shape is unobstructed. An overlap that cannot be
     /// evaluated (`Shapes.joinIsNotEmpty` over the grid limit) is `Err(Unavailable)`, not clear.
     pub(in crate::game) fn is_shape_unobstructed(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         world: &World,
         shape: &sunrise_core::geometry::VoxelShape,
@@ -86,7 +88,9 @@ impl ServerGame<'_> {
         if is_active
             && !lp.pl.lan_acting_fake
             && !self.common.spectator(&lp.common)
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| obstructs(p.bounds()))
@@ -94,12 +98,7 @@ impl ServerGame<'_> {
             return verdict(true);
         }
         if lp.pl.lan_acting.is_some() {
-            if lp.pl
-                .lan_building_boxes
-                .0
-                .iter(dim)
-                .any(&mut obstructs)
-            {
+            if lp.pl.lan_building_boxes.0.iter(dim).any(&mut obstructs) {
                 return verdict(true);
             }
         } else if let Some(host) = self.server.lan.as_ref()
@@ -114,10 +113,14 @@ impl ServerGame<'_> {
         }
 
         if is_active {
-            let clear =
-                datapack_active_world_entities_unobstructed(lp, self, level, cell, obstructs, |_| {
-                    false
-                })?;
+            let clear = datapack_active_world_entities_unobstructed(
+                lp,
+                self,
+                level,
+                cell,
+                obstructs,
+                |_| false,
+            )?;
             return verdict(!clear);
         }
 
@@ -134,7 +137,8 @@ impl ServerGame<'_> {
     /// whether no `blocksBuilding` entity is in the supplied state's empty-context collision
     /// shape at `pos`. A shape that cannot be evaluated is `Err(Unavailable)`, not free.
     pub(in crate::game) fn level_is_unobstructed(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -160,22 +164,24 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn datapack_block_state_provider_state(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         value: BlockStateProviderValue,
         level: LevelRef,
         random: &mut dyn ModRandomSource,
         pos: [i32; 3],
     ) -> Result<BlockState, DatapackValueError> {
-        GameDatapackValues::datapack_block_state_provider_state(self,lp,  value, level, random, pos)
+        GameDatapackValues::datapack_block_state_provider_state(self, lp, value, level, random, pos)
     }
 
     pub(in crate::game) fn datapack_block_predicate_test(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         value: BlockPredicateValue,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, DatapackValueError> {
-        GameDatapackValues::datapack_block_predicate_test(self,lp,  value, level, pos)
+        GameDatapackValues::datapack_block_predicate_test(self, lp, value, level, pos)
     }
 
     pub(in crate::game) fn datapack_holder_set_contains(

@@ -5,14 +5,20 @@ use sunrise_sim::mobs::{Mob, Species, Who, sniffer};
 
 impl ServerGame<'_> {
     /// A snifflet where the egg was.
-    pub(in crate::game) fn hatch_sniffer(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn hatch_sniffer(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let at = [
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]) + 0.5,
             f64::from(pos[2]) + 0.5,
         ];
         if let Some(id) = self.spawn_mob_raw(lp, "minecraft:sniffer", at, true)
-            && let Some(m) = lp.common.lv
+            && let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -73,7 +79,8 @@ impl ServerGame<'_> {
             // GameEvent.ENTITY_ACTION for the whole dig, outside the dust window.
             if age.is_multiple_of(10) {
                 let head = sniffer::head_block(&lp.common.lv.entities.mobs[i]);
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:entity_action",
                     head,
                     Some(Who::Mob(id)),

@@ -63,7 +63,8 @@ pub(in crate::game) fn matches_name(pattern: &str, name: &str) -> bool {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn owner_of(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         prefix: &str,
         many: bool,
@@ -84,7 +85,12 @@ impl crate::game::ServerGame<'_> {
         Ok(targets.into_iter().map(Owner::Entity).collect())
     }
     /// The slots a name (or wildcard group) addresses on an owner.
-    pub fn slots_named(&mut self, lp: &mut crate::game::server_side::ServerTurn, owner: &Owner, name: &str) -> Vec<Slot> {
+    pub fn slots_named(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: &Owner,
+        name: &str,
+    ) -> Vec<Slot> {
         if let Owner::Entity(Target::Guest(conn)) = *owner {
             let slots = self.for_player(lp, Target::Guest(conn), |g, lp| {
                 g.slots_named(lp, &Owner::Entity(Target::Player), name)
@@ -196,7 +202,9 @@ impl crate::game::ServerGame<'_> {
             }
             // `getChestVehicleSlot` takes any index below `getContainerSize`.
             Owner::Entity(Target::Cart(id)) => {
-                let size = lp.common.lv
+                let size = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -215,7 +223,8 @@ impl crate::game::ServerGame<'_> {
     /// `ItemCommands.getSlotsFromProvider`: evaluate inline sources against
     /// the accessor's live owner. Named ranges retain their existing adapter.
     pub(in crate::game::server_side) fn command_slots(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: &Owner,
         raw: &str,
     ) -> R<Vec<Slot>> {
@@ -235,7 +244,8 @@ impl crate::game::ServerGame<'_> {
     /// `SlotCollection.itemCopies` / `size`: transforms apply to the
     /// collection, before a command's item predicate or item modifier.
     pub(in crate::game::server_side) fn inline_slots(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: &Owner,
         source: &serde_json::Value,
     ) -> Vec<Slot> {
@@ -288,7 +298,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn slot_filter(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         slot: &Slot,
         filter: &serde_json::Value,
     ) -> bool {
@@ -302,7 +313,8 @@ impl crate::game::ServerGame<'_> {
     /// count across owners and group terms, and count selected empty slots
     /// only for replacement (not modification).
     pub(in crate::game::server_side) fn command_slot_candidates(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: &Owner,
         raw: &str,
     ) -> R<Vec<SlotCandidate>> {
@@ -333,7 +345,8 @@ impl crate::game::ServerGame<'_> {
     /// `CompositeSlotSource.provide` and `TransformedSlotSource.provide`:
     /// carry each leaf's filters and selection bound into live writes.
     pub(in crate::game::server_side) fn slot_candidates(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: &Owner,
         source: &serde_json::Value,
         filters: &[serde_json::Value],
@@ -362,7 +375,9 @@ impl crate::game::ServerGame<'_> {
                 let Some(owner) = self.slot_source_owner(lp, owner, source) else {
                     return;
                 };
-                for slot in self.slots_named(lp, &owner, source["slots"].as_str().unwrap_or_default()) {
+                for slot in
+                    self.slots_named(lp, &owner, source["slots"].as_str().unwrap_or_default())
+                {
                     out.push(SlotCandidate {
                         slot,
                         filters: filters.to_vec(),
@@ -386,7 +401,8 @@ impl crate::game::ServerGame<'_> {
                 filters.push(source["item_filter"].clone());
                 self.slot_candidates(lp, owner, &source["slot_source"], &filters, limit, out);
             }
-            "limit_slots" => self.slot_candidates(lp, 
+            "limit_slots" => self.slot_candidates(
+                lp,
                 owner,
                 &source["slot_source"],
                 filters,
@@ -399,7 +415,8 @@ impl crate::game::ServerGame<'_> {
     /// `SlotSelector.TrackingSelector.trySelectSlot`: count only slots that
     /// pass the predicate, before attempting the setter.
     pub(in crate::game) fn select_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         candidate: &SlotCandidate,
         selected: &mut usize,
         nonempty: bool,
@@ -417,7 +434,8 @@ impl crate::game::ServerGame<'_> {
         true
     }
     pub(in crate::game::server_side) fn slot_accepts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         s: &Slot,
         stack: Option<&ItemStack>,
     ) -> bool {
@@ -432,13 +450,15 @@ impl crate::game::ServerGame<'_> {
         };
         self.block_can_place(lp, *p, *i, stack.unwrap_or(&air))
     }
-    pub(in crate::game::server_side) fn block_container_size(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<usize> {
-        let size = match lp.common.lv
-            .world
-            .block_entities
-            .get(&(p[0], p[1], p[2]))?
-        {
-            BlockEntity::Mod(_) => lp.common.lv
+    pub(in crate::game::server_side) fn block_container_size(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> Option<usize> {
+        let size = match lp.common.lv.world.block_entities.get(&(p[0], p[1], p[2]))? {
+            BlockEntity::Mod(_) => lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .mod_container(lp.common.lv.world.block(p[0], p[1], p[2]).0)
@@ -457,7 +477,8 @@ impl crate::game::ServerGame<'_> {
     /// cube puts every swallowable item in its body, whatever the item's
     /// `equippable` says. Every other slot takes anything.
     pub(in crate::game::server_side) fn equipment_slot_accepts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         slot: &Slot,
         stack: &Option<ItemStack>,
     ) -> bool {
@@ -476,7 +497,8 @@ impl crate::game::ServerGame<'_> {
             Slot::Stand(id, i) => (
                 *i,
                 Holder::Stand(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -489,13 +511,7 @@ impl crate::game::ServerGame<'_> {
             Slot::Mob(id, key) => match SLOT_NAMES.iter().position(|n| n == key) {
                 Some(index) => (
                     index,
-                    Holder::Mob(
-                        lp.common.lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == *id),
-                    ),
+                    Holder::Mob(lp.common.lv.entities.mobs.iter().find(|m| m.core.id == *id)),
                 ),
                 None => return true,
             },
@@ -530,18 +546,28 @@ impl crate::game::ServerGame<'_> {
     /// takes the stack. A mod's `set_equipment` calls `slot_set` itself and is
     /// not asked.
     pub(in crate::game::server_side) fn slot_set_by_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         slot: &Slot,
         stack: Option<ItemStack>,
     ) -> bool {
         self.equipment_slot_accepts(lp, slot, &stack) && self.slot_set(lp, slot, stack)
     }
     /// Put a stack (or nothing) in a slot; false when the slot cannot take it.
-    pub fn slot_set(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Slot, stack: Option<ItemStack>) -> bool {
+    pub fn slot_set(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: &Slot,
+        stack: Option<ItemStack>,
+    ) -> bool {
         self.slot_set_with_effects(lp, s, stack, true)
     }
 
-    pub(in crate::game::server_side) fn owner_holder(&self, lp: &crate::game::server_side::ServerTurn, o: &Owner) -> Holder {
+    pub(in crate::game::server_side) fn owner_holder(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        o: &Owner,
+    ) -> Holder {
         match o {
             Owner::Entity(t) => Holder {
                 name: String::new(),
@@ -676,7 +702,11 @@ impl crate::game::ServerGame<'_> {
         Ok(value)
     }
     /// `if items` and `if slots`: how many items match / how many slots.
-    pub(in crate::game::server_side) fn condition_items(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context) -> R<(bool, i32)> {
+    pub(in crate::game::server_side) fn condition_items(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &Context,
+    ) -> R<(bool, i32)> {
         let owners = self.owner_of(lp, c, "source", true)?;
         let Some(Arg::Str(slot_name)) = c.get("slots").cloned() else {
             return Ok((false, 0));

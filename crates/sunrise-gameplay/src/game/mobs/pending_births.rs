@@ -26,7 +26,12 @@ pub(in crate::game::server_side) enum BreedOutcome {
 impl ServerGame<'_> {
     /// Run construction with the holder reachable, but retire only this unpublished mob's
     /// metadata if dispatch unwinds. Unrelated Host writes stay in the level.
-    pub(in crate::game::server_side) fn initialize_unpublished_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str) {
+    pub(in crate::game::server_side) fn initialize_unpublished_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+    ) {
         let run = catch_unwind(AssertUnwindSafe(|| {
             self.initialize_entity(lp, mod_api::Holder::Entity(id), kind);
         }));
@@ -38,7 +43,12 @@ impl ServerGame<'_> {
 
     /// Move constructor state out of the level before lending a proposed child. Dropping
     /// the owned value now discards just this child's unpublished data.
-    fn stash_pending_child(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut mob: Mob, action: u64) -> PendingMob {
+    fn stash_pending_child(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut mob: Mob,
+        action: u64,
+    ) -> PendingMob {
         let id = std::mem::replace(&mut mob.core.id, 0);
         let (uuid, attachments, initialized) = self.take_pending_state(lp, id);
         PendingMob {
@@ -54,7 +64,8 @@ impl ServerGame<'_> {
     }
 
     fn take_pending_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> (
         Option<[i32; 4]>,
@@ -80,7 +91,8 @@ impl ServerGame<'_> {
     /// Reborrow the active server Host through the scoped editor to run the constructor now,
     /// not if and when the caller puts this detached mob in a slot or list.
     pub(in crate::game) fn initialize_pending_child(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         child: UnspawnedMob,
         action: u64,
     ) -> Result<UnspawnedMob, UnspawnedMobError> {
@@ -109,7 +121,8 @@ impl ServerGame<'_> {
 
     /// Publish one pending child's constructor state immediately before it is offered to the level.
     pub(in crate::game::server_side) fn issue_pending_child(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         child: PendingMob,
         action: u64,
     ) -> Mob {
@@ -157,7 +170,8 @@ impl ServerGame<'_> {
 
     /// Construct each original split proposal, including its own UUID and the parent's yaw draw.
     fn split_proposal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dying: &mut Mob,
         index: u32,
         action: u64,
@@ -180,7 +194,11 @@ impl ServerGame<'_> {
 
     /// NeoForge's `AbstractCubeMob.remove` collects the whole proposal list before admission.
     /// The unedited list fits inline; only a split listener needs a growable list.
-    pub fn split_cube_children(&mut self, lp: &mut crate::game::server_side::ServerTurn, dying: &mut Mob) {
+    pub fn split_cube_children(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dying: &mut Mob,
+    ) {
         let drawn = sunrise_sim::mobs::cube::split_count(dying);
         let action = NEXT_CHILD_ACTION.fetch_add(1, Ordering::Relaxed);
         let mob_type = dying.kind.clone();
@@ -210,15 +228,18 @@ impl ServerGame<'_> {
                 attributes,
                 dimension,
             };
-            self.native_mob_split(lp, mod_api::__private::MobSplitCall {
-                dimension: dimension.id(),
-                parent,
-                kind,
-                size,
-                child_size: size / 2,
-                children: MobSplitChildren::new(&mut editor),
-                cancel: &mut cancel,
-            });
+            self.native_mob_split(
+                lp,
+                mod_api::__private::MobSplitCall {
+                    dimension: dimension.id(),
+                    parent,
+                    kind,
+                    size,
+                    child_size: size / 2,
+                    children: MobSplitChildren::new(&mut editor),
+                    cancel: &mut cancel,
+                },
+            );
         }
         #[cfg(any(test, feature = "test-support"))]
         escaping_fault::reach(escaping_fault::At::SplitDispatched, parent);
@@ -228,7 +249,8 @@ impl ServerGame<'_> {
     }
 
     fn admit_split_children(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         children: impl IntoIterator<Item = PendingMob>,
         action: u64,
     ) {
@@ -243,7 +265,8 @@ impl ServerGame<'_> {
 
     /// Hold the child off-table through breeding credit and any preceding admissions.
     pub(in crate::game::server_side) fn stash_breeding_child(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         child: Mob,
     ) -> (PendingMob, u64) {
         let action = NEXT_CHILD_ACTION.fetch_add(1, Ordering::Relaxed);
@@ -254,7 +277,8 @@ impl ServerGame<'_> {
     /// (if any) is constructed: lends it in a stack-local optional slot to `baby_entity_spawn`
     /// listeners and distinguishes cancellation from an uncanceled empty slot.
     pub(in crate::game::server_side) fn breed_with_listeners(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: u32,
         partner: u32,
         player: (Option<u128>, Option<i32>),
@@ -276,15 +300,18 @@ impl ServerGame<'_> {
                 dimension,
                 constraint,
             };
-            self.native_baby_entity_spawn(lp, mod_api::__private::BabyEntitySpawnCall {
-                dimension: dimension.id(),
-                parent,
-                partner,
-                player: player.0,
-                player_entity_id: player.1,
-                child: BabyEntitySpawnChild::new(&mut editor),
-                cancel: &mut cancel,
-            });
+            self.native_baby_entity_spawn(
+                lp,
+                mod_api::__private::BabyEntitySpawnCall {
+                    dimension: dimension.id(),
+                    parent,
+                    partner,
+                    player: player.0,
+                    player_entity_id: player.1,
+                    child: BabyEntitySpawnChild::new(&mut editor),
+                    cancel: &mut cancel,
+                },
+            );
         }
         #[cfg(any(test, feature = "test-support"))]
         escaping_fault::reach(escaping_fault::At::BabyDispatched, parent);

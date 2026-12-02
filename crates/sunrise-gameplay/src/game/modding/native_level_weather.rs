@@ -8,7 +8,8 @@ impl ServerGame<'_> {
     /// Use the resident server level as the origin of the shared parameter write.
     /// Returns false for a negative time, inside `weather_change`, a stale handle or a client.
     pub(in crate::game) fn level_set_weather(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         clear_ticks: i32,
         weather_ticks: i32,
@@ -20,7 +21,8 @@ impl ServerGame<'_> {
             log::warn!("mod {mod_id}: set_weather refused for {level:?}: {error:?}");
             return false;
         }
-        self.set_weather_parameters(lp, 
+        self.set_weather_parameters(
+            lp,
             level.dimension_id(),
             clear_ticks,
             weather_ticks,
@@ -32,7 +34,8 @@ impl ServerGame<'_> {
     /// at once, clamped to 0 to 1, so the change shows without fading in. False for a value
     /// that isn't finite, a parked level, a stale handle or a client.
     pub(in crate::game) fn level_set_weather_levels(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         rain: f32,
         thunder: f32,

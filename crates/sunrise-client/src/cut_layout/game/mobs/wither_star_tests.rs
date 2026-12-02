@@ -80,7 +80,7 @@ fn a_withers_nether_star_lives_12000_ticks() {
             // `Entity.kill` through `/kill`: the hit runs LivingEntity.die now.
             game.kill_target(lp, wither);
             let star =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv
@@ -98,7 +98,7 @@ fn a_withers_nether_star_lives_12000_ticks() {
                 "spawnAtLocation at the death drop's position"
             );
             let ordinary =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

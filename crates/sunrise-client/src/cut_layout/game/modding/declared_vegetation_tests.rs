@@ -205,12 +205,9 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                     // A registered Part does not opt this block into vegetation.
                     let ordinary = registry.default_state("garden:ordinary_glass").unwrap();
                     lp.common.lv.world.set(5, 64, 5, stone).unwrap();
-                    assert!(
-                        game.with_level(
-                            lp,
-                            |b, level, ticks| b.can_survive(level, ticks, pos, ordinary)
-                        )
-                    );
+                    assert!(game.with_level(lp, |b, level, ticks| {
+                        b.can_survive(level, ticks, pos, ordinary)
+                    }));
                     // Nor does the same Part reached by a vanilla block tag.
                     let leaf = registry.default_state("minecraft:cherry_leaves").unwrap();
                     assert!(

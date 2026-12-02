@@ -34,7 +34,10 @@ pub(in crate::game) struct ItemTables<'a> {
 }
 
 impl<'w> crate::game::ServerGame<'w> {
-    pub(in crate::game::server_side) fn item_tables<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> ItemTables<'a> {
+    pub(in crate::game::server_side) fn item_tables<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> ItemTables<'a> {
         ItemTables {
             world: &lp.common.lv.world,
             facts: self.common.res.facts(),
@@ -244,7 +247,8 @@ pub struct Moves {
 impl Moves {
     /// The moves of the items that will tick (`ticks`), on the helper threads; none while the
     /// parallel tick is off, for few items, or with a mod that could see an item's move.
-    pub fn work_out(lp: &crate::game::server_side::ServerTurn, 
+    pub fn work_out(
+        lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
         items: &[ItemEntity],
         obstacles: &ObstacleGrid,

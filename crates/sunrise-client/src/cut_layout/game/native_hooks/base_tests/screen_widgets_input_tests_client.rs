@@ -18,7 +18,7 @@ fn window_key(
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     input: WindowKeyInput<'_>,
 ) {
-    game.dispatch_window_key(lp, &NoLoop, input, |_, lp| false);
+    game.dispatch_window_key(lp, &NoLoop, input, |_, _lp| false);
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn native_and_mounted_press_tab_and_preedit_use_the_receiving_screen() {
         );
         assert!(preedit::should_suppress_key());
         assert!(take(state).is_empty());
-        assert!(game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+        assert!(game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
             game.client.link_prompt = Some("https://example.com".into());
         }));
         assert!(game.mounted_widget_targets().is_empty());

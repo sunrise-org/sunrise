@@ -1,12 +1,12 @@
 //! #795, the mob slice: a handle fired inside a mob's own tick resolves the
 //! mob the tick holds out of the game, without a copy or a placeholder.
-use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::{Despawn, EntityTickPreEvent, HostSide, ModEntry, ServerHost};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU32, Ordering},
 };
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::{TryIntoApi as _, chat_common::ChatCommonGameExt1 as _};
 use sunrise_sim::mobs::Mob;
 

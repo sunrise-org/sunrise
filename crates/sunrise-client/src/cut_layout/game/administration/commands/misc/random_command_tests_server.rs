@@ -7,7 +7,7 @@ use sunrise_gameplay::game::game_tests::tests::server_game;
 fn a_blocks_roll_names_the_block_and_the_console_says_server() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command(

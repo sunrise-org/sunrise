@@ -1220,10 +1220,10 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 3,
             );
             let velocity = Vec3::new(0.25, -0.5, 0.75);
-            fn rider<'a>(
-                lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
+            fn rider(
+                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                 id: u32,
-            ) -> &'a mut GeneralRow {
+            ) -> &mut GeneralRow {
                 lp.common.lv.entities.general.row_mut(id).unwrap()
             }
             rider(lp, ids[1]).core.velocity = velocity;
@@ -1247,10 +1247,7 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 [true, false, true],
                 true,
             );
-            assert_eq!(
-                rider(lp, ids[1]).core.velocity,
-                Vec3::new(0.25, 0.0, 0.75)
-            );
+            assert_eq!(rider(lp, ids[1]).core.velocity, Vec3::new(0.25, 0.0, 0.75));
         });
     });
 }
@@ -1278,7 +1275,7 @@ fn a_nested_general_tree_takes_each_riders_transition_from_its_vehicle() {
                 [false; 3],
                 true,
             );
-            let row = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let row = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                        lp: &sunrise_gameplay::game::server_side::ServerTurn,
                        n: usize| {
                 lp.common.lv.entities.general.row(ids[n]).unwrap().clone()
@@ -1685,9 +1682,9 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                         assert!(game.hurt_cart_result(lp, 0, 5.0, false, false, CartHit::default()))
                     }
                     "cart kill" => {
-                        assert!(
-                            game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=minecraft:minecart]"))
-                        )
+                        assert!(game.as_console(lp, |g, lp| {
+                            g.run_command(lp, "kill @e[type=minecraft:minecart]")
+                        }))
                     }
                     "boat damage" => assert!(game.hurt_boat(lp, 0, 5.0, false)),
                     "stand damage" => {
@@ -1875,7 +1872,9 @@ fn a_general_row_has_its_declared_kind_and_is_selectable_by_type() {
                     .as_deref(),
                 Some("mymod:ghost")
             );
-            assert!(game.as_console(lp, |game, lp| game.run_command(lp, "kill @e[type=mymod:robot]")));
+            assert!(game.as_console(lp, |game, lp| {
+                game.run_command(lp, "kill @e[type=mymod:robot]")
+            }));
             assert_eq!(
                 robot.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1912,7 +1911,10 @@ fn a_volume_selector_finds_a_general_rows_box_without_its_origin() {
             // The 0.8-wide row is centered at x=0.5. The selector starts at x=0.75,
             // so the edge of the box enters its volume but the position does not.
             assert!(game.as_console(lp, |game, lp| {
-                game.run_command(lp, "kill @e[type=mymod:robot,x=0.75,y=64,z=0,dx=0,dy=0,dz=0]")
+                game.run_command(
+                    lp,
+                    "kill @e[type=mymod:robot,x=0.75,y=64,z=0,dx=0,dy=0,dz=0]",
+                )
             }));
             assert!(lp.common.lv.entities.general.row(id).is_none());
         });
@@ -2632,7 +2634,9 @@ fn a_general_rows_custom_name_is_read_selected_and_saved() {
             assert_eq!(saved.get("CustomName"), None);
             assert_eq!(saved.get("CustomNameVisible"), None);
 
-            assert!(game.as_console(lp, |game, lp| game.run_command(lp, "kill @e[name=Grumbles]")));
+            assert!(game.as_console(lp, |game, lp| {
+                game.run_command(lp, "kill @e[name=Grumbles]")
+            }));
             assert!(lp.common.lv.entities.general.row(named_id).is_none());
             assert!(lp.common.lv.entities.general.row(plain_id).is_some());
         });
@@ -2682,15 +2686,16 @@ fn a_general_row_answers_distance_nearest_and_uuid_selectors() {
             assert!(lp.common.lv.entities.general.row(far).is_some());
             // `@n` from beside the far row picks it.
             assert!(game.as_console(lp, |game, lp| {
-                game.run_command(lp, "execute positioned 41 64 0.5 run kill @n[type=mymod:robot]")
+                game.run_command(
+                    lp,
+                    "execute positioned 41 64 0.5 run kill @n[type=mymod:robot]",
+                )
             }));
             assert!(lp.common.lv.entities.general.row(far).is_none());
             // A UUID names one row.
-            assert!(
-                game.as_console(lp, |game, lp| {
-                    game.run_command(lp, "kill 00000009-0000-000a-0000-000b0000000c")
-                })
-            );
+            assert!(game.as_console(lp, |game, lp| {
+                game.run_command(lp, "kill 00000009-0000-000a-0000-000b0000000c")
+            }));
             assert!(lp.common.lv.entities.general.row(last).is_none());
         });
     });

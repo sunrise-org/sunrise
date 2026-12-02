@@ -44,7 +44,10 @@ impl ServerGame<'_> {
     /// range gate), and a parked level never reaches here at all. A type
     /// slot resolved without subscribers costs its bookkeeping and nothing
     /// else: no per-row type lookup, call, or event allocation.
-    pub fn tick_general(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_game_data::Result<()> {
+    pub fn tick_general(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> sunrise_game_data::Result<()> {
         if lp.common.lv.entities.general.rows.is_empty() {
             return Ok(());
         }
@@ -126,9 +129,10 @@ impl ServerGame<'_> {
                 }
                 continue;
             }
-            if let Some([x, _, z]) =
-                root.and_then(|root| self.entity(lp, root).and_then(|e| self.entity_position(lp, e)))
-                && entity_ticking(x.floor() as i32, z.floor() as i32)
+            if let Some([x, _, z]) = root.and_then(|root| {
+                self.entity(lp, root)
+                    .and_then(|e| self.entity_position(lp, e))
+            }) && entity_ticking(x.floor() as i32, z.floor() as i32)
             {
                 self.tick_general_branch(lp, index, Some(vehicle), &mut pass);
             }
@@ -139,7 +143,8 @@ impl ServerGame<'_> {
 
     /// Visit one general branch once, without recursing on the mod's graph.
     fn tick_general_branch(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         mount: Option<u32>,
         pass: &mut GeneralTickPass<'_>,
@@ -166,7 +171,8 @@ impl ServerGame<'_> {
     /// canceled root skips its tick but not its passengers. On a passenger
     /// tick, cancellation still leaves its seat and bookkeeping intact.
     fn tick_general_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         mount: Option<u32>,
         pass: &mut GeneralTickPass<'_>,
@@ -213,7 +219,9 @@ impl ServerGame<'_> {
         if mount.is_some() {
             self.position_general_row(lp, index);
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .general
             .riders
@@ -246,7 +254,8 @@ impl ServerGame<'_> {
     /// `Entity.commonTick` and `Entity.baseTick` before the type's tick (`GeneralRow::base_tick`),
     /// with the level's fluids; a row below the world is discarded (`Entity.checkBelowWorld`).
     fn begin_general_row_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         mount: Option<u32>,
         epoch: Option<mod_api::WorldEpoch>,
@@ -305,7 +314,11 @@ impl ServerGame<'_> {
         lp.common.lv.entities.general.rows[index].base.fire_ticks -= 1;
     }
 
-    fn position_general_row(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    fn position_general_row(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         let row = &lp.common.lv.entities.general.rows[index];
         let Some(vehicle) = row.mount else { return };
         let at = self.general_passenger_position(lp, vehicle, row.core.id);
@@ -321,7 +334,8 @@ impl ServerGame<'_> {
     /// One row's subscribed behavior, contained: the dispatch runs in a
     /// transaction. A panic aborts the row's writes without unbalancing the pass.
     fn dispatch_general_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         kind_key: Option<mod_api::EntityTypeKey>,
         epoch: mod_api::WorldEpoch,
@@ -370,14 +384,27 @@ fn general_tick_subscribed(
 /// removal — `entity_remove` leaves it in the list until the sweep — or
 /// rewrite its mount. The row's identity is its place: nothing in the pass
 /// reorders the storage, so an index read now is the row it names.
-fn general_row_live(lp: &crate::game::server_side::ServerTurn, _game: &crate::game::ServerGame<'_>, index: usize, mount: Option<u32>) -> bool {
-    lp.common.lv.entities.general.rows.get(index).is_some_and(|row| {
-        row.mount == mount
-            && !lp.common.lv
-                .persist
-                .removals
-                .contains(&Target::General(row.core.id))
-    })
+fn general_row_live(
+    lp: &crate::game::server_side::ServerTurn,
+    _game: &crate::game::ServerGame<'_>,
+    index: usize,
+    mount: Option<u32>,
+) -> bool {
+    lp.common
+        .lv
+        .entities
+        .general
+        .rows
+        .get(index)
+        .is_some_and(|row| {
+            row.mount == mount
+                && !lp
+                    .common
+                    .lv
+                    .persist
+                    .removals
+                    .contains(&Target::General(row.core.id))
+        })
 }
 
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;

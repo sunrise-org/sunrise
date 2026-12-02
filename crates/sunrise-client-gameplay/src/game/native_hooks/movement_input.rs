@@ -4,7 +4,11 @@ use sunrise_sim::sprint::Keys;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// Local player input, after sampling and before auto-jump and sprint decisions.
-    fn native_movement_input_update(&self, lp: &crate::game::ClientTurn, call: mod_api::__private::MovementInputUpdateCall<'_>) {
+    fn native_movement_input_update(
+        &self,
+        lp: &crate::game::ClientTurn,
+        call: mod_api::__private::MovementInputUpdateCall<'_>,
+    ) {
         self.fire_movement_input_update(lp, call);
     }
 
@@ -25,9 +29,10 @@ impl crate::game::ClientGame<'_> {
                 sprint: keys.sprint,
             },
         };
-        self.native_movement_input_update(lp, mod_api::__private::MovementInputUpdateCall {
-            input: &mut input,
-        });
+        self.native_movement_input_update(
+            lp,
+            mod_api::__private::MovementInputUpdateCall { input: &mut input },
+        );
         Keys {
             forward: input.key_presses.forward,
             backward: input.key_presses.backward,

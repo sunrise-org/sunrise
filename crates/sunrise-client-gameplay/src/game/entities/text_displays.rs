@@ -816,7 +816,8 @@ impl ClientGame<'_> {
     }
     /// `ClientPacketListener.handleEntityPositionSync` for displays.
     pub(in crate::game) fn position_sync_remote_text_display(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         position: [f64; 3],
         rotation: Option<(f32, f32)>,
@@ -847,7 +848,8 @@ impl ClientGame<'_> {
     }
     /// `ClientPacketListener.handleTeleportEntity` for displays.
     pub(in crate::game::client_side) fn teleport_remote_text_display(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         position: [f64; 3],
         yaw: f32,
@@ -886,7 +888,10 @@ impl ClientGame<'_> {
     }
     /// Re-seats the local player and snaps `previous_position` after a non-interpolated vehicle
     /// snap (`handleEntityPositionSync` / `handleTeleportEntity`).
-    pub(in crate::game::client_side) fn seat_local_player_after_display_snap(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn seat_local_player_after_display_snap(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.position_riders(lp);
         if let Some(id) = lp.common.pl.riding {
             let index = std::collections::HashMap::new();
@@ -905,7 +910,11 @@ impl ClientGame<'_> {
         }
     }
     /// `ClientLevel.isTickingEntity`: loaded chunk column membership on a remote client.
-    pub(in crate::game::client_side) fn is_display_ticking(&self, lp: &crate::game::ClientTurn, pos: glam::DVec3) -> bool {
+    pub(in crate::game::client_side) fn is_display_ticking(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: glam::DVec3,
+    ) -> bool {
         if self.client.remote.is_none() {
             return true;
         }
@@ -943,7 +952,8 @@ impl ClientGame<'_> {
             .is_some_and(|r| r.entity_id as u32 == id || r.level_players.contains_key(&(id as i32)))
     }
     pub(in crate::game::client_side) fn entity_position_for_tick(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: u32,
     ) -> Option<glam::DVec3> {
         if self
@@ -952,7 +962,9 @@ impl ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id as u32 == id)
         {
-            return lp.common.pl
+            return lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| glam::DVec3::new(p.position.x, p.position.y, p.position.z));
@@ -972,31 +984,23 @@ impl ClientGame<'_> {
                 m.core.position.z,
             ));
         }
-        if let Some(b) = lp.common.lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id)
-        {
+        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
             return Some(glam::DVec3::new(
                 b.core.position.x,
                 b.core.position.y,
                 b.core.position.z,
             ));
         }
-        if let Some(c) = lp.common.lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id)
-        {
+        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             return Some(glam::DVec3::new(
                 c.core.position.x,
                 c.core.position.y,
                 c.core.position.z,
             ));
         }
-        if let Some(a) = lp.common.lv
+        if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1014,7 +1018,11 @@ impl ClientGame<'_> {
         None
     }
     /// `Entity.hasIndirectPassenger(minecraft.player)`.
-    pub(in crate::game::client_side) fn display_has_indirect_local_player(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game::client_side) fn display_has_indirect_local_player(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         let Some(first) = lp.common.pl.riding else {
             return false;
         };
@@ -1034,7 +1042,11 @@ impl ClientGame<'_> {
         false
     }
     /// `Entity.countPlayerPassengers() > 0`.
-    pub(in crate::game::client_side) fn entity_has_indirect_player(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game::client_side) fn entity_has_indirect_player(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         if self.display_has_indirect_local_player(lp, id) {
             return true;
         }
@@ -1049,12 +1061,18 @@ impl ClientGame<'_> {
         false
     }
     /// `TickRateManager.isEntityFrozen(display)`.
-    pub(in crate::game::client_side) fn is_display_frozen(&self, lp: &crate::game::ClientTurn, id: i32, running: bool) -> bool {
+    pub(in crate::game::client_side) fn is_display_frozen(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: i32,
+        running: bool,
+    ) -> bool {
         !running && !self.entity_has_indirect_player(lp, id as u32)
     }
     /// `LevelExtractor.extractVisibleEntities` per-entity partial tick.
     pub(in crate::game::client_side) fn display_partial(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: i32,
         fallback_alpha: f64,
     ) -> f64 {
@@ -1068,7 +1086,8 @@ impl ClientGame<'_> {
     }
     /// `ClientLevel.tickEntities` + `tickPassenger`: whether this display ticks on this client tick.
     pub(in crate::game::client_side) fn display_should_tick(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: i32,
         display: &RemoteTextDisplay,
         running: bool,
@@ -1209,7 +1228,8 @@ impl ClientGame<'_> {
     /// Unified visibility decision (`LevelExtractor.extractVisibleEntities` + `isEntityVisible`),
     /// shared by block/item/text display geometry, display name tags, and display shadows.
     pub(in crate::game::client_side) fn display_visible_with_frustum(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: i32,
         display: &RemoteTextDisplay,
         camera: glam::DVec3,
@@ -1230,7 +1250,8 @@ impl ClientGame<'_> {
         Self::display_in_view_with_frustum(camera, display, partial, scale, frustum)
     }
     pub(in crate::game::client_side) fn display_visible(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: i32,
         display: &RemoteTextDisplay,
         camera: glam::DVec3,
@@ -1238,7 +1259,8 @@ impl ClientGame<'_> {
         scale: f64,
         now: std::time::Instant,
     ) -> bool {
-        self.display_visible_with_frustum(lp, 
+        self.display_visible_with_frustum(
+            lp,
             id,
             display,
             camera,
@@ -1251,7 +1273,8 @@ impl ClientGame<'_> {
     /// `Display.getTeamColor` + `EntityRenderer.extractRenderState` outline color: live
     /// `glow_color` override when != -1, else team color, when shared flag 6 is set.
     pub(in crate::game::client_side) fn display_outline(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: i32,
         display: &RemoteTextDisplay,
     ) -> Option<u32> {
@@ -1269,7 +1292,8 @@ impl ClientGame<'_> {
     /// block model or the item under the display's transformation, lit like
     /// any entity and never tinted by a hurt overlay.
     pub fn block_item_display_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         partial: f64,
         out: &mut Vec<Vertex>,
@@ -1299,7 +1323,8 @@ impl ClientGame<'_> {
                 .filter(|(_, d)| d.shows == shows)
             {
                 let entity_partial = self.display_partial(lp, id, partial);
-                if self.display_visible(lp, id, display, camera, entity_partial as f32, scale, now) {
+                if self.display_visible(lp, id, display, camera, entity_partial as f32, scale, now)
+                {
                     visible.push((id, entity_partial));
                 }
             }
@@ -1357,7 +1382,8 @@ impl ClientGame<'_> {
                         .strip_prefix("minecraft:")
                         .is_some_and(has_special_model)
                     {
-                        self.special_block_model(lp, 
+                        self.special_block_model(
+                            lp,
                             state,
                             pose.to_glam(),
                             super::minecarts_client::special_light(effective_light),
@@ -1396,7 +1422,13 @@ impl ClientGame<'_> {
                     let mut item_pose = pose;
                     item_pose.rotate_y(std::f32::consts::PI);
                     translucent.scratch.clear();
-                    self.submit_item_world_joml(lp, &state, item_pose, light, &mut translucent.scratch);
+                    self.submit_item_world_joml(
+                        lp,
+                        &state,
+                        item_pose,
+                        light,
+                        &mut translucent.scratch,
+                    );
                     if let Some(rgb) = outline {
                         match state.outline_layers() {
                             None if !translucent.scratch.is_empty() => {
@@ -1405,7 +1437,8 @@ impl ClientGame<'_> {
                             None => {}
                             Some(outlined) => {
                                 let mut silhouette = Vec::new();
-                                self.submit_item_world_joml(lp, 
+                                self.submit_item_world_joml(
+                                    lp,
                                     &outlined,
                                     item_pose,
                                     light,
@@ -1439,7 +1472,8 @@ impl ClientGame<'_> {
         self.client.translucent_display_collector = translucent;
     }
     pub fn text_display_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         partial: f64,
         normal: &mut Vec<Vertex>,

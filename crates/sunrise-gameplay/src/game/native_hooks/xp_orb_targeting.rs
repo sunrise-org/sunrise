@@ -13,7 +13,8 @@ impl crate::game::ServerGame<'_> {
     /// within 8 blocks), so this is asked every tick for each orb: answer
     /// fast.
     pub(in crate::game) fn native_xp_orb_targeting(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         orb: EntityRef,
         scan_distance: f64,
         following: &mut Option<PlayerRef>,

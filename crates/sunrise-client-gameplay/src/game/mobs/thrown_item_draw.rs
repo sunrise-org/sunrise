@@ -11,7 +11,8 @@ impl ClientGame<'_> {
     /// to the camera), lit by `packed` as the entity pass packs it: true when it was one and is
     /// drawn.
     pub(in crate::game) fn thrown_item_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         a: &Projectile,
         alpha: f64,
         at: [f64; 3],
@@ -46,7 +47,8 @@ impl ClientGame<'_> {
                 eye_height,
                 camera,
             );
-            self.apply_render_state_modifiers(lp, 
+            self.apply_render_state_modifiers(
+                lp,
                 entity_type,
                 None,
                 (a.core.id != 0).then_some(a.core.id),
@@ -54,7 +56,8 @@ impl ClientGame<'_> {
             );
             if let Some(resolved) = resolved {
                 let block = at.map(|x| x.floor() as i32);
-                if self.mod_entity_renderer_geometry_prepared(lp, 
+                if self.mod_entity_renderer_geometry_prepared(
+                    lp,
                     &resolved,
                     &entity,
                     entity_type,

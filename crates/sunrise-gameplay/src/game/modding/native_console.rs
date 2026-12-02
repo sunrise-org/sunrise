@@ -41,12 +41,19 @@ impl ConsoleOutput {
 impl ServerGame<'_> {
     /// `console_line` for each line logged since the last server tick, while
     /// an enabled mod listens; the lines its listeners log are not kept.
-    pub(in crate::game::server_side) fn native_console_lines(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn native_console_lines(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let listened = mod_api::__private::enabled_listened(mod_api::HookId::ConsoleLine);
         self.dispatch_console_lines(lp, logging::take_tapped(listened));
     }
 
-    pub fn dispatch_console_lines(&mut self, lp: &mut crate::game::server_side::ServerTurn, lines: Vec<logging::TappedLine>) {
+    pub fn dispatch_console_lines(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        lines: Vec<logging::TappedLine>,
+    ) {
         for line in lines {
             let level = line.level.as_str();
             logging::untapped(|| {
@@ -56,12 +63,20 @@ impl ServerGame<'_> {
     }
 
     /// `Commands::run_command`: run as the console with no source output.
-    pub fn native_run_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str) -> bool {
+    pub fn native_run_command(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        line: &str,
+    ) -> bool {
         self.run_console_command(lp, line, None).success
     }
 
     /// `Commands::run_command_with_output`: collect the console source's output as plain text.
-    pub fn native_run_command_with_output(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str) -> CommandResult {
+    pub fn native_run_command_with_output(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        line: &str,
+    ) -> CommandResult {
         self.run_console_command(lp, line, Some(Output::Plain))
     }
 
@@ -69,7 +84,8 @@ impl ServerGame<'_> {
     /// Nested runs use their own source and output, leaving the calling command's execution state,
     /// result callbacks and output untouched.
     pub(in crate::game) fn run_console_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         line: &str,
         output: Option<Output>,
     ) -> CommandResult {
@@ -128,7 +144,8 @@ impl ServerGame<'_> {
 
     /// Deliver to the command source rather than the ambient player chat capture or log.
     pub(in crate::game) fn send_command_output(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: fn(mod_api::Text) -> CommandFeedback,
         text: Text,
     ) {

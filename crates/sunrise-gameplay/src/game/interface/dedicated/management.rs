@@ -46,7 +46,12 @@ fn shown(user: &NameAndId) -> String {
 }
 
 impl ServerGame<'_> {
-    pub(super) fn management(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, request: &str) -> Value {
+    pub(super) fn management(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        state: &mut ServerState,
+        request: &str,
+    ) -> Value {
         let (connection, body) = request.split_once(' ').unwrap_or((request, "{}"));
         let rpc =
             |message: String| log("INFO", &format!("RPC Connection #{connection}: {message}"));
@@ -546,11 +551,14 @@ impl ServerGame<'_> {
                 // DedicatedServer.setDifficulty stores the property and then forces the world
                 // difficulty, including hardcore's always-hard rule and the player broadcast.
                 self.store_property("difficulty", value.to_owned());
-                self.set_difficulty_forced(lp, if self.common.level.hardcore {
-                    3
-                } else {
-                    index as u8
-                });
+                self.set_difficulty_forced(
+                    lp,
+                    if self.common.level.hardcore {
+                        3
+                    } else {
+                        index as u8
+                    },
+                );
                 return json!({ "value": DIFFICULTIES[self.level.difficulty_id() as usize] });
             }
             "allowlist/add" => {
@@ -778,7 +786,13 @@ impl ServerGame<'_> {
 
     /// `PlayerList.op`: the level asked for, else `op-permission-level`; the bypass asked for, else the one
     /// the player had. The commands an online player may run follow (`sync_ops`, after the edit).
-    fn management_add_op(&mut self, lp: &mut crate::game::server_side::ServerTurn, rpc: &impl Fn(String), state: &ServerState, op: Op) {
+    fn management_add_op(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rpc: &impl Fn(String),
+        state: &ServerState,
+        op: Op,
+    ) {
         rpc(format!("Op '{}'", shown(&op.user)));
         let level = op
             .level

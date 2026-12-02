@@ -90,7 +90,10 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                         b.can_survive(level, ticks, BlockPos::new(x, 65, 0), fire)
                     })
                 };
-                assert!(stands(game, lp, 0), "the Part makes the west face flammable");
+                assert!(
+                    stands(game, lp, 0),
+                    "the Part makes the west face flammable"
+                );
                 assert!(!stands(game, lp, 2), "the east face keeps vanilla's never");
 
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
@@ -323,7 +326,7 @@ fn the_fire_odds_read_takes_the_parts_answer_then_vanillas_table() {
                             state,
                             face| {
                     level.fire_odds(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                         [1, 65, 0],
                         state,
                         face,

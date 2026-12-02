@@ -2,7 +2,11 @@
 use super::*;
 impl crate::game::ServerGame<'_> {
     /// Install a replacement only after retiring the previous parts' sidecars.
-    pub fn replace_resident_dragon(&mut self, lp: &mut crate::game::server_side::ServerTurn, dragon: Dragon) {
+    pub fn replace_resident_dragon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dragon: Dragon,
+    ) {
         self.discard_resident_dragon(lp);
         lp.common.lv.entities.dragon.replace(dragon);
     }
@@ -15,8 +19,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn forget_dragon_sidecars_before_discard(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if let Some(id) = lp.common.lv
+    fn forget_dragon_sidecars_before_discard(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        if let Some(id) = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -34,7 +43,8 @@ impl crate::game::ServerGame<'_> {
     /// its part with that entity id, while the dragon is there, dying or
     /// not: a part is an entity for as long as its parent is.
     pub(in crate::game::server_side) fn resident_dragon_part_source<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<(&'a Dragon, usize)> {
         use sunrise_sim::join_seq::residency::{Source, table::EntityLookup};
@@ -51,17 +61,22 @@ impl crate::game::ServerGame<'_> {
         let Source::DragonPart(offset) = location.source else {
             return None;
         };
-        Some((
-            lp.common.lv.entities.dragon.as_ref()?,
-            usize::from(offset),
-        ))
+        Some((lp.common.lv.entities.dragon.as_ref()?, usize::from(offset)))
     }
 
-    pub(in crate::game) fn server_resident_dragon_part_index(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<usize> {
-        self.resident_dragon_part_source(lp, id).map(|(_, part)| part)
+    pub(in crate::game) fn server_resident_dragon_part_index(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<usize> {
+        self.resident_dragon_part_source(lp, id)
+            .map(|(_, part)| part)
     }
 
-    pub(in crate::game::server_side) fn assign_resident_crystal_ids(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn assign_resident_crystal_ids(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         crate::game::entity_residency::assign_resident_ids!(
             lp.common.lv.entities.crystals,
             c,
@@ -87,11 +102,7 @@ mod departure_order_tests {
                 let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);
                 for id in ids.clone() {
                     lp.common.lv.persist.no_physics.insert(id, true);
-                    lp.common
-                        .lv
-                        .persist
-                        .uuids
-                        .insert(id, [0, 0, 0, id as i32]);
+                    lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
                 }
 
                 game.discard_resident_dragon(lp);

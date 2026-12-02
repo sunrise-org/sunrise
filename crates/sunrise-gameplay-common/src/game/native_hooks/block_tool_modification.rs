@@ -7,14 +7,16 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// first, and a block whose part cancelled the action never reaches this hook.
     #[inline(never)]
     fn native_block_tool_modification(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         tool: &ToolUse,
         final_state: &mut Option<BlockStateId>,
         cancel: &mut bool,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_block_tool_modification(
-            self,lp, 
+            self,
+            lp,
             stack,
             tool,
             final_state,

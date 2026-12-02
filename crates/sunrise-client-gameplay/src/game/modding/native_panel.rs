@@ -653,7 +653,12 @@ impl crate::game::ClientGame<'_> {
         })
     }
     /// The player did `event` on `owner`'s panel.
-    pub(in crate::game::client_side) fn panel_event(&mut self, lp: &mut crate::game::ClientTurn, owner: &Owner, event: BrowserEvent) {
+    pub(in crate::game::client_side) fn panel_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        owner: &Owner,
+        event: BrowserEvent,
+    ) {
         let Owner::Native(id) = owner;
         self.native_panel_event(lp, id, &event);
     }
@@ -828,7 +833,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The items' page arrows and grid.
-    fn draw_browser_items(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, layout: &Layout) {
+    fn draw_browser_items(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        layout: &Layout,
+    ) {
         let classic = layout.classic;
         let pages = self.browser_pages(layout);
         self.client.panel.page = self.client.panel.page.min(pages - 1);
@@ -916,7 +926,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Draw the browser's contents once, leaving its tooltip for the screen's
     /// overlay phase. The carried stack belongs to the enclosing screen.
-    pub fn draw_mod_browser(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) -> Option<BrowserTooltip> {
+    pub fn draw_mod_browser(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> Option<BrowserTooltip> {
         let owner = self.browser_sync()?;
         let mut layout = self.browser_layout(lp, batch)?;
         // A search text the owner set (`panel_search`) goes into its box only
@@ -1013,13 +1027,15 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn draw_mod_browser_tooltip(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         tooltip: BrowserTooltip,
     ) {
         match tooltip {
             BrowserTooltip::Text(text) => {
-                self.draw_tooltip_lines(lp, 
+                self.draw_tooltip_lines(
+                    lp,
                     batch,
                     &[(text, u32::MAX)],
                     self.client.cursor.0,
@@ -1027,14 +1043,27 @@ impl crate::game::ClientGame<'_> {
                 );
             }
             BrowserTooltip::Stack(stack) => {
-                self.draw_stack_tooltip(lp, batch, &stack, self.client.cursor.0, self.client.cursor.1);
+                self.draw_stack_tooltip(
+                    lp,
+                    batch,
+                    &stack,
+                    self.client.cursor.0,
+                    self.client.cursor.1,
+                );
             }
             BrowserTooltip::Fluid(fluid) => {
-                self.draw_fluid_tooltip(lp, batch, &fluid, self.client.cursor.0, self.client.cursor.1);
+                self.draw_fluid_tooltip(
+                    lp,
+                    batch,
+                    &fluid,
+                    self.client.cursor.0,
+                    self.client.cursor.1,
+                );
             }
             BrowserTooltip::Dragged(stack) => {
                 // Under the pointer, as the carried stack is drawn.
-                self.draw_item(lp, 
+                self.draw_item(
+                    lp,
                     batch,
                     &stack,
                     self.client.cursor.0 - 8.0,
@@ -1074,7 +1103,11 @@ impl crate::game::ClientGame<'_> {
                 {
                     self.mod_browser_closed();
                     self.client.panel.recipes_settings_return = Some(self.client.screen);
-                    self.open_options_at(lp, false, sunrise_client::options_ui::Page::NativeMod(index));
+                    self.open_options_at(
+                        lp,
+                        false,
+                        sunrise_client::options_ui::Page::NativeMod(index),
+                    );
                 }
             }
             return true;
@@ -1164,7 +1197,10 @@ impl crate::game::ClientGame<'_> {
     /// changed hands, or the item no longer at its index). The release is
     /// the panel's either way: no screen hears it, no slot click, no throw,
     /// no quick craft.
-    pub(in crate::game::client_side) fn mod_browser_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn mod_browser_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         if self.client.panel.held.is_none() {
             return false;
         }
@@ -1232,7 +1268,11 @@ impl crate::game::ClientGame<'_> {
     /// the pointer is over the panel, which turns one page (`wheel_turn`;
     /// its recipe pages too) and keeps the notch from the screen
     /// underneath. With no panel shown, `browser_sync` returns at once.
-    pub(in crate::game::client_side) fn mod_browser_wheel(&mut self, lp: &mut crate::game::ClientTurn, d: f32) -> bool {
+    pub(in crate::game::client_side) fn mod_browser_wheel(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        d: f32,
+    ) -> bool {
         let Some(owner) = self.browser_sync() else {
             return false;
         };
@@ -1267,7 +1307,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A key press while the search box has focus.
     pub(in crate::game::client_side) fn mod_browser_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: winit::keyboard::KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
     ) -> bool {
@@ -1286,7 +1327,12 @@ impl crate::game::ClientGame<'_> {
         handled
     }
     /// Text typed (or one backspace) into the search box (`sunrise-ctl type`).
-    pub fn mod_browser_text(&mut self, lp: &mut crate::game::ClientTurn, text: Option<&str>, backspace: bool) {
+    pub fn mod_browser_text(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        text: Option<&str>,
+        backspace: bool,
+    ) {
         let Some(search) = self.client.panel.search.as_mut() else {
             return;
         };
@@ -1326,7 +1372,10 @@ impl crate::game::ClientGame<'_> {
             search.focused = false;
         }
     }
-    pub(in crate::game::client_side) fn mod_browser_back(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn mod_browser_back(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(owner) = self.browser_sync() else {
             return false;
         };
@@ -1337,7 +1386,10 @@ impl crate::game::ClientGame<'_> {
         self.panel_event(lp, &owner, BrowserEvent::Back);
         true
     }
-    pub(in crate::game::client_side) fn close_transferred_recipe(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn close_transferred_recipe(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if let Some(owner) = self.browser_sync()
             && owner.native_id() == "recipes"
             && self.client.panel.recipes.is_some()
@@ -1348,7 +1400,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// The item under the pointer on a container screen, for the mods' keys
     /// (the `Key` event): the panel's, else a slot's.
-    pub(in crate::game::client_side) fn mod_browser_pointed(&mut self, lp: &mut crate::game::ClientTurn) -> Option<BrowserStack> {
+    pub(in crate::game::client_side) fn mod_browser_pointed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<BrowserStack> {
         let batch = self.browser_batch()?;
         let stack = match self
             .browser_sync()
@@ -1371,7 +1426,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// A key `key` (`key.keyboard.r`) went down: over an item on a container
     /// screen, a native mod's panel hears it as a `Key` event.
-    pub(in crate::game) fn native_panel_key(&mut self, lp: &mut crate::game::ClientTurn, key: &str) {
+    pub(in crate::game) fn native_panel_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: &str,
+    ) {
         if !matches!(self.client.screen, Screen::Inventory | Screen::Creative)
             || self.client.title.0.is_some()
             || self.mod_browser_typing()

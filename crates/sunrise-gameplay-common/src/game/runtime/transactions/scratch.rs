@@ -94,10 +94,16 @@ pub trait ScratchGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Commits and returns the final slots when `f` returns `true`; aborts and returns `None` on
     /// `false` or unwind. Reports a refused commit separately from callback abort.
     fn scratch_scope(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         item: Option<Arc<str>>,
         stack: ItemStack,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext, &'loan ItemPlace) -> bool,
+        f: impl for<'loan> FnOnce(
+            &'loan mut Self,
+            &'loan mut crate::game::Turn<Self::TurnSide>,
+            &'loan TransactionContext,
+            &'loan ItemPlace,
+        ) -> bool,
     ) -> Result<Option<Scratch>, TransactionScopeError> {
         let (_, settled) = self.run_storage_scope(lp, |game, lp, frame| {
             let slot = game.transactions.insert_scratch(Scratch {

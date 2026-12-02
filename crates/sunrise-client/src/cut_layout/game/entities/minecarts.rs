@@ -80,7 +80,7 @@ pub(crate) mod tnt_impact_tests {
     fn a_powered_rail_pushes_a_resting_cart_away_from_soul_sand() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let registry = game.pack.assets.registry;
             let rail = registry.default_state("minecraft:powered_rail").unwrap();
@@ -139,7 +139,7 @@ pub(crate) mod tnt_impact_tests {
         // it on the slope; the tick's applyEffectsFromBlocks still sweeps the step.
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
@@ -193,7 +193,7 @@ pub(crate) mod tnt_impact_tests {
     fn a_cart_resting_against_a_fence_keeps_toggling_the_plate_above_it() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
@@ -405,7 +405,7 @@ pub(crate) mod cart_push_tests {
 
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         // Cart 2 moves east, into cart 1's box; yaw 0 faces east, along the push.
         game.with_turn(|game, lp| {
             lp.common.lv.entities.carts.push(Minecart::new(
@@ -472,7 +472,7 @@ pub(crate) mod cart_push_tests {
 
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let kind = game.res.mob_types().get("minecraft:cow").cloned().unwrap();
             let mut cart = Minecart::new(2, CartKind::Rideable, Vec3::new(8.5, 64.0, 8.5));
@@ -1007,7 +1007,7 @@ pub(crate) mod cart_cost_bench {
         let (parked, moving) = (n("CARTS_PARKED", 600), n("CARTS_MOVING", 100));
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.settings.simulation_distance = 6;
             game.server.settings.render_distance = 12;

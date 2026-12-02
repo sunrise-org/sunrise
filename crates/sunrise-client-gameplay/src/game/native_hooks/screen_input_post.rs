@@ -5,7 +5,8 @@ use mod_api::{ScreenView, TriState};
 impl crate::game::ClientGame<'_> {
     /// A mouse press after its receiving screen ran (`ScreenEvent.MouseButtonPressed.Post`).
     pub(in crate::game) fn native_screen_mouse_button_pressed_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         button: i32,
         modifiers: u32,
@@ -13,7 +14,8 @@ impl crate::game::ClientGame<'_> {
         was_click_handled: bool,
         result: &mut TriState,
     ) {
-        self.fire_screen_mouse_button_pressed_post(lp, 
+        self.fire_screen_mouse_button_pressed_post(
+            lp,
             screen,
             button,
             modifiers,
@@ -24,14 +26,16 @@ impl crate::game::ClientGame<'_> {
     }
     /// A mouse release after its receiving screen ran (`ScreenEvent.MouseButtonReleased.Post`).
     pub(in crate::game) fn native_screen_mouse_button_released_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         button: i32,
         modifiers: u32,
         was_release_handled: bool,
         result: &mut TriState,
     ) {
-        self.fire_screen_mouse_button_released_post(lp, 
+        self.fire_screen_mouse_button_released_post(
+            lp,
             screen,
             button,
             modifiers,
@@ -41,7 +45,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A drag the receiving screen did not handle (`ScreenEvent.MouseDragged.Post`).
     pub(in crate::game) fn native_screen_mouse_dragged_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         button: i32,
         delta: [f32; 2],
@@ -51,7 +56,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A wheel turn the receiving screen did not handle (`ScreenEvent.MouseScrolled.Post`).
     pub(in crate::game) fn native_screen_mouse_scrolled_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         scroll: [f64; 2],
         modifiers: u32,
@@ -60,7 +66,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A key press no screen took (`ScreenEvent.KeyPressed.Post`).
     pub(in crate::game) fn native_screen_key_pressed_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         key: &str,
         repeat: bool,
@@ -71,7 +78,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A key release no screen took (`ScreenEvent.KeyReleased.Post`).
     pub(in crate::game) fn native_screen_key_released_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         key: &str,
         modifiers: u32,
@@ -81,7 +89,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A character no text box took (`ScreenEvent.CharacterTyped.Post`).
     pub(in crate::game) fn native_screen_char_typed_post(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         screen: &ScreenView<'_>,
         c: char,
         modifiers: u32,

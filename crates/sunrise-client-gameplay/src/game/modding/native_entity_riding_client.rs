@@ -8,7 +8,11 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 
 impl crate::game::ClientGame<'_> {
     /// Resolve the client's packet-tracked riding state.
-    fn riding_read(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Result<&Remote, EntityReadError> {
+    fn riding_read(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Result<&Remote, EntityReadError> {
         let (remote, id) = self.native_client_entity_context(entity)?;
         if id == remote.entity_id
             || remote.tracked_entity(id).is_some()
@@ -20,7 +24,9 @@ impl crate::game::ClientGame<'_> {
                         entity.id(),
                     )
                     .is_some()
-                    && !lp.common.lv
+                    && !lp
+                        .common
+                        .lv
                         .persist
                         .removals
                         .contains(&Target::Dragon(d.id))
@@ -33,13 +39,21 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// What the entity rides (`Entity.getVehicle`), if its vehicle has a handle.
-    pub(in crate::game) fn entity_vehicle(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<EntityRef> {
+    pub(in crate::game) fn entity_vehicle(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<EntityRef> {
         let remote = self.riding_read(lp, entity).ok()?;
         self.entity(lp, remote.passenger_vehicle(entity.id())?)
     }
 
     /// Whether the entity rides another object, even one without a handle.
-    pub(in crate::game) fn entity_is_passenger(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_passenger(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         let remote = self.riding_read(lp, entity).ok()?;
         let vehicle = remote.passenger_vehicle(entity.id());
         Some(vehicle.is_some())
@@ -48,7 +62,11 @@ impl crate::game::ClientGame<'_> {
     /// Whether the HUD draws this entity's hearts while the local player rides it
     /// (`Entity.showVehicleHealth`, which is `instanceof LivingEntity`): on a client, the
     /// local player is one and a tracked entity answers from its type's row.
-    pub(in crate::game) fn entity_shows_vehicle_health(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_shows_vehicle_health(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_client_entity_target(lp, entity) {
             Some(Target::Player) => Some(true),
             Some(Target::DragonPart(_)) => Some(false),
@@ -63,7 +81,11 @@ impl crate::game::ClientGame<'_> {
     /// The lowest vehicle under the entity (`Entity.getRootVehicle`): the
     /// entity itself when it rides nothing. Off-level intermediaries are traversed;
     /// an off-level root or a cycle returns no handle, never a descendant substitute.
-    pub(in crate::game) fn entity_root_vehicle(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<EntityRef> {
+    pub(in crate::game) fn entity_root_vehicle(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<EntityRef> {
         let remote = self.riding_read(lp, entity).ok()?;
         let root = passenger_root(&remote.passenger_vehicles, entity.id()).ok()?;
         self.entity(lp, root)
@@ -71,7 +93,8 @@ impl crate::game::ClientGame<'_> {
 
     /// `Entity.getPassengers`: resident handles in packet order on the client.
     pub(in crate::game) fn entity_visit_passengers(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
@@ -88,7 +111,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Whether any object rides the entity, even one without a handle.
-    pub(in crate::game) fn entity_is_vehicle(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_vehicle(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         let remote = self.riding_read(lp, entity).ok()?;
         Some(remote.has_passengers(entity.id()))
     }

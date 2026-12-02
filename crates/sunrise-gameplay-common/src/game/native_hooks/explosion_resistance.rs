@@ -22,7 +22,8 @@ pub trait ExplosionResistanceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// a non-finite answer is refused and a panicking part contained, both with a warning: None
     /// keeps the static value.
     fn part_explosion_resistance(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         explosion: &ExplosionStart<'_>,

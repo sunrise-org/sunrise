@@ -3,16 +3,12 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn visit_dragon_query_parts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         bounds: Aabb,
         visit_id: &mut impl FnMut(u32) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
-        let Some(dragon) = lp.common.lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| d.id != 0)
-        else {
+        let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) else {
             return ControlFlow::Continue(());
         };
         let mut cursor = None;

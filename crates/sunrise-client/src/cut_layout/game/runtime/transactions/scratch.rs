@@ -32,7 +32,7 @@ mod tests {
                     .set_other("minecraft:max_stack_size", Some(Tag::Int(64)));
                 assert!(!held.same_item_same_components(&offer));
                 let taken = game
-                    .scratch_scope(lp, None, held, |game, lp, _, place| {
+                    .scratch_scope(lp, None, held, |game, _lp, _, place| {
                         let ItemPlace::Scratch(slot) = *place else {
                             unreachable!()
                         };

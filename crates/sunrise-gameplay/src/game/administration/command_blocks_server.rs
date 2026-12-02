@@ -22,7 +22,8 @@ use {
 impl crate::game::ServerGame<'_> {
     /// `Commands.performPrefixedCommand` for a `BaseCommandBlock` at game master level.
     pub(in crate::game::server_side) fn run_as_game_master(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         command: &str,
         source: Source,
     ) -> i32 {
@@ -36,30 +37,48 @@ impl crate::game::ServerGame<'_> {
         results.iter().filter(|(success, _)| *success).count() as i32
     }
 
-    pub(in crate::game::server_side) fn schedule_command_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn schedule_command_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         if self.captures_placement(lp) {
             let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
             let block = self.res.behaviours().block(state);
-            self.after_commit(lp, After::LevelWrite(Box::new(PendingWrite::BlockTick(
-                lp.common.lv.dim,
-                at,
-                block,
-                1,
-                sunrise_core::ticks::TickPriority::Normal,
-            ))));
+            self.after_commit(
+                lp,
+                After::LevelWrite(Box::new(PendingWrite::BlockTick(
+                    lp.common.lv.dim,
+                    at,
+                    block,
+                    1,
+                    sunrise_core::ticks::TickPriority::Normal,
+                ))),
+            );
         } else {
             self.with_level(lp, |b, level, ticks| b.schedule_tick(level, ticks, at, 1));
         }
     }
 
     /// `isAutomatic` of the command block at `pos`, before new data loads.
-    pub(in crate::game::server_side) fn command_block_auto(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> bool {
-        self.common.command_block(&lp.common, pos).is_some_and(|c| c.auto)
+    pub(in crate::game::server_side) fn command_block_auto(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
+        self.common
+            .command_block(&lp.common, pos)
+            .is_some_and(|c| c.auto)
     }
 
     /// `CommandBlockEntity.loadAdditional`: schedule first tick when turning automatic.
-    pub(in crate::game::server_side) fn command_block_loaded(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, was_auto: bool) {
+    pub(in crate::game::server_side) fn command_block_loaded(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        was_auto: bool,
+    ) {
         let Some(c) = self.common.command_block(&lp.common, pos) else {
             return;
         };
@@ -74,7 +93,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `CommandBlockEntity.scheduleTick`.
-    pub(in crate::game::server_side) fn schedule_command_block_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn schedule_command_block_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         mark_condition_met(
             &mut lp.common.lv.world,
             self.common.pack.assets.registry,
@@ -83,13 +106,24 @@ impl crate::game::ServerGame<'_> {
         self.schedule_command_block(lp, pos);
     }
 
-    pub(in crate::game::server_side) fn update_output_signal(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn update_output_signal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        self.with_level(lp, |b, level, ticks| b.update_neighbour_for_output_signal(level, ticks, at));
+        self.with_level(lp, |b, level, ticks| {
+            b.update_neighbour_for_output_signal(level, ticks, at)
+        });
     }
 
     /// `CommandBlock.setPlacedBy`: apply default flags unless item carried block entity data.
-    pub(in crate::game) fn command_block_placed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, stack: Option<&ItemStack>) {
+    pub(in crate::game) fn command_block_placed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        stack: Option<&ItemStack>,
+    ) {
         let defaults = !stack.is_some_and(|stack| {
             stack.carries_component(
                 self.items().get(&stack.item),
@@ -101,7 +135,11 @@ impl crate::game::ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SEND_COMMAND_FEEDBACK);
-        let Some(name) = self.common.block_state_at(&lp.common, pos).map(|s| s.name.as_str()) else {
+        let Some(name) = self
+            .common
+            .block_state_at(&lp.common, pos)
+            .map(|s| s.name.as_str())
+        else {
             return;
         };
         let saved = |c: &CommandBlock| (c.track_output, c.auto, c.powered, c.condition_met);
@@ -116,7 +154,9 @@ impl crate::game::ServerGame<'_> {
             c.auto = auto;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        let signal = self.with_level(lp, |b, level, ticks| b.has_neighbor_signal(level, ticks, at));
+        let signal = self.with_level(lp, |b, level, ticks| {
+            b.has_neighbor_signal(level, ticks, at)
+        });
         let registry = self.common.pack.assets.registry;
         if let Some((was, auto)) = set_powered(&mut lp.common.lv.world, registry, pos, signal)
             && signal
@@ -137,7 +177,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `CommandBlock.tick`.
-    pub fn command_block_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos) {
+    pub fn command_block_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+    ) {
         let key = (pos.x, pos.y, pos.z);
         let Some(state) = self.common.block_state_at(&lp.common, key) else {
             return;
@@ -145,7 +189,11 @@ impl crate::game::ServerGame<'_> {
         let Some(mode) = Mode::of_block(&state.name) else {
             return;
         };
-        let Some(was_met) = self.common.command_block(&lp.common, key).map(|c| c.condition_met) else {
+        let Some(was_met) = self
+            .common
+            .command_block(&lp.common, key)
+            .map(|c| c.condition_met)
+        else {
             return;
         };
         if mode == Mode::Auto {
@@ -174,7 +222,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `CommandBlock.execute`: run the block's command, then the chain in front.
     pub(in crate::game::server_side) fn command_block_execute(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         state: &BlockState,
     ) {
@@ -191,7 +240,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `CommandBlock.executeChain`: run chain command blocks in front up to the sequence limit.
-    pub(in crate::game::server_side) fn execute_chain(&mut self, lp: &mut crate::game::server_side::ServerTurn, start: Pos, mut step: [i32; 3]) {
+    pub(in crate::game::server_side) fn execute_chain(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        start: Pos,
+        mut step: [i32; 3],
+    ) {
         let registry = self.common.pack.assets.registry;
         let limit = self
             .common
@@ -235,7 +289,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `BaseCommandBlock.performCommand`: runs the block's command at game master level.
-    pub(in crate::game::server_side) fn perform_command_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub(in crate::game::server_side) fn perform_command_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         let game_time = lp.common.lv.world.game_time;
         let Some(c) = command_block_mut(&mut lp.common.lv.world, pos) else {
             return false;
@@ -299,7 +357,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `CloseableCommandBlockSource.sendSystemMessage`: stamp and store the block's last output.
     pub(in crate::game::server_side) fn command_block_output(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         format: impl FnOnce(Text) -> Text,
     ) {
@@ -312,7 +371,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `CommandSourceStack.sendSuccess` for a command block.
-    pub(in crate::game::server_side) fn command_block_success(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, message: Text) {
+    pub(in crate::game::server_side) fn command_block_success(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        message: Text,
+    ) {
         if self
             .common
             .ui
@@ -325,7 +389,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerGamePacketListenerImpl.handleSetCommandBlock` for a guest.
     pub(in crate::game::server_side) fn lan_set_command_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::SetCommandBlock,
     ) {
@@ -357,7 +422,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ServerPlayer.openCommandBlock`: send BlockEntityData and OPEN_COMMAND_BLOCK_CHANNEL.
-    pub(in crate::game::server_side) fn lan_open_command_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, pos: Pos) {
+    pub(in crate::game::server_side) fn lan_open_command_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        pos: Pos,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -394,7 +464,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// What `handleSetCommandBlock` does once the player may edit the block.
-    pub fn apply_command_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &CommandBlockEdit) {
+    pub fn apply_command_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: &CommandBlockEdit,
+    ) {
         let pos = s.pos;
         let registry = self.common.pack.assets.registry;
         let Some(current) = self.common.block_state_at(&lp.common, pos) else {
@@ -514,14 +588,17 @@ mod mode_switch_tests {
                     (Mode::Redstone, false),
                     (Mode::Redstone, true),
                 ] {
-                    game.apply_command_block(lp, &CommandBlockEdit {
-                        pos,
-                        command: "say updated".into(),
-                        track_output: true,
-                        mode,
-                        conditional,
-                        auto: false,
-                    });
+                    game.apply_command_block(
+                        lp,
+                        &CommandBlockEdit {
+                            pos,
+                            command: "say updated".into(),
+                            track_output: true,
+                            mode,
+                            conditional,
+                            auto: false,
+                        },
+                    );
                     let entity = game
                         .common
                         .command_block(&lp.common, pos)
@@ -529,9 +606,15 @@ mod mode_switch_tests {
                     assert_eq!(entity.command, "say updated");
                     assert_eq!(entity.last_output_string(), "previous output");
                     assert!(entity.powered);
-                    assert_eq!(game.common.block_state_at(&lp.common, pos).unwrap().name, mode.block());
                     assert_eq!(
-                        game.common.block_state_at(&lp.common, pos).unwrap().properties["conditional"],
+                        game.common.block_state_at(&lp.common, pos).unwrap().name,
+                        mode.block()
+                    );
+                    assert_eq!(
+                        game.common
+                            .block_state_at(&lp.common, pos)
+                            .unwrap()
+                            .properties["conditional"],
                         conditional.to_string()
                     );
                 }

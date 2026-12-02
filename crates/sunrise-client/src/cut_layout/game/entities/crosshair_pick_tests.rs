@@ -182,7 +182,7 @@ fn sync_interaction_size(
 }
 
 fn ensure_chunk(
-    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    _game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     cx: i32,
     cz: i32,

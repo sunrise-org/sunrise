@@ -5,7 +5,11 @@ use sunrise_protocol::packets::play::Serverbound as S;
 use sunrise_sim::recipe_book::{placement_sync as sync, settings_sync::Message};
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn send_mod_book_placement(&mut self, lp: &mut crate::game::ClientTurn, frame: sync::Frame) {
+    pub(in crate::game::client_side) fn send_mod_book_placement(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        frame: sync::Frame,
+    ) {
         if let Some(payload) = book_payload(&Message::Placement(frame)) {
             self.send(lp, S::CustomPayload(payload));
         }
@@ -57,7 +61,10 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_invalidate_mod_book_placement_catalogues(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_invalidate_mod_book_placement_catalogues(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.clear_mod_book_placement_screen();
         self.ensure_mod_book_catalog(lp);
     }

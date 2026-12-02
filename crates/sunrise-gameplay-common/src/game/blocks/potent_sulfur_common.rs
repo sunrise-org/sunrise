@@ -13,7 +13,11 @@ pub const GEYSER_CONTINUOUS_ACTIVE: &str =
 
 impl crate::game::CommonGame<'_> {
     /// The `potent_sulfur_state` of the block at `pos`, with its block state.
-    pub fn potent_sulfur_state(&self, lp: &crate::game::CommonTurn, pos: Pos) -> Option<(BlockStateId, Geyser)> {
+    pub fn potent_sulfur_state(
+        &self,
+        lp: &crate::game::CommonTurn,
+        pos: Pos,
+    ) -> Option<(BlockStateId, Geyser)> {
         let state = lp.lv.world.block(pos.0, pos.1, pos.2);
         let value = self
             .pack

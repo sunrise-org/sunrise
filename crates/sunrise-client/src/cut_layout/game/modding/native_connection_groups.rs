@@ -46,8 +46,7 @@ mod tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         name: &str,
     ) -> mod_api::BlockState {
-        let host: &dyn Host =
-            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+        let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
         host.block_state_id(name).unwrap()
     }
 
@@ -1131,7 +1130,7 @@ mod tests {
                 };
 
                 let reset_group_publication =
-                    |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.lv.world.dirty_sections.clear();
                         lp.common
@@ -1143,7 +1142,7 @@ mod tests {
                             .clear();
                     };
                 let assert_quiet =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         assert!(lp.common.lv.world.dirty_sections.is_empty());
                         assert!(
@@ -2768,7 +2767,7 @@ mod tests {
     const BORDER_SECTION: i32 = (79 - MIN_Y) >> 4;
 
     fn border_top_layer(
-        game: &ClientGame<'_>,
+        _game: &ClientGame<'_>,
         lp: &sunrise_client_gameplay::game::ClientTurn,
         mesher: &mut Mesher<'_>,
         scratch: &mut MeshScratch,

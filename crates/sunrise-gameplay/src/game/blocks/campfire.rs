@@ -27,7 +27,8 @@ impl ServerGame<'_> {
     /// to the server. Whether the food went in; None when this isn't a
     /// campfire use, so the item's own use runs.
     pub(in crate::game::server_side) fn use_on_campfire(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> Result<Option<bool>> {
         // `ServerPlayerGameMode.useItemOn`'s `suppressUsingBlock`: sneaking
@@ -68,7 +69,8 @@ impl ServerGame<'_> {
             // ItemStack.consumeAndReturn: creative keeps the item.
             self.consume_held(lp);
             self.award_custom_stat(lp, "interact_with_campfire", 1);
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:block_change",
                 pos,
                 Some(Who::Player),
@@ -89,7 +91,11 @@ impl ServerGame<'_> {
     /// when no recipe takes it any more) drops at the block's corner
     /// (`Containers.dropItemStack` at its integer position), then the clients
     /// see the slot empty and a `block_change` goes out.
-    pub(in crate::game) fn tick_campfire(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> Result<()> {
+    pub(in crate::game) fn tick_campfire(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Result<()> {
         let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
         let lit = self
             .common
@@ -99,8 +105,7 @@ impl ServerGame<'_> {
             .state(state)
             .and_then(|s| s.properties.get("lit"))
             .is_some_and(|v| v == "true");
-        let Some(BlockEntity::Campfire(c)) = lp.common.lv.world.block_entities.get_mut(&pos)
-        else {
+        let Some(BlockEntity::Campfire(c)) = lp.common.lv.world.block_entities.get_mut(&pos) else {
             return Ok(());
         };
         // BlockEntity.setChanged: a timer that moved is saved with the
@@ -111,17 +116,13 @@ impl ServerGame<'_> {
             c.cooldown_tick()
         };
         if changed {
-            lp.common.lv
-                .world
-                .modified
-                .insert((pos.0 >> 4, pos.2 >> 4));
+            lp.common.lv.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
         }
         if !lit {
             self.sleep_idle_campfire(lp, pos, false);
             return Ok(());
         }
-        let Some(BlockEntity::Campfire(c)) = lp.common.lv.world.block_entities.get_mut(&pos)
-        else {
+        let Some(BlockEntity::Campfire(c)) = lp.common.lv.world.block_entities.get_mut(&pos) else {
             return Ok(());
         };
         let done = c.cook_tick();
@@ -133,7 +134,8 @@ impl ServerGame<'_> {
             self.native_block_cook(lp, [pos.0, pos.1, pos.2], &item.item, &result.item);
             self.campfire_drop(lp, pos, result);
             self.mark_block_entity_updated(lp, pos);
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:block_change",
                 [pos.0, pos.1, pos.2],
                 None,
@@ -144,7 +146,12 @@ impl ServerGame<'_> {
         Ok(())
     }
 
-    pub(in crate::game::server_side) fn sleep_idle_campfire(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, lit: bool) {
+    pub(in crate::game::server_side) fn sleep_idle_campfire(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        lit: bool,
+    ) {
         if matches!(lp.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Campfire(c)) if c.idle(lit))
         {
             lp.common.lv.world.block_entities.sleep(pos);
@@ -153,14 +160,20 @@ impl ServerGame<'_> {
 
     /// `Containers.dropItemStack(level, x, y, z, stack)` at the block's
     /// integer position.
-    pub(in crate::game::server_side) fn campfire_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos, stack: ItemStack) {
+    pub(in crate::game::server_side) fn campfire_drop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+        stack: ItemStack,
+    ) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         for piece in sunrise_world::level::removal::drop_item_stack(
             &mut lp.common.lv.world.random,
             at,
             stack.count,
         ) {
-            self.spawn_item(lp, 
+            self.spawn_item(
+                lp,
                 ItemStack {
                     count: piece.count,
                     ..stack.clone()

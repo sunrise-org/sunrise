@@ -130,13 +130,24 @@ fn antenna_block_matrix(head: glam::Mat4, flowerbed_shift: bool) -> glam::Mat4 {
 impl ClientGame<'_> {
     /// `ElderGuardianParticleGroup`: the ghostly elder guardian that swings
     /// up in front of the camera while the curse is laid, fading in and out.
-    pub(in crate::game) fn elder_apparition_geometry(&self, lp: &crate::game::ClientTurn, alpha: f64, out: &mut Vec<Vertex>) {
+    pub(in crate::game) fn elder_apparition_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         for &left in self.client.particles.0.elder_guardians() {
             self.elder_guardian_geometry(lp, left, alpha, out);
         }
     }
 
-    fn elder_guardian_geometry(&self, lp: &crate::game::ClientTurn, left: i32, alpha: f64, out: &mut Vec<Vertex>) {
+    fn elder_guardian_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        left: i32,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         let Some(model) = self
             .client_res()
             .client_mob_models()
@@ -197,7 +208,8 @@ impl ClientGame<'_> {
     /// The ominous banner a raid captain wears on its head: the banner model
     /// with its eight pattern layers (`CustomHeadLayer`).
     pub(super) fn captain_banner_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -283,7 +295,8 @@ impl ClientGame<'_> {
     }
     /// The blocks one mob holds or carries.
     pub(in crate::game::client_side) fn mob_block_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         view: MobView,
         hidden_layers: StockLayerMask,
@@ -323,7 +336,8 @@ impl ClientGame<'_> {
     /// the block's default state with the item's `block_state` component
     /// applied (`BlockItemStateProperties.apply`).
     fn antenna_block_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -362,7 +376,13 @@ impl ClientGame<'_> {
                 }
             }
         }
-        let Some(head) = render::part_transform(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "head") else {
+        let Some(head) = render::part_transform(
+            mob,
+            alpha as f32,
+            camera,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            "head",
+        ) else {
             return;
         };
         // Only wildflowers and pink petals carry the flowerbed display shift.
@@ -419,7 +439,8 @@ impl ClientGame<'_> {
     /// `IronGolemFlowerLayer`: the poppy in the right arm while the golem
     /// offers it (`getOfferFlowerTick() > 0`), drawn with `NO_OVERLAY`.
     fn golem_flower_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -439,7 +460,13 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(arm) = render::part_transform(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "right_arm") else {
+        let Some(arm) = render::part_transform(
+            mob,
+            alpha as f32,
+            camera,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            "right_arm",
+        ) else {
             return;
         };
         let t = arm
@@ -453,7 +480,8 @@ impl ClientGame<'_> {
 
     /// `SnowGolemHeadLayer`: the carved pumpkin on a snow golem's head, as a baked block model.
     pub(super) fn snow_golem_head_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -472,7 +500,13 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(head) = render::part_transform(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "head") else {
+        let Some(head) = render::part_transform(
+            mob,
+            alpha as f32,
+            camera,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            "head",
+        ) else {
             return;
         };
         let t = head
@@ -492,7 +526,8 @@ impl ClientGame<'_> {
     /// on a snow golem's head, and the mushrooms on an adult mooshroom's back
     /// and head, as baked block models.
     fn worn_block_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -521,7 +556,13 @@ impl ClientGame<'_> {
             return;
         };
         let alpha = alpha as f32;
-        let Some(head) = render::part_transform(mob, alpha, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "head") else {
+        let Some(head) = render::part_transform(
+            mob,
+            alpha,
+            camera,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            "head",
+        ) else {
             return;
         };
         let unit = Mat4::from_translation(Vec3::splat(-0.5));
@@ -553,7 +594,8 @@ impl ClientGame<'_> {
     /// draws take the held-item tint, level lighting and the mob's GPU path
     /// when supported. GUI previews light the projected quads themselves.
     pub(in crate::game::client_side) fn held_item_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         view: MobView,
         in_world: bool,
@@ -591,8 +633,13 @@ impl ClientGame<'_> {
                 && self.stack_scopes(lp, stack);
             let mut poses = [glam::Mat4::IDENTITY; sunrise_sim::mobs::illusioner::COPIES];
             let pose_count = if spyglass_to_eye {
-                let Some(t) = render::held_to_eye_matrix(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, left)
-                else {
+                let Some(t) = render::held_to_eye_matrix(
+                    mob,
+                    alpha as f32,
+                    camera,
+                    &crate::game::client_side::ClientAtRef { g: self, lp },
+                    left,
+                ) else {
                     continue;
                 };
                 poses[0] = t;
@@ -622,11 +669,14 @@ impl ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|p| p.core.id == mob.core.id && p.kind.id == mob.kind.id);
             let mut stack = if local_player {
-                let Some(stack) = self.common.stack_in(&lp.common, if off_hand {
-                    sunrise_gameplay_common::game::held_items::OFFHAND_SLOT
-                } else {
-                    lp.common.pl.selected
-                }) else {
+                let Some(stack) = self.common.stack_in(
+                    &lp.common,
+                    if off_hand {
+                        sunrise_gameplay_common::game::held_items::OFFHAND_SLOT
+                    } else {
+                        lp.common.pl.selected
+                    },
+                ) else {
                     continue;
                 };
                 stack.clone()
@@ -674,7 +724,8 @@ impl ClientGame<'_> {
                     mob.core.id,
                     active.map(|hook| hook.owner),
                     mob.extra.main_hand_stack().is_some_and(|s| {
-                        self.stack_can_perform(lp, 
+                        self.stack_can_perform(
+                            lp,
                             s,
                             ability::FISHING_ROD_CAST,
                             &*s.item == "minecraft:fishing_rod",
@@ -709,7 +760,8 @@ impl ClientGame<'_> {
             } else {
                 sunrise_client::cit::Hand::Main
             };
-            let mut state = self.resolve_item_in_hand(lp, &stack, context, Some(&owner), seed, hand);
+            let mut state =
+                self.resolve_item_in_hand(lp, &stack, context, Some(&owner), seed, hand);
             if in_world {
                 let entity_id = if local_player {
                     self.own_entity_id(lp) as u32
@@ -737,7 +789,8 @@ impl ClientGame<'_> {
     /// pumpkins, mob skulls and player heads, or custom blocks) on players
     /// and mobs.
     pub(in crate::game::client_side) fn head_item_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,

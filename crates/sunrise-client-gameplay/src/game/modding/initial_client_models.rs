@@ -20,7 +20,8 @@ impl crate::game::ClientGame<'_> {
     /// AtlasManager.apply: adopt the uploaded textures and the GUI sprites, without
     /// admitting the new model store or its GPU buffers.
     pub(in crate::game::client_side) fn publish_client_atlases(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         atlas: &Arc<super::RenderAssets>,
         gui: UiResources,
         renderer: Option<Box<Renderer>>,
@@ -52,7 +53,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn apply_initial_model_generation(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         models: InitialModelGeneration,
         client_applies: Vec<client_reload::PreparedClientReload>,
         renderer: Option<Box<Renderer>>,

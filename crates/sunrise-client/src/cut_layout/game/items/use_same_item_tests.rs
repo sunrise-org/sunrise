@@ -36,7 +36,7 @@ fn eating(ticks: u32, f: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn)) -> V
     lines
 }
 
-fn arrows(game: &ServerGame<'_>, lp: &ServerTurn) -> u32 {
+fn arrows(_game: &ServerGame<'_>, lp: &ServerTurn) -> u32 {
     lp.common.pl.inventory[9].as_ref().map_or(0, |s| s.count)
 }
 

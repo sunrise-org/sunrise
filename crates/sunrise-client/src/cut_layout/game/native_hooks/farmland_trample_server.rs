@@ -34,7 +34,8 @@ pub(crate) mod tests {
                     )]
                     .into(),
                     || {
-                        with_game(|game| { game.with_turn(|game, lp2| {
+                        with_game(|game| {
+                            game.with_turn(|game, lp2| {
                             game.options.dedicated = Some(Vec::new());
                             lp2.lv
                                 .streaming
@@ -145,7 +146,8 @@ pub(crate) mod tests {
                             assert_eq!(guest.fall_distance, 0.0);
                             assert_eq!(lp2.common.lv.world.block(x, y, z), farmland);
                             assert!(trace.lock().unwrap().is_empty());
-                        });});
+                        });
+                        });
                     },
                 );
             },

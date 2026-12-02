@@ -144,7 +144,11 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait NativeBlockStatesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn crafting_remainder(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> Option<ItemStack> {
+    fn crafting_remainder(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+    ) -> Option<ItemStack> {
         let mut remainder = self.item_crafting_remainder(stack);
         if mod_api::__private::item_listens(mod_api::HookId::CraftingRemainder, &stack.item) {
             self.side_crafting_remainder_hook(lp, stack, &mut remainder);
@@ -153,13 +157,17 @@ pub trait NativeBlockStatesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[allow(dead_code)]
-    fn craft_grid_remainders(&self, lp: &crate::game::Turn<Self::TurnSide>, recipe: &str) -> Vec<Option<ItemStack>> {
+    fn craft_grid_remainders(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        recipe: &str,
+    ) -> Vec<Option<ItemStack>> {
         self.recipes().remainders(
             &self.loop_context,
             recipe,
             &lp.common.pl.craft_grid[..lp.common.pl.craft_size * lp.common.pl.craft_size],
             lp.common.pl.craft_size,
-            &|s| NativeBlockStatesGameExt1::crafting_remainder(self,lp,  s),
+            &|s| NativeBlockStatesGameExt1::crafting_remainder(self, lp, s),
         )
     }
 }

@@ -126,7 +126,10 @@ impl ClientGame<'_> {
     /// and fades, and forgets the instances the engine let go. A play ended before this update
     /// never reaches the engine. Called from the audio update
     /// (`tick_sound_engine`), before the engine's own tick.
-    pub(in crate::game::client_side) fn apply_mod_sounds(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn apply_mod_sounds(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let stopped: Vec<u64> = self
             .client
             .mod_sounds
@@ -370,50 +373,52 @@ mod tests {
         let mods: mod_api::Mods =
             vec![ModEntry::new("player", Box::new(Player(Arc::clone(&kept))))].into();
         with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                game.native_render_gui_pre(lp, &mut false);
-                let [stopped, faded, delayed] = kept.lock().unwrap()[..] else {
-                    panic!("three handles");
-                };
-                assert_ne!(stopped, faded, "a handle per play");
-                game.tick_sound_engine(lp);
-                assert!(game.client.mod_sounds.queued.borrow().is_empty());
-                assert_eq!(game.sound_state(stopped), Some(SoundState::Stopped));
-                assert!(
-                    !game
-                        .client
-                        .mod_sounds
-                        .started
-                        .contains_key(&stopped.fields().id),
-                    "a stop lets the play go"
-                );
-                // Without an output device (a test machine) the engine starts nothing, so the
-                // faded loop is over here; with one it plays until its fade ends.
-                assert_ne!(game.sound_state(faded), Some(SoundState::Waiting));
-                assert_eq!(game.sound_state(delayed), Some(SoundState::Waiting));
-                // Every event the engine has, none dropped (prepared test resources may have
-                // no sounds at all).
-                let names = game.client.audio.0.event_names();
-                let events = game.sound_events();
-                assert_eq!(events.len(), names.len());
-                assert!(
-                    names
-                        .iter()
-                        .all(|name| events.contains(&Identifier::parse(name).unwrap()))
-                );
-                // A handle no play has, and a server.
-                let unknown = sound_ref(999_999);
-                assert_eq!(game.sound_state(unknown), Some(SoundState::Stopped));
-                assert!(!game.sound_stop(unknown));
-                game.options.execution_role =
-                    super::super::execution_role::ExecutionRole::DedicatedServer;
-                assert_eq!(game.sound_state(faded), None);
-                assert!(
-                    game.play_local_sound(&SoundPlay::ui("minecraft:ui.button.click"), 0)
-                        .is_none()
-                );
-                assert!(game.sound_events().is_empty());
-            }));
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    game.native_render_gui_pre(lp, &mut false);
+                    let [stopped, faded, delayed] = kept.lock().unwrap()[..] else {
+                        panic!("three handles");
+                    };
+                    assert_ne!(stopped, faded, "a handle per play");
+                    game.tick_sound_engine(lp);
+                    assert!(game.client.mod_sounds.queued.borrow().is_empty());
+                    assert_eq!(game.sound_state(stopped), Some(SoundState::Stopped));
+                    assert!(
+                        !game
+                            .client
+                            .mod_sounds
+                            .started
+                            .contains_key(&stopped.fields().id),
+                        "a stop lets the play go"
+                    );
+                    // Without an output device (a test machine) the engine starts nothing, so the
+                    // faded loop is over here; with one it plays until its fade ends.
+                    assert_ne!(game.sound_state(faded), Some(SoundState::Waiting));
+                    assert_eq!(game.sound_state(delayed), Some(SoundState::Waiting));
+                    // Every event the engine has, none dropped (prepared test resources may have
+                    // no sounds at all).
+                    let names = game.client.audio.0.event_names();
+                    let events = game.sound_events();
+                    assert_eq!(events.len(), names.len());
+                    assert!(
+                        names
+                            .iter()
+                            .all(|name| events.contains(&Identifier::parse(name).unwrap()))
+                    );
+                    // A handle no play has, and a server.
+                    let unknown = sound_ref(999_999);
+                    assert_eq!(game.sound_state(unknown), Some(SoundState::Stopped));
+                    assert!(!game.sound_stop(unknown));
+                    game.options.execution_role =
+                        super::super::execution_role::ExecutionRole::DedicatedServer;
+                    assert_eq!(game.sound_state(faded), None);
+                    assert!(
+                        game.play_local_sound(&SoundPlay::ui("minecraft:ui.button.click"), 0)
+                            .is_none()
+                    );
+                    assert!(game.sound_events().is_empty());
+                })
+            });
         });
     }
 
@@ -434,33 +439,35 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn stopped_and_level_cleared_plays_never_reach_the_engine() {
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            game.client.audio.0.heard.clear();
-            let harp = "minecraft:block.note_block.harp";
-            let bell = "minecraft:block.note_block.bell";
-            let stopped = game.play_local_sound(&SoundPlay::ui(harp), 0).unwrap();
-            assert!(game.sound_stop(stopped));
-            game.tick_sound_engine(lp);
-            assert!(
-                !game.client.audio.0.heard.contains_key(harp),
-                "stopped before the update"
-            );
-            assert_eq!(game.sound_state(stopped), Some(SoundState::Stopped));
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                game.client.audio.0.heard.clear();
+                let harp = "minecraft:block.note_block.harp";
+                let bell = "minecraft:block.note_block.bell";
+                let stopped = game.play_local_sound(&SoundPlay::ui(harp), 0).unwrap();
+                assert!(game.sound_stop(stopped));
+                game.tick_sound_engine(lp);
+                assert!(
+                    !game.client.audio.0.heard.contains_key(harp),
+                    "stopped before the update"
+                );
+                assert_eq!(game.sound_state(stopped), Some(SoundState::Stopped));
 
-            let queued = game.play_local_sound(&SoundPlay::ui(bell), 20).unwrap();
-            assert_eq!(game.sound_state(queued), Some(SoundState::Waiting));
-            game.stop_sounds_for_new_level();
-            assert_eq!(game.sound_state(queued), Some(SoundState::Stopped));
-            assert!(!game.sound_stop(queued), "already over");
-            game.tick_sound_engine(lp);
-            assert!(
-                !game.client.audio.0.heard.contains_key(bell),
-                "cleared with the level"
-            );
+                let queued = game.play_local_sound(&SoundPlay::ui(bell), 20).unwrap();
+                assert_eq!(game.sound_state(queued), Some(SoundState::Waiting));
+                game.stop_sounds_for_new_level();
+                assert_eq!(game.sound_state(queued), Some(SoundState::Stopped));
+                assert!(!game.sound_stop(queued), "already over");
+                game.tick_sound_engine(lp);
+                assert!(
+                    !game.client.audio.0.heard.contains_key(bell),
+                    "cleared with the level"
+                );
 
-            let next = game.play_local_sound(&SoundPlay::ui(harp), 0).unwrap();
-            assert!(next != stopped && next != queued, "a new handle");
-        }));
+                let next = game.play_local_sound(&SoundPlay::ui(harp), 0).unwrap();
+                assert!(next != stopped && next != queued, "a new handle");
+            })
+        });
     }
 
     /// `LevelRef::with_random` on a `ClientHost` lends `ClientLevel.random` (`Particles::level_random`)
@@ -480,7 +487,8 @@ mod tests {
         use sunrise_core::random::{LegacyRandom, RandomSource as _};
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
             // Before login there is no loaded client level, so with_random declines.
             let unlogged_level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
             let mut called = false;
@@ -674,7 +682,8 @@ mod tests {
                 expected.next_long(),
                 "draws before unwind stay in ClientLevel.random"
             );
-        }));
+        })
+        });
     }
 
     /// `Level.playSound(Entity, ...)` paths on the client (`client_play_player_bound_sound`,
@@ -693,109 +702,113 @@ mod tests {
         use sunrise_sim::first_person_sim::Hand;
         use sunrise_sim::mobs::Mob;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            let _server = super::super::native_client_session::tests::logged_client(game, lp);
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.common.motion,
-                Vec3::new(1.0, 64.0, 1.0),
-            )));
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let _server = super::super::native_client_session::tests::logged_client(game, lp);
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    Vec3::new(1.0, 64.0, 1.0),
+                )));
 
-            *game.client.particles.0.level_random() = LegacyRandom::new(0x1111_2222);
-            *game.client.audio.0.sound_seed_random() = LegacyRandom::new(0x3333_4444);
-            let mut expected_level = LegacyRandom::new(0x1111_2222);
-            let mut expected_seeds = LegacyRandom::new(0x3333_4444);
+                *game.client.particles.0.level_random() = LegacyRandom::new(0x1111_2222);
+                *game.client.audio.0.sound_seed_random() = LegacyRandom::new(0x3333_4444);
+                let mut expected_level = LegacyRandom::new(0x1111_2222);
+                let mut expected_seeds = LegacyRandom::new(0x3333_4444);
 
-            // 1. Player-bound sound (`InstrumentItem.play` -> `Level.playSound(Player, Entity, ...)`).
-            game.client_play_player_bound_sound(lp,
-                "minecraft:item.goat_horn.sound.0",
-                SoundSource::Records.index(),
-                8.0,
-                1.0,
-                true,
-            );
-            let _ = expected_seeds.next_long();
-            assert_eq!(
-                game.client.particles.0.level_random().state(),
-                expected_level.state(),
-                "client_play_player_bound_sound leaves ClientLevel.random untouched"
-            );
-            assert_eq!(
-                game.client.audio.0.sound_seed_random().state(),
-                expected_seeds.state(),
-                "client_play_player_bound_sound advances soundSeedGenerator"
-            );
-
-            // 2. Allay interaction (`Allay.mobInteract` -> `Level.playSound(Player, Entity, ...)`).
-            let kind = game
-                .common
-                .res
-                .mob_types()
-                .get("minecraft:allay")
-                .expect("allay mob type")
-                .clone();
-            let allay_index = lp.common.lv.entities.mobs.len();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(99, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
-            assert!(
-                game.predict_allay_interaction(
+                // 1. Player-bound sound (`InstrumentItem.play` -> `Level.playSound(Player, Entity, ...)`).
+                game.client_play_player_bound_sound(
                     lp,
-                    allay_index,
-                    Hand::Main,
-                    Some(ItemStack::new("minecraft:apple", 1)),
-                ),
-                "giving an item to an empty-handed allay predicts Give"
-            );
-            let _ = expected_seeds.next_long();
-            assert_eq!(
-                game.client.particles.0.level_random().state(),
-                expected_level.state(),
-                "predict_allay_interaction leaves ClientLevel.random untouched"
-            );
-            assert_eq!(
-                game.client.audio.0.sound_seed_random().state(),
-                expected_seeds.state(),
-                "predict_allay_interaction advances soundSeedGenerator"
-            );
+                    "minecraft:item.goat_horn.sound.0",
+                    SoundSource::Records.index(),
+                    8.0,
+                    1.0,
+                    true,
+                );
+                let _ = expected_seeds.next_long();
+                assert_eq!(
+                    game.client.particles.0.level_random().state(),
+                    expected_level.state(),
+                    "client_play_player_bound_sound leaves ClientLevel.random untouched"
+                );
+                assert_eq!(
+                    game.client.audio.0.sound_seed_random().state(),
+                    expected_seeds.state(),
+                    "client_play_player_bound_sound advances soundSeedGenerator"
+                );
 
-            // 3. `play_client_local_sound` (`Level.playSound(Player, ...)` — block place, sheep dye,
-            //    wax/transform, door/bucket prediction, game-event sounds).
-            game.play_client_local_sound(lp,
-                LevelSound::new(
-                    "minecraft:entity.arrow.hit_player",
-                    [1.0, 65.0, 1.0],
-                    0.18,
-                    0.45,
-                )
-                .in_source(SoundSource::Players),
-            );
-            let _ = expected_seeds.next_long();
-            assert_eq!(
-                game.client.particles.0.level_random().state(),
-                expected_level.state(),
-                "play_client_local_sound leaves ClientLevel.random untouched"
-            );
-            assert_eq!(
-                game.client.audio.0.sound_seed_random().state(),
-                expected_seeds.state(),
-                "play_client_local_sound advances soundSeedGenerator"
-            );
+                // 2. Allay interaction (`Allay.mobInteract` -> `Level.playSound(Player, Entity, ...)`).
+                let kind = game
+                    .common
+                    .res
+                    .mob_types()
+                    .get("minecraft:allay")
+                    .expect("allay mob type")
+                    .clone();
+                let allay_index = lp.common.lv.entities.mobs.len();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(99, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
+                assert!(
+                    game.predict_allay_interaction(
+                        lp,
+                        allay_index,
+                        Hand::Main,
+                        Some(ItemStack::new("minecraft:apple", 1)),
+                    ),
+                    "giving an item to an empty-handed allay predicts Give"
+                );
+                let _ = expected_seeds.next_long();
+                assert_eq!(
+                    game.client.particles.0.level_random().state(),
+                    expected_level.state(),
+                    "predict_allay_interaction leaves ClientLevel.random untouched"
+                );
+                assert_eq!(
+                    game.client.audio.0.sound_seed_random().state(),
+                    expected_seeds.state(),
+                    "predict_allay_interaction advances soundSeedGenerator"
+                );
 
-            // 4. `play_client_player_sound` (`LocalPlayer.playSound` -> `ClientLevel.playLocalSound`).
-            game.play_client_player_sound(lp, "minecraft:block.honey_block.slide", 1.0, 1.0);
-            let _ = expected_level.next_long();
-            assert_eq!(
-                game.client.particles.0.level_random().state(),
-                expected_level.state(),
-                "play_client_player_sound advances ClientLevel.random"
-            );
-            assert_eq!(
-                game.client.audio.0.sound_seed_random().state(),
-                expected_seeds.state(),
-                "play_client_player_sound leaves soundSeedGenerator untouched"
-            );
-        }));
+                // 3. `play_client_local_sound` (`Level.playSound(Player, ...)` — block place, sheep dye,
+                //    wax/transform, door/bucket prediction, game-event sounds).
+                game.play_client_local_sound(
+                    lp,
+                    LevelSound::new(
+                        "minecraft:entity.arrow.hit_player",
+                        [1.0, 65.0, 1.0],
+                        0.18,
+                        0.45,
+                    )
+                    .in_source(SoundSource::Players),
+                );
+                let _ = expected_seeds.next_long();
+                assert_eq!(
+                    game.client.particles.0.level_random().state(),
+                    expected_level.state(),
+                    "play_client_local_sound leaves ClientLevel.random untouched"
+                );
+                assert_eq!(
+                    game.client.audio.0.sound_seed_random().state(),
+                    expected_seeds.state(),
+                    "play_client_local_sound advances soundSeedGenerator"
+                );
+
+                // 4. `play_client_player_sound` (`LocalPlayer.playSound` -> `ClientLevel.playLocalSound`).
+                game.play_client_player_sound(lp, "minecraft:block.honey_block.slide", 1.0, 1.0);
+                let _ = expected_level.next_long();
+                assert_eq!(
+                    game.client.particles.0.level_random().state(),
+                    expected_level.state(),
+                    "play_client_player_sound advances ClientLevel.random"
+                );
+                assert_eq!(
+                    game.client.audio.0.sound_seed_random().state(),
+                    expected_seeds.state(),
+                    "play_client_player_sound leaves soundSeedGenerator untouched"
+                );
+            })
+        });
     }
 }

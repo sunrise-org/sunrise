@@ -5,7 +5,10 @@ use sunrise_core::position::BlockPos;
 impl ClientGame<'_> {
     /// Snapshot at world entry/parts reload, or after received tags and tag-update listeners
     /// are published. Particle workers receive state answers, never a host or mod callback.
-    pub(in crate::game::client_side) fn resolve_enchant_particles(&self, lp: &crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn resolve_enchant_particles(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) {
         if self.common.is_logical_server() {
             return;
         }

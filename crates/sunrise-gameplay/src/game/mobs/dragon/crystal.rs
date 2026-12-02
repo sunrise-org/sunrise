@@ -7,7 +7,11 @@ impl crate::game::ServerGame<'_> {
     /// Powder snow's inside shape for a fall over 2.5 is only 0.9 tall
     /// (`FALLING_COLLISION_SHAPE`). A bubble column's reset and `stepOn` for a
     /// grounded crystal are not ported.
-    pub(in crate::game::server_side) fn crystal_block_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+    pub(in crate::game::server_side) fn crystal_block_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+    ) {
         let (p, fall) = (
             lp.common.lv.entities.crystals[i].position,
             lp.common.lv.entities.crystals[i].fall.1,
@@ -18,13 +22,13 @@ impl crate::game::ServerGame<'_> {
         let facts = self.common.res.facts();
         let stuck = (lo[0]..=hi[0]).any(|x| {
             (lo[1]..=hi[1]).any(|y| {
-                (lo[2]..=hi[2]).any(|z| {
-                    match &*facts.get(lp.common.lv.world.block(x, y, z)).name {
+                (lo[2]..=hi[2]).any(
+                    |z| match &*facts.get(lp.common.lv.world.block(x, y, z)).name {
                         "minecraft:cobweb" => true,
                         "minecraft:powder_snow" => fall <= 2.5 || p.y + e < f64::from(y) + 0.9,
                         _ => false,
-                    }
-                })
+                    },
+                )
             })
         });
         if stuck {

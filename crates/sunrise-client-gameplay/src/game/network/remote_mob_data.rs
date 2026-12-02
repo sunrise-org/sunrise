@@ -532,7 +532,8 @@ use sunrise_gameplay_common::game::villager_client::villager_data;
 impl ClientGame<'_> {
     /// SetEntityData for a mob of the server's.
     pub(in crate::game::client_side) fn remote_mob_data(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         values: &[(u8, i32, Value)],
     ) {

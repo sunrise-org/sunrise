@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// over `Level.getMinY()`/`getMaxY()`, not the chunks' wider column). The
     /// corners are walked in the order given, as vanilla's loop is.
     pub(in crate::game::server_side) fn clone_boxes_loaded(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         boxes: [(Dim, [i32; 3], [i32; 3]); 2],
     ) -> R<()> {
         for (dim, a, b) in boxes {
@@ -20,8 +21,7 @@ impl crate::game::ServerGame<'_> {
             if !(b[1] >= min_y
                 && a[1] < max_y
                 && (a[0] >> 4..=b[0] >> 4).all(|x| {
-                    (a[2] >> 4..=b[2] >> 4)
-                        .all(|z| lp.common.lv.world.chunks.contains_key(&(x, z)))
+                    (a[2] >> 4..=b[2] >> 4).all(|z| lp.common.lv.world.chunks.contains_key(&(x, z)))
                 }))
             {
                 return Err(err("argument.pos.unloaded", &[]));
@@ -32,17 +32,28 @@ impl crate::game::ServerGame<'_> {
     /// `Level.setBlock`'s gate (`isInValidBounds`, the build height and not the
     /// chunks' wider column, and the chunk is resident): a write it refuses
     /// changes nothing, so `CloneCommands.clone` does not count it.
-    pub(in crate::game::server_side) fn clone_writable(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn clone_writable(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
         pos[1] >= lp.common.lv.world.shape.min_y
             && pos[1] < lp.common.lv.world.shape.max_y()
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(pos[0] >> 4, pos[2] >> 4))
     }
     /// BlockPosArgument.getSpawnablePos: no loaded-chunk or build-height check,
     /// only `Level.isInSpawnableBounds` (upper bounds exclusive).
-    pub(in crate::game) fn spawnable_pos_arg(&self, lp: &crate::game::server_side::ServerTurn, ctx: &Context, name: &str) -> R<[i32; 3]> {
+    pub(in crate::game) fn spawnable_pos_arg(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        ctx: &Context,
+        name: &str,
+    ) -> R<[i32; 3]> {
         let c = self
             .coords(ctx, name)
             .ok_or_else(|| err("argument.pos.missing.int", &[]))?;

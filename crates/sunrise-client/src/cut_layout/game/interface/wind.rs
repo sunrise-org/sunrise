@@ -219,7 +219,7 @@ pub(crate) mod tests {
                             .state(state)
                             .and_then(|s| s.properties.get("powered").cloned())
                     };
-                    let vel_of = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    let vel_of = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                   lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                   id: u32| {
                         lp.common

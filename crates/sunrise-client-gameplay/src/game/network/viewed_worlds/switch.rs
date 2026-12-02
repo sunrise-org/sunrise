@@ -36,7 +36,8 @@ impl ClientGame<'_> {
     /// Respawn drops every viewed world (the server opens again what it still views) and enters
     /// the level with its loading screen.
     pub(in crate::game::client_side) fn enter_respawn_level(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: &play::Respawn,
         entry: RemoteDimensionEntry,
         reason: Reason,
@@ -81,7 +82,9 @@ impl ClientGame<'_> {
     /// `enter_remote_dimension` makes the new level's world.
     fn keep_as_viewed(&mut self, lp: &mut crate::game::ClientTurn, slot: i32, cap: u32, seed: i64) {
         // Hidden ring slots are not part of the view the server is replacing this level with.
-        let mut hidden = lp.common.lv
+        let mut hidden = lp
+            .common
+            .lv
             .world
             .chunks
             .resident_keys()

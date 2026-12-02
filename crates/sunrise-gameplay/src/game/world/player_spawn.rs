@@ -3,7 +3,10 @@
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn spawn_player(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game) fn spawn_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         if lp.common.pl.player.is_some() || !self.common.is_logical_server() {
             return Ok(());
         }
@@ -22,9 +25,7 @@ impl crate::game::ServerGame<'_> {
         let feet = if let Some(p) = saved {
             let (cx, cz) = ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4);
             lp.lv.streaming.center = (cx, cz);
-            if !(-1..=1)
-                .all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz)))
-            {
+            if !(-1..=1).all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz))) {
                 return Ok(());
             }
             self.common.level.position = None;
@@ -48,9 +49,7 @@ impl crate::game::ServerGame<'_> {
             let s = lp.common.pl.spawn.unwrap_or_default();
             let (cx, cz) = ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4);
             lp.lv.streaming.center = (cx, cz);
-            if !(-1..=1)
-                .all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz)))
-            {
+            if !(-1..=1).all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz))) {
                 return Ok(());
             }
             let column = [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32];

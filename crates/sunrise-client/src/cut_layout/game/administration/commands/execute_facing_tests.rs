@@ -24,7 +24,7 @@ fn summoned_pig(
 fn facing_wraps_and_uses_mth_atan2() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     let pig = summoned_pig(game, lp);
@@ -71,7 +71,7 @@ fn facing_wraps_and_uses_mth_atan2() {
 fn over_world_surface_skips_cave_air_and_void_air() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     let registry = game.pack.assets.registry;

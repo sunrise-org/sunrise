@@ -73,7 +73,8 @@ impl ServerSide {
 impl crate::game::ServerGame<'_> {
     /// Begins this side between ticks; returns its path and whether zero RTTIME forced wall-clock sampling.
     pub(in crate::game) fn start_server_capture(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         live: Arc<Live>,
     ) -> Result<(PathBuf, bool), String> {
@@ -106,7 +107,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn begin_server_capture(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         side: &mut ServerSide,
         target: Target,
     ) -> Result<PathBuf, String> {
@@ -162,7 +164,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// What a capture of this server records as it starts.
-    fn server_capture_options(&self, lp: &crate::game::server_side::ServerTurn, options: &StartOptions, trigger: Trigger) -> CaptureOptions {
+    fn server_capture_options(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        options: &StartOptions,
+        trigger: Trigger,
+    ) -> CaptureOptions {
         let (view, simulation, max_players, players) =
             self.server.lan.as_ref().map_or((0, 0, 1, 0), |h| {
                 let c = &h.hub.config;
@@ -216,7 +223,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Ends this side of the running capture, between two ticks; `reply` hears of an owned file once it is whole.
     pub(in crate::game) fn stop_server_capture(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         reason: StopReason,
         reply: Option<Sender<String>>,
     ) {
@@ -235,7 +243,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Writes the spans, workers and world and hands the file off to finish; false when no capture runs here.
-    fn end_server_capture(&self, lp: &crate::game::server_side::ServerTurn, side: &mut ServerSide, reason: StopReason) -> bool {
+    fn end_server_capture(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        side: &mut ServerSide,
+        reason: StopReason,
+    ) -> bool {
         if !side.perf.capturing() {
             return false;
         }
@@ -274,7 +287,8 @@ impl crate::game::ServerGame<'_> {
 
     /// One tick of the server thread, timed for the health history and the capture.
     pub(in crate::game::server_side) fn tick_server_measured(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         paused: bool,
     ) -> sunrise_game_data::Result<()> {
         self.serve_perf_asked(lp);
@@ -327,7 +341,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The server is closing: ends the capture, and waits for the file when it is this side's.
-    pub(in crate::game::server_side) fn finish_server_capture(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn finish_server_capture(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(mut side) = self.server.profile.server.take() else {
             return;
         };

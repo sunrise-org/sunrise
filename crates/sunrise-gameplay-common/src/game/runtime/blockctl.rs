@@ -53,8 +53,14 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn put_block(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], state: BlockStateId) -> Result<()> {
-        lp.common.lv
+    fn put_block(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) -> Result<()> {
+        lp.common
+            .lv
             .world
             .block_entities
             .remove(&(pos[0], pos[1], pos[2]));
@@ -62,14 +68,19 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !lp.common.lv.world.block_entities.stateful_entity(state.0)
             && let Some(entity) = self.new_block_entity_for_state(lp, state)
         {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .insert((pos[0], pos[1], pos[2]), entity);
         }
         Ok(())
     }
-    fn block_command_local(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, words: &[&str]) -> Result<Option<Value>> {
+    fn block_command_local(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        words: &[&str],
+    ) -> Result<Option<Value>> {
         if !self.is_logical_server() && matches!(words.first(), Some(&("setblock" | "fill"))) {
             return Err("cannot modify blocks without a world connection".into());
         }
@@ -125,7 +136,9 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         format!("minecraft:{item}")
                     };
                     let count: u32 = words.get(5).map_or(Ok(1), |c| c.parse())?;
-                    let entity = lp.common.lv
+                    let entity = lp
+                        .common
+                        .lv
                         .world
                         .block_entities
                         .get_mut(&key)
@@ -142,7 +155,9 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         extra: None,
                     });
                 }
-                let entity = lp.common.lv
+                let entity = lp
+                    .common
+                    .lv
                     .world
                     .block_entities
                     .get(&key)

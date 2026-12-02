@@ -4,7 +4,10 @@ use super::*;
 impl crate::game::ClientGame<'_> {
     /// `Player.attack`'s damage and `getAttackStrengthScale(0.5)` on this
     /// client.
-    pub(in crate::game) fn remote_attack_damage(&mut self, lp: &mut crate::game::ClientTurn) -> (f32, f32) {
+    pub(in crate::game) fn remote_attack_damage(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> (f32, f32) {
         // `getAttackStrengthScale(0.5)`: here the ticker is `hand_strength`'s
         // (`attack_ticks` only counts in the local world), and the attack
         // speed is the player's synced attribute, which a server may change.
@@ -14,7 +17,9 @@ impl crate::game::ClientGame<'_> {
         let strength = self.client.hand_strength.scale(0.5, speed);
         // Player.attack's damage: a riptide spin's, or this client's own
         // ATTACK_DAMAGE, which the held item and effects don't change here.
-        let spin = lp.common.pl
+        let spin = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -28,12 +33,19 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `Minecraft.startAttack`'s range check and `MultiPlayerGameMode.attack`'s send and prediction.
-    pub fn remote_attack_entity(&mut self, lp: &mut crate::game::ClientTurn, id: i32, distance: f64) -> bool {
+    pub fn remote_attack_entity(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        distance: f64,
+    ) -> bool {
         if !self.held_range_allows(lp, distance) {
             return false;
         }
         self.send(lp, S::Attack(play::Attack { id }));
-        if let Some(index) = lp.common.lv
+        if let Some(index) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -48,7 +60,9 @@ impl crate::game::ClientGame<'_> {
             );
             self.remote_sweep_event(lp, &kind, true);
             self.remote_player_attack(lp, index);
-        } else if let Some(projectile) = lp.common.lv
+        } else if let Some(projectile) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -95,7 +109,12 @@ impl crate::game::ClientGame<'_> {
     /// 0.6 horizontal speed cut and the sprint stop, which that tick's
     /// `sendChanges` sends. Without it the next move outruns the server's
     /// player.
-    pub(in crate::game) fn remote_attacker_knockback(&mut self, lp: &mut crate::game::ClientTurn, damage: f32, strength: f32) {
+    pub(in crate::game) fn remote_attacker_knockback(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        damage: f32,
+        strength: f32,
+    ) {
         let knockback = self
             .own_attribute(lp, "minecraft:attack_knockback")
             .map_or(0.0, |v| v as f32);

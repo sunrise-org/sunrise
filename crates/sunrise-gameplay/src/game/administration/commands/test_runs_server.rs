@@ -36,7 +36,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `TestCommand.run`.
     pub(in crate::game::server_side) fn run_tests(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         finder: &Finder,
         retry: Retry,
         steps: i32,
@@ -55,16 +56,23 @@ impl crate::game::ServerGame<'_> {
             return Ok(0);
         }
         self.server.game_tests.0.failed.clear();
-        self.feedback_unbroadcast(lp, Text::translate(
-            "commands.test.run.running",
-            &[Text::literal(infos.len().to_string())],
-        ));
+        self.feedback_unbroadcast(
+            lp,
+            Text::translate(
+                "commands.test.run.running",
+                &[Text::literal(infos.len().to_string())],
+            ),
+        );
         let grid = Grid::new(self.test_around(lp), per_row);
         self.track_and_start_command_runner(lp, infos, grid);
         Ok(1)
     }
     /// `CommandSourceStack.sendFailure`.
-    pub(in crate::game::server_side) fn test_failure(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
+    pub(in crate::game::server_side) fn test_failure(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        message: Text,
+    ) {
         if self
             .server
             .command_source
@@ -73,31 +81,38 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        self.send_command_output(lp, 
+        self.send_command_output(
+            lp,
             mod_api::CommandFeedback::Failure,
             message.with_color(text::RED),
         );
     }
     /// `createGameTestInfo`: the test of a test instance block.
     pub(in crate::game::server_side) fn test_info_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         retry: Retry,
     ) -> Option<Info> {
-        let key = self.test_instance_at(lp, pos).and_then(|b| b.data.test.clone());
+        let key = self
+            .test_instance_at(lp, pos)
+            .and_then(|b| b.data.test.clone());
         if self.test_instance_at(lp, pos).is_none() {
-            self.test_failure(lp, Text::translate(
-                "commands.test.error.test_instance_not_found.position",
-                &[pos.0, pos.1, pos.2].map(|v| Text::literal(v.to_string())),
-            ));
+            self.test_failure(
+                lp,
+                Text::translate(
+                    "commands.test.error.test_instance_not_found.position",
+                    &[pos.0, pos.1, pos.2].map(|v| Text::literal(v.to_string())),
+                ),
+            );
             return None;
         }
         let Some(def) = key.as_deref().and_then(|k| self.test_def(k)) else {
             let name = self.test_name(lp, pos);
-            self.test_failure(lp, Text::translate(
-                "commands.test.error.non_existant_test",
-                &[name],
-            ));
+            self.test_failure(
+                lp,
+                Text::translate("commands.test.error.non_existant_test", &[name]),
+            );
             return None;
         };
         let key = key.unwrap_or_default();
@@ -115,7 +130,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `toGameTestInfo`: a test without a block, in the level in place.
     pub(in crate::game::server_side) fn test_info_for(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: String,
         def: TestDef,
         steps: i32,
@@ -133,10 +149,13 @@ impl crate::game::ServerGame<'_> {
         }
         .filter(|d| *d == lp.common.lv.dim || !self.common.options.execution_role.is_client());
         let Some(dim) = dim else {
-            self.test_failure(lp, Text::literal(format!(
-                "Could not resolve level for dimension: {}",
-                def.dimension
-            )));
+            self.test_failure(
+                lp,
+                Text::literal(format!(
+                    "Could not resolve level for dimension: {}",
+                    def.dimension
+                )),
+            );
             return Ok(None);
         };
         let rotation = rotation_for_steps(steps).ok_or_else(|| err("command.failed", &[]))?;
@@ -146,7 +165,11 @@ impl crate::game::ServerGame<'_> {
         ))
     }
     /// `TestCommand.verify`.
-    pub(in crate::game) fn test_verify(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game) fn test_verify(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         self.clear_game_tests(lp);
         let tests = match ctx.get("tests") {
             Some(Arg::Str(pattern)) => sunrise_command::args::select_resources(

@@ -46,7 +46,14 @@ fn stack_json(s: &ItemStack) -> Value {
 }
 
 impl crate::game::ClientGame<'_> {
-    fn click_at(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32, right: bool, shift: bool) {
+    fn click_at(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: f32,
+        y: f32,
+        right: bool,
+        shift: bool,
+    ) {
         use winit::keyboard::KeyCode;
         let saved = self.client.cursor;
         self.client.cursor = (x, y);
@@ -67,7 +74,10 @@ impl crate::game::ClientGame<'_> {
         }
         self.client.cursor = saved;
     }
-    pub(in crate::game::client_side) fn gui_origin(&self, lp: &crate::game::ClientTurn) -> Result<(f32, f32)> {
+    pub(in crate::game::client_side) fn gui_origin(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Result<(f32, f32)> {
         let size = self
             .client
             .renderer
@@ -75,28 +85,32 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|r| [r.config.width, r.config.height])
             .ok_or("no renderer yet")?;
-        Ok(self.inventory_origin(lp, &sunrise_client::hud::HudBatch::new(
-            size,
-            self.client.settings.gui_scale_inputs(),
-        )))
+        Ok(self.inventory_origin(
+            lp,
+            &sunrise_client::hud::HudBatch::new(size, self.client.settings.gui_scale_inputs()),
+        ))
     }
     fn send_use_item_on_block(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
         let sequence = self.next_sequence();
-        self.send(lp, sunrise_protocol::packets::play::Serverbound::UseItemOn(
-            sunrise_protocol::packets::play::UseItemOn {
-                hand: 0,
-                pos,
-                face: 1,
-                cursor: [0.5, 1.0, 0.5],
-                inside: false,
-                world_border: false,
-                sequence,
-            },
-        ));
+        self.send(
+            lp,
+            sunrise_protocol::packets::play::Serverbound::UseItemOn(
+                sunrise_protocol::packets::play::UseItemOn {
+                    hand: 0,
+                    pos,
+                    face: 1,
+                    cursor: [0.5, 1.0, 0.5],
+                    inside: false,
+                    world_border: false,
+                    sequence,
+                },
+            ),
+        );
     }
     /// Commands not known to control.rs; None when unknown here too.
     pub(in crate::game::client_side) fn station_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         words: &[&str],
     ) -> Result<Option<Value>> {
         let arg = |i: usize| {
@@ -129,12 +143,14 @@ impl crate::game::ClientGame<'_> {
                     return Err(format!("cannot place {name}").into());
                 }
                 if let Some(entity) = sunrise_level::containers::BlockEntity::for_block(&name) {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .world
                         .block_entities
                         .insert((pos[0], pos[1], pos[2]), entity);
                 }
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .modified
                     .insert((pos[0] >> 4, pos[2] >> 4));
@@ -155,7 +171,13 @@ impl crate::game::ClientGame<'_> {
                 let slot: usize = arg(1)?.parse()?;
                 let (ox, oy) = self.gui_origin(lp)?;
                 let (sx, sy) = self.slot_position(lp, slot);
-                self.click_at(lp, ox + sx + 8.0, oy + sy + 8.0, flag("right"), flag("shift"));
+                self.click_at(
+                    lp,
+                    ox + sx + 8.0,
+                    oy + sy + 8.0,
+                    flag("right"),
+                    flag("shift"),
+                );
                 ok()
             }
             "click-gui" => {

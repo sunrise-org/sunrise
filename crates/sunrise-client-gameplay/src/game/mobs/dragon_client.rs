@@ -114,7 +114,12 @@ pub(in crate::game) struct GuiDragonLook {
 
 impl ClientGame<'_> {
     /// The boss bars' draws on a `w` x `h` GUI.
-    pub fn boss_bar_draws(&self, lp: &crate::game::ClientTurn, w: i32, h: i32) -> Vec<hud_layout::GuiDraw> {
+    pub fn boss_bar_draws(
+        &self,
+        lp: &crate::game::ClientTurn,
+        w: i32,
+        h: i32,
+    ) -> Vec<hud_layout::GuiDraw> {
         let now = sunrise_client::boss_overlay::now_millis();
         let bars = self.client.boss_overlay.bars(now);
         // NeoForge's `CustomizeGuiOverlayEvent.BossEventProgress`, asked per
@@ -131,7 +136,8 @@ impl ClientGame<'_> {
                 return true;
             };
             let mut cancel = false;
-            self.native_customize_boss_event_progress(lp, 
+            self.native_customize_boss_event_progress(
+                lp,
                 &bar,
                 &mut at.x,
                 &mut at.y,
@@ -147,14 +153,16 @@ impl ClientGame<'_> {
     }
     /// `EnderDragonRenderer.submit` and `EnderDragonModel.setupAnim`, from the real dragon's slot.
     pub(in crate::game::client_side) fn dragon_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         d: &Dragon,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
         additive: &mut Vec<Vertex>,
     ) {
-        self.dragon_geometry_as::<false>(lp, 
+        self.dragon_geometry_as::<false>(
+            lp,
             Some(d),
             DragonPreview::from_dragon(d),
             (camera, alpha),
@@ -167,19 +175,29 @@ impl ClientGame<'_> {
     /// Draws the full-bright GUI dragon body and additive eyes at the supplied orientation.
     #[inline(always)]
     pub(in crate::game) fn gui_dragon_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         preview: DragonPreview,
         look: GuiDragonLook,
         out: &mut Vec<Vertex>,
         eyes: &mut Vec<Vertex>,
     ) {
-        self.dragon_geometry_as::<true>(lp, None, preview, (glam::DVec3::ZERO, 1.0), look, out, eyes);
+        self.dragon_geometry_as::<true>(
+            lp,
+            None,
+            preview,
+            (glam::DVec3::ZERO, 1.0),
+            look,
+            out,
+            eyes,
+        );
     }
 
     /// `dragon_geometry` specialised by `GUI` so world draws drop GUI branches and add no slot.
     #[inline(always)]
     fn dragon_geometry_as<const GUI: bool>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         world: Option<&Dragon>,
         preview: DragonPreview,
         view: (glam::DVec3, f64),
@@ -516,7 +534,8 @@ impl ClientGame<'_> {
     }
     /// Dragon fireballs as the dragon_fireball sprite facing the camera.
     pub(in crate::game) fn dragon_fireball_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -569,7 +588,10 @@ impl ClientGame<'_> {
     /// dragon breath from the head (their `look.yRot(...)` results are thrown
     /// away in vanilla, so every puff leaves along the same line), the third
     /// puffs an explosion every 10 ticks and the last growls on every tick.
-    pub(in crate::game::client_side) fn remote_dragon_phase_tick(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn remote_dragon_phase_tick(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let look = self.common.dragon_look_normalised(&lp.common);
         let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
             return;
@@ -621,14 +643,21 @@ impl ClientGame<'_> {
             );
         }
         if let Some(pitch) = growl {
-            self.play_audio(lp, "minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
+            self.play_audio(
+                lp,
+                "minecraft:entity.ender_dragon.growl",
+                Some(at),
+                2.5,
+                pitch,
+            );
         }
     }
     /// One client tick of the dragon. `lerp`: the step toward its last
     /// sent position and yaw (LivingEntity's interpolation), and the
     /// steps left including this one.
     pub(in crate::game::client_side) fn tick_remote_dragon(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         lerp: Option<([f64; 3], Option<f32>, u32)>,
     ) {
         let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
@@ -697,7 +726,13 @@ impl ClientGame<'_> {
                 }
             }
             if let Some((at, pitch)) = growl {
-                self.play_audio(lp, "minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
+                self.play_audio(
+                    lp,
+                    "minecraft:entity.ender_dragon.growl",
+                    Some(at),
+                    2.5,
+                    pitch,
+                );
             }
             let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
                 return;
@@ -727,7 +762,13 @@ impl ClientGame<'_> {
         let at = [d.position.x, d.position.y, d.position.z];
         if flap_was <= -0.3 && flap_now >= -0.3 {
             let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.3;
-            self.play_audio(lp, "minecraft:entity.ender_dragon.flap", Some(at), 5.0, pitch);
+            self.play_audio(
+                lp,
+                "minecraft:entity.ender_dragon.flap",
+                Some(at),
+                5.0,
+                pitch,
+            );
         }
         let d = lp.common.lv.entities.dragon.as_mut().expect("dragon");
         if !d.phase.sitting() {
@@ -735,7 +776,13 @@ impl ClientGame<'_> {
             if d.growl < 0 {
                 d.growl = 200 + d.random.next_int_bound(200).unwrap_or(0);
                 let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.3;
-                self.play_audio(lp, "minecraft:entity.ender_dragon.growl", Some(at), 2.5, pitch);
+                self.play_audio(
+                    lp,
+                    "minecraft:entity.ender_dragon.growl",
+                    Some(at),
+                    2.5,
+                    pitch,
+                );
             }
         }
         // checkCrystals' search runs on a client too (the healing beam).
@@ -743,7 +790,8 @@ impl ClientGame<'_> {
         if d.random.next_int_bound(10).unwrap_or(1) == 0 {
             let p = d.position;
             let nearest = self.common.nearest_crystal_to(&lp.common, p);
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .dragon
                 .as_mut()
@@ -764,7 +812,11 @@ impl ClientGame<'_> {
 
     /// `BossHealthOverlay.extractRenderState`: whatever `publish_boss_bars`
     /// (or a server's packets) put on this client's overlay.
-    pub(in crate::game) fn draw_boss_bars(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_boss_bars(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let draws = self.boss_bar_draws(lp, batch.width as i32, batch.height as i32);
         hud_layout::paint(batch, &self.client.gui.atlas, &draws);
     }
@@ -774,19 +826,29 @@ impl ClientGame<'_> {
         dragon_rays(base, t, self.client.gui.atlas.font.white(), out);
     }
 
-    pub(in crate::game) fn client_resident_dragon_part_index(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<usize> {
+    pub(in crate::game) fn client_resident_dragon_part_index(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> Option<usize> {
         let dragon = lp.common.lv.entities.dragon.as_ref()?;
         dragon_part_index(dragon.id, id)
     }
 
     /// Client-side entity check for `end_crystal_fits` (`EndCrystalItem.useOn`).
-    pub(in crate::game) fn client_entity_in(&self, lp: &crate::game::ClientTurn, room: Aabb) -> bool {
+    pub(in crate::game) fn client_entity_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        room: Aabb,
+    ) -> bool {
         let touches = |lo: Vec3, hi: Vec3| {
             let (a, b) = (room.min_position(), room.max_position());
             lo.x < b.x && hi.x > a.x && lo.y < b.y && hi.y > a.y && lo.z < b.z && hi.z > a.z
         };
         let player = !self.common.spectator(&lp.common)
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| touches(p.bounds().min_position(), p.bounds().max_position()));
@@ -816,8 +878,13 @@ impl ClientGame<'_> {
     }
 
     /// Client-side dragon retirement: forgets parent and all 8 parts' client sidecars before discard.
-    pub(in crate::game::client_side) fn client_discard_dragon(&mut self, lp: &mut crate::game::ClientTurn) {
-        if let Some(id) = lp.common.lv
+    pub(in crate::game::client_side) fn client_discard_dragon(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
+        if let Some(id) = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -835,7 +902,13 @@ impl ClientGame<'_> {
     /// `handleAddEntity` for `minecraft:ender_dragon`. Its constructor
     /// sets the full health and the hovering phase until the server's
     /// synched data says otherwise.
-    pub fn spawn_remote_dragon(&mut self, lp: &mut crate::game::ClientTurn, id: i32, position: [f64; 3], yaw: f32) {
+    pub fn spawn_remote_dragon(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        position: [f64; 3],
+        yaw: f32,
+    ) {
         let at = Vec3::new(position[0], position[1], position[2]);
         let mut d = Dragon::new(at, yaw, i64::from(id));
         d.id = id as u32;
@@ -853,7 +926,8 @@ impl ClientGame<'_> {
 
     /// The remote dragon, if `id` is it or one of its parts.
     pub(in crate::game::client_side) fn remote_dragon_mut<'a>(
-        &mut self, lp: &'a mut crate::game::ClientTurn,
+        &mut self,
+        lp: &'a mut crate::game::ClientTurn,
         id: i32,
     ) -> Option<&'a mut Dragon> {
         let uid = id as u32;
@@ -865,7 +939,12 @@ impl ClientGame<'_> {
 
     /// `handleSetEntityData`: LivingEntity.DATA_HEALTH_ID and
     /// EnderDragon.DATA_PHASE (`onSyncedDataUpdated` sets the phase).
-    pub(in crate::game) fn remote_dragon_data(&mut self, lp: &mut crate::game::ClientTurn, id: i32, values: &[(u8, i32, Value)]) {
+    pub(in crate::game) fn remote_dragon_data(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        values: &[(u8, i32, Value)],
+    ) {
         let Some(d) = self.remote_dragon_mut(lp, id) else {
             return;
         };
@@ -883,14 +962,23 @@ impl ClientGame<'_> {
     }
 
     /// `handleSetEntityMotion`: the velocity its wings flap by.
-    pub(in crate::game) fn remote_dragon_motion(&mut self, lp: &mut crate::game::ClientTurn, id: i32, velocity: [f64; 3]) {
+    pub(in crate::game) fn remote_dragon_motion(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        velocity: [f64; 3],
+    ) {
         if let Some(d) = self.remote_dragon_mut(lp, id) {
             d.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
         }
     }
 
     /// `handleHurtAnimation` and `handleDamageEvent`: the red flash.
-    pub(in crate::game) fn remote_dragon_hurt(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+    pub(in crate::game) fn remote_dragon_hurt(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+    ) {
         if let Some(d) = self.remote_dragon_mut(lp, id) {
             // `LivingEntity.handleDamageEvent`: the red flash. Its sound is the
             // server's (`playHurtSound`); a client plays one only for its own player.
@@ -901,7 +989,9 @@ impl ClientGame<'_> {
     /// `handleRemoveEntities`, or a crystal removed: the healing beam
     /// keeps pointing at the same crystal.
     pub fn remove_remote_dragon(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -910,7 +1000,9 @@ impl ClientGame<'_> {
             self.client_discard_dragon(lp);
             return;
         }
-        let Some(index) = lp.common.lv
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .crystals
             .iter()

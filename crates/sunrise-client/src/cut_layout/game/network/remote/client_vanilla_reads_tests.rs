@@ -107,7 +107,7 @@ pub(in crate::game) fn tick_count(
 ) -> Option<i32> {
     game.entity(lp, id)?
         .tick_count(
-            &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }
+            &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp }
                 as &dyn ClientHost,
         )
 }
@@ -459,7 +459,7 @@ fn the_contextual_bar_facts_read_the_jumpable_mount_and_the_tracked_waypoints() 
                             let host: &dyn ClientHost =
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                     g: game,
-                                    lp: &*lp,
+                                    lp,
                                 };
                             (host.jumpable_vehicle(), host.has_waypoints())
                         };
@@ -579,7 +579,7 @@ fn a_respawned_player_counts_from_its_admission() {
                             me.tick_count(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                     g: game,
-                                    lp: &*lp,
+                                    lp,
                                 } as &dyn ClientHost,
                             )
                         };
@@ -668,7 +668,7 @@ fn the_jump_riding_scale_follows_the_charge_on_a_jumpable_mount() {
                          lp: &sunrise_client_gameplay::game::ClientTurn| {
                             (&sunrise_client_gameplay::game::client_side::ClientAtRef {
                                 g: game,
-                                lp: &*lp,
+                                lp,
                             } as &dyn ClientHost)
                                 .jump_riding_scale()
                         };
@@ -1036,7 +1036,7 @@ fn a_client_reads_whether_a_vehicle_shows_its_health_from_its_type() {
                         game.entity(lp, id)?.shows_vehicle_health(
                             &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                 g: game,
-                                lp: &*lp,
+                                lp,
                             } as &dyn ClientHost,
                         )
                     };

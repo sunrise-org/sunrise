@@ -86,7 +86,7 @@ fn drawing_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.with_here(|game, lp| {
+    game.with_here(|_game, lp| {
         lp.common
             .lv
             .world

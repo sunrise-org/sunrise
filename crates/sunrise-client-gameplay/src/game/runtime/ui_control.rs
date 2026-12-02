@@ -124,7 +124,8 @@ impl crate::game::ClientGame<'_> {
     /// `ui`, `click` and `set`, and `screen` and `click-button` held until the first frame;
     /// `Handled::No` for other commands.
     pub(in crate::game::client_side) fn ui_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         words: &[&str],
         line: &str,
         reply: &Sender<String>,

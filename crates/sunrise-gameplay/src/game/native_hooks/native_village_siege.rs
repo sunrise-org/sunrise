@@ -4,7 +4,8 @@ impl crate::game::ServerGame<'_> {
     /// to stop the siege. There is one siege per dimension.
     /// 389.
     pub(in crate::game) fn native_village_siege(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         player: u128,
         attempted_pos: [f64; 3],

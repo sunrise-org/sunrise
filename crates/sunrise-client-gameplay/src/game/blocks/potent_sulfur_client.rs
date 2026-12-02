@@ -16,7 +16,11 @@ impl ClientGame<'_> {
     /// erupting or continuous one shows its plume every second (from its last
     /// eruption event), plays its sound every two, and pushes the local
     /// player.
-    pub(in crate::game) fn client_tick_potent_sulfur(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game) fn client_tick_potent_sulfur(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         let Some((_, geyser)) = self.common.potent_sulfur_state(&lp.common, pos) else {
             return;
         };
@@ -71,7 +75,11 @@ impl ClientGame<'_> {
     }
     /// `PotentSulfurBlockEntity.LAUNCH_ENTITY_TICKER` on the client: the local
     /// player in the column, unless spectating, flying or riding.
-    pub(in crate::game::client_side) fn launch_local_player_ticker(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn launch_local_player_ticker(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {
             return;
         };
@@ -87,7 +95,10 @@ impl ClientGame<'_> {
             unobstructed_block_count(&level, [pos.0, pos.1 + 1, pos.2], water_blocks)
         };
         let area = launch_area(pos, height);
-        let (spectator, riding) = (self.common.spectator(&lp.common), lp.common.pl.riding.is_some());
+        let (spectator, riding) = (
+            self.common.spectator(&lp.common),
+            lp.common.pl.riding.is_some(),
+        );
         let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };

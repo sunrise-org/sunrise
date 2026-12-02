@@ -18,7 +18,12 @@ static COUNTER: sunrise_mod_runtime::attachments::AttachmentType<u32> =
 const CALLS: u64 = 100_000;
 
 impl crate::game::ServerGame<'_> {
-    pub(super) fn hot_mods(&mut self, lp: &mut crate::game::server_side::ServerTurn, recorder: &mut Recorder, listening: bool) -> Result<()> {
+    pub(super) fn hot_mods(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        recorder: &mut Recorder,
+        listening: bool,
+    ) -> Result<()> {
         let hook = if listening {
             "mod.hook.native_listener"
         } else {
@@ -28,7 +33,9 @@ impl crate::game::ServerGame<'_> {
             self.hot_level(lp, 5, 2)?;
             self.hot_mobs(lp, 128, 2)?;
             let dimension = lp.common.lv.dim.id().to_owned();
-            let entities: Vec<u32> = lp.common.lv
+            let entities: Vec<u32> = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -38,7 +45,8 @@ impl crate::game::ServerGame<'_> {
                 let mut count = 0u64;
                 for call in 0..CALLS as usize {
                     let mut canceled = false;
-                    self.native_entity_tick_pre(lp, 
+                    self.native_entity_tick_pre(
+                        lp,
                         &dimension,
                         entities[call % entities.len()],
                         "minecraft:cow",
@@ -55,7 +63,9 @@ impl crate::game::ServerGame<'_> {
         if recorder.wants("mod.attachment") {
             self.hot_level(lp, 6, 2)?;
             self.hot_mobs(lp, 128, 2)?;
-            let holders: Vec<_> = lp.common.lv
+            let holders: Vec<_> = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -66,7 +76,14 @@ impl crate::game::ServerGame<'_> {
                 let mut failed: std::result::Result<(), String> = Ok(());
                 for holder in &holders {
                     COUNTER
-                        .set(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, *holder, 1)
+                        .set(
+                            &mut crate::game::server_side::ServerAt {
+                                g: &mut *game,
+                                lp: &mut *lp,
+                            },
+                            *holder,
+                            1,
+                        )
                         .map_err(|error| format!("mod.attachment: first write: {error:?}"))?;
                 }
                 const ROUNDS: u64 = 100;
@@ -75,7 +92,13 @@ impl crate::game::ServerGame<'_> {
                     let mut sum = 0u64;
                     for _ in 0..ROUNDS {
                         for holder in &holders {
-                            match COUNTER.get(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, *holder) {
+                            match COUNTER.get(
+                                &mut crate::game::server_side::ServerAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                                *holder,
+                            ) {
                                 Ok(value) => sum += u64::from(value),
                                 Err(error) => failed = Err(format!("{error:?}")),
                             }
@@ -86,14 +109,31 @@ impl crate::game::ServerGame<'_> {
                 recorder.measure("mod.attachment.write", operations, || {
                     for round in 0..ROUNDS {
                         for holder in &holders {
-                            if let Err(error) = COUNTER.set(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, *holder, round as u32) {
+                            if let Err(error) = COUNTER.set(
+                                &mut crate::game::server_side::ServerAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                                *holder,
+                                round as u32,
+                            ) {
                                 failed = Err(format!("{error:?}"));
                             }
                         }
                     }
                     holders
                         .iter()
-                        .map(|holder| COUNTER.get(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, *holder).map_or(u64::MAX, u64::from))
+                        .map(|holder| {
+                            COUNTER
+                                .get(
+                                    &mut crate::game::server_side::ServerAt {
+                                        g: &mut *game,
+                                        lp: &mut *lp,
+                                    },
+                                    *holder,
+                                )
+                                .map_or(u64::MAX, u64::from)
+                        })
                         .sum::<u64>()
                 })?;
                 failed?;

@@ -78,7 +78,7 @@ mod owner_attachment_save_tests {
                 let mut resources = None;
                 let mut fixture =
                     sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-                let mut game = fixture.game_mut();
+                let game = fixture.game_mut();
                 game.with_turn(|game, lp| {
                     owned_host(game, lp);
                     // The integrated server has no player of its own: outside a turn, where
@@ -108,7 +108,7 @@ mod owner_attachment_save_tests {
                 let mut resources = None;
                 let mut fixture =
                     sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-                let mut game = fixture.game_mut();
+                let game = fixture.game_mut();
                 game.with_turn(|game, lp| {
                     owned_host(game, lp);
                     let other =
@@ -142,7 +142,7 @@ mod connected_statistics_save_tests {
         };
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.execution_role = ExecutionRole::DedicatedServer;
             // The command's dedicated-only guard also checks the launch mode.
@@ -266,7 +266,7 @@ mod connected_statistics_save_exclusion_tests {
     fn excluded_guest_records_are_not_invented_or_written() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let _rx = sunrise_gameplay::game::server_side::lan::world_spawn_sync_tests::host_for(
                 game, lp,

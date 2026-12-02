@@ -22,7 +22,8 @@ impl crate::game::ServerGame<'_> {
     /// hub record is displaced until its turn ends; only inactive guests enter
     /// another turn, in the level already in place. Fake players never sleep.
     pub(in crate::game) fn native_player_sleep_write(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         write: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
     ) -> bool {
@@ -51,7 +52,11 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.startFallFlying`: sets the glide flag, so the next tick glides.
     /// The raw flag write: the caller owns the canGlide checks. True for a player, a
     /// guest or a mob; false for an armor stand or the dragon.
-    pub fn living_start_gliding(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+    pub fn living_start_gliding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> bool {
         match self.native_living_target(lp, living) {
             Some(Target::Player) => {
                 let Some(p) = lp.common.pl.player.as_mut() else {
@@ -67,7 +72,9 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|h| h.hub.update_guest(conn, |g| g.fall_flying = true))
                 .is_some(),
             Some(Target::Mob(id)) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -87,7 +94,11 @@ impl crate::game::ServerGame<'_> {
     /// learn it with the entity's next flag sync, as they do when a glide
     /// ends on its own. True for a player, a guest or a mob; false for an
     /// armor stand or the dragon.
-    pub fn living_stop_gliding(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+    pub fn living_stop_gliding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> bool {
         match self.native_living_target(lp, living) {
             Some(Target::Player) => {
                 let Some(p) = lp.common.pl.player.as_mut() else {
@@ -103,7 +114,9 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|h| h.hub.update_guest(conn, |g| g.fall_flying = false))
                 .is_some(),
             Some(Target::Mob(id)) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -126,13 +139,20 @@ impl crate::game::ServerGame<'_> {
     /// inside or outside their own turn, in the level in place. False for
     /// a guest in another level, a fake player, another
     /// mob, an armor stand or the dragon, or a bed without a sleep shape.
-    pub fn living_start_sleeping(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, pos: [i32; 3]) -> bool {
+    pub fn living_start_sleeping(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        pos: [i32; 3],
+    ) -> bool {
         match self.native_living_target(lp, living) {
             Some(target @ (Target::Player | Target::Guest(_))) => {
                 self.native_player_sleep_write(lp, target, |game, lp| game.lie_in_bed(lp, pos))
             }
             Some(Target::Mob(id)) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -152,12 +172,18 @@ impl crate::game::ServerGame<'_> {
                 let Some(at) = self.sleeping_position(lp, pos) else {
                     return false;
                 };
-                let (slept, events) = self.with_lifted_mobs(lp, 
+                let (slept, events) = self.with_lifted_mobs(
+                    lp,
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
                     |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
-                        crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                        let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                        crate::game::server_side::entity_server::taken_pass_tests::after_take(
+                            game, lp,
+                        );
+                        let mob_at = crate::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        };
                         let w = mob_at.mob_world_base(&[]);
                         let mut events = Vec::new();
                         let slept = mobs.iter_mut().find(|m| m.core.id == id).is_some_and(|m| {
@@ -181,7 +207,11 @@ impl crate::game::ServerGame<'_> {
     /// entity slept; false for a fake player, another mob, an armor stand
     /// or the dragon. Normal server guests in the level in place use the
     /// same wake-up path; guests in another level are refused.
-    pub fn living_stop_sleeping(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+    pub fn living_stop_sleeping(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> bool {
         match self.native_living_target(lp, living) {
             Some(target @ (Target::Player | Target::Guest(_))) => {
                 self.native_player_sleep_write(lp, target, |game, lp| {
@@ -193,7 +223,9 @@ impl crate::game::ServerGame<'_> {
                 })
             }
             Some(Target::Mob(id)) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -204,12 +236,18 @@ impl crate::game::ServerGame<'_> {
                 if !villager::sleeping(m) {
                     return false;
                 }
-                let events = self.with_lifted_mobs(lp, 
+                let events = self.with_lifted_mobs(
+                    lp,
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
                     |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
-                        crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                        let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                        crate::game::server_side::entity_server::taken_pass_tests::after_take(
+                            game, lp,
+                        );
+                        let mob_at = crate::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        };
                         let w = mob_at.mob_world_base(&[]);
                         let mut events = Vec::new();
                         if let Some(m) = mobs.iter_mut().find(|m| m.core.id == id) {
@@ -232,7 +270,12 @@ impl crate::game::ServerGame<'_> {
     /// are supported; guests in another level, fake players, mobs, armor
     /// stands and the dragon are refused. This only
     /// changes the sleeping position/pose, not bed occupancy.
-    pub fn living_set_sleeping_pos(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, pos: [i32; 3]) -> bool {
+    pub fn living_set_sleeping_pos(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        pos: [i32; 3],
+    ) -> bool {
         let Some(target) = self.native_living_target(lp, living) else {
             return false;
         };
@@ -250,7 +293,11 @@ impl crate::game::ServerGame<'_> {
     /// another level, fake players, mobs, armor stands and the dragon are
     /// refused. This does not run the wake-up animation
     /// or move the player; use `stop_sleeping` to stand beside the bed.
-    pub fn living_clear_sleeping_pos(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+    pub fn living_clear_sleeping_pos(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> bool {
         let Some(target) = self.native_living_target(lp, living) else {
             return false;
         };
@@ -266,7 +313,12 @@ impl crate::game::ServerGame<'_> {
     /// jumps, as their own key does. False for a guest outside its turn,
     /// whose client holds its own jump, a mob, an armor stand or the
     /// dragon.
-    pub fn living_set_is_jumping(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, jumping: bool) -> bool {
+    pub fn living_set_is_jumping(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        jumping: bool,
+    ) -> bool {
         match self.native_living_target(lp, living) {
             Some(Target::Player) => {
                 let Some(p) = lp.common.pl.player.as_mut() else {
@@ -280,7 +332,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The climbing decision for a mob currently lent out of the game's list.
     pub(in crate::game::server_side) fn native_mob_is_climbing(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: &sunrise_sim::mobs::Mob,
     ) -> bool {
         let mut world = FlagClimbing {

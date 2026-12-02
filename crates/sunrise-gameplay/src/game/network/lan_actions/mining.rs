@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// `break_block`, the tool's wear and the drops, and no digging time. Outside creative, a
     /// block no digging breaks (destroy time -1) stays. True when the block broke.
     pub(in crate::game) fn guest_break_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         pos: [i32; 3],
@@ -25,7 +26,9 @@ impl crate::game::ServerGame<'_> {
         );
         if !(min_y..=max_y).contains(&pos[1])
             || self.under_spawn_protection(gi, pos)
-            || !lp.common.lv
+            || !lp
+                .common
+                .lv
                 .border
                 .contains(f64::from(pos[0]), f64::from(pos[2]))
         {

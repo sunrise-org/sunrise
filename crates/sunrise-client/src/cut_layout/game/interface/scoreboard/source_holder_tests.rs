@@ -84,7 +84,7 @@ fn game_with_guest<'a>(
 fn a_score_for_another_player_uses_their_team_formatted_name() {
     let mut resources = None;
     let (mut fixture, _rx) = game_with_guest(&mut resources, "Alex");
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for command in [
             "team add red",
@@ -145,7 +145,7 @@ fn guest_trigger_suggestions(
 fn guest_trigger_completion_lists_the_guests_unlocked_objectives() {
     let mut resources = None;
     let (mut fixture, rx) = game_with_guest(&mut resources, "Alex");
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for command in [
             "scoreboard objectives add t1 trigger",
@@ -164,7 +164,7 @@ fn guest_trigger_completion_lists_the_guests_unlocked_objectives() {
 fn a_wildcard_reset_names_tracked_holders_without_their_team_formatting() {
     let mut resources = None;
     let (mut fixture, _rx) = game_with_guest(&mut resources, "Alex");
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for command in [
             "team add red",

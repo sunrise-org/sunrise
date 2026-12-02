@@ -29,7 +29,7 @@ pub(crate) mod tests {
         use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let net = NetConfig {
             announce: false,
             ..NetConfig::lan(0, "spawner-players-test".into(), 8)
@@ -130,7 +130,7 @@ pub(crate) mod tests {
         use sunrise_level::chunk::{Chunk, LevelShape};
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.lv.dim = Dim::End;
             lp.common.lv.world.shape = LevelShape::END;
@@ -323,7 +323,7 @@ pub(crate) mod tests {
     fn raids_tick_before_natural_and_custom_spawning() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         sunrise_level::spans::record_here(true);
         let _ = sunrise_level::spans::take_raw();
         game.with_turn(|game, lp| {

@@ -282,7 +282,10 @@ impl crate::game::ClientGame<'_> {
             title.drop_file(path.to_path_buf());
         }
     }
-    pub(in crate::game::client_side) fn resource_pack_infos(&mut self, lp: &mut crate::game::ClientTurn) -> Vec<PackInfo> {
+    pub(in crate::game::client_side) fn resource_pack_infos(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Vec<PackInfo> {
         let additional: Vec<_> = self
             .discover_mod_packs(lp, mod_api::PackType::ClientResources)
             .into_iter()
@@ -363,7 +366,8 @@ impl crate::game::ClientGame<'_> {
             if self.spawn_pack_reload(lp, ReloadKind::Selection).is_ok() {
                 // addResourcePackLoadFailToast(null), SystemToast.addOrUpdate.
                 let title = sunrise_game_data::text::Text::translate("resourcePack.load_fail", &[]);
-                self.add_or_update_system_toast(lp, 
+                self.add_or_update_system_toast(
+                    lp,
                     super::toast_manager::SystemToastId::PackLoadFailure,
                     sunrise_client::toasts::SystemToast::new(title, None),
                 );
@@ -371,7 +375,8 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if self.client.screen != super::Screen::Options {
-            self.open_options_at(lp, 
+            self.open_options_at(
+                lp,
                 self.client.title.0.is_some(),
                 sunrise_client::options_ui::Page::Packs,
             );
@@ -382,7 +387,11 @@ impl crate::game::ClientGame<'_> {
     /// worker (`createReload`'s background executor); the frame draws its
     /// progress meanwhile, and the overlay takes no input (`LoadingOverlay`),
     /// so what is held is released (`KeyMapping.releaseAll`).
-    pub fn spawn_pack_reload(&mut self, lp: &mut crate::game::ClientTurn, kind: ReloadKind) -> std::io::Result<()> {
+    pub fn spawn_pack_reload(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        kind: ReloadKind,
+    ) -> std::io::Result<()> {
         // A selection reload, including startup rollback, needs tail-owned mob metadata.
         // An in-flight reload finishes first (vanilla's `pendingReload`).
         if kind == ReloadKind::Selection
@@ -534,8 +543,10 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         self.client.pack_reload.0 = None;
-        let result =
-            staged.and_then(|staged| self.apply_staged_pack(lp, staged).map_err(|e| e.to_string()));
+        let result = staged.and_then(|staged| {
+            self.apply_staged_pack(lp, staged)
+                .map_err(|e| e.to_string())
+        });
         if let Some(overlay) = &mut self.client.reload_overlay {
             overlay.fade_out = Some(Instant::now());
         }
@@ -556,7 +567,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The render-thread half: the renderer on the new pack's textures, then
     /// the swap (`ReloadInstance`'s application listeners).
-    pub fn apply_staged_pack(&mut self, lp: &mut crate::game::ClientTurn, staged: StagedPack) -> sunrise_game_data::Result<()> {
+    pub fn apply_staged_pack(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        staged: StagedPack,
+    ) -> sunrise_game_data::Result<()> {
         let StagedPack {
             root,
             client_applies,

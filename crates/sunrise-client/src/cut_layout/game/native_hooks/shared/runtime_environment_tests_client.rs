@@ -11,16 +11,16 @@ fn client_host_reads_playing_and_key_mappings() {
         game.with_here(|game, lp| {
             game.client.screen = Screen::Playing;
             assert!(mod_api::prelude::ClientInputClientHost::playing(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
             ));
             game.client.screen = Screen::Chat;
             assert!(!mod_api::prelude::ClientInputClientHost::playing(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
             ));
 
             // Vanilla's default bindings: forward is W, attack the left mouse button.
             let forward = ClientInputClientHost::vanilla_key_mapping(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 "key.forward",
             )
             .unwrap();
@@ -46,7 +46,7 @@ fn client_host_reads_playing_and_key_mappings() {
                 Ok(true)
             );
             let attack = ClientInputClientHost::vanilla_key_mapping(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 "key.attack",
             )
             .unwrap();
@@ -58,7 +58,7 @@ fn client_host_reads_playing_and_key_mappings() {
             );
             assert_eq!(
                 ClientInputClientHost::vanilla_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "key.mymod.boost"
                 ),
                 Err(MappingError::Unknown {

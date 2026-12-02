@@ -26,7 +26,8 @@ pub fn item_can_burn<'r>(game: &impl crate::game::SideGame<'r>, item: &ItemEntit
 
 pub struct PlacementWorld<'a, 'r, S: crate::game::SideGame<'r>>(
     pub &'a S,
-    pub std::marker::PhantomData<fn(&'r ()) -> &'r ()>, pub &'a crate::game::Turn<S::TurnSide>,
+    pub std::marker::PhantomData<fn(&'r ()) -> &'r ()>,
+    pub &'a crate::game::Turn<S::TurnSide>,
 );
 
 impl<'__carrier, S: crate::game::SideGame<'__carrier>> sunrise_sim::cushion::World
@@ -117,7 +118,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `ArmorStandItem.useOn` up to its `FAIL`s (id = 0; server caller assigns its entity id).
     pub fn armor_stand_spawn(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         hit: &Hit,
         stack: &ItemStack,
     ) -> Option<([i32; 3], ArmorStand, [i32; 4])> {
@@ -138,8 +140,8 @@ impl crate::game::CommonGame<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         );
-        let yaw = (((lp.pl.yaw - 180.0 + 180.0).rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor()
-            * 45.0;
+        let yaw =
+            (((lp.pl.yaw - 180.0 + 180.0).rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor() * 45.0;
         let (mut stand, uuid) = ArmorStand::new_with_uuid(0, foot, yaw);
         if let Some(name) = stack.custom_name() {
             stand.custom_name = Some(sunrise_game_data::text::Text::literal(name));
@@ -157,7 +159,8 @@ impl crate::game::CommonGame<'_> {
             subject: None,
         };
         if !scene.unobstructed(bounds).unwrap_or(false)
-            || lp.lv
+            || lp
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -198,11 +201,7 @@ impl crate::game::CommonGame<'_> {
                 }
             }
         }
-        painting_coexists(
-            p,
-            &lp.lv.entities.paintings,
-            &lp.lv.entities.item_frames,
-        )
+        painting_coexists(p, &lp.lv.entities.paintings, &lp.lv.entities.item_frames)
     }
 
     /// `LivingEntity.dismountVehicle` from a removed vehicle whose position was at `vehicle_y`.
@@ -226,7 +225,8 @@ impl crate::game::CommonGame<'_> {
 
     /// Free-position branch shared by removed vehicles and portal dismounts.
     pub fn removed_vehicle_dismount_point(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         position: Vec3,
         w: f64,
         h: f64,
@@ -271,13 +271,13 @@ impl crate::game::CommonGame<'_> {
                 && !p.on_climbable
                 && !p.sprinting
         });
-        let restricted =
-            lp.pl.potion_effects.get("blindness").is_some() || lp.pl.riding.is_some();
+        let restricted = lp.pl.potion_effects.get("blindness").is_some() || lp.pl.riding.is_some();
         scale > 0.9 && falling && !restricted
     }
 
     pub fn body_motion<'a>(
-        &'a self, lp: &'a crate::game::CommonTurn,
+        &'a self,
+        lp: &'a crate::game::CommonTurn,
         side: &'a dyn sunrise_sim::motion::SideLevel,
     ) -> sunrise_sim::motion::BodyMotion<'a> {
         sunrise_sim::motion::BodyMotion {
@@ -293,7 +293,12 @@ impl crate::game::CommonGame<'_> {
 
 pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `HangingEntityItem.useOn` check: true once a surviving painting variant fits.
-    fn painting_fits(&self, lp: &crate::game::Turn<Self::TurnSide>, hit: &Hit, stack: &ItemStack) -> bool {
+    fn painting_fits(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        hit: &Hit,
+        stack: &ItemStack,
+    ) -> bool {
         if &*stack.item != "minecraft:painting" {
             return false;
         }
@@ -346,7 +351,8 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Play an entity-bound sound following the acting player on the active side.
     fn play_player_bound_sound(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         event: &str,
         source: usize,
         volume: f32,
@@ -357,7 +363,11 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `CushionItem.useOn` up to its `FAIL`s.
-    fn cushion_spawn(&self, lp: &crate::game::Turn<Self::TurnSide>, hit: &Hit) -> Option<(Vec3, Aabb)> {
+    fn cushion_spawn(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        hit: &Hit,
+    ) -> Option<(Vec3, Aabb)> {
         let mut adjusted = *hit;
         let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if self.items().block_in_tag(
@@ -410,7 +420,8 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Step on the retained block before the simulating body's inside scan.
     fn body_step_on(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         entity: (u32, &str),
         footprint: (Vec3, Aabb),
         ground: &sunrise_world::ground_support::GroundState,
@@ -420,7 +431,8 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn tick_item_with_block_contacts(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         item: &mut ItemEntity,
         escape_speed: Option<f32>,
         entity_boxes: &[Aabb],
@@ -454,7 +466,9 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             // `Entity.baseTick`: `setSharedFlagOnFire(remainingFireTicks > 0)` ORs with
             // `hasVisualFire` without checking `ItemEntity.fireImmune`; clients apply
             // `fireImmune` when evaluating `Entity.isOnFire`.
-            let has_visual_fire = lp.common.lv
+            let has_visual_fire = lp
+                .common
+                .lv
                 .persist
                 .raw
                 .get(&item.core.id)
@@ -480,10 +494,14 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.side_item_fall_on(lp, item.core.id, on, distance);
         }
         if let Some(response) = item.move_restitution(
-            self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp))),
+            self.body_motion(
+                &lp.common,
+                &game_side!(lp.common; self, self.side_game_side_fields(lp)),
+            ),
             step,
         ) {
-            item.core.velocity = self.side_finish_body_restitution(lp, 
+            item.core.velocity = self.side_finish_body_restitution(
+                lp,
                 (item.core.id, "minecraft:item"),
                 item.core.position,
                 response,
@@ -498,7 +516,8 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 state,
             ) {
                 let mut stack = Some(item.stack.clone());
-                self.native_item_after_vertical_collision(lp, 
+                self.native_item_after_vertical_collision(
+                    lp,
                     crate::game::native_hooks::ItemAfterVerticalCollisionCall {
                         dimension: lp.common.lv.dim.id(),
                         client,
@@ -521,7 +540,10 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         if !no_physics {
             item.apply_move_speed(
-                self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp))),
+                self.body_motion(
+                    &lp.common,
+                    &game_side!(lp.common; self, self.side_game_side_fields(lp)),
+                ),
                 step,
             );
             if !self.side_item_post_move_contacts(lp, item, client, sources) {

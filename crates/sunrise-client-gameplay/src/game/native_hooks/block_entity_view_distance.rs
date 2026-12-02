@@ -5,7 +5,8 @@ impl crate::game::ClientGame<'_> {
     /// (`BlockEntityRenderer.getViewDistance`): 64 unless a part answers. Asked once for
     /// each mod block, the first time this client draws block entities, and kept.
     pub(in crate::game) fn native_block_entity_view_distance(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         block: &str,
         distance: &mut f64,
     ) {

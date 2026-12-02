@@ -89,7 +89,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                         player.loaded = true;
                         player.position = [5.5 + f64::from(conn), 64.0, 8.5];
                         game.server.lan.as_mut().unwrap().hub.guests.push(player);
-                        game.as_guest(lp, conn, |g, lp| {
+                        game.as_guest(lp, conn, |_g, lp| {
                             lp.common.pl.player.as_mut().unwrap().health.tick_count = ticks;
                             lp.common
                                 .pl
@@ -201,7 +201,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                                     (conn == 1).then_some((DELAYED, 0)),
                                 );
                             }
-                            game.as_guest(lp, conn, |game, lp| {
+                            game.as_guest(lp, conn, |_game, lp| {
                                 let health = &mut lp.common.pl.player.as_mut().unwrap().health;
                                 health.tick_count = 10;
                                 health.invulnerable_time = 8;

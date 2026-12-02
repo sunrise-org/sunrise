@@ -31,7 +31,8 @@ pub trait NativeBlockSoundsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `entity` is the entity stepping, landing, placing or digging, or None for a break or a
     /// placement by no entity.
     fn selected_block_sound(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         side: &dyn sunrise_sim::motion::SideLevel,
         [x, y, z]: [i32; 3],
         state: BlockStateId,

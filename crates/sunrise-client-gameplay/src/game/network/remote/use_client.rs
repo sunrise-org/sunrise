@@ -4,7 +4,8 @@ use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn finish_remote_use_block(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hand: Hand,
         before: Option<u32>,
         swings: u32,
@@ -12,7 +13,8 @@ impl crate::game::ClientGame<'_> {
     ) {
         if done
             && lp.common.pl.swings_started != swings
-            && let Some(after) = self.with_hand(lp, hand, |g, lp| g.held(&lp.common).map(|s| s.count))
+            && let Some(after) =
+                self.with_hand(lp, hand, |g, lp| g.held(&lp.common).map(|s| s.count))
             && (Some(after) != before || lp.common.pl.creative)
         {
             self.client.heights.item_used(hand);
@@ -25,7 +27,8 @@ impl crate::game::ClientGame<'_> {
     /// own level first; this runs it on a copy, and `predict_use` keeps the
     /// changes it predicts. `asks_mods` as for `DryLevel`.
     pub fn remote_block_reacts(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hit: &sunrise_gameplay_common::game::Hit,
         held: Option<&ItemStack>,
         asks_mods: bool,
@@ -40,7 +43,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Main-hand client `useItemOn` branches handled outside the dry level.
     pub(in crate::game) fn remote_block_shortcut(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hit: &sunrise_gameplay_common::game::Hit,
         held: Option<&ItemStack>,
     ) -> Option<(InteractionResult, DryUse)> {
@@ -86,7 +90,8 @@ impl crate::game::ClientGame<'_> {
             .map(|result| (result, DryUse::default()))
     }
     pub fn remote_block_template(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hit: &sunrise_gameplay_common::game::Hit,
         state: BlockStateId,
         held: Option<&ItemStack>,
@@ -108,7 +113,9 @@ impl crate::game::ClientGame<'_> {
             pitch: lp.common.pl.pitch,
             may_build: self.may_build(lp),
             can_eat: lp.common.pl.creative
-                || lp.common.pl
+                || lp
+                    .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),
@@ -147,7 +154,11 @@ impl crate::game::ClientGame<'_> {
         })
     }
     /// A container click: the server answers with the authoritative slots.
-    pub(in crate::game::client_side) fn remote_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn remote_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         let Some(size) = self
             .client
             .renderer
@@ -212,7 +223,8 @@ impl crate::game::ClientGame<'_> {
         self.remote_use_item_finished(lp, slot, &stack, &info);
     }
     pub(in crate::game::client_side) fn remote_place_preview(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hit: &sunrise_gameplay_common::game::Hit,
         stack: &ItemStack,
         asks_mods: bool,
@@ -261,7 +273,8 @@ impl crate::game::ClientGame<'_> {
     /// crumbs at their mouth every 4 ticks once 21.875% of its use has passed
     /// (`shouldEmitParticlesAndSounds`; the sounds come from the server).
     pub(in crate::game::client_side) fn remote_player_eating(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         item: &str,
         ticks: u32,
         at: [f64; 3],
@@ -307,7 +320,11 @@ impl crate::game::ClientGame<'_> {
     /// sounds, loaded arrows and thrown tridents come from the server.
     /// False when the use FAILs here: a bow or an uncharged crossbow with
     /// nothing to shoot.
-    pub(in crate::game::client_side) fn remote_start_held_use(&mut self, lp: &mut crate::game::ClientTurn, held: &ItemStack) -> bool {
+    pub(in crate::game::client_side) fn remote_start_held_use(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        held: &ItemStack,
+    ) -> bool {
         if lp.common.pl.using.is_some() {
             return true;
         }
@@ -371,7 +388,8 @@ impl crate::game::ClientGame<'_> {
     /// the hand (`LocalPlayer.itemUsed`) when it spent the held item or the
     /// player has infinite materials.
     pub fn remote_use_block(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hand: Hand,
         attempt: mod_api::InteractionAttempt,
         hit: Option<Hit>,
@@ -390,7 +408,8 @@ impl crate::game::ClientGame<'_> {
     /// here: `SimpleWaterloggedBlock.placeLiquid` tests `isClientSide` and
     /// leaves the block update to the server.
     pub(in crate::game::client_side) fn remote_use_bucket(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
     ) -> (bool, Option<DryChanges>, Vec<DrySound>) {
         // `BucketItem.use`: `level.mayInteract` and `mayUseItemAt`.
@@ -449,7 +468,8 @@ impl crate::game::ClientGame<'_> {
     /// its item, then the off hand's target and item if this is the main hand.
     /// When resumed after a server answer, use the original block hit.
     pub fn remote_use_hands(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hand: Hand,
         attempt: mod_api::InteractionAttempt,
         block_hit: Option<Hit>,
@@ -497,7 +517,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `InstrumentItem.use` on this client: unless the horn is on cooldown,
     /// it is held up, plays its sound at the player and starts its cooldown.
-    pub(in crate::game::client_side) fn remote_use_instrument(&mut self, lp: &mut crate::game::ClientTurn, held: &ItemStack) {
+    pub(in crate::game::client_side) fn remote_use_instrument(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        held: &ItemStack,
+    ) {
         let Some(instrument) = self.items().instrument(held) else {
             return;
         };
@@ -546,9 +570,7 @@ impl crate::game::ClientGame<'_> {
             return true;
         };
         let face = face_direction(hit.face);
-        let state = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if self.common.res.facts().is_air(state) {
             return true;
         }
@@ -567,12 +589,15 @@ impl crate::game::ClientGame<'_> {
             if !debug_stick {
                 self.predict_break(lp, hit.pos, state, seq);
             }
-            self.send(lp, S::PlayerAction(play::PlayerAction {
-                action: 0,
-                pos: hit.pos,
-                direction: face,
-                sequence: seq,
-            }));
+            self.send(
+                lp,
+                S::PlayerAction(play::PlayerAction {
+                    action: 0,
+                    pos: hit.pos,
+                    direction: face,
+                    sequence: seq,
+                }),
+            );
             if let Some(r) = self.client.remote.as_mut() {
                 r.destroy_delay = 5;
             }
@@ -613,20 +638,26 @@ impl crate::game::ClientGame<'_> {
             if let Some((old, _, _)) = aborted {
                 let old_state = lp.common.lv.world.block(old[0], old[1], old[2]);
                 self.tutorial_destroy(lp, old_state, -1.0);
-                self.send(lp, S::PlayerAction(play::PlayerAction {
-                    action: 2,
-                    pos: old,
-                    direction: face,
-                    sequence: 0,
-                }));
+                self.send(
+                    lp,
+                    S::PlayerAction(play::PlayerAction {
+                        action: 2,
+                        pos: old,
+                        direction: face,
+                        sequence: 0,
+                    }),
+                );
             }
             let seq = self.next_sequence();
-            self.send(lp, S::PlayerAction(play::PlayerAction {
-                action: 0,
-                pos: hit.pos,
-                direction: face,
-                sequence: seq,
-            }));
+            self.send(
+                lp,
+                S::PlayerAction(play::PlayerAction {
+                    action: 0,
+                    pos: hit.pos,
+                    direction: face,
+                    sequence: seq,
+                }),
+            );
             self.tutorial_destroy(lp, state, 0.0);
             // startDestroyBlock: BlockState.attack on the client, so a redstone
             // ore's dust (RedStoneOreBlock.attack) comes before the break.
@@ -648,12 +679,15 @@ impl crate::game::ClientGame<'_> {
             // startDestroyBlock plays the first hit and crack itself; the
             // server's level events 2019 and 2020 do the rest.
             self.breaking_block_effects(lp, hit.pos, hit.face, true);
-            self.set_client_mining(lp, Some(Mining {
-                pos: hit.pos,
-                progress: 0.0,
-                per_tick: 0.0,
-                ticks: 0,
-            }));
+            self.set_client_mining(
+                lp,
+                Some(Mining {
+                    pos: hit.pos,
+                    progress: 0.0,
+                    per_tick: 0.0,
+                    ticks: 0,
+                }),
+            );
             return true;
         }
         let Some((pos, last_face, done)) = self.client.remote.as_ref().and_then(|r| r.destroying)
@@ -673,12 +707,15 @@ impl crate::game::ClientGame<'_> {
             if !debug_stick {
                 self.predict_break(lp, pos, state, seq);
             }
-            self.send(lp, S::PlayerAction(play::PlayerAction {
-                action: 3,
-                pos,
-                direction: face,
-                sequence: seq,
-            }));
+            self.send(
+                lp,
+                S::PlayerAction(play::PlayerAction {
+                    action: 3,
+                    pos,
+                    direction: face,
+                    sequence: seq,
+                }),
+            );
             if let Some(r) = self.client.remote.as_mut() {
                 // `destroyBlockPos` remains the last target after the break;
                 // if that position is filled again before the next pick, a
@@ -692,22 +729,28 @@ impl crate::game::ClientGame<'_> {
             self.native_local_break_progress(lp, pos, 0.0);
         } else {
             if last_face != face {
-                self.send(lp, S::PlayerAction(play::PlayerAction {
-                    action: 1,
-                    pos,
-                    direction: face,
-                    sequence: 0,
-                }));
+                self.send(
+                    lp,
+                    S::PlayerAction(play::PlayerAction {
+                        action: 1,
+                        pos,
+                        direction: face,
+                        sequence: 0,
+                    }),
+                );
             }
             if let Some(r) = self.client.remote.as_mut() {
                 r.destroying = Some((pos, face, done));
             }
-            self.set_client_mining(lp, Some(Mining {
-                pos,
-                progress: done,
-                per_tick: 0.0,
-                ticks,
-            }));
+            self.set_client_mining(
+                lp,
+                Some(Mining {
+                    pos,
+                    progress: done,
+                    per_tick: 0.0,
+                    ticks,
+                }),
+            );
             self.native_local_break_progress(lp, pos, done);
         }
         true

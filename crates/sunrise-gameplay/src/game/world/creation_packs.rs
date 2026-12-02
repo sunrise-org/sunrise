@@ -20,7 +20,11 @@ pub fn read_creation_packs(request: CreationPackRead<'_>) -> Result<()> {
                         None,
                         request.profile_resolver,
                     )?;
-                    let mut turn = server.server.turn.take().expect("a new game holds its turn");
+                    let mut turn = server
+                        .server
+                        .turn
+                        .take()
+                        .expect("a new game holds its turn");
                     server.validate_creation_packs(&mut turn, request.pack_dir, request.selected)
                 };
                 load().map_err(|error| error.to_string())
@@ -33,7 +37,8 @@ pub fn read_creation_packs(request: CreationPackRead<'_>) -> Result<()> {
 
 impl ServerGame<'_> {
     pub(in crate::game) fn validate_creation_packs(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pack_dir: Option<&std::path::Path>,
         selected: &[String],
     ) -> Result<()> {

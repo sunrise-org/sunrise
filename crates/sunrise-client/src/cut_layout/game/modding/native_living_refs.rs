@@ -1655,29 +1655,17 @@ pub(crate) mod tests {
                 assert_eq!(lp.common.pl.offhand, Some(shield.clone()));
                 let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(
-                    player.with_hand_item(
-                        &at,
-                        Hand::Main,
-                        |stack| (
-                            stack
-                                .item()
-                                .id(&at),
-                            stack.count()
-                        )
-                    ),
+                    player.with_hand_item(&at, Hand::Main, |stack| (
+                        stack.item().id(&at),
+                        stack.count()
+                    )),
                     Some((Some("minecraft:iron_sword"), 1))
                 );
                 assert_eq!(
-                    player.with_hand_item(
-                        &at,
-                        Hand::Off,
-                        |stack| (
-                            stack
-                                .item()
-                                .id(&at),
-                            stack.count()
-                        )
-                    ),
+                    player.with_hand_item(&at, Hand::Off, |stack| (
+                        stack.item().id(&at),
+                        stack.count()
+                    )),
                     Some((Some("minecraft:shield"), 1))
                 );
                 assert!(

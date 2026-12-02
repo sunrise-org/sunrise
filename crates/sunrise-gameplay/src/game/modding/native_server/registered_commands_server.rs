@@ -9,7 +9,11 @@ impl crate::game::ServerGame<'_> {
     /// `Commands`' constructor with `RegisterCommandsEvent`: asks the mods for their commands and
     /// builds the session's tree, vanilla's for `features` with the mods' on top. Called before
     /// functions are admitted (world open and each reload), so both function checks see them.
-    pub fn build_native_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn, features: &[String]) {
+    pub fn build_native_commands(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        features: &[String],
+    ) {
         // A server hook: a client's tree is the one its server sends.
         if !self.common.is_logical_server() {
             return;
@@ -101,7 +105,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// Send accepted display data, without rebuilding usages or exposing executor slots.
     /// Forced when vanilla itself changes, even if the accepted mod report did not.
-    pub(in crate::game::server_side) fn send_native_command_report(&mut self, lp: &mut crate::game::server_side::ServerTurn, force_resend: bool) {
+    pub(in crate::game::server_side) fn send_native_command_report(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        force_resend: bool,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };

@@ -3,7 +3,8 @@ use sunrise_gameplay_common::game::api_values::TryIntoEngine;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn post_contextual_game_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         at: [f64; 3],
         context: mod_api::GameEventContext,

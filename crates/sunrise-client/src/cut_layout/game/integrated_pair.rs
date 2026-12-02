@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use sunrise_client_gameplay::game::client_side::integrated_client::Integrated;
 use sunrise_client_gameplay::game::{ClientGame, ClientTurn};
 use sunrise_gameplay::game::ServerGame;
-use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay::game::native_guest_turn_tests::open_fixture_hub;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay::game::server_side::integrated::{
     ClientHandoff, Serving, run_test_owner_tasks, test_owner_request,
 };
@@ -156,11 +156,9 @@ impl IntegratedPair<'_, '_, '_> {
     }
 
     pub fn tick_server(&mut self, paused: bool) {
-        run_test_owner_tasks(
-            self.server,
-            self.server_turn,
-            &mut |_, _| panic!("unexpected client handoff"),
-        );
+        run_test_owner_tasks(self.server, self.server_turn, &mut |_, _| {
+            panic!("unexpected client handoff")
+        });
         self.server.tick_server(self.server_turn, paused).unwrap();
     }
 

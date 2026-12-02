@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// enchanted book for a book). Fires after the levels are paid, before
     /// `enchant_item`. Server-side.
     pub(in crate::game) fn native_player_enchant_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         item: &ItemStack,

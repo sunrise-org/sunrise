@@ -140,7 +140,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `RespawnAnchorBlock.useItemOn` with `held` in the hand that acts.
     pub(in crate::game::server_side) fn use_respawn_anchor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> Result<AnchorUse> {
@@ -169,35 +170,41 @@ impl crate::game::ServerGame<'_> {
     /// `pos` in `dim` (`ServerPlayer.setRespawnPosition`, NeoForge's
     /// `PlayerSetSpawnEvent`): true when one canceled.
     pub(in crate::game::server_side) fn spawn_point_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
         pos: Option<[i32; 3]>,
         forced: bool,
     ) -> bool {
-        let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) else {
+        let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+        else {
             return false;
         };
         let mut cancel = false;
         let id = self.own_entity_id(lp);
-        self.native_player_set_spawn(lp, mod_api::__private::PlayerSetSpawnCall {
-            player,
-            player_entity_id: id,
-            name: &name,
-            dimension: dim.id(),
-            pos,
-            forced,
-            cancel: &mut cancel,
-        });
+        self.native_player_set_spawn(
+            lp,
+            mod_api::__private::PlayerSetSpawnCall {
+                player,
+                player_entity_id: id,
+                name: &name,
+                dimension: dim.id(),
+                pos,
+                forced,
+                cancel: &mut cancel,
+            },
+        );
         cancel
     }
     /// `ServerPlayer.setRespawnPosition` for the player in place, as
     /// `/spawnpoint` sets it: the point becomes `config`, or none for None,
     /// unless a mod cancels the change (the answer is false then). A point
     /// replaces the fallback spawn, which the world spawn then stands for.
-    pub(in crate::game) fn set_respawn_point(&mut self, lp: &mut crate::game::server_side::ServerTurn, config: Option<RespawnConfig>) -> bool {
+    pub(in crate::game) fn set_respawn_point(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        config: Option<RespawnConfig>,
+    ) -> bool {
         let (dim, pos, forced) = config.map_or((lp.common.lv.dim, None, false), |c| {
             (c.dim, Some(c.pos), c.forced)
         });
@@ -213,7 +220,8 @@ impl crate::game::ServerGame<'_> {
     /// `RespawnAnchorBlock.useWithoutItem` on a charged anchor: outside the
     /// Nether it explodes; inside, it becomes the respawn point.
     pub(in crate::game::server_side) fn respawn_anchor_used(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> Result<()> {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
@@ -228,7 +236,8 @@ impl crate::game::ServerGame<'_> {
             forced: false,
         };
         // RespawnConfig.isSamePosition: dimension and block.
-        let same = lp.pl
+        let same = lp
+            .pl
             .respawn_config
             .is_some_and(|c| c.dim == config.dim && c.pos == config.pos);
         if !same {
@@ -256,7 +265,11 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     /// `RespawnAnchorBlock.isWaterThatWouldFlow`.
-    pub(in crate::game::server_side) fn water_would_flow(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn water_would_flow(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> bool {
         let f = self
             .common
             .res
@@ -282,7 +295,8 @@ impl crate::game::ServerGame<'_> {
     /// explosion (`badRespawnPointExplosion`, `ExplosionInteraction.BLOCK`)
     /// whose centre resists like water when water would flow into it.
     pub(in crate::game::server_side) fn explode_anchor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         _state: BlockStateId,
     ) -> Result<()> {
@@ -307,14 +321,18 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BedRule.destroyOnUse` of the dimension's `bed_rule` and
     /// `straw_bed_rule`: true in the Nether and the End.
-    pub(in crate::game::server_side) fn beds_destroy_on_use(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn beds_destroy_on_use(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         self.dimension_type(lp).bed_rule.destroy_on_use
     }
     /// `AbstractBedBlock.useWithoutItem` where the bed rule destroys on use
     /// (the bed's head at `head`): `BedBlock.destroyOnUse` removes both
     /// halves and explodes; `StrawBedBlock` just falls apart.
     pub(in crate::game::server_side) fn destroy_bed_on_use(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         head: [i32; 3],
     ) -> Result<()> {
         let state = lp.common.lv.world.block(head[0], head[1], head[2]);
@@ -360,13 +378,15 @@ impl crate::game::ServerGame<'_> {
     /// center, 5, true, ExplosionInteraction.BLOCK)` (beds and anchors):
     /// `water_at` is the block that resists like water.
     pub(in crate::game::server_side) fn block_explosion(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         water_at: Option<[i32; 3]>,
     ) -> Result<()> {
         let interaction =
             self.destroy_type(sunrise_game_data::gamerules::vanilla::BLOCK_EXPLOSION_DROP_DECAY);
-        self.server_explode_as(lp, 
+        self.server_explode_as(
+            lp,
             center,
             5.0,
             interaction,
@@ -379,7 +399,10 @@ impl crate::game::ServerGame<'_> {
     // ---- respawning -------------------------------------------------------
 
     /// This level as the stand-up search reads it (`crate::stand_up`).
-    pub(in crate::game::server_side) fn stand_up_level<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn) -> StandUpLevel<'a, 'a> {
+    pub(in crate::game::server_side) fn stand_up_level<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> StandUpLevel<'a, 'a> {
         StandUpLevel {
             world: &lp.common.lv.world,
             registry: self.common.pack.assets.registry,
@@ -391,7 +414,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BlockState.getCollisionShape(level, pos)`: the shape under the empty
     /// collision context.
-    pub(in crate::game::server_side) fn block_collision_shape(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> VoxelShape {
+    pub(in crate::game::server_side) fn block_collision_shape(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> VoxelShape {
         sunrise_gameplay_common::game::native_state_shapes::collision_shape(
             self.common.collision,
             &lp.common.lv.world,
@@ -401,7 +428,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `DismountHelper.canDismountTo(level, entity, box)`: no block collides
     /// with the box and it is inside the world border.
-    pub(in crate::game::server_side) fn can_dismount_to(&self, lp: &crate::game::server_side::ServerTurn, bounds: Aabb) -> bool {
+    pub(in crate::game::server_side) fn can_dismount_to(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        bounds: Aabb,
+    ) -> bool {
         let mut scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.common.collision,
@@ -417,7 +448,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `DismountHelper.findSafeDismountLocation` for a standing player.
     pub(in crate::game::server_side) fn safe_dismount_location(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         p: [i32; 3],
         check_dangerous: bool,
     ) -> Option<Vec3> {
@@ -426,7 +458,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Block.isPossibleToRespawnInThis`: neither solid nor liquid; banners,
     /// signs and pressure plates override it to always.
-    pub fn possible_to_respawn_in(&self, lp: &crate::game::server_side::ServerTurn, state: BlockStateId) -> bool {
+    pub fn possible_to_respawn_in(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        state: BlockStateId,
+    ) -> bool {
         let mut answer = None;
         self.native_is_possible_to_respawn_in(lp, state, &mut answer);
         if let Some(answer) = answer {
@@ -442,7 +478,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `RespawnAnchorBlock.findStandUpPosition`: a safe spot around the
     /// anchor, else any spot.
-    pub(in crate::game::server_side) fn anchor_stand_up(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<Vec3> {
+    pub(in crate::game::server_side) fn anchor_stand_up(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<Vec3> {
         for check in [true, false] {
             for d in respawn_offsets() {
                 let p = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
@@ -456,7 +496,8 @@ impl crate::game::ServerGame<'_> {
     /// `AbstractBedBlock.findStandUpPosition` for a player beside the bed
     /// whose head is at `pos`, facing `forward`, set from `yaw`.
     pub(in crate::game::server_side) fn bed_stand_up(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         forward: [i32; 3],
         yaw: f32,
@@ -468,7 +509,12 @@ impl crate::game::ServerGame<'_> {
     /// stand at `AbstractBedBlock.findStandUpPosition` (else 0.1 above the
     /// block over the head), turned toward the bed's bottom centre with a
     /// level pitch.
-    pub(in crate::game) fn bed_wake_pose(&self, lp: &crate::game::server_side::ServerTurn, head: [i32; 3], yaw: f32) -> Option<(Vec3, f32)> {
+    pub(in crate::game) fn bed_wake_pose(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+        yaw: f32,
+    ) -> Option<(Vec3, f32)> {
         let state = lp.common.lv.world.block(head[0], head[1], head[2]);
         if !self.common.is_bed(state) {
             return None;
@@ -482,7 +528,11 @@ impl crate::game::ServerGame<'_> {
     /// `BedRule.canSetSpawn` of the bed's rule attribute (`bed_rule`,
     /// `straw_bed_rule`): only the Overworld's beds set the spawn, straw
     /// beds never.
-    pub fn bed_sets_spawn(&self, lp: &crate::game::server_side::ServerTurn, state: BlockStateId) -> bool {
+    pub fn bed_sets_spawn(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        state: BlockStateId,
+    ) -> bool {
         let straw = &*self.common.res.facts().get(state).name == "minecraft:straw_bed";
         let facts = self.dimension_type(lp);
         let rule = if straw {
@@ -509,7 +559,8 @@ impl crate::game::ServerGame<'_> {
     /// stand-up spot. A forced point (`spawnpoint`) not handled by the anchor
     /// or bed rule holds if the spawn column is clear.
     pub fn find_respawn_and_use(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         c: RespawnConfig,
         consume: bool,
     ) -> Result<Option<(Vec3, f32, f32)>> {
@@ -534,11 +585,20 @@ impl crate::game::ServerGame<'_> {
                 false
             };
             let at = Vec3::new(f64::from(x) + 0.5, f64::from(y) + 0.1, f64::from(z) + 0.5);
-            return Ok(self.part_respawn_position(lp, state, c, free.then_some((at, c.yaw, c.pitch))));
+            return Ok(self.part_respawn_position(
+                lp,
+                state,
+                c,
+                free.then_some((at, c.yaw, c.pitch)),
+            ));
         }
         let stand = self.anchor_stand_up(lp, c.pos);
-        let stand =
-            self.part_respawn_position(lp, state, c, stand.map(|p| (p, look_at_yaw(p, c.pos), 0.0)));
+        let stand = self.part_respawn_position(
+            lp,
+            state,
+            c,
+            stand.map(|p| (p, look_at_yaw(p, c.pos), 0.0)),
+        );
         if !c.forced
             && consume
             && stand.is_some()
@@ -553,7 +613,8 @@ impl crate::game::ServerGame<'_> {
     /// (position, yaw, pitch), unless a part of the state answers; an answer with a non-finite
     /// value keeps `found`.
     pub(in crate::game::server_side) fn part_respawn_position(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         state: BlockStateId,
         c: RespawnConfig,
         found: Option<(Vec3, f32, f32)>,
@@ -566,7 +627,8 @@ impl crate::game::ServerGame<'_> {
         }
         let mut position = found.map(|(p, yaw, pitch)| ([p.x, p.y, p.z], yaw, pitch));
         let [x, y, z] = c.pos;
-        self.native_respawn_position(lp, 
+        self.native_respawn_position(
+            lp,
             state,
             BlockPos::new(x, y, z),
             "minecraft:player",
@@ -615,7 +677,8 @@ pub(in crate::game::server_side) fn wrap_degrees(degrees: f64) -> f64 {
 impl crate::game::ServerGame<'_> {
     /// `RespawnAnchorBlock.charge`: one more charge, the block change and the sound.
     pub(in crate::game::server_side) fn charge_anchor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         who: Option<Who>,
@@ -635,7 +698,11 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     /// `StrawBedBlock.destroyBed`: the break sound, then the bed is air.
-    pub(in crate::game::server_side) fn destroy_straw_bed(&mut self, lp: &mut crate::game::server_side::ServerTurn, head: [i32; 3]) -> Result<()> {
+    pub(in crate::game::server_side) fn destroy_straw_bed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> Result<()> {
         let center = [
             f64::from(head[0]) + 0.5,
             f64::from(head[1]) + 0.5,

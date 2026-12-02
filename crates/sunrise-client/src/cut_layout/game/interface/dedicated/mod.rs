@@ -59,7 +59,7 @@ pub(crate) mod tests {
                             game.save_dedicated_checkpoint(lp, "startup fixture").unwrap(),
                             0
                         );
-                        let fail_next_save = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                        let fail_next_save = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                             let key = (2, 0);
                             let mut chunk = sunrise_level::chunk::Chunk::with_layout(
                                 key.0,
@@ -84,7 +84,7 @@ pub(crate) mod tests {
                         fail_next_save(game, lp);
                         let cause = "injected dedicated crash";
                         let error = game
-                            .run_server_lifecycle(lp, true, |_, lp| panic!("{cause}"))
+                            .run_server_lifecycle(lp, true, |_, _lp| panic!("{cause}"))
                             .unwrap_err();
                         assert!(error.to_string().contains(cause));
                         assert_eq!(*events.lock().unwrap(), 1);
@@ -105,7 +105,7 @@ pub(crate) mod tests {
                             Some(sunrise_sim::save::SessionLock::acquire(dir.path()).unwrap());
                         game.server.world_adopted = true;
                         let error = game
-                            .run_server_lifecycle(lp, true, |_, lp| panic!("{cause}"))
+                            .run_server_lifecycle(lp, true, |_, _lp| panic!("{cause}"))
                             .unwrap_err();
                         assert!(error.to_string().contains(cause));
                         assert_eq!(*events.lock().unwrap(), 2);
@@ -121,7 +121,7 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::execution_role::ExecutionRole;
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             for (role, expected) in [
@@ -276,7 +276,9 @@ mod console_source_tests {
 
                 for (rcon, name) in [(false, "Server"), (true, "Rcon")] {
                     game.server.rcon_source = rcon;
-                    assert!(game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, "me waves")));
+                    assert!(
+                        game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, "me waves"))
+                    );
                     let message = rx
                         .try_iter()
                         .flat_map(|out| match out {

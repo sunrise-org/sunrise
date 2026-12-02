@@ -16,7 +16,12 @@ impl ServerGame<'_> {
     /// `BlockState.getMapColor` for `state` at `pos`: the state's own colour, which its block's
     /// parts may change. An answer above `LAST_MAP_COLOR` is refused, logged once per block,
     /// and the state's own colour is kept.
-    pub(super) fn map_color_at(&self, lp: &crate::game::server_side::ServerTurn, pos: BlockPos, state: BlockStateId) -> u8 {
+    pub(super) fn map_color_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+        state: BlockStateId,
+    ) -> u8 {
         let facts = self.common.res.facts().get(state);
         let own = facts.map_color;
         if !block_listens(mod_api::HookId::MapColor, state) {
@@ -45,7 +50,13 @@ impl ServerGame<'_> {
 
     /// `map_color_at` for the default state of the block `name` at `pos`; `fallback` when the
     /// game has no such block.
-    pub(super) fn default_map_color(&self, lp: &crate::game::server_side::ServerTurn, name: &str, fallback: u8, pos: BlockPos) -> u8 {
+    pub(super) fn default_map_color(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        name: &str,
+        fallback: u8,
+        pos: BlockPos,
+    ) -> u8 {
         self.common
             .pack
             .assets

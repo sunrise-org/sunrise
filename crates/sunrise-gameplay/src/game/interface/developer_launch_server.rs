@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// Start the network side and the play-state hub: for the LAN (with the
     /// host's own profile reserved) or for a dedicated server (no host).
     pub fn lan_host(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         settings: LanSettings,
         net: NetConfig,
         config: HubConfig,

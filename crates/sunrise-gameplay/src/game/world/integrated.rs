@@ -65,7 +65,9 @@ pub fn run_test_owner_tasks(
     lp: &mut crate::game::server_side::ServerTurn,
     handoff: &mut ClientHandoff<'_>,
 ) {
-    game.drain_owner_tasks(lp, |game, lp, request| game.dispatch_owner_request(lp, request, handoff));
+    game.drain_owner_tasks(lp, |game, lp, request| {
+        game.dispatch_owner_request(lp, request, handoff)
+    });
 }
 
 /// The server thread's side of the window's handle (`Game::serving`).
@@ -145,7 +147,10 @@ impl crate::game::ServerGame<'_> {
     /// loading screen: the focus moves to the spawn chunk when the stage
     /// starts, the 7x7 chunks around it count as they are ready, and the
     /// status map around the focus follows (`ChunkLoadStatusView.get`).
-    pub(in crate::game::server_side) fn publish_load_view(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn publish_load_view(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(serving) = self.server.serving.as_mut() else {
             return;
         };
@@ -194,7 +199,8 @@ impl crate::game::ServerGame<'_> {
     /// The server thread's loop (`MinecraftServer.runServer`): 20 ticks a
     /// second, the world held while the window is paused.
     pub(in crate::game::server_side) fn run_integrated(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         launch: Launch,
         flags: Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
@@ -216,7 +222,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn run_integrated_inner(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         launch: Launch,
         flags: Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
@@ -271,7 +278,11 @@ impl crate::game::ServerGame<'_> {
         Ok(super::server_lifecycle::ServerRunOutcome::Orderly)
     }
 
-    pub fn integrated_tick_loop(&mut self, lp: &mut crate::game::server_side::ServerTurn, flags: &Flags) -> Result<()> {
+    pub fn integrated_tick_loop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        flags: &Flags,
+    ) -> Result<()> {
         enum TickFailure {
             Error(Box<dyn std::error::Error>),
             Panic(Box<dyn std::any::Any + Send>),
@@ -348,7 +359,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn tick_integrated_unpaused(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         flags: &Flags,
         smoothed_tick_ms: &mut f32,
     ) -> Result<()> {
@@ -379,7 +391,11 @@ impl crate::game::ServerGame<'_> {
 
     /// After the level of `dim` ticked: the window's debug entries' server
     /// lines, when they want them from this level.
-    pub(in crate::game::server_side) fn publish_server_debug(&self, lp: &crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game::server_side) fn publish_server_debug(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         let Some(serving) = &self.server.serving else {
             return;
         };
@@ -398,7 +414,8 @@ impl crate::game::ServerGame<'_> {
     /// from `load_world` through `settle_player_spawn`, whole so its failures are
     /// one open failure (`WorldOpenFailed`, the engine's own error text).
     pub(in crate::game::server_side) fn integrated_open(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         launch: &Launch,
         flags: &Arc<Flags>,
         tasks: Receiver<OwnerRequest>,
@@ -497,7 +514,9 @@ impl crate::game::ServerGame<'_> {
             guest_commands: false,
             force_game_mode: false,
         };
-        startup::time("server.lan_host", || self.lan_host(lp, settings, net, config))?;
+        startup::time("server.lan_host", || {
+            self.lan_host(lp, settings, net, config)
+        })?;
         self.server.settings.render_distance =
             sunrise_sim::lan::hub::effective_view_distance(view_distance);
         lp.lv.streaming.radius = self.server.settings.render_distance;
@@ -543,7 +562,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `MinecraftServer.stopServer`: the players are saved and sent away,
     /// then the world is saved.
-    pub(in crate::game::server_side) fn stop_integrated(&mut self, lp: &mut crate::game::server_side::ServerTurn, crashed: bool) -> Result<()> {
+    pub(in crate::game::server_side) fn stop_integrated(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        crashed: bool,
+    ) -> Result<()> {
         // Abort background terrain generation/decoration on shutdown, matching vanilla behavior.
         lp.lv.streaming.abort_generation();
         self.server.levels.0.abort_parked_generation();
@@ -573,7 +596,8 @@ impl crate::game::ServerGame<'_> {
     /// the owner's chat and is returned, with the command's outcome
     /// (`recording_command_outcome`; None when nothing ran).
     pub(in crate::game::server_side) fn owner_console_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         command: &str,
     ) -> (Vec<String>, Option<(bool, i32)>) {
         let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
@@ -645,7 +669,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Run `f` inside the placed single-player owner guest's turn and dimension.
     pub(in crate::game::server_side) fn in_owner_guest_turn<T>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, String> {
         let owner = self
@@ -684,7 +709,8 @@ impl crate::game::ServerGame<'_> {
     /// Run `f` with the owner's level in place (the server holds one per
     /// dimension), then put back the level that was.
     pub(in crate::game::server_side) fn in_owner_level<T>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> T {
         let owner = self.server.serving.as_ref().map(|s| s.owner);
@@ -701,12 +727,19 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The window's requests, between two ticks.
-    pub(in crate::game::server_side) fn run_tasks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn run_tasks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.drain_owner_tasks(lp, Self::serve_owner_request);
     }
 
     #[inline(always)]
-    fn drain_owner_tasks(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut dispatch: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, OwnerRequest)) {
+    fn drain_owner_tasks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut dispatch: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, OwnerRequest),
+    ) {
         let requests: Vec<OwnerRequest> = match &self.server.serving {
             Some(s) => s.tasks.try_iter().collect(),
             None => return,
@@ -729,7 +762,11 @@ impl crate::game::ServerGame<'_> {
     /// `IntegratedServer.publishServer`: listen on `settings.port` (0 picks
     /// one) and announce the world. The socket is bound at once so a busy
     /// port fails here; the hub starts listening once it is at hand.
-    pub fn publish(&mut self, lp: &mut crate::game::server_side::ServerTurn, settings: LanSettings) -> std::result::Result<u16, String> {
+    pub fn publish(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        settings: LanSettings,
+    ) -> std::result::Result<u16, String> {
         if self.common.options.developer_single_player {
             return Err(sunrise_game_data::lang::get(
                 "sunrise.developer_offline.single_player",
@@ -785,7 +822,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game::server_side) fn apply_publish(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn apply_publish(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if self.server.lan.is_none() {
             return;
         }
@@ -854,7 +894,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `IntegratedServer.setPersonalGameType`: the owner's game mode.
-    pub(in crate::game) fn set_owner_mode(&mut self, lp: &mut crate::game::server_side::ServerTurn, mode: i32) {
+    pub(in crate::game) fn set_owner_mode(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mode: i32,
+    ) {
         let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
             return;
         };
@@ -866,17 +910,17 @@ impl crate::game::ServerGame<'_> {
                 .find(|g| g.uuid == owner)
                 .map(|g| g.conn)
         {
-            host.hub.set_game_mode(
-                conn,
-                mode,
-                &lp.common.lv.world,
-                Some(self.common.collision),
-            );
+            host.hub
+                .set_game_mode(conn, mode, &lp.common.lv.world, Some(self.common.collision));
         }
     }
     /// `IntegratedServer.setWorldAllowCommands`: the owner is an operator
     /// while the world allows commands; everyone's level is sent again.
-    pub(in crate::game) fn owner_allow_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn, allow: bool) {
+    pub(in crate::game) fn owner_allow_commands(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        allow: bool,
+    ) {
         let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
             return;
         };

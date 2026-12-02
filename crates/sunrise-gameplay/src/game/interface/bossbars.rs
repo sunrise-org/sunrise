@@ -134,7 +134,8 @@ impl crate::game::ServerGame<'_> {
     /// <id> value|max` calls them: the integer is stored as given and only
     /// the progress is clamped.
     pub(in crate::game::server_side) fn set_bossbar_value(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         value: bool,
         v: i32,
@@ -163,21 +164,30 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(id)
     }
-    pub(in crate::game::server_side) fn cmd_bossbar(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_bossbar(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         self.load_bossbars();
         let result = self.bossbar_command(lp, id, ctx);
         self.bossbars_changed(lp);
         result
     }
     /// The bars changed: refresh the command suggestions and tell the viewers.
-    pub(in crate::game::server_side) fn bossbars_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn bossbars_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.common.ui.registries.bossbars = self.server.bosses.bars.ids();
         self.publish_boss_bars(lp);
     }
     /// `CustomBossEvents.create`: a new bar with a UUID drawn from the level's
     /// random. None if the id is taken.
     pub(in crate::game::server_side) fn add_custom_bossbar(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         name: Comp,
     ) -> Option<u128> {
@@ -191,7 +201,8 @@ impl crate::game::ServerGame<'_> {
         Some(uuid)
     }
     pub(in crate::game::server_side) fn bossbar_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
@@ -210,7 +221,10 @@ impl crate::game::ServerGame<'_> {
                     .get(&bar)
                     .map(|b| b.display_name())
                     .unwrap_or_default();
-                self.feedback(lp, Text::translate("commands.bossbar.create.success", &[shown]));
+                self.feedback(
+                    lp,
+                    Text::translate("commands.bossbar.create.success", &[shown]),
+                );
                 return Ok(self.server.bosses.bars.bars.len() as i32);
             }
             "bossbar.list" => {
@@ -225,10 +239,13 @@ impl crate::game::ServerGame<'_> {
                 if n == 0 {
                     self.feedback(lp, Text::translate("commands.bossbar.list.bars.none", &[]));
                 } else {
-                    self.feedback(lp, Text::translate(
-                        "commands.bossbar.list.bars.some",
-                        &[num(n), format_list(names)],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate(
+                            "commands.bossbar.list.bars.some",
+                            &[num(n), format_list(names)],
+                        ),
+                    );
                 }
                 return Ok(n as i32);
             }
@@ -264,17 +281,17 @@ impl crate::game::ServerGame<'_> {
                 let s = b.display_name();
                 Ok(match last.as_str() {
                     "value" => {
-                        self.feedback(lp, Text::translate(
-                            "commands.bossbar.get.value",
-                            &[s, num(b.value)],
-                        ));
+                        self.feedback(
+                            lp,
+                            Text::translate("commands.bossbar.get.value", &[s, num(b.value)]),
+                        );
                         b.value
                     }
                     "max" => {
-                        self.feedback(lp, Text::translate(
-                            "commands.bossbar.get.max",
-                            &[s, num(b.max)],
-                        ));
+                        self.feedback(
+                            lp,
+                            Text::translate("commands.bossbar.get.max", &[s, num(b.max)]),
+                        );
                         b.max
                     }
                     "visible" => {
@@ -290,15 +307,18 @@ impl crate::game::ServerGame<'_> {
                         let names = self.bossbar_player_names(lp, &b.players);
                         let n = names.len();
                         if n == 0 {
-                            self.feedback(lp, Text::translate(
-                                "commands.bossbar.get.players.none",
-                                &[s],
-                            ));
+                            self.feedback(
+                                lp,
+                                Text::translate("commands.bossbar.get.players.none", &[s]),
+                            );
                         } else {
-                            self.feedback(lp, Text::translate(
-                                "commands.bossbar.get.players.some",
-                                &[s, num(n), format_list(names)],
-                            ));
+                            self.feedback(
+                                lp,
+                                Text::translate(
+                                    "commands.bossbar.get.players.some",
+                                    &[s, num(n), format_list(names)],
+                                ),
+                            );
                         }
                         n as i32
                     }
@@ -308,7 +328,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn bossbar_set(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
         bar: &str,
@@ -336,7 +357,10 @@ impl crate::game::ServerGame<'_> {
                 }
                 b.name = name;
                 let s = shown(self);
-                self.feedback(lp, Text::translate("commands.bossbar.set.name.success", &[s]));
+                self.feedback(
+                    lp,
+                    Text::translate("commands.bossbar.set.name.success", &[s]),
+                );
                 Ok(0)
             }
             "bossbar.set.color" | "bossbar.set.style" => {
@@ -355,14 +379,17 @@ impl crate::game::ServerGame<'_> {
                 }
                 *slot = last.to_owned();
                 let s = shown(self);
-                self.feedback(lp, Text::translate(
-                    if color {
-                        "commands.bossbar.set.color.success"
-                    } else {
-                        "commands.bossbar.set.style.success"
-                    },
-                    &[s],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        if color {
+                            "commands.bossbar.set.color.success"
+                        } else {
+                            "commands.bossbar.set.style.success"
+                        },
+                        &[s],
+                    ),
+                );
                 Ok(0)
             }
             "bossbar.set.value" | "bossbar.set.max" => {
@@ -382,14 +409,17 @@ impl crate::game::ServerGame<'_> {
                 }
                 *slot = v;
                 let s = shown(self);
-                self.feedback(lp, Text::translate(
-                    if is_value {
-                        "commands.bossbar.set.value.success"
-                    } else {
-                        "commands.bossbar.set.max.success"
-                    },
-                    &[s, num(v)],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        if is_value {
+                            "commands.bossbar.set.value.success"
+                        } else {
+                            "commands.bossbar.set.max.success"
+                        },
+                        &[s, num(v)],
+                    ),
+                );
                 Ok(v)
             }
             "bossbar.set.visible" => {
@@ -407,14 +437,17 @@ impl crate::game::ServerGame<'_> {
                 }
                 b.visible = visible;
                 let s = shown(self);
-                self.feedback(lp, Text::translate(
-                    if visible {
-                        "commands.bossbar.set.visible.success.visible"
-                    } else {
-                        "commands.bossbar.set.visible.success.hidden"
-                    },
-                    &[s],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        if visible {
+                            "commands.bossbar.set.visible.success.visible"
+                        } else {
+                            "commands.bossbar.set.visible.success.hidden"
+                        },
+                        &[s],
+                    ),
+                );
                 Ok(0)
             }
             _ => {
@@ -447,15 +480,18 @@ impl crate::game::ServerGame<'_> {
                 let n = b.players.len();
                 let s = shown(self);
                 if n == 0 {
-                    self.feedback(lp, Text::translate(
-                        "commands.bossbar.set.players.success.none",
-                        &[s],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate("commands.bossbar.set.players.success.none", &[s]),
+                    );
                 } else {
-                    self.feedback(lp, Text::translate(
-                        "commands.bossbar.set.players.success.some",
-                        &[s, num(targets.len()), format_list(names)],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate(
+                            "commands.bossbar.set.players.success.some",
+                            &[s, num(targets.len()), format_list(names)],
+                        ),
+                    );
                 }
                 Ok(n as i32)
             }
@@ -463,7 +499,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A component argument as JSON with its selectors resolved.
     pub(in crate::game::server_side) fn component_json(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
     ) -> R<Comp> {
@@ -477,7 +514,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Names of the online players in a boss bar's set, in join order.
     pub(in crate::game::server_side) fn bossbar_player_names(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         players: &[[i32; 4]],
     ) -> Vec<Text> {
         self.known_boss_players(lp)
@@ -487,7 +525,10 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     /// The players who can be told about a bar: the one in place, then guests.
-    pub(in crate::game::server_side) fn known_boss_players(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<([i32; 4], Text)> {
+    pub(in crate::game::server_side) fn known_boss_players(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<([i32; 4], Text)> {
         let mut out = Vec::new();
         if lp.common.pl.player.is_some() && !lp.pl.lan_acting_fake {
             out.push((self.acting_uuid(lp), self.target_name(lp, Target::Player)));
@@ -511,7 +552,8 @@ impl crate::game::ServerGame<'_> {
         out
     }
     pub(in crate::game::server_side) fn player_target_uuid(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: Target,
     ) -> Option<[i32; 4]> {
         match target {
@@ -555,7 +597,10 @@ impl crate::game::ServerGame<'_> {
     /// `EnderDragonFight.updatePlayers`' `addPlayer` and `removePlayer`: the
     /// dragon's bar alone, sent at once to the viewers who joined or left its
     /// audience. No other bar is looked at.
-    pub(in crate::game::server_side) fn publish_dragon_bar(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn publish_dragon_bar(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if !self.common.is_logical_server() {
             return;
         }
@@ -630,10 +675,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// `EnderDragonFight.updateDragon`: the fight's dragon's custom name
     /// becomes the bar's, and stays after the name is removed.
-    pub(in crate::game::server_side) fn update_dragon_bar_name(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn update_dragon_bar_name(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         // `EnderDragon.aiStep` calls `updateDragon` only while it has AI (and
         // is alive); `kill`/`tickDeath` call it too, so a dead dragon updates.
-        let ticks = lp.common.lv
+        let ticks = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -641,7 +691,9 @@ impl crate::game::ServerGame<'_> {
         if !ticks || !self.is_fight_dragon(lp) {
             return;
         }
-        let custom = lp.common.lv
+        let custom = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -681,7 +733,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// Custom bars (`CustomBossEvents.onPlayerConnect` sends them as a player
     /// joins), then the dragon, withers and the raid.
-    pub(in crate::game::server_side) fn boss_events_for(&self, lp: &crate::game::server_side::ServerTurn, viewer: &Viewer) -> Vec<Offer> {
+    pub(in crate::game::server_side) fn boss_events_for(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        viewer: &Viewer,
+    ) -> Vec<Offer> {
         let mut out = Vec::new();
         for b in &self.server.bosses.bars.bars {
             if !b.visible || !b.players.contains(&viewer.ints) {
@@ -702,7 +758,9 @@ impl crate::game::ServerGame<'_> {
         out.extend(self.dragon_bar_for(viewer));
         if viewer.here {
             let range = f64::from(10.min(viewer.view_chunks.max(0)) * 16);
-            for m in lp.common.lv
+            for m in lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -760,7 +818,8 @@ impl crate::game::ServerGame<'_> {
     /// The packets that take `viewer` from what it was last sent to `desired`
     /// (`ServerBossEvent`'s broadcasts).
     pub(in crate::game::server_side) fn diff_boss_events(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         viewer: &Viewer,
         desired: Vec<Offer>,
     ) -> Vec<play::BossEvent> {
@@ -878,7 +937,10 @@ pub mod audience_tests {
     use sunrise_protocol::packets::configuration::ClientInformation;
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
 
-    pub fn add_real_and_fake(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn add_real_and_fake(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         lp.common.pl.player = None;
         let config = HubConfig {
             default_game_mode: 0,

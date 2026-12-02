@@ -94,7 +94,7 @@ fn step(
 fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {step(game, lp, 2);
     for (i, (name, _)) in CASES.iter().enumerate() {
         let (zombie, cow) = (id(&*game, lp, 2 * i + 1), id(&*game, lp, 2 * i + 2));

@@ -20,7 +20,10 @@ impl ServerGame<'_> {
     pub(in crate::game) fn server_sync_pack_tag_ids(&mut self) {
         self.sync_pack_tag_ids();
     }
-    pub(in crate::game) fn server_sync_hub_clocks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_sync_hub_clocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if self.server.lan.is_none() {
             return;
         }
@@ -36,7 +39,11 @@ impl ServerGame<'_> {
     }
     /// Commands the game issues itself (the server console, harnesses, the
     /// control socket) run at the owner's level whatever Allow Commands says.
-    pub fn as_console<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
+    pub fn as_console<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> T {
         let level = std::mem::replace(&mut self.common.ui.registries.permission, 4);
         let out = f(self, lp);
         self.common.ui.registries.permission = level;
@@ -46,7 +53,10 @@ impl ServerGame<'_> {
     /// Overworld state when a world opens; clear the other command-state cache.
     /// The carrier store's open-time state settles here too, before the
     /// first tick and any player: a refusal fails the open.
-    pub fn load_world_state(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_game_data::Result<()> {
+    pub fn load_world_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> sunrise_game_data::Result<()> {
         self.common.ui.dispatcher =
             SessionDispatcher(Arc::new(sunrise_command::vanilla::session_dispatcher(
                 &self.common.level.rule_registry,
@@ -129,12 +139,17 @@ impl ServerGame<'_> {
         )];
         clocks.push((
             "minecraft:the_end".to_owned(),
-            self.common.command_clock_time(&lp.common, "minecraft:the_end"),
+            self.common
+                .command_clock_time(&lp.common, "minecraft:the_end"),
             self.common.ui.end_clock,
         ));
         for (name, (_, state)) in &self.common.ui.command_clocks {
             if name != OVERWORLD_CLOCK && name != "minecraft:the_end" {
-                clocks.push((name.clone(), self.common.command_clock_time(&lp.common, name), *state));
+                clocks.push((
+                    name.clone(),
+                    self.common.command_clock_time(&lp.common, name),
+                    *state,
+                ));
             }
         }
         for (name, total, c) in clocks {
@@ -173,7 +188,11 @@ impl ServerGame<'_> {
         }
     }
     /// A server-side system message: captured, queued to the acting player, or logged.
-    pub(in crate::game) fn server_system_message(&mut self, lp: &mut crate::game::server_side::ServerTurn, text: Text) {
+    pub(in crate::game) fn server_system_message(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        text: Text,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_system_message called on Client role"
@@ -183,14 +202,14 @@ impl ServerGame<'_> {
             return;
         }
         if lp.pl.lan_acting.is_some() {
-            lp.pl.guest_packets.push(
-                sunrise_protocol::packets::play::Clientbound::SystemChat(
+            lp.pl
+                .guest_packets
+                .push(sunrise_protocol::packets::play::Clientbound::SystemChat(
                     sunrise_protocol::packets::play::SystemChat {
                         content: sunrise_sim::lan::data::component_nbt(&text.component()),
                         overlay: false,
                     },
-                ),
-            );
+                ));
             return;
         }
         if self.common.is_dedicated_server() {
@@ -205,7 +224,8 @@ impl ServerGame<'_> {
         &mut self.common.ui.registries
     }
     pub(in crate::game) fn server_block_entity_nbt(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> Option<sunrise_core::nbt::Tag> {
         self.block_entity_nbt(lp, pos)
@@ -221,7 +241,10 @@ impl ServerGame<'_> {
             self.server_play_sound("minecraft:entity.generic.splash", at, volume, pitch);
         }
     }
-    pub(in crate::game) fn server_level_min_y(&self, lp: &crate::game::server_side::ServerTurn) -> i32 {
+    pub(in crate::game) fn server_level_min_y(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> i32 {
         lp.common.lv.world.shape.min_y
     }
 }

@@ -327,10 +327,24 @@ pub(crate) mod structure_tag_tests {
             };
             // A world without packs: the game's own tags.
             assert!(game.server.world_tables.0.is_none());
-            assert!(holds(game, lp,"#minecraft:village", "minecraft:village_taiga"));
-            assert!(holds(game, lp,"#shipwreck", "minecraft:shipwreck_beached"));
-            assert!(!holds(game, lp,"#minecraft:village", "minecraft:shipwreck"));
-            assert!(!View(game, lp).in_tag("worldgen/structure", "mypack:village", "minecraft:igloo"));
+            assert!(holds(
+                game,
+                lp,
+                "#minecraft:village",
+                "minecraft:village_taiga"
+            ));
+            assert!(holds(game, lp, "#shipwreck", "minecraft:shipwreck_beached"));
+            assert!(!holds(
+                game,
+                lp,
+                "#minecraft:village",
+                "minecraft:shipwreck"
+            ));
+            assert!(!View(game, lp).in_tag(
+                "worldgen/structure",
+                "mypack:village",
+                "minecraft:igloo"
+            ));
 
             // A pack's own tag (nesting the game's) and an addition to the game's.
             let dir =
@@ -373,16 +387,26 @@ pub(crate) mod structure_tag_tests {
                 .unwrap()
                 .tables;
             assert!(game.server.world_tables.0.is_some());
-            assert!(holds(game, lp,"#mypack:village", "minecraft:igloo"));
-            assert!(holds(game, lp,"#mypack:village", "minecraft:village_plains"));
-            assert!(!holds(game, lp,"#mypack:village", "minecraft:shipwreck"));
+            assert!(holds(game, lp, "#mypack:village", "minecraft:igloo"));
+            assert!(holds(
+                game,
+                lp,
+                "#mypack:village",
+                "minecraft:village_plains"
+            ));
+            assert!(!holds(game, lp, "#mypack:village", "minecraft:shipwreck"));
             assert!(holds(
                 game,
                 lp,
                 "#minecraft:shipwreck",
                 "minecraft:ocean_ruin_cold"
             ));
-            assert!(holds(game, lp,"#minecraft:shipwreck", "minecraft:shipwreck"));
+            assert!(holds(
+                game,
+                lp,
+                "#minecraft:shipwreck",
+                "minecraft:shipwreck"
+            ));
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -687,7 +711,7 @@ pub(crate) mod movement_predicate_tests {
     fn actual_registered_movement_predicate_uses_admitted_mob() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         lp.common.lv

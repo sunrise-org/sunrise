@@ -19,7 +19,8 @@ use sunrise_level::effects::EffectInstance;
 impl ServerGame<'_> {
     /// Apply one loaded consumable effect without consuming the item.
     pub fn living_apply_consume_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         stack: &ItemStack,
         index: usize,
@@ -50,7 +51,12 @@ impl ServerGame<'_> {
     /// ticks. False before effect resolution, for a duration below -1, an armor
     /// stand, the dragon, a stale handle or a client, or when the active
     /// instance did not change, as in vanilla's `addEffect`.
-    pub fn living_add_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, effect: &ActiveEffect) -> bool {
+    pub fn living_add_effect(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        effect: &ActiveEffect,
+    ) -> bool {
         let Some(def) = mod_api::__private::effect_index(effect.id)
             .and_then(sunrise_game_data::potions::effect_by_index)
         else {
@@ -82,14 +88,17 @@ impl ServerGame<'_> {
     /// changes) when the entity has the effect not, before effect resolution, or for
     /// an armor stand, the dragon, a stale handle or a client.
     pub(in crate::game) fn remove_mob_effect_by_index(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         effect_index: usize,
     ) -> bool {
         let Some(def) = sunrise_game_data::potions::effect_by_index(effect_index) else {
             return false;
         };
-        let Some(amplifier) = lp.common.lv
+        let Some(amplifier) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -120,7 +129,12 @@ impl ServerGame<'_> {
         .unwrap_or(false)
     }
 
-    pub fn living_remove_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, effect: EffectKey) -> bool {
+    pub fn living_remove_effect(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        effect: EffectKey,
+    ) -> bool {
         let Some(def) = mod_api::__private::effect_index(effect)
             .and_then(sunrise_game_data::potions::effect_by_index)
         else {
@@ -139,13 +153,19 @@ impl ServerGame<'_> {
     /// every effect's attribute modifiers and absorption hearts leave with
     /// them. False when the entity has none, or for an armor stand, the
     /// dragon, a stale handle or a client.
-    pub fn living_remove_all_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> bool {
+    pub fn living_remove_all_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> bool {
         match self.native_living_target(lp, living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
                 .for_player(lp, t, |g, lp| g.remove_player_effects(lp, None))
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
-                let held: Vec<(usize, i32)> = lp.common.lv
+                let held: Vec<(usize, i32)> = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()

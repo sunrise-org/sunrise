@@ -353,8 +353,9 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
                     item: "minecraft:oak_log".to_owned(),
                     can_use_game_master_blocks: false,
                 };
-                let placed = game
-                    .with_level(lp, |rules, level, ticks| rules.place_block(level, ticks, &context));
+                let placed = game.with_level(lp, |rules, level, ticks| {
+                    rules.place_block(level, ticks, &context)
+                });
                 let PlaceOutcome::Placed { pos, state } = placed else {
                     panic!("server refused placement")
                 };
@@ -800,10 +801,7 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
                 |game: &sunrise_client_gameplay::game::ClientGame<'_>,
                  lp: &sunrise_client_gameplay::game::ClientTurn| {
                     let host: &dyn Host =
-                        &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                            g: game,
-                            lp: &*lp,
-                        };
+                        &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp };
                     let query = mod_api::AttachmentQueries::query(host, &value_key).unwrap();
                     let scope = host.attachment_read_scope().unwrap();
                     let mut rows = query.iter();

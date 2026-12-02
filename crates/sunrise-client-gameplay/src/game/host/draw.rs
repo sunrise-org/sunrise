@@ -206,7 +206,8 @@ impl DrawContext for GameDrawContext<'_, '_> {
         subject: mod_api::Gui3dSubject<'_>,
         view: mod_api::Gui3dView,
     ) -> Result<(), mod_api::Gui3dError> {
-        self.game.native_model_3d(self.lp, &mut *self.surface, subject, view)
+        self.game
+            .native_model_3d(self.lp, &mut *self.surface, subject, view)
     }
     #[inline]
     fn with_scissor(
@@ -219,7 +220,8 @@ impl DrawContext for GameDrawContext<'_, '_> {
             game: self.game,
             surface: &mut *self.surface,
             clip: Some(clip),
-            tooltip_font: self.tooltip_font, lp: &*self.lp
+            tooltip_font: self.tooltip_font,
+            lp: self.lp,
         });
         Ok(())
     }
@@ -343,11 +345,12 @@ pub(crate) struct GamePrepareRenderBuffersContext<'a, 'g> {
 
 #[cfg(feature = "client")]
 impl<'a, 'g> GamePrepareRenderBuffersContext<'a, 'g> {
-    pub(crate) fn new(lp: &'a crate::game::ClientTurn, 
+    pub(crate) fn new(
+        lp: &'a crate::game::ClientTurn,
         game: &'a crate::game::ClientGame<'g>,
         surface: &'a mut sunrise_client::world_geometry::WorldGeometry,
     ) -> Self {
-        Self { game, surface, lp: &*lp }
+        Self { game, surface, lp }
     }
 }
 
@@ -537,8 +540,9 @@ impl PrepareRenderBuffersContext for GamePrepareRenderBuffersContext<'_, '_> {
             return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
         }
         self.surface.prepare_draw(stage, |surface| {
-            self.game
-                .native_world_draw_vertices(self.lp, surface, pipeline, vertices, indices, draw, bindings)
+            self.game.native_world_draw_vertices(
+                self.lp, surface, pipeline, vertices, indices, draw, bindings,
+            )
         })
     }
 }

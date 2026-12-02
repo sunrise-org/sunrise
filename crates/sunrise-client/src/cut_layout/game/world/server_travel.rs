@@ -806,7 +806,7 @@ pub(crate) mod credits_respawn_tests {
     fn the_credits_respawn_waits_for_the_client_to_load() {
         let mut resources = None;
         let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {let host = game.server.lan.as_mut().unwrap();
         host.hub.guests.update(0, |g| {
             g.spawn = Some([0.5, 100.0, 0.5]);
@@ -878,7 +878,7 @@ pub(crate) mod credits_respawn_tests {
     ) {
         let scratch = tempfile::tempdir().unwrap();
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let rx = game.with_turn(|game, lp| {
             game.server.world_root = scratch.path().to_owned();
             // The world spawn a player without a point of its own comes back to.
@@ -929,7 +929,7 @@ pub(crate) mod credits_respawn_tests {
     fn the_credits_respawn_returns_to_a_nether_anchor_and_keeps_its_charge() {
         let mut resources = None;
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.remove_old_player_for_clone(lp, 2, false);
             game.server
@@ -983,7 +983,7 @@ pub(crate) mod credits_respawn_tests {
     fn a_spectator_leaves_the_end_for_its_nether_point() {
         let mut resources = None;
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.game_mode = SPECTATOR;

@@ -17,16 +17,21 @@ pub(in crate::game::server_side) fn below_world(y: f64, min_y: i32) -> bool {
 impl ServerGame<'_> {
     /// `Entity.checkBelowWorld` for the boat at `i`: true when it fell out of
     /// the world and is gone.
-    pub fn boat_below_world(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+    pub fn boat_below_world(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+    ) -> bool {
         if !below_world(
             lp.common.lv.entities.boats[i].core.position.y,
             lp.common.lv.world.shape.min_y,
         ) {
             return false;
         }
-        self.kill_vehicle_object(lp, crate::game::commands::Target::Boat(
-            lp.common.lv.entities.boats[i].core.id,
-        ));
+        self.kill_vehicle_object(
+            lp,
+            crate::game::commands::Target::Boat(lp.common.lv.entities.boats[i].core.id),
+        );
         true
     }
 
@@ -34,7 +39,8 @@ impl ServerGame<'_> {
     /// `checkBelowWorld` discards it: then its tick is over and the round's
     /// post hook runs for it.
     pub fn cart_in_world(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         slot: usize,
         round: &TickRound,

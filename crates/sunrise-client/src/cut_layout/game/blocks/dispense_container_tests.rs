@@ -396,7 +396,7 @@ fn state(game: &sunrise_gameplay::game::ServerGame<'_>, name: &str) -> BlockStat
 }
 
 fn front(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> BlockStateId {
     lp.common.lv.world.block(FRONT[0], FRONT[1], FRONT[2])
@@ -1016,7 +1016,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
                     .slots()[0],
                 Some(marker)
             );
-            game.with_source(lp, source, |game, lp| {
+            game.with_source(lp, source, |_game, lp| {
                 assert_eq!(
                     lp.common
                         .lv
@@ -1063,7 +1063,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
             let [x, y, z] = FRONT;
             let pos = BlockPos::new(x, y, z);
             let water_tick =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

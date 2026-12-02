@@ -236,7 +236,7 @@ pub(crate) mod furnace_fuel_transfer_tests {
         }
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let hopper = (8, 64, 8);
         let furnace = (9, 64, 8);
         game.with_turn(|game, lp| {
@@ -733,7 +733,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                             ]),
                         );
                         let items = game
-                            .with_entity_container(lp, id, |g, lp, _| {
+                            .with_entity_container(lp, id, |_g, lp, _| {
                                 lp.common
                                     .lv
                                     .world
@@ -756,7 +756,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                         assert!(lp.common.lv.persist.raw[&id].get("LootTable").is_none());
                         assert!(lp.common.lv.persist.raw[&id].get("LootTableSeed").is_none());
                         assert_eq!(lp.common.lv.entities.boats.last().unwrap().items, items);
-                        game.with_entity_container(lp, id, |g, lp, _| {
+                        game.with_entity_container(lp, id, |_g, lp, _| {
                             if let Some(BlockEntity::Chest(items)) =
                                 lp.common.lv.world.block_entities.get_mut(&key)
                             {
@@ -764,7 +764,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                             }
                         })
                         .unwrap();
-                        game.with_entity_container(lp, id, |g, lp, _| {
+                        game.with_entity_container(lp, id, |_g, lp, _| {
                             assert!(
                                 lp.common
                                     .lv
@@ -828,7 +828,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                 cart.enabled = true;
                 lp.common.lv.entities.carts.push(cart);
                 let count =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         let in_chest: u32 = match lp.common.lv.world.block_entities.get(&(8, 65, 8))
                         {
@@ -880,7 +880,7 @@ pub(crate) mod pot_hopper_insertion_tests {
     };
 
     fn count(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         pos: Pos,
         slot: usize,
@@ -891,7 +891,7 @@ pub(crate) mod pot_hopper_insertion_tests {
         slots[slot].as_ref().map_or(0, |item| item.count)
     }
     fn pot(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         z: i32,
     ) -> (Tag, ItemStack) {
@@ -905,7 +905,7 @@ pub(crate) mod pot_hopper_insertion_tests {
     fn actual_hopper_ticks_insert_into_the_saved_pot_slot() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         lp.common.lv
@@ -991,7 +991,7 @@ pub(crate) mod pot_hopper_insertion_tests {
     fn actual_hopper_pulls_from_the_saved_pot_slot() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -1044,7 +1044,7 @@ pub(crate) mod tests {
     fn a_container_writing_a_shelf_posts_block_activate() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let key = (2, 4, 3);
         game.with_turn(|game, lp| {
             let state = game
@@ -1117,7 +1117,7 @@ pub(crate) mod tests {
             .insert(pos, BlockEntity::Chest(slots));
     }
     fn hopper_count(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         pos: Pos,
     ) -> u32 {
@@ -1147,7 +1147,7 @@ pub(crate) mod tests {
             || {
                 let mut resources = None;
                 let mut fixture = server_game(&mut resources);
-                let mut game = fixture.game_mut();
+                let game = fixture.game_mut();
                 game.with_turn(|game, lp| {
                     game.build_registries();
                     lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
@@ -1243,7 +1243,7 @@ pub(crate) mod can_take_tests {
     fn a_full_hopper_cannot_take_a_book_from_a_chiseled_shelf() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let shelf_pos = (2, 4, 3);
         let hopper_pos = (2, 5, 3);
         game.with_turn(|game, lp| {
@@ -1332,7 +1332,7 @@ pub(crate) mod can_take_tests {
     fn non_container_block_entity_above_hopper_does_not_block_item_suction() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let hopper_pos = (2, 4, 3);
         let sign_pos = (2, 5, 3);
         game.with_turn(|game, lp| {

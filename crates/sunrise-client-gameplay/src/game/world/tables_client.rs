@@ -14,7 +14,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn block_provider_options(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         ty: ParticleType,
         state: BlockStateId,
         pos: [i32; 3],
@@ -39,7 +40,8 @@ impl crate::game::ClientGame<'_> {
                 ParticleOptions::block(
                     ty,
                     sprite(),
-                    self.terrain_particle_tint(lp, state, pos).unwrap_or(0xFFFFFF),
+                    self.terrain_particle_tint(lp, state, pos)
+                        .unwrap_or(0xFFFFFF),
                 )
             }
             ParticleType::FallingDust => {
@@ -67,7 +69,10 @@ impl crate::game::ClientGame<'_> {
         };
         Some(options.with_source(&block.name))
     }
-    pub(in crate::game) fn craft_recipe(&self, lp: &crate::game::ClientTurn) -> Option<(String, ItemStack)> {
+    pub(in crate::game) fn craft_recipe(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<(String, ItemStack)> {
         let n = lp.common.pl.craft_size;
         let grid: Vec<Option<ItemStack>> = (0..n * n)
             .map(|i| lp.common.pl.craft_grid[i].clone())
@@ -155,7 +160,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn particle_sprite(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: BlockStateId,
         pos: [i32; 3],
     ) -> Option<(String, u32)> {
@@ -163,12 +169,15 @@ impl crate::game::ClientGame<'_> {
             &self.client.client_pack,
             state,
         )?);
-        let tint = self.terrain_particle_tint(lp, state, pos).unwrap_or(0xFFFFFF);
+        let tint = self
+            .terrain_particle_tint(lp, state, pos)
+            .unwrap_or(0xFFFFFF);
         Some((sprite, tint))
     }
 
     pub(in crate::game) fn terrain_particle_tint(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: BlockStateId,
         pos: [i32; 3],
     ) -> Option<u32> {

@@ -29,8 +29,15 @@ impl ServerGame<'_> {
     /// `Zombie.hurtServer` after the hit: on Hard, with the zombie's chance
     /// and monsters spawning, a copy of it appears out of sight and takes
     /// `target`; both then call less often.
-    pub(in crate::game::server_side) fn call_reinforcements(&mut self, lp: &mut crate::game::server_side::ServerTurn, caller: u32, target: Who) {
-        let Some(index) = lp.common.lv
+    pub(in crate::game::server_side) fn call_reinforcements(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        caller: u32,
+        target: Who,
+    ) {
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -78,7 +85,8 @@ impl ServerGame<'_> {
         let Some(spot) = spot else {
             return;
         };
-        let Some(id) = self.spawn_mob(lp, 
+        let Some(id) = self.spawn_mob(
+            lp,
             &kind.id,
             spot.map(f64::from),
             false,
@@ -95,7 +103,9 @@ impl ServerGame<'_> {
             .and_then(|host| host.mob_players.get(&caller).copied())
             .or(lp.pl.lan_acting);
         self.set_event_ai_target(lp, id, Some(target), player);
-        if let Some(reinforcement) = lp.common.lv
+        if let Some(reinforcement) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -130,7 +140,8 @@ impl ServerGame<'_> {
     /// 50 random offsets with a valid spawn surface, no alive player within
     /// 7 blocks, and room for the zombie standing on the block's corner.
     fn reinforcement_spot(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &MobType,
         from: [i32; 3],
         own: &mut LegacyRandom,

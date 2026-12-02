@@ -12,7 +12,8 @@ impl ServerGame<'_> {
 
     /// The engine's matchers, shared with crafting and station menus; no mod-side rematching.
     pub(in crate::game) fn level_recipe_for(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         recipe_type: &mod_api::Identifier,
         inputs: &RecipeInput,

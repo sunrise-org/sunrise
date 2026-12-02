@@ -356,7 +356,7 @@ fn datapack_game_open_reload_and_exhaustion_are_atomic() {
                 game.reload_datapacks(lp, false, &features).unwrap();
                 assert_eq!(power(game), DatapackValue::Int(9));
                 assert!(sunrise_sim::data_map_net::served().is_some());
-                game.run_server_lifecycle(lp, false, |_, lp| {
+                game.run_server_lifecycle(lp, false, |_, _lp| {
                     Ok(sunrise_gameplay::game::ServerRunOutcome::Orderly)
                 })
                 .unwrap();

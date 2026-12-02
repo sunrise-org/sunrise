@@ -95,12 +95,12 @@ mod biome_tint_tests {
         with_stock_client_biomes(|game| {
             game.with_here(|game, lp| {
                 let grass = BlockStatesHost::block_state_id(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "minecraft:grass_block",
                 )
                 .unwrap();
                 let water = BlockStatesHost::block_state_id(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "minecraft:water",
                 )
                 .unwrap();

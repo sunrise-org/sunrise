@@ -17,7 +17,7 @@ fn a_click_from_inside_a_scaffolding_block_places_on_the_opposite_face() {
     const COLUMN: [i32; 3] = [2, 5, 0];
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.options.dedicated = None;
         game.set_mode(lp, GameMode::Creative);

@@ -8,7 +8,8 @@ impl ServerGame<'_> {
     /// entity still holds a book and the guest is within the interaction
     /// range and its buffer.
     pub(in crate::game) fn lan_lectern_valid(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         g: &sunrise_sim::lan::guest::Guest,
         key: (i32, i32, i32),
     ) -> bool {
@@ -36,7 +37,12 @@ impl ServerGame<'_> {
     }
     /// A station menu's `stillValid`: its block is still that station and the
     /// guest is within `isWithinBlockInteractionRange(pos, 4)`.
-    pub fn lan_station_valid(&self, lp: &crate::game::server_side::ServerTurn, g: &sunrise_sim::lan::guest::Guest, gs: &GuestStation) -> bool {
+    pub fn lan_station_valid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        g: &sunrise_sim::lan::guest::Guest,
+        gs: &GuestStation,
+    ) -> bool {
         let [x, y, z] = gs.pos;
         let name = &self
             .common

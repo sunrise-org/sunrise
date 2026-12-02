@@ -134,7 +134,7 @@ pub(crate) fn server_with_guests<'a>(
 fn a_guests_roll_reaches_every_player_once() {
     let mut resources = None;
     let (mut fixture, receivers) = server_with_guests(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let (ok, lines) = game
             .run_guest_command_told(
@@ -180,7 +180,7 @@ fn a_guests_roll_reaches_every_player_once() {
 fn the_reset_argument_offers_the_sequences_the_world_has() {
     let mut resources = None;
     let (mut fixture, receivers) = server_with_guests(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "random value 1..10 minecraft:test"));
         // ServerGamePacketListenerImpl.handleCustomCommandSuggestions: the

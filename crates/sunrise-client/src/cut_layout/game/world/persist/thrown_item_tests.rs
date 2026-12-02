@@ -175,7 +175,7 @@ fn load_witness_26_3() -> (i32, i32, Vec<WitnessCase>) {
 }
 
 fn collect_projectile_uuids(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> HashMap<String, (usize, u32)> {
     let mut by_uuid = HashMap::new();

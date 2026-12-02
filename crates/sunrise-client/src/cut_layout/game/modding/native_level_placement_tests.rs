@@ -498,7 +498,7 @@ fn placement_previews_shape_updates_before_the_tripwire_callback() {
                 Err(PlayerWorldRefusal::Fenced)
             );
             let read =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     [origin, near, far].map(|[x, y, z]| lp.common.lv.world.block(x, y, z))
                 };

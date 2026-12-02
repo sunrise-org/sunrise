@@ -69,13 +69,19 @@ impl SideOps for crate::game::server_side::ServerState {
         game.server_world_tables()
             .map(|tables| &*tables.transformers)
     }
-    fn side_acting_player_uuid(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<u128> {
+    fn side_acting_player_uuid(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<u128> {
         game.server_acting_player_uuid(lp)
     }
     fn side_tags_ready(game: &Self::Game<'_>) -> bool {
         game.server_tags_ready()
     }
-    fn side_resolve_enchant_particles(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) {
+    fn side_resolve_enchant_particles(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+    ) {
         {}
     }
     fn side_resolve_block_paths(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) {
@@ -83,7 +89,8 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_resolve_block_paths(lp);
         }
     }
-    fn side_resolve_primary_items_server(lp: &crate::game::server_side::ServerTurn, 
+    fn side_resolve_primary_items_server(
+        lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
         support: sunrise_world::enchantment_answers::Answers,
     ) {
@@ -96,7 +103,10 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_clear_loot_enchantment_answers();
         }
     }
-    fn side_clear_random_tick_sections(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
+    fn side_clear_random_tick_sections(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+    ) {
         {
             game.server_clear_random_tick_sections(lp);
         }

@@ -4,7 +4,11 @@ use mod_api::{MenuRef, MenuSlotKind};
 use sunrise_level::containers::{ModMenuType, mod_menu_type};
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn menu_slot_kinds(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<Vec<MenuSlotKind>> {
+    pub(in crate::game) fn menu_slot_kinds(
+        &self,
+        lp: &crate::game::ClientTurn,
+        menu: MenuRef,
+    ) -> Option<Vec<MenuSlotKind>> {
         if !matches!(self.client.screen, Screen::Inventory | Screen::Creative) {
             return None;
         }
@@ -349,11 +353,17 @@ mod tests {
                 game.client.screen = Screen::Creative;
                 assert_eq!(game.menu_slot_kinds(lp, menu), Some(inventory));
                 let fields = menu.fields();
-                let stale =
-                    mod_api::__private::game::menu_ref(player, fields.window, fields.generation + 1);
+                let stale = mod_api::__private::game::menu_ref(
+                    player,
+                    fields.window,
+                    fields.generation + 1,
+                );
                 assert_eq!(game.menu_slot_kinds(lp, stale), None);
-                let other =
-                    mod_api::__private::game::menu_ref(player, fields.window + 1, fields.generation);
+                let other = mod_api::__private::game::menu_ref(
+                    player,
+                    fields.window + 1,
+                    fields.generation,
+                );
                 assert_eq!(game.menu_slot_kinds(lp, other), None);
                 for (name, count) in [
                     ("minecraft:crafting", 46),

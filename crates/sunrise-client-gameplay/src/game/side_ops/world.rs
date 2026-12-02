@@ -25,7 +25,11 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool> {
         None
     }
-    fn side_server_resident_entity(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> EntityLookup<Target> {
+    fn side_server_resident_entity(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> EntityLookup<Target> {
         EntityLookup::Missing
     }
     fn side_remote_sea_level(&self) -> Option<i32> {
@@ -54,7 +58,8 @@ impl SideOps for crate::game::client_side::ClientState {
         self.integrated.is_some()
     }
 
-    fn side_with_level_access<R>(lp: &mut crate::game::ClientTurn, 
+    fn side_with_level_access<R>(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
@@ -64,7 +69,8 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_after_with_level(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_after_with_level()
     }
-    fn side_set_block_live(lp: &mut crate::game::ClientTurn, 
+    fn side_set_block_live(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         pos: [i32; 3],
         state: BlockStateId,
@@ -76,10 +82,15 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_update_chunk_tickets(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_update_chunk_tickets()
     }
-    fn side_section_mesh_pending_in(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool {
+    fn side_section_mesh_pending_in(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        section: (i32, i32, i32),
+    ) -> bool {
         game.client_section_mesh_pending_in(lp, section)
     }
-    fn side_landing_change_cancelled(lp: &mut crate::game::ClientTurn,
+    fn side_landing_change_cancelled(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         player: Option<u128>,
         position: BlockPos,
@@ -91,20 +102,26 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_tick(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> Result<()> {
         game.client_tick(lp)
     }
-    fn side_drop_stack_from_eyes(lp: &mut crate::game::ClientTurn,
+    fn side_drop_stack_from_eyes(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         stack: ItemStack,
         thrown_from_hand: bool,
     ) -> Option<u32> {
         game.client_drop_stack_from_eyes(stack, thrown_from_hand)
     }
-    fn side_give_experience_points(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, points: i32) {
+    fn side_give_experience_points(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        points: i32,
+    ) {
         game.client_give_experience_points(points)
     }
     fn side_journal_entity(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, id: u32) {
         game.client_journal_entity(id)
     }
-    fn side_active_level_ref(lp: &crate::game::ClientTurn,
+    fn side_active_level_ref(
+        lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef> {
@@ -116,7 +133,8 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_reset_entity_residency(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_reset_entity_residency(lp)
     }
-    fn side_game_side_meta(lp: &crate::game::ClientTurn, 
+    fn side_game_side_meta(
+        lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         game.client_game_side_meta(lp)

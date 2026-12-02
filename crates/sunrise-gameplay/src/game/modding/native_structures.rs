@@ -43,7 +43,8 @@ impl crate::game::ServerGame<'_> {
     /// returns the rotated template size.
     /// API @API:structure_template@.
     pub(in crate::game) fn level_visit_structure_template(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: &str,
         at: [i32; 3],

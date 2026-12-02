@@ -31,7 +31,8 @@ pub(in crate::game::client_side) fn components(s: &ItemStack) -> String {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn registered_recipe_book_category(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         kind: &str,
     ) -> Option<mod_api::item::recipe_book::RecipeBookCategory> {
         self.ensure_mod_book_displays(lp);
@@ -46,7 +47,12 @@ impl crate::game::ClientGame<'_> {
             .cloned()
     }
     /// `place_recipe`: refused as `recipes.place` refuses it.
-    pub(in crate::game) fn recipe_place(&mut self, lp: &mut crate::game::ClientTurn, book_id: i32, all: bool) -> Result<(), String> {
+    pub(in crate::game) fn recipe_place(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        book_id: i32,
+        all: bool,
+    ) -> Result<(), String> {
         if !self.mod_recipe_screen(lp) {
             return Err("no screen that takes recipes is open".into());
         }
@@ -63,7 +69,8 @@ impl crate::game::ClientGame<'_> {
     /// every slot it changed, sent now: the end of the tick's sync skips creative slots while
     /// a server menu is open. What did not fit comes back and is not dropped.
     pub fn creative_give_stack(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         stack: &mod_api::ItemStack,
     ) -> Result<Option<mod_api::ItemStack>, CreativeGiveError> {
         if self.common.is_logical_server()
@@ -120,7 +127,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `RecipesClientHost::recipe_book_ids`: the display ids the recipe book
     /// gives `recipe_id`, as `transfer_recipe` looks them up.
-    pub(in crate::game) fn recipe_book_ids(&mut self, lp: &mut crate::game::ClientTurn, recipe_id: &str) -> Arc<[i32]> {
+    pub(in crate::game) fn recipe_book_ids(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        recipe_id: &str,
+    ) -> Arc<[i32]> {
         if lp.common.pl.player.is_none() || self.common.res.rest.get().is_none() {
             return Arc::from([]);
         }
@@ -131,7 +142,10 @@ impl crate::game::ClientGame<'_> {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// A new play session (`Login`): what the last server sent is gone.
-    pub(in crate::game::client_side) fn forget_synced_recipes(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn forget_synced_recipes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.common.recipe_tables.synced = None;
         self.common.recipe_tables.synced_index = None;
         self.common.recipe_tables.incoming = IncomingRecipes::default();
@@ -141,7 +155,10 @@ impl crate::game::ClientGame<'_> {
     /// `native_recipes_received` for the types that came, once the window
     /// has its player: the recipes of a join come before it, and the helpers
     /// answer nothing until then. Once a frame.
-    pub(in crate::game::client_side) fn recipes_received_now(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn recipes_received_now(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if lp.common.pl.player.is_some()
             && let Some(types) = self.common.recipe_tables.received.take()
         {
@@ -152,7 +169,11 @@ impl crate::game::ClientGame<'_> {
     /// A `sunrise:recipe_content` part the server sent the window. On the
     /// last, the window's tables take the server's recipes of those types in
     /// place of its own, and the mods hear of it (`RecipesReceivedEvent`).
-    pub(in crate::game::client_side) fn remote_recipe_content(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
+    pub(in crate::game::client_side) fn remote_recipe_content(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) {
         let part = match sunrise_sim::lan::recipes::ContentPart::decode(data) {
             Ok(part) => part,
             Err(e) => {

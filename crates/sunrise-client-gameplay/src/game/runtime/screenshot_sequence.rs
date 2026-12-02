@@ -115,7 +115,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// What a sequence's frames must share apart from the extracted camera.
-    fn sequence_scene(&self, lp: &crate::game::ClientTurn, renderer: &sunrise_client::gfx::Renderer) -> String {
+    fn sequence_scene(
+        &self,
+        lp: &crate::game::ClientTurn,
+        renderer: &sunrise_client::gfx::Renderer,
+    ) -> String {
         format!(
             "{:?}",
             (
@@ -162,7 +166,8 @@ impl crate::game::ClientGame<'_> {
 
     /// `screenshot-sequence ...`; `None` while the reply waits for the PNG.
     pub(in crate::game::client_side) fn screenshot_sequence_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         line: &str,
         reply: &Sender<String>,
     ) -> Result<Option<Value>> {
@@ -250,7 +255,10 @@ impl crate::game::ClientGame<'_> {
 
     /// One frame of the running sequence: the next one, on its clock. A frame the surface
     /// refused is drawn again; the last is saved, and the reply sent.
-    pub(in crate::game::client_side) fn render_sequence_frame(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game::client_side) fn render_sequence_frame(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         let sequence = self
             .client
             .screenshot_sequence
@@ -417,85 +425,87 @@ mod tests {
             Box::new(FrameEdits(angles.clone(), positions.clone())),
         )];
         mod_platform::testing::with_mods(mods.into(), || {
-            with_client_game(|game| game.with_here(|game, lp| {
-                let _event_loop = frame_scene(game, lp);
-                game.client.screen = Screen::Playing;
-                game.client.settings.view_bobbing = false;
-                // This scene freezes before the camera tick that initializes the FOV scale.
-                game.client.view.fov_modifier = 1.0;
-                game.client.view.old_fov_modifier = 1.0;
-                game.client.settings.chunk_fade = 0.0;
-                game.client.settings.sunrise.taa = false;
-                game.client.settings.sunrise.shadow_cache = false;
-                game.client.settings.sunrise.frame_generation =
-                    sunrise_client::graphics::FrameGeneration::Off;
-                game.common.clock.set_frozen(true);
-                let (reply, result) = mpsc::channel();
-                let scratch = tempfile::tempdir().unwrap();
-                let target = scratch.path().join("final.png");
-                assert!(
-                    game.screenshot_sequence_command(
-                        lp,
-                        &format!("screenshot-sequence 2 16 {}", target.display()),
-                        &reply,
-                    )
-                    .unwrap()
-                    .is_none()
-                );
-                assert_eq!(angles.load(Ordering::Relaxed), 0);
-                assert_eq!(positions.load(Ordering::Relaxed), 0);
-
-                assert!(game.render_sequence_frame(lp).unwrap());
-                assert_eq!(angles.load(Ordering::Relaxed), 1);
-                assert_eq!(positions.load(Ordering::Relaxed), 1);
-                assert_eq!(game.client.screenshot_sequence.0.as_ref().unwrap().next, 2);
-                assert!(result.try_recv().is_err());
-
-                assert!(game.render_sequence_frame(lp).unwrap());
-                assert_eq!(angles.load(Ordering::Relaxed), 2);
-                assert_eq!(positions.load(Ordering::Relaxed), 2);
-                assert!(game.client.screenshot_sequence.0.is_none());
-                assert!(
-                    game.client
-                        .renderer
-                        .0
-                        .as_ref()
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _event_loop = frame_scene(game, lp);
+                    game.client.screen = Screen::Playing;
+                    game.client.settings.view_bobbing = false;
+                    // This scene freezes before the camera tick that initializes the FOV scale.
+                    game.client.view.fov_modifier = 1.0;
+                    game.client.view.old_fov_modifier = 1.0;
+                    game.client.settings.chunk_fade = 0.0;
+                    game.client.settings.sunrise.taa = false;
+                    game.client.settings.sunrise.shadow_cache = false;
+                    game.client.settings.sunrise.frame_generation =
+                        sunrise_client::graphics::FrameGeneration::Off;
+                    game.common.clock.set_frozen(true);
+                    let (reply, result) = mpsc::channel();
+                    let scratch = tempfile::tempdir().unwrap();
+                    let target = scratch.path().join("final.png");
+                    assert!(
+                        game.screenshot_sequence_command(
+                            lp,
+                            &format!("screenshot-sequence 2 16 {}", target.display()),
+                            &reply,
+                        )
                         .unwrap()
-                        .screenshot
                         .is_none()
-                );
-                assert!(
-                    game.client
-                        .renderer
-                        .0
-                        .as_ref()
-                        .unwrap()
-                        .screenshot_result
-                        .is_none()
-                );
-                assert!(!target.exists());
-                let response: serde_json::Value =
-                    serde_json::from_str(&result.try_recv().unwrap()).unwrap();
-                assert_eq!(response["frame"].as_u64(), Some(2));
-                assert!(
-                    response["error"]
-                        .as_str()
-                        .unwrap()
-                        .contains("camera changed"),
-                    "{response}"
-                );
-
-                game.client.screen = Screen::Paused;
-                game.render_with(lp, |_, frame| {
-                    assert_eq!(frame.bob, glam::Mat4::IDENTITY);
-                    assert_eq!(
-                        frame.view_transform,
-                        glam::Mat4::from_translation(glam::Vec3::new(2.0, 0.0, 0.0))
                     );
-                    Ok(true)
+                    assert_eq!(angles.load(Ordering::Relaxed), 0);
+                    assert_eq!(positions.load(Ordering::Relaxed), 0);
+
+                    assert!(game.render_sequence_frame(lp).unwrap());
+                    assert_eq!(angles.load(Ordering::Relaxed), 1);
+                    assert_eq!(positions.load(Ordering::Relaxed), 1);
+                    assert_eq!(game.client.screenshot_sequence.0.as_ref().unwrap().next, 2);
+                    assert!(result.try_recv().is_err());
+
+                    assert!(game.render_sequence_frame(lp).unwrap());
+                    assert_eq!(angles.load(Ordering::Relaxed), 2);
+                    assert_eq!(positions.load(Ordering::Relaxed), 2);
+                    assert!(game.client.screenshot_sequence.0.is_none());
+                    assert!(
+                        game.client
+                            .renderer
+                            .0
+                            .as_ref()
+                            .unwrap()
+                            .screenshot
+                            .is_none()
+                    );
+                    assert!(
+                        game.client
+                            .renderer
+                            .0
+                            .as_ref()
+                            .unwrap()
+                            .screenshot_result
+                            .is_none()
+                    );
+                    assert!(!target.exists());
+                    let response: serde_json::Value =
+                        serde_json::from_str(&result.try_recv().unwrap()).unwrap();
+                    assert_eq!(response["frame"].as_u64(), Some(2));
+                    assert!(
+                        response["error"]
+                            .as_str()
+                            .unwrap()
+                            .contains("camera changed"),
+                        "{response}"
+                    );
+
+                    game.client.screen = Screen::Paused;
+                    game.render_with(lp, |_, frame| {
+                        assert_eq!(frame.bob, glam::Mat4::IDENTITY);
+                        assert_eq!(
+                            frame.view_transform,
+                            glam::Mat4::from_translation(glam::Vec3::new(2.0, 0.0, 0.0))
+                        );
+                        Ok(true)
+                    })
+                    .unwrap();
                 })
-                .unwrap();
-            }));
+            });
         });
     }
 

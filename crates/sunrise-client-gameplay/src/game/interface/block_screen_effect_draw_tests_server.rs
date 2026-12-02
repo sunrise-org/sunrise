@@ -11,7 +11,8 @@ pub(in crate::game) fn sample_eye_in_water(
     let layout = lp.common.lv.world.layout();
     for (x, z) in [(-1, -1), (-1, 0), (0, -1)] {
         if !lp.common.lv.world.chunks.contains_key(&(x, z)) {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));

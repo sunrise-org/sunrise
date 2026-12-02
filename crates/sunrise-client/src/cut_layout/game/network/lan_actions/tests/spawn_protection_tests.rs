@@ -12,7 +12,7 @@ use {
 fn spawn_protection_protects_only_on_the_dedicated_role() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.options.dedicated = Some(Vec::new());
         let _rx = host_for(game, lp);

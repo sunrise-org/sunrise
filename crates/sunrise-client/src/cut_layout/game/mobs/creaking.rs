@@ -36,18 +36,24 @@ pub(crate) mod nested_spawn_tests {
             for others in [false, true] {
                 let at = [4 + i32::from(others), 80, 4];
                 taken_pass_tests::assert_mob_spawn_survives(game, lp, balance, |game, lp| {
-                    game.with_heart(lp, (0, 80, 0), &mut heart, others, |_, world, _, _, events| {
-                        assert_eq!(world.is_some(), others);
-                        assert_eq!(
-                            world.map_or_else(Vec::new, |world| world
-                                .others
-                                .iter()
-                                .map(|mob| mob.id)
-                                .collect::<Vec<_>>()),
-                            if others { vec![70] } else { vec![] }
-                        );
-                        events.push(HeartEvent::SetBlock(at, stone));
-                    })
+                    game.with_heart(
+                        lp,
+                        (0, 80, 0),
+                        &mut heart,
+                        others,
+                        |_, world, _, _, events| {
+                            assert_eq!(world.is_some(), others);
+                            assert_eq!(
+                                world.map_or_else(Vec::new, |world| world
+                                    .others
+                                    .iter()
+                                    .map(|mob| mob.id)
+                                    .collect::<Vec<_>>()),
+                                if others { vec![70] } else { vec![] }
+                            );
+                            events.push(HeartEvent::SetBlock(at, stone));
+                        },
+                    )
                     .unwrap();
                 });
                 assert_eq!(

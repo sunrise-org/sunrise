@@ -2,7 +2,12 @@
 
 impl crate::game::ServerGame<'_> {
     /// Keep a held-out entity inaccessible until its copy has been stored back.
-    pub fn with_entity_held_out<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> R {
+    pub fn with_entity_held_out<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> R {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         if mod_api::__private::mods().is_empty() {
             return action(self, lp);

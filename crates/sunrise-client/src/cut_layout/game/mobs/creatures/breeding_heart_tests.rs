@@ -7,7 +7,7 @@ use sunrise_gameplay_common::game::creatures::{Mob, Vec3};
 fn a_bred_turtle_posts_no_heart_burst_but_a_bred_frog_does() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.start_audio_capture();
         for (kind_id, hearts) in [("minecraft:turtle", 0), ("minecraft:frog", 1)] {

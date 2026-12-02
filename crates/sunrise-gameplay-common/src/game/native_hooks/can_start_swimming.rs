@@ -11,14 +11,16 @@ impl crate::game::CommonGame<'_> {
 pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// The first answer replaces the shared player swim predicate at this call site.
     fn native_can_start_swimming(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         side: LogicalSide,
         check: mod_api::SwimmingCheck,
         can_start_swimming: &mut Option<bool>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_can_start_swimming(
-            self,lp, 
+            self,
+            lp,
             player,
             side,
             check,
@@ -26,7 +28,11 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         );
     }
 
-    fn ask_swim_entry(&self, lp: &crate::game::Turn<Self::TurnSide>, step: Option<SwimEntry>) -> Option<(SwimEntry, bool)> {
+    fn ask_swim_entry(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        step: Option<SwimEntry>,
+    ) -> Option<(SwimEntry, bool)> {
         let step = step?;
         self.side_ask_swim_eligibility(lp, SwimmingCheck::Entry)
             .map(|answer| (step, answer))
@@ -40,7 +46,8 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
     /// `LocalPlayer.isSprintingPossible` asks about shallow water only once
     /// its earlier checks pass. A sprint setter can precede a second query.
     fn player_sprint_tick(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         keys: sprint::Keys,
         window: i32,
         vehicle_sprint: Option<(bool, bool)>,
@@ -72,22 +79,29 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
             |game, vanilla| {
                 // Only water has a swimmable fluid type in the current fluid table.
                 vanilla
-                    || (turn.borrow().common.pl
+                    || (turn
+                        .borrow()
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.fluid_height(sunrise_sim::motion::WATER) > 0.0)
-                        && game.side_ask_swim_eligibility(&*turn.borrow(), SwimmingCheck::ShallowWater)
+                        && game
+                            .side_ask_swim_eligibility(*turn.borrow(), SwimmingCheck::ShallowWater)
                             == Some(false))
             },
             |_game, value| {
-                turn.borrow_mut().common.pl
+                turn.borrow_mut()
+                    .common
+                    .pl
                     .player
                     .as_mut()
                     .expect("sprint owns the player")
                     .set_sprinting(value)
             },
         );
-        lp.common.pl
+        lp.common
+            .pl
             .player
             .as_mut()
             .expect("sprint owns the player")

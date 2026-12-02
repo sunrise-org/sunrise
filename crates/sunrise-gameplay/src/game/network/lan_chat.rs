@@ -111,7 +111,12 @@ impl crate::game::ServerGame<'_> {
 
     /// handleChatCommand (performUnsignedChatCommand): refused when the
     /// server enforces secure chat and the command has a message to sign.
-    pub(in crate::game::server_side) fn guest_chat_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, command: &str) {
+    pub(in crate::game::server_side) fn guest_chat_command(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        command: &str,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -149,7 +154,8 @@ impl crate::game::ServerGame<'_> {
     /// handleSignedChatCommand: the acknowledgements, then each message
     /// argument through the sender's chain, then the command with them.
     pub(in crate::game::server_side) fn guest_signed_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::ChatCommandSigned,
     ) {
@@ -195,7 +201,8 @@ impl crate::game::ServerGame<'_> {
     /// receiver (`shown` is what players read), the line goes to everyone it keeps nobody from,
     /// and the log keeps it.
     pub fn lan_broadcast_chat(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         (sender, name): (u128, &str),
         shown: &str,
         line: Text,
@@ -252,7 +259,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn deliver_chat_broadcast(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         (sender, name): (u128, &str),
         shown: &str,
         line: Text,
@@ -309,7 +317,8 @@ impl crate::game::ServerGame<'_> {
     /// False, with nothing sent, when the registry lacks the chat type: `ChatType.bind`
     /// throws and the command fails (`Commands.performCommand`).
     pub(in crate::game::server_side) fn lan_broadcast_command_chat(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         sender: u128,
         name: &Text,
         id: &str,
@@ -344,7 +353,8 @@ impl crate::game::ServerGame<'_> {
             }
             None => ChatDelivery::Disguised(&content),
         };
-        self.lan_broadcast_chat(lp, 
+        self.lan_broadcast_chat(
+            lp,
             (sender, &name.plain()),
             &message.plain(),
             line,
@@ -372,7 +382,8 @@ impl crate::game::ServerGame<'_> {
     /// one this can't run (selectors other than `@s` and `@a`), for the
     /// game's dispatcher to handle.
     pub fn guest_message_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         command: &str,
         signed: Option<&Signed>,
@@ -418,9 +429,9 @@ impl crate::game::ServerGame<'_> {
             }) else {
                 return true;
             };
-            if let Some(text) =
-                self.for_player(lp, Target::Guest(conn), |game, lp| game.resolve_chat_message(lp, text))
-            {
+            if let Some(text) = self.for_player(lp, Target::Guest(conn), |game, lp| {
+                game.resolve_chat_message(lp, text)
+            }) {
                 if !self.lan_broadcast_command_chat(lp, sender, &name, id, &text, message) {
                     self.guest_command_failed(i);
                 }

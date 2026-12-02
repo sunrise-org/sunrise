@@ -54,7 +54,12 @@ impl BoatModels {
     }
 }
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn record_boat_lid_movement(&mut self, lp: &mut crate::game::ClientTurn, i: usize, delta: Vec3) {
+    pub(in crate::game) fn record_boat_lid_movement(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+        delta: Vec3,
+    ) {
         if self.record_driven_boat_lid_movement(lp, i, delta) {
             return;
         }
@@ -119,11 +124,16 @@ impl crate::game::ClientGame<'_> {
     }
     /// `AbstractBoat.onAboveBubbleColumn`: the client's half after the roll,
     /// the splash sound and particle at the boat.
-    pub(in crate::game::client_side) fn boat_bubble_splash(&mut self, lp: &mut crate::game::ClientTurn, i: usize) {
+    pub(in crate::game::client_side) fn boat_bubble_splash(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+    ) {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
         let p = lp.common.lv.entities.boats[i].core.position;
         let pitch = 0.8 + 0.4 * lp.common.lv.world.random.next_float();
-        self.play_audio(lp, 
+        self.play_audio(
+            lp,
             "minecraft:entity.generic.splash",
             Some([p.x, p.y, p.z]),
             1.0,
@@ -139,7 +149,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// AbstractBoatRenderer.
     pub fn boat_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -293,14 +304,22 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_boat_can_simulate_movement(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game) fn client_boat_can_simulate_movement(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         self.controls_boat(lp, id)
     }
 
     pub(in crate::game) fn client_tick_boat_leash(&mut self, _b: &mut Boat) {}
 
     /// Client-side `AbstractBoat.canAddPassenger` from `Remote::passenger_seats` + local rider.
-    pub(in crate::game) fn client_boat_has_room(&self, lp: &crate::game::ClientTurn, i: usize) -> bool {
+    pub(in crate::game) fn client_boat_has_room(
+        &self,
+        lp: &crate::game::ClientTurn,
+        i: usize,
+    ) -> bool {
         let b = &lp.common.lv.entities.boats[i];
         if b.under_water() {
             return false;
@@ -324,7 +343,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Client-side `player_boat_seat` from `Remote::passenger_seats` + local rider.
-    pub(in crate::game) fn client_player_boat_seat(&self, lp: &crate::game::ClientTurn, i: usize) -> Vec3 {
+    pub(in crate::game) fn client_player_boat_seat(
+        &self,
+        lp: &crate::game::ClientTurn,
+        i: usize,
+    ) -> Vec3 {
         let b = &lp.common.lv.entities.boats[i];
         let (index, count) = if let Some(remote) = self.client.remote.as_ref() {
             let local_id = remote.entity_id as u32;
@@ -342,7 +365,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn run_boat_authority_fixture(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         directory: &std::path::Path,
     ) -> sunrise_game_data::Result<()> {
         use serde::Deserialize;
@@ -407,12 +431,14 @@ impl crate::game::ClientGame<'_> {
             let mut steps = Vec::new();
             if let Some(paddles) = case.paddles {
                 lp.common.pl.riding = None;
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .update(0, |b| b.paddles = paddles.initial);
                 for step in paddles.steps {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .boats
                         .update(0, |b| b.paddling = step.flags);

@@ -153,7 +153,7 @@ fn add_piglin(
 }
 
 fn mob<'a>(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> &'a Mob {
@@ -167,7 +167,7 @@ fn mob<'a>(
 }
 
 fn index(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> usize {
@@ -242,7 +242,7 @@ fn off_hand(
 
 /// Thrown barter items (no other items are on the ground in these tests).
 fn thrown(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> usize {
     lp.common.lv.entities.dropped.len()

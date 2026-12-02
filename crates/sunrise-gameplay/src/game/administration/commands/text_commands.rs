@@ -67,7 +67,12 @@ pub(in crate::game) fn compile_selector(
 impl crate::game::ServerGame<'_> {
     /// ComponentArgument with selectors resolved for the source
     /// (ComponentUtils.updateForEntity: names joined by ", ").
-    pub(in crate::game) fn component_arg(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context, name: &str) -> R<Text> {
+    pub(in crate::game) fn component_arg(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+        name: &str,
+    ) -> R<Text> {
         let Some(Arg::Str(json)) = ctx.get(name) else {
             return Ok(Text::empty());
         };
@@ -146,7 +151,8 @@ impl crate::game::ServerGame<'_> {
     /// The text of a `score` component (ScoreContents.resolve): the named
     /// holder's score, `*` being the player the command runs for.
     pub(in crate::game::server_side) fn resolve_score_component(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         o: &serde_json::Map<String, serde_json::Value>,
     ) -> R<Text> {
         let score = o.get("score");
@@ -193,7 +199,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The text of an `nbt` component.
     pub(in crate::game::server_side) fn resolve_nbt_component(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         o: &serde_json::Map<String, serde_json::Value>,
     ) -> Text {
         use sunrise_core::nbt::Tag;
@@ -258,14 +265,22 @@ impl crate::game::ServerGame<'_> {
         out
     }
     /// The players the command reaches: the window's own and the LAN guests.
-    pub(in crate::game::server_side) fn player_targets(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<Vec<Target>> {
+    pub(in crate::game::server_side) fn player_targets(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<Vec<Target>> {
         let targets = self.entities(lp, ctx, "targets", true)?;
         Ok(targets
             .into_iter()
             .filter(|t| matches!(t, Target::Player | Target::Guest(_)))
             .collect())
     }
-    pub(in crate::game::server_side) fn cmd_tellraw(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_tellraw(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let players = self.player_targets(lp, ctx)?;
         let message = self.component_arg(lp, ctx, "message")?;
         // Each player's chat (a guest's through the connection).
@@ -274,7 +289,11 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(players.len() as i32)
     }
-    pub(in crate::game::server_side) fn cmd_title(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_title(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let players = self.player_targets(lp, ctx)?;
         let n = players.len();
         let name = players
@@ -293,7 +312,8 @@ impl crate::game::ServerGame<'_> {
                 _ => -1,
             };
             let (fade_in, stay, fade_out) = (get("fadeIn"), get("stay"), get("fadeOut"));
-            self.titles_or_packet(lp, 
+            self.titles_or_packet(
+                lp,
                 &players,
                 C::SetTitlesAnimation(play::TitlesAnimation {
                     fade_in,

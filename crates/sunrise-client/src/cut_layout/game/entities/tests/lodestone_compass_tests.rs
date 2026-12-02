@@ -181,7 +181,7 @@ fn a_framed_lodestone_compass_needle_turns_with_its_frame() {
 fn only_a_compass_ticks_its_lodestone_tracker() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // The resident chunk (0, 0) holds no lodestone at 5 70 5: the target is gone.
     game.with_turn(|game, lp| {
         for (slot, item) in [(0, "minecraft:stick"), (1, "minecraft:compass")] {

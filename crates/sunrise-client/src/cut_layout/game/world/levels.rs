@@ -531,7 +531,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             let mut resources = None;
             let mut game = open_game(&mut resources, &root, home.path(), &world);
-            game.with_turn(|game, lp| {
+            game.with_turn(|_game, lp| {
                 assert_eq!(lp.common.lv.dim, Dim::Nether);
             });
         });
@@ -845,7 +845,7 @@ pub(crate) mod tests {
                 assert_eq!(*loads.lock().unwrap(), initial_loads);
                 assert!(unloads.lock().unwrap().is_empty());
 
-                game.run_server_lifecycle(lp, true, |_, lp| Ok(ServerRunOutcome::Orderly))
+                game.run_server_lifecycle(lp, true, |_, _lp| Ok(ServerRunOutcome::Orderly))
                     .unwrap();
                 assert_eq!(*unloads.lock().unwrap(), initial_loads);
             });

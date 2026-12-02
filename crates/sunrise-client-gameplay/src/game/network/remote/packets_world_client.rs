@@ -4,14 +4,19 @@ use sunrise_core::geometry::border::BorderError;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `C::BlockDestruction`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_block_destruction_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::BlockDestruction) {
+    pub(in crate::game) fn apply_block_destruction_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::BlockDestruction,
+    ) {
         // ClientPacketListener.handleBlockDestruction: another player's crack.
         self.destroy_block_progress(lp, p.id, p.pos, i32::from(p.progress));
         self.native_client_break_progress(lp, p.id, p.pos, i32::from(p.progress));
     }
     /// `C::BlockEvent`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_block_event_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::BlockEvent,
     ) -> Result<()> {
         // Level.blockEvent on the client level: the block's triggerEvent
@@ -41,20 +46,28 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// `C::ForgetLevelChunk`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_forget_level_chunk_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::ForgetLevelChunk) {
+    pub(in crate::game) fn apply_forget_level_chunk_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::ForgetLevelChunk,
+    ) {
         // `poll_remote` forgets a run of them at once.
         let [x, z] = p.pos;
         self.forget_remote_packets(lp, &mut [(x, z)].into_iter().collect());
     }
     /// `C::GameEvent`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game::client_side) fn apply_game_event_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::GameEvent) {
+    pub(in crate::game::client_side) fn apply_game_event_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::GameEvent,
+    ) {
         match p.event {
             // NO_RESPAWN_BLOCK_AVAILABLE: ClientPacketListener.handleGameEvent
             // sends the player this system message.
-            0 => self.client_system_message(lp, sunrise_game_data::text::Text::translate(
-                "block.minecraft.spawn.not_valid",
-                &[],
-            )),
+            0 => self.client_system_message(
+                lp,
+                sunrise_game_data::text::Text::translate("block.minecraft.spawn.not_valid", &[]),
+            ),
             // LEVEL_CHUNKS_LOAD_START: the server has begun sending the level.
             13 => {
                 if let Some(r) = self.client.remote.as_mut() {
@@ -68,7 +81,8 @@ impl crate::game::ClientGame<'_> {
                 if p.rounded_param() == 1
                     && let Some(at) = lp.common.pl.player.as_ref().map(|m| m.position)
                 {
-                    self.play_client_local_sound(lp, 
+                    self.play_client_local_sound(
+                        lp,
                         LevelSound::new(
                             "minecraft:entity.elder_guardian.curse",
                             [at.x, at.y, at.z],
@@ -88,9 +102,10 @@ impl crate::game::ClientGame<'_> {
             // START_RAINING, STOP_RAINING, RAIN_LEVEL_CHANGE and THUNDER_LEVEL_CHANGE.
             event @ (1 | 2 | 7 | 8) => lp.common.lv.world.weather.game_event(event, p.param),
             3 => {
-                self.set_local_mode(lp, sunrise_gameplay_common::game_modes::mode_from_id(
-                    p.rounded_param(),
-                ));
+                self.set_local_mode(
+                    lp,
+                    sunrise_gameplay_common::game_modes::mode_from_id(p.rounded_param()),
+                );
                 if self.common.spectator(&lp.common) {
                     self.reset_client_item_use(lp);
                 }
@@ -105,7 +120,8 @@ impl crate::game::ClientGame<'_> {
             // plays ARROW_HIT_PLAYER at player eye height.
             6 => {
                 if let Some(at) = self.common.eye_position(&lp.common) {
-                    self.play_client_local_sound(lp, 
+                    self.play_client_local_sound(
+                        lp,
                         LevelSound::new("minecraft:entity.arrow.hit_player", at, 0.18, 0.45)
                             .in_source(mod_api::SoundSource::Players),
                     );
@@ -115,7 +131,8 @@ impl crate::game::ClientGame<'_> {
             // plays PUFFER_FISH_STING at player position.
             9 => {
                 if let Some(at) = lp.common.pl.player.as_ref().map(|m| m.position) {
-                    self.play_client_local_sound(lp, 
+                    self.play_client_local_sound(
+                        lp,
                         LevelSound::new(
                             "minecraft:entity.puffer_fish.sting",
                             [at.x, at.y, at.z],
@@ -138,7 +155,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleInitializeBorder`: install the level's incoming geometry
     /// and warnings, without running server listeners.
     pub(in crate::game) fn apply_initialize_border_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::InitializeBorder,
     ) -> std::result::Result<(), BorderError> {
         let mut border = sunrise_level::worldborder::WorldBorder::default();
@@ -160,7 +178,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::SectionBlocksUpdate`: apply verified states in packet order.
     pub(in crate::game) fn apply_section_blocks_update_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: &play::SectionBlocksUpdate,
         mut groups: crate::game::native_connection_groups::GroupUpdates,
     ) {
@@ -171,14 +190,17 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleSetSpawn` / `ClientLevel.setRespawnData`: store the
     /// border-adjusted spawn position with the packet's dimension for the compass.
     pub(in crate::game) fn apply_set_default_spawn_position_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::SetDefaultSpawnPosition,
     ) {
         let [mut x, mut y, mut z] = p.pos.pos;
         // Level.getWorldBorderAdjustedRespawnData tests the integer BlockPos against
         // the active level's border, even when the packet names a different level.
         if let Some(remote) = &self.client.remote
-            && !lp.common.lv
+            && !lp
+                .common
+                .lv
                 .border
                 .geometry()
                 .is_within_bounds(f64::from(x), f64::from(z), 0.0)
@@ -188,7 +210,8 @@ impl crate::game::ClientGame<'_> {
             // this level's sea level, and for missing chunks use its build minimum.
             const WORLD_RANGE: std::ops::Range<i32> = -30_000_000..30_000_000;
             y = if WORLD_RANGE.contains(&x) && WORLD_RANGE.contains(&z) {
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .get(&(x >> 4, z >> 4))
@@ -207,7 +230,11 @@ impl crate::game::ClientGame<'_> {
             (p.pos.dimension != "minecraft:overworld").then_some(p.pos.dimension);
     }
     /// `C::SetTime`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_set_time_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetTime) {
+    pub(in crate::game) fn apply_set_time_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::SetTime,
+    ) {
         // ClientPacketListener.handleSetTime / ClientClockManager.handleUpdates:
         // advance all clocks to the packet's game time before applying its
         // (possibly partial) updates. The sky still uses only the default clock.
@@ -226,7 +253,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::SoundEntity`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_sound_entity_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SoundEntity) {
+    pub(in crate::game) fn apply_sound_entity_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::SoundEntity,
+    ) {
         if let Some(name) = self.remote_sound_name(&p.sound) {
             let mut sound = LevelSound::new(&name, [0.0; 3], p.volume, p.pitch);
             sound.emitter = Some(p.id as u32);
@@ -239,7 +270,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::Sound`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_sound_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::Sound) {
+    pub(in crate::game) fn apply_sound_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::Sound,
+    ) {
         if let Some(name) = self.remote_sound_name(&p.sound) {
             let at = [
                 f64::from(p.x) / 8.0,

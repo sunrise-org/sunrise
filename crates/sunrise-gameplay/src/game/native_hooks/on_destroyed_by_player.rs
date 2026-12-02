@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// removal themselves, and say whether the block was destroyed. `destroyed`
     /// left `None` keeps vanilla's `playerWillDestroy` and removal.
     pub(in crate::game) fn native_on_destroyed_by_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         pos: [i32; 3],
         state: BlockStateId,

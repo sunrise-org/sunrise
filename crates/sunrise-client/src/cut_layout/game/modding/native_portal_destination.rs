@@ -50,7 +50,7 @@ mod tests {
 
     /// The chunks of the level in place that every answer reads around the entry, but `skip`.
     fn load_around(
-        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        _game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         skip: Option<(i32, i32)>,
     ) {

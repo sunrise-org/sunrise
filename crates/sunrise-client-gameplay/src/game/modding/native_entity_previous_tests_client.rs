@@ -34,17 +34,20 @@ fn client_with(
         .unwrap()
         .id(kind)
         .unwrap();
-    game.handle_packet(lp, C::AddEntity(play::AddEntity {
-        id,
-        uuid: 0x4984_0000 + id as u128,
-        kind,
-        position: [2.5, 64.0, 2.5],
-        velocity: [0.0; 3],
-        pitch: 0,
-        yaw: 0,
-        head_yaw: 0,
-        data: 0,
-    }))
+    game.handle_packet(
+        lp,
+        C::AddEntity(play::AddEntity {
+            id,
+            uuid: 0x4984_0000 + id as u128,
+            kind,
+            position: [2.5, 64.0, 2.5],
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }),
+    )
     .unwrap();
     server
 }
@@ -65,26 +68,34 @@ fn mob(lp: &mut crate::game::ClientTurn, id: u32) -> &mut Mob {
 #[ignore = "daily"]
 fn a_walking_villagers_previous_tick_on_a_client() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let _server = client_with(game, lp, 401, "minecraft:villager");
-            let entity = game.entity(lp, 401).expect("the tracked villager");
-            game.tick_remote_entities(lp, true);
-            let m = mob(lp, 401);
-            m.core.position = Vec3::new(3.0, 64.0, 2.25);
-            m.yaw = 45.0;
-            m.head_pitch = 20.0;
-            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-            assert_eq!(entity.previous_position(host), Some([2.5, 64.0, 2.5]));
-            assert_eq!(entity.previous_rotation(host), Some([0.0, 0.0]));
-            assert_eq!(entity.position(host), Some([3.0, 64.0, 2.25]));
-            game.tick_remote_entities(lp, true);
-            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-            assert_eq!(entity.previous_position(host), Some([3.0, 64.0, 2.25]));
-            assert_eq!(entity.previous_rotation(host), Some([45.0, 20.0]));
-            let other = mod_api::EntityRef::new(entity.epoch(), 9_999);
-            assert_eq!(other.previous_position(host), None);
-            assert_eq!(other.previous_rotation(host), None);
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let _server = client_with(game, lp, 401, "minecraft:villager");
+                let entity = game.entity(lp, 401).expect("the tracked villager");
+                game.tick_remote_entities(lp, true);
+                let m = mob(lp, 401);
+                m.core.position = Vec3::new(3.0, 64.0, 2.25);
+                m.yaw = 45.0;
+                m.head_pitch = 20.0;
+                let host = &crate::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                assert_eq!(entity.previous_position(host), Some([2.5, 64.0, 2.5]));
+                assert_eq!(entity.previous_rotation(host), Some([0.0, 0.0]));
+                assert_eq!(entity.position(host), Some([3.0, 64.0, 2.25]));
+                game.tick_remote_entities(lp, true);
+                let host = &crate::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                assert_eq!(entity.previous_position(host), Some([3.0, 64.0, 2.25]));
+                assert_eq!(entity.previous_rotation(host), Some([45.0, 20.0]));
+                let other = mod_api::EntityRef::new(entity.epoch(), 9_999);
+                assert_eq!(other.previous_position(host), None);
+                assert_eq!(other.previous_rotation(host), None);
+            })
+        });
     });
 }
 
@@ -93,26 +104,38 @@ fn a_walking_villagers_previous_tick_on_a_client() {
 #[ignore = "daily"]
 fn a_zombies_client_copy_dies_with_its_synced_health() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let _server = client_with(game, lp, 402, "minecraft:zombie");
-            let zombie = game.entity(lp, 402).expect("the tracked zombie");
-            let health = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, health: f32| {
-                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
-                    id: 402,
-                    values: vec![(9, 3, EntityDataValue::Float(health))],
-                }))
-                .unwrap();
-            };
-            health(game, lp, 4.0);
-            game.tick_remote_entities(lp, true);
-            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-            assert_eq!(zombie.is_alive(host), Some(true));
-            health(game, lp, 0.0);
-            game.tick_remote_entities(lp, true);
-            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-            assert_eq!(zombie.is_alive(host), Some(false));
-            let other = mod_api::EntityRef::new(zombie.epoch(), 9_999);
-            assert_eq!(other.is_alive(host), None);
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let _server = client_with(game, lp, 402, "minecraft:zombie");
+                let zombie = game.entity(lp, 402).expect("the tracked zombie");
+                let health =
+                    |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, health: f32| {
+                        game.handle_packet(
+                            lp,
+                            C::SetEntityData(play::SetEntityData {
+                                id: 402,
+                                values: vec![(9, 3, EntityDataValue::Float(health))],
+                            }),
+                        )
+                        .unwrap();
+                    };
+                health(game, lp, 4.0);
+                game.tick_remote_entities(lp, true);
+                let host = &crate::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                assert_eq!(zombie.is_alive(host), Some(true));
+                health(game, lp, 0.0);
+                game.tick_remote_entities(lp, true);
+                let host = &crate::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                assert_eq!(zombie.is_alive(host), Some(false));
+                let other = mod_api::EntityRef::new(zombie.epoch(), 9_999);
+                assert_eq!(other.is_alive(host), None);
+            })
+        });
     });
 }

@@ -927,81 +927,79 @@ pub(crate) mod tests {
 
         crate::game::integrated_pair::with_integrated_pair(|pair| {
             pair.call(|game, lp| {
-                {
-                    let rx = watch_guest_in_hub(game);
-                    let player = game.player(lp, 123).unwrap();
-                    let api = |stack: ItemStack| stack.try_into_api().unwrap();
-                    let one = vec![Some(api(ItemStack::new("minecraft:stone", 1)))];
-                    let inventory = player
-                        .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp,
-                        })
-                        .unwrap();
-                    let host: &mut dyn ServerHost =
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
-                    assert_eq!(
-                        inventory.set_items(host, one.clone()),
-                        Err(MenuItemsRefusal::NotOpen),
-                        "inventory menu"
-                    );
-                    let stale = open(game, lp, 1, "old", MenuReplace::CloseFirst);
-                    let menu = open(game, lp, 1, "shop", MenuReplace::CloseFirst);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest(2));
-                    let other = game.player(lp, 124).unwrap();
-                    let offline = other
-                        .open_chest_menu(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            1,
-                            mod_api::Text::literal("other"),
-                            Vec::new(),
-                            MenuReplace::CloseFirst,
-                        )
-                        .unwrap();
-                    let other_index = game.guest_index(2).unwrap();
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .remove(other_index);
-                    let watched = game.guest_index(1).unwrap();
-                    sent(&rx);
-                    let before = game.server.lan.as_ref().unwrap().hub.guests[watched]
-                        .native_menu
-                        .clone();
-                    let host: &mut dyn ServerHost =
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
-                    assert_eq!(
-                        stale.set_items(host, one.clone()),
-                        Err(MenuItemsRefusal::NotOpen),
-                        "stale menu"
-                    );
-                    assert_eq!(
-                        offline.set_items(host, one.clone()),
-                        Err(MenuItemsRefusal::NoPlayer)
-                    );
-                    let mut too_many = api(ItemStack::new("minecraft:stone", 1));
-                    too_many.set_count(65).unwrap();
-                    assert_eq!(
-                        menu.set_items(host, vec![Some(too_many)]),
-                        Err(MenuItemsRefusal::Stack(StackWriteError::CountExceeded {
-                            maximum: 64
-                        }))
-                    );
-                    assert!(sent(&rx).is_empty(), "nothing was sent");
-                    assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[watched].native_menu,
-                        before,
-                        "nothing was changed"
-                    );
-                    game.options.execution_role =
-                        sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
-                    let host: &mut dyn ServerHost =
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
-                    assert_eq!(menu.set_items(host, one), Err(MenuItemsRefusal::Client));
-                }
+                let rx = watch_guest_in_hub(game);
+                let player = game.player(lp, 123).unwrap();
+                let api = |stack: ItemStack| stack.try_into_api().unwrap();
+                let one = vec![Some(api(ItemStack::new("minecraft:stone", 1)))];
+                let inventory = player
+                    .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp,
+                    })
+                    .unwrap();
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(
+                    inventory.set_items(host, one.clone()),
+                    Err(MenuItemsRefusal::NotOpen),
+                    "inventory menu"
+                );
+                let stale = open(game, lp, 1, "old", MenuReplace::CloseFirst);
+                let menu = open(game, lp, 1, "shop", MenuReplace::CloseFirst);
+                game.server.lan.as_mut().unwrap().hub.guests.push(guest(2));
+                let other = game.player(lp, 124).unwrap();
+                let offline = other
+                    .open_chest_menu(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        1,
+                        mod_api::Text::literal("other"),
+                        Vec::new(),
+                        MenuReplace::CloseFirst,
+                    )
+                    .unwrap();
+                let other_index = game.guest_index(2).unwrap();
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(other_index);
+                let watched = game.guest_index(1).unwrap();
+                sent(&rx);
+                let before = game.server.lan.as_ref().unwrap().hub.guests[watched]
+                    .native_menu
+                    .clone();
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(
+                    stale.set_items(host, one.clone()),
+                    Err(MenuItemsRefusal::NotOpen),
+                    "stale menu"
+                );
+                assert_eq!(
+                    offline.set_items(host, one.clone()),
+                    Err(MenuItemsRefusal::NoPlayer)
+                );
+                let mut too_many = api(ItemStack::new("minecraft:stone", 1));
+                too_many.set_count(65).unwrap();
+                assert_eq!(
+                    menu.set_items(host, vec![Some(too_many)]),
+                    Err(MenuItemsRefusal::Stack(StackWriteError::CountExceeded {
+                        maximum: 64
+                    }))
+                );
+                assert!(sent(&rx).is_empty(), "nothing was sent");
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().hub.guests[watched].native_menu,
+                    before,
+                    "nothing was changed"
+                );
+                game.options.execution_role =
+                    sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(menu.set_items(host, one), Err(MenuItemsRefusal::Client));
             });
         });
     }

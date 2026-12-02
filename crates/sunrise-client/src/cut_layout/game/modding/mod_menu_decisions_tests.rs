@@ -1241,7 +1241,7 @@ fn a_panicking_live_quick_move_rolls_back_and_disables_only_its_callback() {
 }
 
 fn mod_entity_at<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    _game: &'a sunrise_gameplay::game::ServerGame<'_>,
     lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
     pos: (i32, i32, i32),
 ) -> &'a ModBlockEntity {
@@ -2470,7 +2470,7 @@ fn a_block_menu_click_commits_only_the_replacement_or_a_fresh_default() {
                             .unwrap();
                         assert_eq!(menu.mod_type.unwrap().id, DEPOT_MENU);
                         let window = menu.window;
-                        let content = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                        let content = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                        lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                        pos,
                                        slot: usize| {

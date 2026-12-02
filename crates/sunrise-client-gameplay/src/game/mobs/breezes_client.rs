@@ -30,7 +30,9 @@ impl ClientGame<'_> {
             } else {
                 lp.common.lv.entities.mobs[i].extra.scratch[1] = 0;
             }
-            let (block, state) = self.common.breeze_ground(&lp.common, &lp.common.lv.entities.mobs[i]);
+            let (block, state) = self
+                .common
+                .breeze_ground(&lp.common, &lp.common.lv.entities.mobs[i]);
             // `emitGroundParticles` skips an invisible block; the jump trail
             // (`emitJumpTrailParticles`) does not ask.
             if !jump_trail

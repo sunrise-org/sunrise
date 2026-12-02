@@ -9,7 +9,10 @@ pub(in crate::game) struct AnimTick {
 
 impl ClientGame<'_> {
     /// Start a tick of animated block entities, dropping stale owners and removed pots.
-    pub(in crate::game) fn begin_block_entity_anims(&mut self, lp: &mut crate::game::ClientTurn) -> AnimTick {
+    pub(in crate::game) fn begin_block_entity_anims(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> AnimTick {
         let world = &lp.common.lv.world;
         self.client.be_anims.retain_owned(
             |p, g| world.block_entities.generation(&(p[0], p[1], p[2])) == Some(g),
@@ -18,12 +21,19 @@ impl ClientGame<'_> {
         AnimTick { frames: None }
     }
     /// Renderer's view of the animated block entity at `pos`, including pot sherds.
-    pub fn block_anim(&self, lp: &crate::game::ClientTurn, pos: [i32; 3], partial: f32) -> BlockAnim {
+    pub fn block_anim(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+        partial: f32,
+    ) -> BlockAnim {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         // A replacement may draw before its first ConduitBlockEntity.clientTick.
         if matches!(self.client.be_anims.ticker(state.0), Some(Ticker::Conduit))
             && let Some(&owner) = self.client.be_anims.owners.get(&pos)
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .generation(&(pos[0], pos[1], pos[2]))
@@ -58,7 +68,13 @@ impl ClientGame<'_> {
     }
 
     /// `BlockEntity.triggerEvent(a, b)` on the block entity at `pos`.
-    pub fn block_entity_event(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], a: i32, b: i32) {
+    pub fn block_entity_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        a: i32,
+        b: i32,
+    ) {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         let time = lp.common.lv.world.game_time;
         // PotentSulfurBlock.triggerEvent.
@@ -117,7 +133,9 @@ impl ClientGame<'_> {
 
     /// Bind animation state at `pos` to the current block entity generation.
     pub(in crate::game) fn claim_anim(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
-        if let Some(generation) = lp.common.lv
+        if let Some(generation) = lp
+            .common
+            .lv
             .world
             .block_entities
             .generation(&(pos[0], pos[1], pos[2]))

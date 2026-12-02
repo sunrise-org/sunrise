@@ -38,7 +38,7 @@ pub(crate) mod tests {
                 let text = mod_api::Text::literal;
                 assert_eq!(
                     ScoreboardServerHost::visit_objectives(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         &mut |_| panic!("empty board")
                     ),
                     Ok(ControlFlow::Continue(()))
@@ -90,7 +90,7 @@ pub(crate) mod tests {
                 let mut first = Vec::new();
                 assert_eq!(
                     ScoreboardServerHost::visit_objectives(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         &mut |objective| {
                             first.push(objective);
                             ControlFlow::Break(())
@@ -282,7 +282,7 @@ pub(crate) mod tests {
                 ));
                 assert_eq!(
                     ScoreboardServerHost::display_slot_objective(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         DisplaySlot::Sidebar
                     ),
                     Some(kills)
@@ -339,7 +339,7 @@ pub(crate) mod tests {
                 );
                 assert_eq!(
                     ScoreboardServerHost::display_slot_objective(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         DisplaySlot::Sidebar
                     ),
                     Some(kills_again)

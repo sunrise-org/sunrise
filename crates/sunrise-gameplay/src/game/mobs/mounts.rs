@@ -75,7 +75,11 @@ pub fn dismounts_underwater(tags: &EntityTypeTags, mount: &Mob) -> bool {
 
 impl ServerGame<'_> {
     /// `FoodOnAStickItem.use` while riding: boost the mount, wear the stick.
-    pub fn use_steering_stick(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: &str) -> bool {
+    pub fn use_steering_stick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
+    ) -> bool {
         let (species, wear) = match item {
             "minecraft:carrot_on_a_stick" => (Species::Pig, 7),
             "minecraft:warped_fungus_on_a_stick" => (Species::Strider, 1),
@@ -117,7 +121,12 @@ impl ServerGame<'_> {
         true
     }
     /// `AbstractHorse.mobInteract`. Returns whether the click was used.
-    pub fn interact_mount(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub fn interact_mount(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let held = self.common.held(&lp.common).cloned();
         let m = &lp.common.lv.entities.mobs[index];
         let species = m.species();
@@ -146,7 +155,9 @@ impl ServerGame<'_> {
         // passengers themselves.
         let id = m.core.id;
         if !matches!(species, Species::Camel | Species::CamelHusk)
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -262,7 +273,8 @@ impl ServerGame<'_> {
                 let pos = lp.common.lv.entities.mobs[index].core.position;
                 self.mob_equip_event(lp, id, [pos.x, pos.y, pos.z], true);
             }
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .modified
                 .insert((at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4));
@@ -285,7 +297,8 @@ impl ServerGame<'_> {
     }
     /// `Pig.mobInteract` / `Strider.mobInteract`: saddle an adult, or ride a saddled mount with no passenger.
     pub(in crate::game::server_side) fn interact_steerable(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         item: &str,
     ) -> bool {
@@ -302,14 +315,14 @@ impl ServerGame<'_> {
             } else {
                 "minecraft:entity.pig.saddle"
             };
-            lp.common.lv.entities.mobs[index]
-                .set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
+            lp.common.lv.entities.mobs[index].set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
             self.server_play_sound(sound, at, 1.0, 1.0);
             self.consume_held(lp);
             let id = lp.common.lv.entities.mobs[index].core.id;
             let pos = lp.common.lv.entities.mobs[index].core.position;
             self.mob_equip_event(lp, id, [pos.x, pos.y, pos.z], true);
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .modified
                 .insert((at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4));
@@ -336,7 +349,11 @@ impl ServerGame<'_> {
     /// / `Mob.shearItem`: the saddle of a `#can_equip_saddle` mob comes off
     /// before its mobInteract can ride it, with the saddle's shearing sound.
     /// An occupied mount is not sheared: its mobInteract runs instead.
-    pub(in crate::game) fn shear_saddle(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) -> Option<bool> {
+    pub(in crate::game) fn shear_saddle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) -> Option<bool> {
         let m = &lp.common.lv.entities.mobs[index];
         // EntityTypeTags.CAN_EQUIP_SADDLE.
         let saddleable = matches!(
@@ -364,7 +381,9 @@ impl ServerGame<'_> {
         if lp.common.pl.riding == Some(id)
             || self.ridden_by_guest(lp, id)
             || equine::is_vehicle(m)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -417,7 +436,12 @@ impl ServerGame<'_> {
         Some(true)
     }
     /// `AbstractHorse.handleEating`.
-    pub(in crate::game::server_side) fn feed_mount(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub(in crate::game::server_side) fn feed_mount(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let Some((heal, age_up, temper, love)) =
             eating(lp.common.lv.entities.mobs[index].species(), item)
         else {
@@ -524,7 +548,11 @@ impl ServerGame<'_> {
             .is_some_and(|(height, _)| f64::from(by) + f64::from(height) > y)
     }
     /// The rider's input for this tick; returns false when not on a mount.
-    pub fn tick_mount_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, keys: Keys) -> bool {
+    pub fn tick_mount_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        keys: Keys,
+    ) -> bool {
         let Some(i) = self.common.mount_index(&lp.common) else {
             return false;
         };
@@ -596,17 +624,24 @@ impl ServerGame<'_> {
     }
     /// `LivingEntity.baseTick` for the mobs that ride a mount of the `dismounts_underwater` tag (a baby
     /// zombie on a chicken): with their eyes in water they get off it.
-    pub fn dismount_underwater_mob_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn dismount_underwater_mob_riders(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let blocked = self.mobs_below_off_level(lp);
         let tags = &self.items().entity_type_tags;
-        let swimmers: Vec<u32> = lp.common.lv
+        let swimmers: Vec<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .filter(|m| !blocked.contains(&m.core.id) && m.alive() && m.fluids.eye_in_water)
             .filter_map(|m| {
                 let mount = m.extra.mount?;
-                let under = lp.common.lv
+                let under = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -619,19 +654,30 @@ impl ServerGame<'_> {
         }
     }
     /// This player's index in `vehicle`'s `getPassengers`, 0 when it is not listed.
-    pub(in crate::game::server_side) fn own_passenger_index(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> usize {
+    pub(in crate::game::server_side) fn own_passenger_index(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+    ) -> usize {
         let own = self.riding_player(lp).map(|(id, _)| id);
         self.seated_passengers(lp, vehicle)
             .iter()
             .position(|&(_, id, player)| player && Some(id) == own)
             .unwrap_or(0)
     }
-    pub(in crate::game) fn server_own_passenger_index(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> usize {
+    pub(in crate::game) fn server_own_passenger_index(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+    ) -> usize {
         self.own_passenger_index(lp, vehicle)
     }
     /// `removePassenger` + `getDismountLocationForPassenger`: where the mount
     /// lets the rider out.
-    pub(in crate::game::server_side) fn dismount_mount(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn dismount_mount(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(id) = lp.common.pl.riding else {
             return;
         };
@@ -639,7 +685,9 @@ impl ServerGame<'_> {
             return;
         }
         lp.common.pl.riding = None;
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -674,7 +722,8 @@ impl ServerGame<'_> {
     }
     /// Where `mount` lets a player in `p` facing `yaw` off, and the pose they take there.
     pub(in crate::game::server_side) fn mount_player_dismount(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mount: &Mount,
         yaw: f32,
         p: &PlayerMotion,
@@ -690,7 +739,8 @@ impl ServerGame<'_> {
 
     /// The same player search when the mount is lent out during a mob tick.
     pub(in crate::game::server_side) fn player_dismount_from_lent_mob(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mount: &Mob,
         yaw: f32,
         player: &PlayerMotion,
@@ -698,18 +748,22 @@ impl ServerGame<'_> {
         if mount.species() == Species::HappyGhast {
             on_top(mount)
         } else {
-            self.mount_player_dismount(lp, &Mount::of(mount), yaw, player).0
+            self.mount_player_dismount(lp, &Mount::of(mount), yaw, player)
+                .0
         }
     }
     /// Where `stop_riding` sets a player in `p` facing `yaw` down off `vehicle`: None when
     /// `vehicle` is no boat, cart or mob.
     pub(in crate::game::server_side) fn player_dismount_point(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         yaw: f32,
         p: &PlayerMotion,
     ) -> Option<Vec3> {
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -717,7 +771,9 @@ impl ServerGame<'_> {
         {
             return Some(self.boat_player_dismount_target(lp, i, yaw));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -725,7 +781,9 @@ impl ServerGame<'_> {
         {
             return Some(self.cart_player_dismount_target(lp, i));
         }
-        let mount = lp.common.lv
+        let mount = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -737,11 +795,17 @@ impl ServerGame<'_> {
     }
     /// `AbstractHorse.tameWithName`: the acting player owns `mob`, then gets
     /// the `tame_animal` trigger.
-    pub(in crate::game::server_side) fn tame_mount(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32) {
+    pub(in crate::game::server_side) fn tame_mount(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: u32,
+    ) {
         // RunAroundLikeCrazyGoal.tick: tameWithName by the player on its
         // back, unless AnimalTameEvent is cancelled, which fails the roll
         // instead. Inside a guest's turn the acting ids are the guest's.
-        let index = lp.common.lv
+        let index = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -759,7 +823,9 @@ impl ServerGame<'_> {
             }
         }
         let owner = self.acting_player_uuid(lp);
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -772,7 +838,9 @@ impl ServerGame<'_> {
             // AbstractHorse.tameWithName: entity event 7, spawnTamingParticles(true).
             self.mob_event_particles(lp, mob, 7);
         }
-        if let Some(view) = lp.common.lv
+        if let Some(view) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -781,7 +849,9 @@ impl ServerGame<'_> {
         {
             self.trigger_entity(lp, "minecraft:tame_animal", "entity", &view);
         }
-        if let Some(kind) = lp.common.lv
+        if let Some(kind) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -792,7 +862,11 @@ impl ServerGame<'_> {
             self.native_entity_tame(lp, mob, &kind, Some(owner));
         }
     }
-    pub(in crate::game::server_side) fn mount_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, e: &MobEvent) {
+    pub(in crate::game::server_side) fn mount_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        e: &MobEvent,
+    ) {
         match *e {
             MobEvent::Tamed { mob } => {
                 // tameWithName(player): the rider, a server's player in its turn.
@@ -832,7 +906,9 @@ impl ServerGame<'_> {
             // `Entity.ejectPassengers` before the mob moved off `from`: each
             // rider's `dismountVehicle` reads the vehicle where it stood.
             MobEvent::EjectPassengers { mob, from } => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -860,7 +936,9 @@ impl ServerGame<'_> {
                 for conn in guests {
                     self.as_guest(lp, conn, |g, lp| g.stop_riding(lp));
                 }
-                let riders: Vec<u32> = lp.common.lv
+                let riders: Vec<u32> = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -870,7 +948,9 @@ impl ServerGame<'_> {
                 for rider in riders {
                     self.dismount_mob(lp, rider);
                 }
-                if let Some(m) = lp.common.lv
+                if let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -893,7 +973,8 @@ impl ServerGame<'_> {
     /// player, the server players and the mob on its back each get it, with
     /// their own safe distance and armour.
     pub(in crate::game::server_side) fn fall_to_passengers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         distance: f64,
         modifier: f32,
@@ -902,7 +983,9 @@ impl ServerGame<'_> {
         for (_, id, player) in seats {
             if player {
                 if lp.common.pl.riding == Some(mob)
-                    && lp.common.pl
+                    && lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.entity_id as u32 == id)
@@ -915,26 +998,20 @@ impl ServerGame<'_> {
                         .find(|g| g.entity_id as u32 == id && g.vehicle == Some(mob))
                         .map(|g| g.conn)
                 }) {
-                    self.guest_hit_by(lp, conn, |g, lp| g.rider_fall_damage(lp, distance, modifier));
+                    self.guest_hit_by(lp, conn, |g, lp| {
+                        g.rider_fall_damage(lp, distance, modifier)
+                    });
                 }
                 continue;
             }
-            let Some(i) = self
-                .common
-                .mob_index
-                .find(&lp.common.lv.entities.mobs, id)
-            else {
+            let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) else {
                 continue;
             };
             let join = lp.common.lv.entities.mobs[i].core.join;
             let fall = sunrise_sim::mobs::living::PassengerFall { distance, modifier };
             let mut resume = None;
             let mut events = Vec::new();
-            while let Some(i) = self
-                .common
-                .mob_index
-                .find(&lp.common.lv.entities.mobs, id)
-            {
+            while let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) {
                 let rider = &mut lp.common.lv.entities.mobs[i];
                 if rider.core.join != join
                     || rider.removed
@@ -975,7 +1052,12 @@ impl ServerGame<'_> {
     /// landing code's own fall damage for the player: creative flight is
     /// exempt, and the statistic, the sounds and the damage records wait in the
     /// player's events for its next tick, as a landing of its own leaves them.
-    pub(in crate::game::server_side) fn rider_fall_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, distance: f64, modifier: f32) {
+    pub(in crate::game::server_side) fn rider_fall_damage(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        distance: f64,
+        modifier: f32,
+    ) {
         let Some(player) = lp.common.pl.player.as_mut() else {
             return;
         };
@@ -1065,7 +1147,11 @@ pub(in crate::game) struct GameDismountWorld<'a, 'g>(
 impl DismountWorld for GameDismountWorld<'_, '_> {
     fn lava(&self, p: [i32; 3]) -> bool {
         let g = self.0;
-        g.res.facts().get(self.1.common.lv.world.block(p[0], p[1], p[2])).fluid == Fluid::Lava
+        g.res
+            .facts()
+            .get(self.1.common.lv.world.block(p[0], p[1], p[2]))
+            .fluid
+            == Fluid::Lava
     }
     fn floor_height(&self, p: [i32; 3]) -> f64 {
         let shape = self.0.block_collision_shape(self.1, p);
@@ -1637,7 +1723,9 @@ pub mod tests {
     /// Feeds `item` to mob 0 and collects the sounds and the `minecraft:eat`
     /// game events it made.
     pub fn feed(
-        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, item: &str,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
     ) -> (bool, Shown) {
         lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new(item, 2));
         game.start_audio_capture();
@@ -1683,7 +1771,9 @@ pub mod tests {
     /// Equips `item` on mob 0 and collects the sounds and the `minecraft:equip`
     /// game events it made.
     pub fn equip(
-        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, item: &str,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
     ) -> (bool, Shown) {
         lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new(item, 2));
         game.start_audio_capture();

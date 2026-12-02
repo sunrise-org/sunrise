@@ -681,84 +681,86 @@ fn structure_transform_survives_real_datapack_reload_with_its_registry() {
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_game(|game| game.with_turn(|game, lp| {
-            let dir = tempfile::tempdir().unwrap();
-            let mut request = WorldRequest::new(
-                "transform_reload",
-                Some("transform_reload"),
-                Some(1),
-                true,
-                None,
-                Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
-            )
-            .unwrap();
-            request.save_root = dir.path().to_owned();
-            let prepared = game.prepare_world_and_rules(request).unwrap();
-            game.finish_open_world(lp, prepared).unwrap();
-            let registry = game.pack.assets.registry;
-            let frozen = registry
-                .structure_block_entity_transform
-                .get()
-                .unwrap()
-                .clone();
-            let transforms = StateTransforms::from_json(
-                &std::fs::read_to_string(
-                    game.options
-                        .resources
-                        .join("worldgen/blocks/structure-blocks.json"),
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let dir = tempfile::tempdir().unwrap();
+                let mut request = WorldRequest::new(
+                    "transform_reload",
+                    Some("transform_reload"),
+                    Some(1),
+                    true,
+                    None,
+                    Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
                 )
-                .unwrap(),
-                registry.len(),
-            )
-            .unwrap();
-            let resources = StructureResources::new(
-                registry,
-                transforms,
-                dir.path(),
-                Default::default(),
-                &Default::default(),
-            );
-            let check_placement = || {
-                let (world, _) = place_block(
-                    &resources,
-                    "test:machine",
-                    "north",
-                    "minecraft:furnace",
-                    Rotation::Clockwise90,
-                    Mirror::None,
-                );
-                assert_eq!(
-                    world.stored.unwrap().get(&"facing".into()),
-                    Some(&Tag::String("east".into()))
-                );
-                assert_eq!(
-                    registry.state(world.state).unwrap().properties["facing"],
-                    "east"
-                );
-            };
-            check_placement();
-            assert!(game.run_command(lp, "reload"));
-            assert!(std::ptr::eq(registry, game.pack.assets.registry));
-            assert!(Arc::ptr_eq(
-                &frozen,
-                game.pack
-                    .assets
-                    .registry
+                .unwrap();
+                request.save_root = dir.path().to_owned();
+                let prepared = game.prepare_world_and_rules(request).unwrap();
+                game.finish_open_world(lp, prepared).unwrap();
+                let registry = game.pack.assets.registry;
+                let frozen = registry
                     .structure_block_entity_transform
                     .get()
                     .unwrap()
-            ));
-            check_placement();
-            assert_eq!(
-                *calls.lock().unwrap(),
-                vec![
-                    mod_api::StructureTransform::new(
-                        mod_api::StructureRotation::Clockwise90,
-                        mod_api::StructureMirror::None
+                    .clone();
+                let transforms = StateTransforms::from_json(
+                    &std::fs::read_to_string(
+                        game.options
+                            .resources
+                            .join("worldgen/blocks/structure-blocks.json"),
+                    )
+                    .unwrap(),
+                    registry.len(),
+                )
+                .unwrap();
+                let resources = StructureResources::new(
+                    registry,
+                    transforms,
+                    dir.path(),
+                    Default::default(),
+                    &Default::default(),
+                );
+                let check_placement = || {
+                    let (world, _) = place_block(
+                        &resources,
+                        "test:machine",
+                        "north",
+                        "minecraft:furnace",
+                        Rotation::Clockwise90,
+                        Mirror::None,
                     );
-                    2
-                ]
-            );
-        }))
+                    assert_eq!(
+                        world.stored.unwrap().get(&"facing".into()),
+                        Some(&Tag::String("east".into()))
+                    );
+                    assert_eq!(
+                        registry.state(world.state).unwrap().properties["facing"],
+                        "east"
+                    );
+                };
+                check_placement();
+                assert!(game.run_command(lp, "reload"));
+                assert!(std::ptr::eq(registry, game.pack.assets.registry));
+                assert!(Arc::ptr_eq(
+                    &frozen,
+                    game.pack
+                        .assets
+                        .registry
+                        .structure_block_entity_transform
+                        .get()
+                        .unwrap()
+                ));
+                check_placement();
+                assert_eq!(
+                    *calls.lock().unwrap(),
+                    vec![
+                        mod_api::StructureTransform::new(
+                            mod_api::StructureRotation::Clockwise90,
+                            mod_api::StructureMirror::None
+                        );
+                        2
+                    ]
+                );
+            })
+        })
     });
 }

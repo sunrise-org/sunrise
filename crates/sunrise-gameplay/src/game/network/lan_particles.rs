@@ -236,7 +236,11 @@ impl crate::game::ServerGame<'_> {
     /// `BucketItem.emptyContents` where water evaporates: `sendParticles(
     /// LARGE_SMOKE, x, y, z, 8, 1, 1, 1, 0, ALTERNATIVE)` from the block's
     /// corner, so each puff lands inside the block.
-    pub(in crate::game) fn evaporation_smoke(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn evaporation_smoke(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         self.server_send_particles(ServerQueuedParticle {
             dimension: lp.common.lv.dim.id(),
             particle: ServerParticle::simple(ParticleType::LargeSmoke),
@@ -273,7 +277,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `PowderSnowBlock.entityInside`'s snowflake particle, sent to nearby players.
-    pub(in crate::game) fn snowflake_particle(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], velocity: [f64; 3]) {
+    pub(in crate::game) fn snowflake_particle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        velocity: [f64; 3],
+    ) {
         self.server_send_particles(ServerQueuedParticle {
             dimension: lp.common.lv.dim.id(),
             particle: ServerParticle::simple(ParticleType::Snowflake),
@@ -288,7 +297,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Shared block callback for any entity family that applies block effects.
     pub(in crate::game) fn entity_powder_snow_particles(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         previous: Vec3,
         position: Vec3,
         bounds: Aabb,
@@ -317,7 +327,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `PowderSnowBlock.entityInside` for an entity with known movement.
     pub(in crate::game) fn powder_snow_particle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         block: BlockPos,
         position: Vec3,
         known_movement: Vec3,
@@ -329,7 +340,11 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.snowflake_particle(lp, [position.x, f64::from(block.y + 1), position.z], velocity);
+        self.snowflake_particle(
+            lp,
+            [position.x, f64::from(block.y + 1), position.z],
+            velocity,
+        );
     }
 
     /// `ParticleTypes.STREAM_CODEC`'s value for `particle`: the type's
@@ -395,7 +410,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Preserve the original sound holder unless a listener replaces the event key.
     pub(in crate::game::server_side) fn resolve_native_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut sound: sunrise_gameplay_common::game::creatures::NativeSound,
     ) -> Option<sunrise_gameplay_common::game::creatures::NativeSound> {
         if sound.skip_hooks || self.common.creatures.asking_level_sound {
@@ -411,8 +427,9 @@ impl crate::game::ServerGame<'_> {
             );
         asked.emitter = emitter;
         let dim = super::Dim::from_id(sound.dimension);
-        let heard =
-            self.with_effect_level(lp, dim, |game, lp| game.ask_level_sound(lp, sound.dimension, asked))??;
+        let heard = self.with_effect_level(lp, dim, |game, lp| {
+            game.ask_level_sound(lp, sound.dimension, asked)
+        })??;
         let (edited_name, source, volume, pitch) = (
             match heard.name {
                 std::borrow::Cow::Borrowed(_) => None,
@@ -516,7 +533,8 @@ impl crate::game::ServerGame<'_> {
     /// sound reaches them on its own (the level's sounds), and so does a hurt
     /// player's push (the motion they are sent).
     pub(in crate::game::server_side) fn lan_explode(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         small: bool,
         radius: f32,
@@ -555,9 +573,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The explosions guests' turns put off.
-    pub(in crate::game) fn flush_lan_explosions(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn flush_lan_explosions(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for e in std::mem::take(&mut self.server.pending_explosions) {
-            self.lan_explode(lp, 
+            self.lan_explode(
+                lp,
                 e.center,
                 e.small,
                 e.radius,

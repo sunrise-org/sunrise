@@ -691,7 +691,12 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.sync_tick_chunks(lp);
-                place(game, lp, (pos[0], pos[1], pos[2]), "minecraft:decorated_pot");
+                place(
+                    game,
+                    lp,
+                    (pos[0], pos[1], pos[2]),
+                    "minecraft:decorated_pot",
+                );
                 let tag = Tag::compound([
                     ("id", Tag::String("minecraft:decorated_pot".into())),
                     ("x", Tag::Int(pos[0])),
@@ -1058,7 +1063,9 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                 let tentative = game
                     .storage_transaction(lp, |game, lp, _| {
                         let tentative = game
-                            .storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(insert(game, lp, tx)))
+                            .storage_transaction(lp, |game, lp, tx| {
+                                Ok::<_, ()>(insert(game, lp, tx))
+                            })
                             .unwrap();
                         Err::<(), _>(tentative)
                     })
@@ -1201,7 +1208,7 @@ fn storage(
         .insert(pos, BlockEntity::Mod(Box::new(entity)));
 }
 fn hopper(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     items: Vec<Option<ItemStack>>,
 ) {
@@ -1231,7 +1238,7 @@ fn trace(probe: &Probe) -> Vec<String> {
     std::mem::take(&mut *probe.trace.lock().unwrap())
 }
 fn count(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: Pos,
     slot: usize,
@@ -1822,7 +1829,9 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                         forced: vec![(0, 0)],
                         ..Default::default()
                     }));
-                assert!(game.with_level(lp, |_, level, _| level.is_ticking_chunk(ChunkPos::new(0, 0))));
+                assert!(game.with_level(lp, |_, level, _| {
+                    level.is_ticking_chunk(ChunkPos::new(0, 0))
+                }));
                 blocked_hopper(game, lp);
                 // A different item keeps the non-full hopper unable to merge the source stone.
                 if let Some(stack) = lp
@@ -1867,7 +1876,9 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                 let state = lp.common.lv.world.block(9, 65, 8);
                 let state = game.with_props(state, &[("facing", "west")]).unwrap();
                 lp.common.lv.world.set(9, 65, 8, state).unwrap();
-                game.with_level(lp, |b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+                game.with_level(lp, |b, level, ticks| {
+                    b.scheduled_block_tick(level, ticks, comparator)
+                });
                 assert_eq!(lp.common.lv.block_ticks.comparator_outputs[&comparator], 15);
                 let kind = TickTypeId(u32::from(game.res.behaviours().block(state).0));
                 probe.rules.lock().unwrap().notify = true;

@@ -3,10 +3,18 @@
 impl SideOps for crate::game::client_side::ClientState {
     type Game<'g> = crate::game::ClientGame<'g>;
 
-    fn side_block_entity_nbt(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, pos: [i32; 3]) -> Option<Tag> {
+    fn side_block_entity_nbt(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        pos: [i32; 3],
+    ) -> Option<Tag> {
         game.client_block_entity_nbt(lp, pos)
     }
-    fn side_send_chat_command(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, command: &str) {
+    fn side_send_chat_command(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        command: &str,
+    ) {
         game.client_send_chat_command(lp, command)
     }
     fn side_apply_item_splash(game: &mut Self::Game<'_>, splash: ItemSplash) {

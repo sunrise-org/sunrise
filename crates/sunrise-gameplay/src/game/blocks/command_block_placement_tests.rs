@@ -21,9 +21,13 @@ const Y: i32 = 200;
 const COMMAND: &str = "setblock ~ ~1 ~ minecraft:gold_block";
 
 /// The block ticks pending in the test's chunk: position, block and delay.
-fn pending(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Vec<((i32, i32, i32), String, i64)> {
+fn pending(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+) -> Vec<((i32, i32, i32), String, i64)> {
     let table = &game.res.behaviours().table;
-    let mut rows: Vec<_> = lp.common
+    let mut rows: Vec<_> = lp
+        .common
         .lv
         .block_ticks
         .blocks
@@ -49,7 +53,9 @@ fn flags(
     lp: &crate::game::server_side::ServerTurn,
     pos: (i32, i32, i32),
 ) -> (bool, bool, bool) {
-    let c = game.command_block(&lp.common, pos).expect("a command block entity");
+    let c = game
+        .command_block(&lp.common, pos)
+        .expect("a command block entity");
     (c.auto, c.powered, c.condition_met)
 }
 

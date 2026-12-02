@@ -14,7 +14,8 @@ use sunrise_sim::first_person_sim::Hand;
 
 impl ClientGame<'_> {
     fn part_shearable(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         index: usize,
         player: Option<PlayerRef>,
         shears: &ItemStack,
@@ -38,7 +39,8 @@ impl ClientGame<'_> {
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
         let mut shearable = None;
-        let slot = self.native_is_shearable(lp, entity, player, shears_view, &mut shearable, kind)?;
+        let slot =
+            self.native_is_shearable(lp, entity, player, shears_view, &mut shearable, kind)?;
         shearable.map(|answer| (slot, answer))
     }
 
@@ -46,8 +48,14 @@ impl ClientGame<'_> {
     /// `isShearable` and call `onSheared` (its drops are the server's alone to spawn, and the
     /// shears are damaged there). True when a part sheared the mob, ending the click as the
     /// server's SUCCESS does.
-    pub(in crate::game) fn predict_part_shear(&mut self, lp: &mut crate::game::ClientTurn, index: usize, hand: Hand) -> bool {
-        let Some(shears) = self.with_hand(lp, hand, |g, lp| g.common.held(&lp.common).cloned()) else {
+    pub(in crate::game) fn predict_part_shear(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        index: usize,
+        hand: Hand,
+    ) -> bool {
+        let Some(shears) = self.with_hand(lp, hand, |g, lp| g.common.held(&lp.common).cloned())
+        else {
             return false;
         };
         if shears.item.as_ref() != "minecraft:shears" {
@@ -61,7 +69,8 @@ impl ClientGame<'_> {
             lp.common.lv.entities.mobs[index].core.id,
             std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind),
         );
-        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(&shears)) else {
+        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(&shears))
+        else {
             return false;
         };
         let project = |metadata| project_stack(&shears, metadata).ok();

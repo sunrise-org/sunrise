@@ -8,7 +8,8 @@ impl ClientGame<'_> {
     /// `ClientLevel.playSeededSound`: ask this client's mods before playback.
     /// A packet reaches this independently of the server's level event.
     pub(in crate::game::client_side) fn play_client_level_sound(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mut sound: LevelSound<'_>,
         seed: i64,
     ) {
@@ -37,7 +38,8 @@ impl ClientGame<'_> {
             return;
         };
         match entity {
-            Some(entity) => self.play_audio_entity_seeded(lp, 
+            Some(entity) => self.play_audio_entity_seeded(
+                lp,
                 &heard.name,
                 heard.source.index(),
                 heard.volume,
@@ -45,7 +47,8 @@ impl ClientGame<'_> {
                 seed,
                 entity,
             ),
-            None => self.play_audio_on_seeded(lp, 
+            None => self.play_audio_on_seeded(
+                lp,
                 heard.source.index(),
                 &heard.name,
                 Some(at),
@@ -57,7 +60,11 @@ impl ClientGame<'_> {
     }
     /// A client-side `Level.playSound(Entity, ...)` request (draws `Level.soundSeedGenerator.nextLong`,
     /// then plays via `ClientLevel.playSeededSound` as a positional instance).
-    pub(in crate::game) fn play_client_local_sound(&mut self, lp: &mut crate::game::ClientTurn, sound: LevelSound<'_>) {
+    pub(in crate::game) fn play_client_local_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        sound: LevelSound<'_>,
+    ) {
         assert!(
             !self.is_logical_server(),
             "play_client_local_sound called on Server role"
@@ -66,14 +73,20 @@ impl ClientGame<'_> {
         self.play_client_positional_sound(lp, sound, seed);
     }
     /// Ask client `PlayLevelSoundEvent` hooks and play a positional sound with a caller-chosen seed.
-    fn play_client_positional_sound(&mut self, lp: &mut crate::game::ClientTurn, sound: LevelSound<'_>, seed: i64) {
+    fn play_client_positional_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        sound: LevelSound<'_>,
+        seed: i64,
+    ) {
         assert!(
             !self.is_logical_server(),
             "play_client_positional_sound called on Server role"
         );
         let at = sound.at;
         if let Some(heard) = self.client_ask_level_sound(lp, lp.common.lv.dim.id(), sound) {
-            self.play_audio_on_seeded(lp, 
+            self.play_audio_on_seeded(
+                lp,
                 heard.source.index(),
                 &heard.name,
                 Some(at),
@@ -85,7 +98,8 @@ impl ClientGame<'_> {
     }
     /// Client-side `PlayLevelSoundEvent` check (no server `pending_native_sounds`).
     pub(in crate::game::client_side) fn client_ask_level_sound<'a>(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         dimension: &str,
         sound: LevelSound<'a>,
     ) -> Option<HeardSound<'a>> {
@@ -127,7 +141,8 @@ impl ClientGame<'_> {
         self.common.creatures.asking_level_sound = true;
         let guard = AskGuard { game: self };
         match entity {
-            Some(entity) => guard.game.native_play_level_sound_at_entity(lp, 
+            Some(entity) => guard.game.native_play_level_sound_at_entity(
+                lp,
                 mod_api::__private::PlayLevelSoundAtEntityCall {
                     entity,
                     sound: &mut id,
@@ -141,7 +156,8 @@ impl ClientGame<'_> {
             ),
             None => {
                 let level = guard.game.level(lp, dimension)?;
-                guard.game.native_play_level_sound_at_position(lp, 
+                guard.game.native_play_level_sound_at_position(
+                    lp,
                     mod_api::__private::PlayLevelSoundAtPositionCall {
                         level,
                         position: at,
@@ -172,7 +188,8 @@ impl ClientGame<'_> {
     /// `ClientLevel.random.nextLong()`. Asks `AtEntity` for level-sound hooks while still creating
     /// a positional, not entity-bound, instance.
     pub(in crate::game) fn play_client_player_sound(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         name: &str,
         volume: f32,
         pitch: f32,

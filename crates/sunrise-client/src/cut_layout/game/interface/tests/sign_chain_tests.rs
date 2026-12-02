@@ -41,7 +41,7 @@ fn click_sign(
     std::env::var_os("SUNRISE_TEST_RESOURCES")?;
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // A sign's click command needs the command tree's registries (`setblock`'s
     // block types).
     game.with_turn(|game, lp| {
@@ -82,7 +82,7 @@ fn click_sign(
             .world
             .block_entities
             .insert((0, 70, 0), BlockEntity::Sign(sign));
-        *game.held_mut(&mut lp.common) =Some(ItemStack::new("minecraft:oak_hanging_sign", 2));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:oak_hanging_sign", 2));
         game.start_audio_capture();
         let hit = Hit {
             pos: [0, 70, 0],

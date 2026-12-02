@@ -64,7 +64,15 @@ impl Hooks for Listen {
     }
 }
 
-fn with_families(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &Heard, &Cancel, &Discard)) {
+fn with_families(
+    test: impl FnOnce(
+        &mut ServerGame<'_>,
+        &mut crate::game::server_side::ServerTurn,
+        &Heard,
+        &Cancel,
+        &Discard,
+    ),
+) {
     let heard = Heard::default();
     let cancel = Cancel::default();
     let discard = Discard::default();
@@ -86,14 +94,19 @@ fn with_families(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server
                 game.server.next_entity = 100;
                 assert!(game.as_console(lp, |g, lp| {
                     g.run_command(lp, "summon minecraft:item_frame 8 100 8 {Facing:3b}")
-                        && g.run_command(lp, "summon minecraft:glow_item_frame 10 100 8 {Facing:3b}")
+                        && g.run_command(
+                            lp,
+                            "summon minecraft:glow_item_frame 10 100 8 {Facing:3b}",
+                        )
                         && g.run_command(lp, "summon minecraft:painting 12 100 8 {facing:0b}")
                 }));
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .push(ArmorStand::new(STAND, AT, 0.0));
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .tridents
                     .push(ThrownTrident::remote(TRIDENT, AT, 0.0, 0.0));
@@ -129,7 +142,14 @@ fn item_and_glow_item_frames_are_told_their_tick() {
         ]
         .concat();
         assert_eq!(heard(listened), expected);
-        assert!(lp.common.lv.entities.item_frames.iter().all(|f| f.ticks == 1));
+        assert!(
+            lp.common
+                .lv
+                .entities
+                .item_frames
+                .iter()
+                .all(|f| f.ticks == 1)
+        );
     });
 }
 
@@ -172,7 +192,8 @@ fn a_thrown_trident_is_told_its_tick() {
 #[ignore = "daily"]
 fn a_canceled_pre_skips_the_tick_and_the_post_of_each_family() {
     with_families(|game, lp, listened, cancel, _| {
-        let frames = lp.common
+        let frames = lp
+            .common
             .lv
             .entities
             .item_frames
@@ -193,7 +214,14 @@ fn a_canceled_pre_skips_the_tick_and_the_post_of_each_family() {
         let phases = heard(listened);
         assert_eq!(phases.len(), frames.len() + 3);
         assert!(phases.iter().all(|(phase, _, _)| *phase == "pre"));
-        assert!(lp.common.lv.entities.item_frames.iter().all(|f| f.ticks == 0));
+        assert!(
+            lp.common
+                .lv
+                .entities
+                .item_frames
+                .iter()
+                .all(|f| f.ticks == 0)
+        );
         assert_eq!(lp.common.lv.entities.paintings[0].ticks, 0);
         assert_eq!(lp.common.lv.entities.armor_stands[0].tick_count, 0);
         assert_eq!(lp.common.lv.entities.tridents[0].age, age);
@@ -219,29 +247,34 @@ fn discarding_the_first_in_its_post_spares_the_other_frames_paintings_and_triden
                 && g.run_command(lp, "summon minecraft:painting 6 100 8 {facing:0b}")
                 && g.run_command(lp, "summon minecraft:painting 2 100 8 {facing:0b}")
         }));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(TRIDENT + 1, AT, 0.0, 0.0));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(TRIDENT + 2, AT, 0.0, 0.0));
-        let frames = lp.common
+        let frames = lp
+            .common
             .lv
             .entities
             .item_frames
             .iter()
             .map(|f| f.id)
             .collect::<Vec<_>>();
-        let paintings = lp.common
+        let paintings = lp
+            .common
             .lv
             .entities
             .paintings
             .iter()
             .map(|p| p.id)
             .collect::<Vec<_>>();
-        let tridents = lp.common
+        let tridents = lp
+            .common
             .lv
             .entities
             .tridents

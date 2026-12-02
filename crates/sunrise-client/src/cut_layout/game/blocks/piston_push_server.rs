@@ -581,7 +581,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
     }
 
     pub(crate) fn mob_index(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1031,7 +1031,7 @@ pub(crate) mod lid_push_tests {
     }
 
     fn item_y(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> f64 {
         lp.common
@@ -1047,7 +1047,7 @@ pub(crate) mod lid_push_tests {
     }
 
     fn arrow_y(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> f64 {
         let arrow = lp
@@ -1262,7 +1262,7 @@ pub(crate) mod lid_push_tests {
     }
 
     fn dropped(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         item: &str,
     ) -> usize {
@@ -1350,7 +1350,7 @@ pub(crate) mod lid_push_tests {
                     "the shulker's vehicle stays"
                 );
                 let player_y =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.pl.player.as_ref().unwrap().position.y
                     };

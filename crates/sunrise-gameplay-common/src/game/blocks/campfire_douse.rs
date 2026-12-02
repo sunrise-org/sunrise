@@ -9,7 +9,12 @@ use sunrise_world::chunk::BlockState;
 pub trait CampfireDouseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The lit campfire at `pos` that `held` puts out, when the item can `shovel_douse`
     /// (`#minecraft:douses_campfires`, `CampfireBlock.useItemOn`).
-    fn campfire_to_douse(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3], held: Option<&ItemStack>) -> Option<BlockState> {
+    fn campfire_to_douse(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        held: Option<&ItemStack>,
+    ) -> Option<BlockState> {
         held.filter(|s| {
             let douses = self
                 .common()
@@ -31,12 +36,14 @@ pub trait CampfireDouseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn modified_campfire(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         hit: &Hit,
         stack: &ItemStack,
         unlit: sunrise_world::registry::BlockStateId,
     ) -> Option<sunrise_world::registry::BlockStateId> {
-        self.hit_tool_modification(lp, 
+        self.hit_tool_modification(
+            lp,
             hit,
             stack,
             mod_api::ToolAbility::ShovelDouse,

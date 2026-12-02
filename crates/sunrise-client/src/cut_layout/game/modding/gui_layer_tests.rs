@@ -21,7 +21,7 @@ mod hidden_panic;
 mod status_heights;
 
 fn set_fixture_mode(
-    game: &mut ClientGame<'_>,
+    _game: &mut ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     mode: GameMode,
 ) {
@@ -856,14 +856,19 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
                 let yellow = rgba(255, 255, 0, 255);
                 let mut paint_calls = 0;
                 batch.fill(&game.client.gui.atlas, 0.0, 0.0, 4.0, 4.0, white);
-                game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |g, _, batch| {
-                    log("vanilla paint");
-                    let start = batch.vertices.len();
-                    let color = [green, yellow][paint_calls];
-                    paint_calls += 1;
-                    batch.fill(&g.client.gui.atlas, 0.0, 0.0, 4.0, 4.0, color);
-                    batch.invert_since(start);
-                });
+                game.gui_layer(
+                    lp,
+                    VanillaGuiLayer::Hotbar,
+                    &mut batch,
+                    &mut |g, _, batch| {
+                        log("vanilla paint");
+                        let start = batch.vertices.len();
+                        let color = [green, yellow][paint_calls];
+                        paint_calls += 1;
+                        batch.fill(&g.client.gui.atlas, 0.0, 0.0, 4.0, 4.0, color);
+                        batch.invert_since(start);
+                    },
+                );
                 assert_eq!(
                     take(),
                     [
@@ -905,7 +910,7 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
 
                 let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |_, _, _| {
-assert_eq!(current_native_mod(), None);
+                        assert_eq!(current_native_mod(), None);
                         assert!(!mod_api::__private::game::retained_callback_active());
                         panic!("vanilla paint failed");
                     });
@@ -2330,7 +2335,7 @@ fn screen_render_post_fires_for_overlay_screens_and_suppresses_covered_screen() 
 
                     // Link prompt over Pause fires only once for `link_prompt`, after the
                     // overlay draws and before toasts.
-                    game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+                    game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                         game.client.link_prompt = Some("https://example.com".into());
                     });
                     let without_toast = game.hud(lp, [320, 240]);

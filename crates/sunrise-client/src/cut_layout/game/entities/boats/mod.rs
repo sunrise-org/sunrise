@@ -151,7 +151,7 @@ pub(crate) mod cobweb_tests {
     fn a_cobweb_slows_a_boat_and_resets_its_fall() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let web = game
                 .pack
@@ -221,7 +221,7 @@ pub(crate) mod cobweb_tests {
     fn a_boat_leaving_a_cobweb_for_powder_snow_takes_the_powder_snow() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let (web, snow) = {
                 let registry = &game.pack.assets.registry;

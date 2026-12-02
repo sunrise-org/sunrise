@@ -161,7 +161,7 @@ pub(crate) fn view(
 /// `None` when the level holds no such entity or it has none.
 #[cfg(test)]
 pub(crate) fn kept(
-    game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    _game: &sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &sunrise_client_gameplay::game::ClientTurn,
     id: i32,
 ) -> Option<Vec<(&'static str, i32)>> {
@@ -284,7 +284,7 @@ fn other_entities_effects_go_with_the_entity() {
 /// Puts `light` (`sky << 4 | block`) at one block, every other block of its section dark.
 #[cfg(test)]
 pub(crate) fn set_light(
-    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    _game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     at: glam::IVec3,
     light: u8,

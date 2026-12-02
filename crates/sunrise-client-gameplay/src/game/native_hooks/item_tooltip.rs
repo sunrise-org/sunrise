@@ -11,7 +11,8 @@ impl crate::game::ClientGame<'_> {
     /// `TooltipFlag`. Asked for display and mod line requests, never for a hidden
     /// tooltip, a crossbow's loaded projectile or a reentrant request. Client-side.
     pub(in crate::game) fn native_item_tooltip(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         call: mod_api::__private::ItemTooltipCall<'_>,
     ) {
         self.fire_item_tooltip(lp, call);

@@ -22,7 +22,8 @@ impl crate::game::ServerGame<'_> {
     /// Resolve a hook's complete award before any statistic, scoreboard or packet is changed.
     /// Only listener calls allocate; ordinary per-tick awards keep their borrowed identifiers.
     pub(in crate::game::server_side) fn edited_stat_award(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         ty: &str,
@@ -33,7 +34,8 @@ impl crate::game::ServerGame<'_> {
         let mut new_key = key.to_owned();
         let mut amount = n;
         let mut cancel = false;
-        self.native_player_stat_award(lp, 
+        self.native_player_stat_award(
+            lp,
             player,
             name,
             &mut new_ty,
@@ -110,10 +112,7 @@ impl crate::game::ServerGame<'_> {
     pub fn save_stats(&self, lp: &crate::game::server_side::ServerTurn) {
         if !lp.common.pl.stats.loaded
             || self.no_player_here(lp)
-            || self
-                .server
-                .crash_save
-                .holds_interrupted(lp.pl.lan_acting)
+            || self.server.crash_save.holds_interrupted(lp.pl.lan_acting)
         {
             return;
         }
@@ -123,14 +122,21 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.awardStat`: `n` more of the statistic `ty` (a bare type
     /// such as `used`) and `key`, unless a native mod cancels the award.
-    pub fn award_stat(&mut self, lp: &mut crate::game::server_side::ServerTurn, ty: &str, key: &str, n: i32) {
+    pub fn award_stat(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ty: &str,
+        key: &str,
+        n: i32,
+    ) {
         if lp.pl.lan_acting_fake {
             return;
         }
         let who = mod_api::__private::listened(mod_api::HookId::PlayerStatAward)
             .then(|| lp.pl.lan_acting_uuid.zip(lp.pl.lan_acting_name.clone()))
             .flatten();
-        self.award_stat_to(lp, 
+        self.award_stat_to(
+            lp,
             ty,
             key,
             n,
@@ -139,19 +145,29 @@ impl crate::game::ServerGame<'_> {
         );
     }
 
-    pub(in crate::game) fn server_award_stat(&mut self, lp: &mut crate::game::server_side::ServerTurn, ty: &str, key: &str, n: i32) {
+    pub(in crate::game) fn server_award_stat(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ty: &str,
+        key: &str,
+        n: i32,
+    ) {
         self.award_stat(lp, ty, key, n);
     }
 
     /// Edit the award before borrowing its owner's stats. The normal counter,
     /// dirty set and scoreboard event are all written by `Stats::add`.
     pub(in crate::game::server_side) fn award_stat_to(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ty: &str,
         key: &str,
         n: i32,
         identity: impl FnOnce(&Self) -> Option<(u128, String)>,
-        stats: impl for<'a> FnOnce(&'a mut Self, &'a mut crate::game::server_side::ServerTurn) -> &'a mut Stats,
+        stats: impl for<'a> FnOnce(
+            &'a mut Self,
+            &'a mut crate::game::server_side::ServerTurn,
+        ) -> &'a mut Stats,
     ) {
         // No listener, no player name copied: per-tick counters come through here.
         if mod_api::__private::listened(mod_api::HookId::PlayerStatAward)
@@ -167,16 +183,27 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `Player.awardStat(Identifier)`: `n` more of the custom statistic `key`.
-    pub(in crate::game) fn award_custom_stat(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: &str, n: i32) {
+    pub(in crate::game) fn award_custom_stat(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: &str,
+        n: i32,
+    ) {
         namespaced(key, |key| self.award_stat(lp, "custom", key, n));
     }
 
-    pub(in crate::game) fn server_award_custom_stat(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: &str, n: i32) {
+    pub(in crate::game) fn server_award_custom_stat(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: &str,
+        n: i32,
+    ) {
         self.award_custom_stat(lp, key, n);
     }
     /// `ServerPlayer.awardStat` for a causing entity, regardless of who owns the acting turn.
     pub(in crate::game::server_side) fn award_custom_stat_for(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u32,
         key: &str,
         n: i32,
@@ -196,7 +223,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn award_displaced_stat(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         depth: usize,
         key: &str,
         n: i32,
@@ -208,7 +236,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         namespaced(key, |key| {
-            self.award_stat_to(lp, 
+            self.award_stat_to(
+                lp,
                 "custom",
                 key,
                 n,
@@ -236,13 +265,20 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// The per-tick counters (`Player.tick`/`ServerPlayer.tick` awardStat).
-    pub(in crate::game::server_side) fn tick_player_stat_counters(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_player_stat_counters(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.load_stats(lp);
         self.count_tick_stats(lp, lp.common.pl.sleeping.is_some());
         self.tick_movement_stats(lp);
     }
     /// `Player.tick`'s counters for the player in `self.player`.
-    pub(in crate::game::server_side) fn count_tick_stats(&mut self, lp: &mut crate::game::server_side::ServerTurn, sleeping: bool) {
+    pub(in crate::game::server_side) fn count_tick_stats(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        sleeping: bool,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
@@ -269,7 +305,11 @@ impl crate::game::ServerGame<'_> {
         self.movement_stats(lp, d);
     }
     /// `Player.checkMovementStatistics` / `checkRidingStatistics` for one move.
-    pub(in crate::game::server_side) fn movement_stats(&mut self, lp: &mut crate::game::server_side::ServerTurn, d: Vec3) {
+    pub(in crate::game::server_side) fn movement_stats(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        d: Vec3,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
@@ -305,7 +345,8 @@ impl crate::game::ServerGame<'_> {
         );
         let climbing = p.last_climbable.is_some() && d.y > 0.0;
         let riding = lp.common.pl.riding.map(|id| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -332,14 +373,18 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(Err(())) => {
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()
                     .any(|b| Some(b.core.id) == lp.common.pl.riding)
                 {
                     self.award_custom_stat(lp, "boat_one_cm", total)
-                } else if lp.common.lv
+                } else if lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -382,7 +427,11 @@ impl crate::game::ServerGame<'_> {
     /// under an open night sky draw phantoms. `spawn_enemies` is the chunk
     /// source's stored setting, independent of Peaceful difficulty. The game's
     /// own and hosted players count (a server thread's players are all hosted).
-    pub(in crate::game) fn tick_phantom_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, spawn_enemies: bool) {
+    pub(in crate::game) fn tick_phantom_spawner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        spawn_enemies: bool,
+    ) {
         if !spawn_enemies
             || !self
                 .common
@@ -397,7 +446,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let r = &mut lp.common.lv.world.random;
-        lp.common.pl
+        lp.common
+            .pl
             .stats
             .phantom_tick_add((60 + r.next_int_bound(60).unwrap_or(0)) * 20);
         if self.sky_darken(lp) < 5 {
@@ -451,7 +501,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// One player's turn of `PhantomSpawner.tick`.
-    fn spawn_phantoms_near(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: PhantomTarget) {
+    fn spawn_phantoms_near(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: PhantomTarget,
+    ) {
         let PhantomTarget {
             position,
             since_rest,
@@ -476,9 +530,12 @@ impl crate::game::ServerGame<'_> {
             PhantomSpawnResult::Allow => true,
             PhantomSpawnResult::Default => {
                 pos[1] >= lp.common.lv.dim.sea_level()
-                    && crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }
-                        .mob_world_base(&[])
-                        .can_see_sky(pos[0], pos[1], pos[2])
+                    && crate::game::server_side::ServerAtRef {
+                        g: &*self,
+                        lp: &*lp,
+                    }
+                    .mob_world_base(&[])
+                    .can_see_sky(pos[0], pos[1], pos[2])
             }
             PhantomSpawnResult::Deny => false,
             _ => unreachable!("PhantomSpawnResult: unhandled variant"),
@@ -514,7 +571,8 @@ impl crate::game::ServerGame<'_> {
         let group = phantoms
             .unwrap_or_else(|| phantom_group_size(&mut lp.common.lv.world.random, difficulty_id));
         for _ in 0..group {
-            let _ = self.spawn_mob(lp, 
+            let _ = self.spawn_mob(
+                lp,
                 "minecraft:phantom",
                 [
                     f64::from(at[0]) + 0.5,

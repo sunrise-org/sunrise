@@ -58,18 +58,25 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// What a handle names on a client: the local player or an entity tracked by the server.
-    pub fn native_client_entity_target(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<Target> {
+    pub fn native_client_entity_target(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<Target> {
         self.native_client_entity_body_target(lp, entity).ok()
     }
 
     /// Resolve a projected body without mistaking packet-only tracking for a retired handle.
     pub(in crate::game) fn native_client_entity_body_target(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Result<Target, EntityReadError> {
         let (remote, id) = self.native_client_entity_context(entity)?;
         if id == remote.entity_id {
-            return lp.common.pl
+            return lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map(|_| Target::Player)
@@ -93,7 +100,9 @@ impl crate::game::ClientGame<'_> {
         }
         match self.client_level_entity(lp, id) {
             Some(Target::Mob(mob))
-                if !lp.common.lv
+                if !lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -107,9 +116,15 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Resolve a tracked client entity's typed target across every body store a client holds.
-    pub(in crate::game::client_side) fn client_level_entity(&self, lp: &crate::game::ClientTurn, id: i32) -> Option<Target> {
+    pub(in crate::game::client_side) fn client_level_entity(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: i32,
+    ) -> Option<Target> {
         let uid = id as u32;
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -117,15 +132,12 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Dragon(uid));
         }
-        if lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .any(|m| m.core.id == uid)
-        {
+        if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == uid) {
             return Some(Target::Mob(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -133,31 +145,18 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Item(uid));
         }
-        if lp.common.lv
-            .entities
-            .orbs
-            .iter()
-            .any(|e| e.core.id == uid)
-        {
+        if lp.common.lv.entities.orbs.iter().any(|e| e.core.id == uid) {
             return Some(Target::Orb(uid));
         }
-        if lp.common.lv
-            .entities
-            .boats
-            .iter()
-            .any(|e| e.core.id == uid)
-        {
+        if lp.common.lv.entities.boats.iter().any(|e| e.core.id == uid) {
             return Some(Target::Boat(uid));
         }
-        if lp.common.lv
-            .entities
-            .carts
-            .iter()
-            .any(|e| e.core.id == uid)
-        {
+        if lp.common.lv.entities.carts.iter().any(|e| e.core.id == uid) {
             return Some(Target::Cart(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -165,15 +164,12 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Stand(uid));
         }
-        if lp.common.lv
-            .entities
-            .tnts
-            .iter()
-            .any(|e| e.core.id == uid)
-        {
+        if lp.common.lv.entities.tnts.iter().any(|e| e.core.id == uid) {
             return Some(Target::Tnt(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -181,7 +177,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Falling(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -189,7 +187,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Projectile(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -197,7 +197,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Rocket(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -211,7 +213,9 @@ impl crate::game::ClientGame<'_> {
         if lp.common.lv.entities.cushions.iter().any(|e| e.id == uid) {
             return Some(Target::Cushion(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -219,27 +223,18 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Frame(uid));
         }
-        if lp.common.lv
-            .entities
-            .paintings
-            .iter()
-            .any(|e| e.id == uid)
-        {
+        if lp.common.lv.entities.paintings.iter().any(|e| e.id == uid) {
             return Some(Target::Painting(uid));
         }
-        if lp.common.lv
-            .entities
-            .fangs
-            .list
-            .iter()
-            .any(|e| e.id == uid)
-        {
+        if lp.common.lv.entities.fangs.list.iter().any(|e| e.id == uid) {
             return Some(Target::Fangs(uid));
         }
         if lp.common.lv.entities.bolts.iter().any(|b| b.id == uid) {
             return Some(Target::Bolt(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .breath_clouds
             .iter()
@@ -247,7 +242,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(Target::Cloud(uid));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .ominous_spawners
             .iter()

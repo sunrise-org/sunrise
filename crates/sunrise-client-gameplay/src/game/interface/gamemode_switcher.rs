@@ -18,7 +18,10 @@ impl crate::game::ClientGame<'_> {
         self.close_gamemode_switcher(lp, apply);
     }
 
-    pub(in crate::game::client_side) fn open_gamemode_switcher(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn open_gamemode_switcher(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.client.gamemode_switcher = Some(GameModeSwitcher::new(
             lp.common.pl.mode,
             lp.common.pl.previous_mode,
@@ -31,7 +34,11 @@ impl crate::game::ClientGame<'_> {
         self.capture(lp, false);
     }
 
-    pub(in crate::game::client_side) fn close_gamemode_switcher(&mut self, lp: &mut crate::game::ClientTurn, apply: bool) {
+    pub(in crate::game::client_side) fn close_gamemode_switcher(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        apply: bool,
+    ) {
         let selected = self.client.gamemode_switcher.take().map(|s| s.selected);
         self.set_screen(lp, Screen::Playing);
         self.capture(lp, true);
@@ -50,7 +57,8 @@ impl crate::game::ClientGame<'_> {
     /// screen, as the modifier key's release does (`keyReleased`). A modifier
     /// bound to a keyboard key matches no mouse button.
     pub(in crate::game::client_side) fn switcher_release(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: winit::event::MouseButton,
     ) -> bool {
         if sunrise_client::game_mode_switcher::release_applies(
@@ -76,11 +84,23 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn draw_gamemode_switcher(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_gamemode_switcher(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let (w, h) = (batch.width as i32, batch.height as i32);
         let Some(switcher) = &self.client.gamemode_switcher else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         // GameModeSwitcherScreen: `GameNarrator.NO_TITLE`; its slots are no
@@ -97,7 +117,11 @@ impl crate::game::ClientGame<'_> {
             128.0,
             128.0,
         );
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let title = Text::translate(&format!("gameMode.{}", selected.name()), &[]);
         let help = Text::translate(
             "debug.gamemodes.select_next",
@@ -126,7 +150,8 @@ impl crate::game::ClientGame<'_> {
                     y as f32,
                 );
             }
-            self.draw_item_model(lp,
+            self.draw_item_model(
+                lp,
                 batch,
                 &ItemStack::new(ICONS[index], 1),
                 (x + 5) as f32,
@@ -134,6 +159,10 @@ impl crate::game::ClientGame<'_> {
                 0,
             );
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
 }

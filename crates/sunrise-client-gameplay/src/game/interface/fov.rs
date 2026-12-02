@@ -32,15 +32,22 @@ impl ClientGame<'_> {
     /// `Player.isScoping`: the active use began with a spyglass.
     pub(in crate::game) fn scoping(&self, lp: &crate::game::ClientTurn) -> bool {
         lp.common.pl.using.is_some()
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .use_start
                 .item
                 .as_ref()
                 .is_some_and(|s| self.stack_scopes(lp, s))
     }
     /// Whether `stack` looks through as a spyglass does (`spyglass_scope`).
-    pub(in crate::game) fn stack_scopes(&self, lp: &crate::game::ClientTurn, stack: &sunrise_items::items::ItemStack) -> bool {
-        self.stack_can_perform(lp, 
+    pub(in crate::game) fn stack_scopes(
+        &self,
+        lp: &crate::game::ClientTurn,
+        stack: &sunrise_items::items::ItemStack,
+    ) -> bool {
+        self.stack_can_perform(
+            lp,
             stack,
             sunrise_gameplay_common::game::item_abilities::ability::SPYGLASS_SCOPE,
             &*stack.item == "minecraft:spyglass",
@@ -55,7 +62,11 @@ impl ClientGame<'_> {
         self.client.settings.file.double("screenEffectScale") as f32
     }
     /// `LocalPlayer.getEffectBlendFactor(NAUSEA, partial)`: 0 without the effect.
-    pub(in crate::game::client_side) fn nausea_blend(&self, lp: &crate::game::ClientTurn, partial: f32) -> f32 {
+    pub(in crate::game::client_side) fn nausea_blend(
+        &self,
+        lp: &crate::game::ClientTurn,
+        partial: f32,
+    ) -> f32 {
         if lp.common.pl.potion_effects.get("nausea").is_none() {
             return 0.0;
         }
@@ -65,7 +76,11 @@ impl ClientGame<'_> {
     /// The spin `GameRenderer.renderLevel` multiplies into the level's
     /// projection: the larger of the portal and Nausea intensities, scaled by
     /// Distortion Effects squared, turning by `LocalPlayer.getSpinningEffectAngle`.
-    pub(in crate::game::client_side) fn spinning_matrix(&self, lp: &crate::game::ClientTurn, partial: f32) -> glam::Mat4 {
+    pub(in crate::game::client_side) fn spinning_matrix(
+        &self,
+        lp: &crate::game::ClientTurn,
+        partial: f32,
+    ) -> glam::Mat4 {
         let fx = &self.client.screen_fx;
         let portal = fx.o_portal + partial * (fx.portal - fx.o_portal);
         let scale = self.screen_effect_scale();
@@ -73,7 +88,10 @@ impl ClientGame<'_> {
         spinning_effect_matrix(intensity, fx.spinning_time + partial * fx.spinning_speed)
     }
     /// What `AbstractClientPlayer.getFieldOfViewModifier` reads.
-    pub(in crate::game::client_side) fn fov_player(&self, lp: &crate::game::ClientTurn) -> Option<FovPlayer> {
+    pub(in crate::game::client_side) fn fov_player(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<FovPlayer> {
         let p = lp.common.pl.player.as_ref()?;
         let using = lp.common.pl.using.and_then(|(_, ticks)| {
             let stack = lp.common.pl.use_start.item.as_ref()?;
@@ -144,7 +162,10 @@ impl ClientGame<'_> {
     /// The player's `deathTime` while dead or dying: whole ticks counted by
     /// `LivingEntity.tickDeath`, so `deathTime + partialTicks` in
     /// `Camera.extractRenderState` rises smoothly across frames.
-    pub(in crate::game::client_side) fn death_time(&self, lp: &crate::game::ClientTurn) -> Option<i32> {
+    pub(in crate::game::client_side) fn death_time(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<i32> {
         let p = lp.common.pl.player.as_ref()?;
         p.health
             .dead_or_dying()
@@ -217,7 +238,12 @@ impl ClientGame<'_> {
         }
     }
     /// `Camera.calculateHudFov`: the first-person hand's field of view.
-    pub fn hud_fov_degrees(&self, lp: &crate::game::ClientTurn, partial: f32, camera: [f64; 3]) -> f32 {
+    pub fn hud_fov_degrees(
+        &self,
+        lp: &crate::game::ClientTurn,
+        partial: f32,
+        camera: [f64; 3],
+    ) -> f32 {
         self.client.view.calculate_hud_fov(
             partial,
             self.fov_effect_scale(),
@@ -248,7 +274,8 @@ impl ClientGame<'_> {
     /// distance, after the player's movement this tick. `before` is the
     /// ground state, velocity and position at the start of the tick.
     pub(in crate::game::client_side) fn tick_avatar(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         before: (bool, [f64; 3], [f64; 3]),
         riding: bool,
     ) {
@@ -275,7 +302,11 @@ impl ClientGame<'_> {
     /// `Hud.extractCameraOverlays`: the spyglass scope, its size easing
     /// towards 1.125 by half the frame's game ticks and reset to 0.5 while
     /// not scoping in first person.
-    pub(in crate::game::client_side) fn draw_spyglass(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_spyglass(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         self.client.scope_scale +=
             0.5 * self.client.frame_ticks * (1.125 - self.client.scope_scale);
         if !self.client.camera_type.is_first_person() {

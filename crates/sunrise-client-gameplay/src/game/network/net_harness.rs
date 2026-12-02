@@ -79,7 +79,11 @@ impl PacketRecorder for PacketLog {
 }
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn run_net_harness(&mut self, lp: &mut crate::game::ClientTurn, report: &Path) -> Result<()> {
+    pub(in crate::game::client_side) fn run_net_harness(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        report: &Path,
+    ) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(120);
         let mut next = Instant::now();
         let mut spawned_at: Option<Instant> = None;
@@ -196,12 +200,15 @@ impl ClientGame<'_> {
                 }
                 2 if answered && !quiet.is_empty() => {
                     for data in sunrise_protocol::quiet::encode("net_harness", &quiet) {
-                        self.send(lp, sunrise_protocol::packets::play::Serverbound::CustomPayload(
-                            sunrise_protocol::packets::configuration::CustomPayload {
-                                channel: sunrise_protocol::quiet::CHANNEL.into(),
-                                data,
-                            },
-                        ));
+                        self.send(
+                            lp,
+                            sunrise_protocol::packets::play::Serverbound::CustomPayload(
+                                sunrise_protocol::packets::configuration::CustomPayload {
+                                    channel: sunrise_protocol::quiet::CHANNEL.into(),
+                                    data,
+                                },
+                            ),
+                        );
                     }
                     step = 4;
                     step_at = now;

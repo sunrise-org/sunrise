@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// stage experience and remainder `edits`. Set `cancel` to keep the click
     /// but skip experience, sound and input replacement. Server-side.
     pub(in crate::game) fn native_grindstone_take(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         pos: [i32; 3],

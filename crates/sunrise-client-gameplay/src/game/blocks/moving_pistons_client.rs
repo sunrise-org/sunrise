@@ -10,7 +10,8 @@ impl ClientGame<'_> {
     /// the moving piston's own cell, which is dark once the block it placed
     /// stands there (#3002).
     pub(in crate::game::client_side) fn moving_block_vertices(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: BlockStateId,
         seed: sunrise_core::position::BlockPos,
         at: glam::DVec3,
@@ -98,16 +99,26 @@ impl ClientGame<'_> {
         Some((piston.moved_state, None))
     }
     /// `PistonHeadRenderer.extractRenderState` and `submit`.
-    pub fn moving_piston_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub fn moving_piston_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         let partial = alpha as f32;
-        let live = lp.common.lv
+        let live = lp
+            .common
+            .lv
             .world
             .moving_pistons
             .iter()
             .map(|&(p, s)| (p, s, false));
         // A piston that just finished bridges the frames until the chunk mesh
         // shows the block it placed; drawn over that mesh, it z-fights (#3002).
-        let finished = lp.common.lv
+        let finished = lp
+            .common
+            .lv
             .world
             .moving_piston_fallback
             .iter()
@@ -151,13 +162,21 @@ impl ClientGame<'_> {
     }
     /// Whether the chunk mesh doesn't show the blocks at `p` yet (edited,
     /// meshing, or waiting for its upload).
-    pub(in crate::game::client_side) fn section_mesh_pending(&self, lp: &crate::game::ClientTurn, p: [i32; 3]) -> bool {
+    pub(in crate::game::client_side) fn section_mesh_pending(
+        &self,
+        lp: &crate::game::ClientTurn,
+        p: [i32; 3],
+    ) -> bool {
         self.common
             .section_of(&lp.common, p)
             .is_some_and(|section| self.section_mesh_pending_in(lp, section))
     }
     /// [`Self::section_mesh_pending`] for a section already found.
-    pub(in crate::game) fn section_mesh_pending_in(&self, lp: &crate::game::ClientTurn, section: (i32, i32, i32)) -> bool {
+    pub(in crate::game) fn section_mesh_pending_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        section: (i32, i32, i32),
+    ) -> bool {
         lp.common.lv.world.dirty_sections.contains(&section)
             || self.client.streaming.is_meshing(section)
             || self.section_upload_pending(section)

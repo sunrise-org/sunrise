@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use sunrise_core::random::{LegacyRandom, RandomSource};
 
 pub(crate) fn alive_124(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     t: Target124,
 ) -> bool {
@@ -45,7 +45,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut failures = Vec::new();
 
     game.with_turn(|game, lp| {for case in &witness.gap_124_fireworks {
@@ -309,7 +309,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
 }
 
 pub(crate) fn clear_others(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     lp.lv.others.0.clear();

@@ -44,7 +44,11 @@ pub(in crate::game) fn hanging_drop_position(center: [f64; 3], step: [i32; 3]) -
 impl crate::game::ServerGame<'_> {
     /// `ItemFrame.survives` (not fixed): no collision, a solid block behind
     /// (or a diode for wall frames), no overlapping hanging entity.
-    pub(in crate::game) fn frame_survives(&self, lp: &crate::game::server_side::ServerTurn, f: &ItemFrame) -> bool {
+    pub(in crate::game) fn frame_survives(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        f: &ItemFrame,
+    ) -> bool {
         if f.fixed {
             return true;
         }
@@ -79,11 +83,14 @@ impl crate::game::ServerGame<'_> {
     /// Asks the mods whether the acting guest may place a hanging entity
     /// of type `kind` at `pos` (`native_hanging_place`): true when one
     /// cancelled it. A game's own player is not asked.
-    pub(in crate::game) fn hanging_place_cancelled(&mut self, lp: &mut crate::game::server_side::ServerTurn, kind: &str, pos: [i32; 3]) -> bool {
-        let (Some(uuid), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) else {
+    pub(in crate::game) fn hanging_place_cancelled(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: &str,
+        pos: [i32; 3],
+    ) -> bool {
+        let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+        else {
             return false;
         };
         let mut cancel = false;
@@ -95,7 +102,8 @@ impl crate::game::ServerGame<'_> {
     /// a player is asked only for the acting guest, with them as the player;
     /// a break by anything else is asked with none.
     pub(in crate::game) fn hanging_break_cancelled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         pos: [i32; 3],
         by_player: bool,
@@ -114,7 +122,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemFrameItem.useOn`.
     pub(in crate::game::server_side) fn place_item_frame(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hit: &Hit,
         stack: &ItemStack,
     ) -> bool {
@@ -183,7 +192,8 @@ impl crate::game::ServerGame<'_> {
         // added; ItemStack.useOn then counts the use.
         let ctx = self.player_context(lp, None);
         self.post_game_event(lp, "minecraft:entity_place", center(&frame), ctx);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -202,7 +212,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemFrame.interact` for the frame under the crosshair, or the one a
     /// guest's interact packet named.
-    pub fn interact_frame(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Option<InteractTarget>) -> bool {
+    pub fn interact_frame(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Option<InteractTarget>,
+    ) -> bool {
         let Some((i, d)) = (match target {
             Some(t) => sunrise_gameplay_common::game::item_actions::named_entity(
                 &lp.common.lv.entities.item_frames,
@@ -259,11 +273,10 @@ impl crate::game::ServerGame<'_> {
         if action == "put" && !lp.common.pl.creative {
             self.consume_held(lp);
         }
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
-            let frame = lp.common.lv
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+            let frame = lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -272,7 +285,8 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|f| f.item.as_ref())
                 .map_or_else(String::new, |s| s.item.to_string());
             let rotation = frame.map_or(0, |f| f.rotation);
-            self.native_player_item_frame_change(lp, 
+            self.native_player_item_frame_change(
+                lp,
                 player,
                 &name,
                 entity_id,
@@ -302,14 +316,16 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         // `isInvulnerableToBase`: a refused hit goes on to onAttack, as a fixed frame's does.
-        if self.native_player_hit_invulnerable(lp, 
+        if self.native_player_hit_invulnerable(
+            lp,
             lp.common.lv.entities.item_frames[i].id,
             lp.common.lv.entities.item_frames[i].kind(),
         ) {
             lp.pl.attack_ticks = 0;
             return true;
         }
-        self.hit_frame_by(lp, 
+        self.hit_frame_by(
+            lp,
             i,
             true,
             lp.common.pl.creative,
@@ -320,14 +336,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemFrame.hurtServer` from a projectile with full source attribution.
     pub(in crate::game::server_side) fn projectile_hurts_frame_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         by_player: bool,
         creative: bool,
         source: Option<super::commands::Target>,
         damage_type: &str,
     ) -> bool {
-        let Some(i) = lp.common.lv
+        let Some(i) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -365,7 +384,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Non-fixed part of `ItemFrame.hurtServer`: filled drops item, empty or fixed breaks.
     pub(in crate::game::server_side) fn hit_frame_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut i: usize,
         by_player: bool,
         creative: bool,
@@ -383,7 +403,9 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             // The listener had the game in its hands: find the frame again by id.
-            match lp.common.lv
+            match lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -425,7 +447,9 @@ impl crate::game::ServerGame<'_> {
         // Drops run listeners: the random state goes back to the frame with
         // this id, wherever it is now.
         if !with_frame
-            && let Some(frame) = lp.common.lv
+            && let Some(frame) = lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter_mut()
@@ -459,17 +483,17 @@ impl crate::game::ServerGame<'_> {
             // ItemFrame.hurtServer plays this after the event.
             self.server_play_sound(&sound(&f, "remove_item"), at, 1.0, 1.0);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((f.pos[0] >> 4, f.pos[2] >> 4));
         if by_player
-            && let (Some(player), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            )
+            && let (Some(player), Some(name)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
         {
-            self.native_player_item_frame_change(lp, 
+            self.native_player_item_frame_change(
+                lp,
                 player,
                 &name,
                 entity_id,
@@ -481,13 +505,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemFrame.setItem` / `setRotation`: `updateNeighbourForOutputSignal`, so
     /// the comparators reading the frame take its new signal.
-    pub(in crate::game) fn frame_output_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn frame_output_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(lp, |b, level, ticks| b.update_neighbour_for_output_signal(level, ticks, at));
+        self.with_level(lp, |b, level, ticks| {
+            b.update_neighbour_for_output_signal(level, ticks, at)
+        });
     }
     /// `ItemFrame.dropItem`: the frame (when breaking) and the held item.
     pub(in crate::game) fn drop_frame_items(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         f: &mut ItemFrame,
         with_frame: bool,
         by_player: bool,
@@ -529,7 +560,8 @@ impl crate::game::ServerGame<'_> {
         if by_player && !drops.is_empty() {
             let tool = self.common.held(&lp.common).cloned();
             let player = Some(self.native_acting_id(lp));
-            self.native_use_drops(lp, 
+            self.native_use_drops(
+                lp,
                 "",
                 c,
                 None,
@@ -548,7 +580,8 @@ impl crate::game::ServerGame<'_> {
     /// A fixed frame is not hurt by an explosion, and `blast_spares_decorations`
     /// keeps every frame without `mobGriefing`.
     pub(in crate::game::server_side) fn explosion_breaks_frames(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         blast: [f64; 3],
         diameter: f64,
         interaction: super::explosion::BlockInteraction,
@@ -565,7 +598,8 @@ impl crate::game::ServerGame<'_> {
                     / diameter;
             if dist > 1.0
                 || lp.common.lv.entities.item_frames[i].fixed
-                || !lp.pl
+                || !lp
+                    .pl
                     .combat
                     .0
                     .visits(lp.common.lv.entities.item_frames[i].id)
@@ -583,7 +617,8 @@ impl crate::game::ServerGame<'_> {
     /// sound, the frame and its item, then `BLOCK_CHANGE`. False when a mod
     /// kept it (`native_hanging_break`): it stays at `index`.
     pub fn break_frame_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         source: Option<super::commands::Target>,
     ) -> bool {
@@ -598,7 +633,9 @@ impl crate::game::ServerGame<'_> {
         }
         // Found again by id after the listener: gone, or empty before and
         // filled now, nothing breaks.
-        let Some(index) = lp.common.lv
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -614,7 +651,8 @@ impl crate::game::ServerGame<'_> {
         // ItemFrame.dropItem(level, causedBy): BLOCK_CHANGE after the drops.
         let ctx = self.who_context(lp, None, None);
         self.post_game_event(lp, "minecraft:block_change", center(&f), ctx);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((f.pos[0] >> 4, f.pos[2] >> 4));
@@ -626,7 +664,8 @@ impl crate::game::ServerGame<'_> {
     /// `ItemFrame.setItem(stack, true)`: keeps one item, plays the add sound
     /// for a non-empty stack and updates the comparators.
     pub(in crate::game::server_side) fn set_frame_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         stack: Option<ItemStack>,
     ) {
@@ -652,7 +691,8 @@ impl crate::game::ServerGame<'_> {
         // EntityTickList copy-on-iterate: while a listener may remove frames, the round visits
         // the frames that were there when it began, each found again by its join.
         let joins: Option<Vec<_>> = round.told_listening().then(|| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -685,7 +725,9 @@ impl crate::game::ServerGame<'_> {
             );
             // ServerLevel.tick skips an entity that `isRemoved`, here one whose removal is queued.
             let target = super::commands::Target::Frame(id);
-            if self.target_removed(lp, &target) || !self.native_tick_pre_one(lp, &mut round, id, kind) {
+            if self.target_removed(lp, &target)
+                || !self.native_tick_pre_one(lp, &mut round, id, kind)
+            {
                 i += 1;
                 continue;
             }
@@ -694,13 +736,17 @@ impl crate::game::ServerGame<'_> {
                 i += 1;
                 continue;
             }
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .get(i)
                 .is_none_or(|f| f.id != id)
             {
-                let Some(now) = lp.common.lv
+                let Some(now) = lp
+                    .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -713,18 +759,20 @@ impl crate::game::ServerGame<'_> {
             told = Some((id, kind));
             crate::game::record_turn!(lp.common.lv.dim, id, kind, None);
             // `Entity.tickCount` is raised before the rest of the tick, and is not saved.
-            lp.common.lv.entities.item_frames[i].ticks = lp.common.lv.entities.item_frames[i]
-                .ticks
-                .saturating_add(1);
+            lp.common.lv.entities.item_frames[i].ticks =
+                lp.common.lv.entities.item_frames[i].ticks.saturating_add(1);
             lp.common.lv.entities.item_frames[i].check_interval += 1;
             if lp.common.lv.entities.item_frames[i].check_interval >= 100 {
                 lp.common.lv.entities.item_frames[i].check_interval = 0;
                 let f = lp.common.lv.entities.item_frames[i].clone();
-                if !self.frame_survives(lp, &f) && !self.hanging_break_cancelled(lp, f.kind(), f.pos, false)
+                if !self.frame_survives(lp, &f)
+                    && !self.hanging_break_cancelled(lp, f.kind(), f.pos, false)
                 {
                     // Found again by id after the listener: gone, nothing is
                     // removed; empty before and filled now, it stays.
-                    let Some(now) = lp.common.lv
+                    let Some(now) = lp
+                        .common
+                        .lv
                         .entities
                         .item_frames
                         .iter()

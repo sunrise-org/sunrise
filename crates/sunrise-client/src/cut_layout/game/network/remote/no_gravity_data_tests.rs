@@ -82,7 +82,7 @@ fn a_client_follows_an_items_and_a_mobs_no_gravity() {
                 .unwrap();
             game.handle_packet(lp, data(31, vec![no_gravity(true)]))
                 .unwrap();
-            let item = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+            let item = |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
                         lp: &sunrise_client_gameplay::game::ClientTurn| {
                 lp.common
                     .lv
@@ -93,7 +93,7 @@ fn a_client_follows_an_items_and_a_mobs_no_gravity() {
                     .expect("the item was made")
                     .no_gravity
             };
-            let pig = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+            let pig = |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
                        lp: &sunrise_client_gameplay::game::ClientTurn| {
                 lp.common
                     .lv

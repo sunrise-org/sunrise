@@ -81,7 +81,11 @@ impl PlayerStackSlot {
 
 impl ServerGame<'_> {
     /// The player a place belongs to, if a player's: a cursor's only while its menu is open.
-    pub(in crate::game::server_side) fn place_player(&self, lp: &crate::game::server_side::ServerTurn, place: &ItemPlace) -> Option<u128> {
+    pub(in crate::game::server_side) fn place_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        place: &ItemPlace,
+    ) -> Option<u128> {
         match place {
             ItemPlace::PlayerSlot { player, .. } | ItemPlace::PlayerHand { player, .. } => {
                 Some(*player)
@@ -98,17 +102,19 @@ impl ServerGame<'_> {
     /// a chested donkey's, mule's or llama's (`AbstractHorse.inventory`, `getInventoryColumns`
     /// rows of three). With where it stands, for what a split throws.
     pub fn edit_entity_slots<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         edit: impl FnOnce(&mut [Option<ItemStack>], [f64; 3]) -> R,
     ) -> Option<R> {
         let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32);
         let at = |p: &sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         let container = |c: &super::minecarts::Minecart| c.core.id == id && c.kind.slots() > 0;
-        let position = if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| container(c))
-        {
+        let position = if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| container(c)) {
             at(&c.core.position)
-        } else if let Some(b) = lp.common.lv
+        } else if let Some(b) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -116,7 +122,9 @@ impl ServerGame<'_> {
         {
             at(&b.core.position)
         } else {
-            let m = lp.common.lv
+            let m = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -134,11 +142,14 @@ impl ServerGame<'_> {
         if lp.common.lv.entities.carts.iter().any(container) {
             return self.edit_cart_slots(lp, id, |slots| edit(slots, position));
         }
-        self.unpack_loot(lp,
+        self.unpack_loot(
+            lp,
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Boat(id),
             None,
         );
-        let i = lp.common.lv
+        let i = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -149,7 +160,8 @@ impl ServerGame<'_> {
             return Some(edit(open, position));
         }
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .boats
                 .update(i, |b| edit(&mut b.items, position)),
@@ -161,7 +173,8 @@ impl ServerGame<'_> {
     }
     /// The slot of the player in place that `place` names.
     pub(in crate::game::server_side) fn player_place<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
     ) -> Option<&'a mut Option<ItemStack>> {
         match place {
@@ -178,7 +191,8 @@ impl ServerGame<'_> {
     }
     /// Player place insert and extract use the command/host slot writer (and its journal).
     pub(in crate::game::server_side) fn write_player_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         stack: Option<ItemStack>,
     ) {
@@ -209,9 +223,15 @@ impl ServerGame<'_> {
     }
     /// How many slots the inventory of entity `entity` in the level in place has, as
     /// `entity_slots` reaches them: none for an entity without one, and on a client.
-    pub(in crate::game) fn entity_container_size(&self, lp: &crate::game::server_side::ServerTurn, entity: u32) -> Option<usize> {
+    pub(in crate::game) fn entity_container_size(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: u32,
+    ) -> Option<usize> {
         self.entity_automation_size(lp, entity).or_else(|| {
-            let m = lp.common.lv
+            let m = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -222,11 +242,17 @@ impl ServerGame<'_> {
     /// How many slots the container entity `entity` of the level in place shows automation
     /// (`EntitySelector.CONTAINER_ENTITY_SELECTOR`: chest and hopper minecarts, chest boats; a
     /// chested mount is not one): none for any other entity, and on a client.
-    pub(in crate::game) fn entity_automation_size(&self, lp: &crate::game::server_side::ServerTurn, entity: u32) -> Option<usize> {
+    pub(in crate::game) fn entity_automation_size(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: u32,
+    ) -> Option<usize> {
         if !self.common.is_logical_server() {
             return None;
         }
-        if let Some(c) = lp.common.lv
+        if let Some(c) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -235,7 +261,9 @@ impl ServerGame<'_> {
             let container = c.kind.slots() > 0;
             return container.then_some(c.items.len());
         }
-        let b = lp.common.lv
+        let b = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -247,18 +275,25 @@ impl ServerGame<'_> {
     /// seven (main hand, off hand, feet, legs, chest, head and body, by `EquipmentSlot`'s
     /// ordinal; the saddle is not automation's to move), none for any other entity, and on a
     /// client.
-    pub(in crate::game) fn entity_equipment_size(&self, lp: &crate::game::server_side::ServerTurn, entity: u32) -> Option<usize> {
+    pub(in crate::game) fn entity_equipment_size(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: u32,
+    ) -> Option<usize> {
         // The handler must not exist on a client: the same gate every read
         // and write of a slot answers (`equipment_stack`).
         if !self.places_simulated() {
             return None;
         }
-        (lp.common.lv
+        (lp.common
+            .lv
             .entities
             .mobs
             .iter()
             .any(|m| m.core.id == entity && !m.removed)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -269,7 +304,8 @@ impl ServerGame<'_> {
     /// `EntitySlot` unpacks its pending loot table without a player
     /// (`ContainerEntity.getChestVehicleItem`).
     pub(in crate::game) fn game_stack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {
@@ -283,7 +319,8 @@ impl ServerGame<'_> {
     /// vehicle's `EntitySlot` unpacks its pending loot table without a player; equipment
     /// overlays are only applied when the caller projects a complete stack.
     pub(in crate::game::server_side) fn game_stack_source<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
     ) -> Option<EquipmentRead<'a>> {
         if let ItemPlace::Scratch(slot) = place {
@@ -294,7 +331,9 @@ impl ServerGame<'_> {
         }
         let stack = match place {
             ItemPlace::ItemEntity { id } => {
-                return lp.common.lv
+                return lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -302,39 +341,48 @@ impl ServerGame<'_> {
                     .map(|entity| EquipmentRead::resident(&entity.stack));
             }
             ItemPlace::EntitySlot { entity, slot } => {
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .any(|c| c.core.id == *entity && c.kind.slots() > 0)
                 {
-                    self.unpack_loot(lp,
+                    self.unpack_loot(
+                        lp,
                         sunrise_gameplay_common::game::container_loot_level::LootTarget::Cart(
                             *entity,
                         ),
                         None,
                     );
-                } else if lp.common.lv
+                } else if lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()
                     .any(|b| b.core.id == *entity && b.chest)
                 {
-                    self.unpack_loot(lp,
+                    self.unpack_loot(
+                        lp,
                         sunrise_gameplay_common::game::container_loot_level::LootTarget::Boat(
                             *entity,
                         ),
                         None,
                     );
                 }
-                let vehicle = lp.common.lv
+                let vehicle = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .find(|c| c.core.id == *entity && c.kind.slots() > 0)
                     .map(|cart| cart.items.as_slice())
                     .or_else(|| {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .boats
                             .iter()
@@ -349,7 +397,9 @@ impl ServerGame<'_> {
                         _ => slots,
                     }
                 } else {
-                    let mob = lp.common.lv
+                    let mob = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -414,12 +464,14 @@ impl ServerGame<'_> {
     }
     /// Edit the resolved slot without going through an equipment setter or stopping item use.
     pub(in crate::game) fn game_edit_stack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         tx: &TransactionContext,
         edit: &mut dyn for<'a> FnMut(&mut ItemComponentEditor<'a>),
     ) -> Result<(), ItemPlaceEditError> {
-        self.edit_resolved_stack(lp,
+        self.edit_resolved_stack(
+            lp,
             place,
             tx,
             |read, items| prepare_component_edit(read, items, edit),
@@ -431,7 +483,8 @@ impl ServerGame<'_> {
     /// Preparation can refuse or leave the slot unchanged; only a prepared write gets journaled
     /// and published.
     pub(in crate::game::server_side) fn edit_resolved_stack<P>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         tx: &TransactionContext,
         prepare: impl FnOnce(
@@ -456,7 +509,9 @@ impl ServerGame<'_> {
                     prepare(read, items)
                 };
                 let index = slot as usize;
-                let (equipment, mob_gear, prepared) = if let Some(mob) = lp.common.lv
+                let (equipment, mob_gear, prepared) = if let Some(mob) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -468,7 +523,9 @@ impl ServerGame<'_> {
                         Some(&mut mob.extra.gear),
                         prepared,
                     )
-                } else if let Some(stand) = lp.common.lv
+                } else if let Some(stand) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -609,7 +666,8 @@ impl ServerGame<'_> {
                 } else {
                     self.journal_player(lp, player);
                     apply(
-                        lp.common.pl
+                        lp.common
+                            .pl
                             .carried
                             .as_mut()
                             .expect("prepared cursor stack"),
@@ -627,7 +685,8 @@ impl ServerGame<'_> {
     /// owns. The stack mutation is journaled through the caller's transaction and the statistic
     /// is deferred until its root commit.
     pub(in crate::game) fn game_on_crafted_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         tx: &TransactionContext,
         amount: i32,
@@ -650,7 +709,13 @@ impl ServerGame<'_> {
             // The handler owns this stack, not the slot's display mirror.
             Some(
                 place
-                    .with_stack(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, |stack| stack.project())
+                    .with_stack(
+                        &mut crate::game::server_side::ServerAt {
+                            g: &mut *self,
+                            lp: &mut *lp,
+                        },
+                        |stack| stack.project(),
+                    )
                     .flatten()
                     .ok_or(CraftedByError::NotHeld)?,
             )
@@ -692,7 +757,15 @@ impl ServerGame<'_> {
                         stack.copy_component_from(&processed, "minecraft:map_id");
                         stack.copy_component_from(&processed, "minecraft:map_post_processing");
                         place
-                            .exchange(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, tx, &mod_api::ItemResource::of(&stack), stack.count())
+                            .exchange(
+                                &mut crate::game::server_side::ServerAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                                tx,
+                                &mod_api::ItemResource::of(&stack),
+                                stack.count(),
+                            )
                             .map_err(|error| match error {
                                 mod_api::TransactionError::CommitRefused => {
                                     CraftedByError::CommitRefused
@@ -726,12 +799,15 @@ impl ServerGame<'_> {
                 mod_api::TransactionError::Unavailable => CraftedByError::Unavailable,
             })?;
         }
-        self.defer_effect(lp, DeferredEffect::ItemStat {
-            player: player.uuid(),
-            stat: "crafted",
-            item,
-            amount,
-        });
+        self.defer_effect(
+            lp,
+            DeferredEffect::ItemStat {
+                player: player.uuid(),
+                stat: "crafted",
+                item,
+                amount,
+            },
+        );
         Ok(())
     }
     /// `ItemAccess.insert` at a player's place, an item entity's or an entity's slot: up to
@@ -744,7 +820,8 @@ impl ServerGame<'_> {
     /// went: 0 where `game_stack` reads nothing for want of the place. In transaction
     /// `tx`, which keeps each place as it was. The player's screen follows with the tick's sync.
     pub(in crate::game) fn game_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         resource: &ItemStack,
         amount: u32,
@@ -801,7 +878,9 @@ impl ServerGame<'_> {
             return stack.count - rest.count;
         }
         if let ItemPlace::ItemEntity { id } = place {
-            let Some(e) = lp.common.lv
+            let Some(e) = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -898,7 +977,8 @@ impl ServerGame<'_> {
     /// `resource`, how many came out. An item entity emptied stays, empty, until the root commit
     /// removes it. A creative player's hand gives without losing any (`forInfiniteMaterials`).
     pub(in crate::game) fn game_extract(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         resource: &ItemStack,
         amount: u32,
@@ -938,7 +1018,9 @@ impl ServerGame<'_> {
             return took;
         }
         if let ItemPlace::ItemEntity { id } = place {
-            let Some(e) = lp.common.lv
+            let Some(e) = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -1013,7 +1095,8 @@ impl ServerGame<'_> {
     /// Project the equipment before a write. Outer `None` is an unavailable place; inner
     /// `None` is an empty slot that can receive an item.
     pub(in crate::game::server_side) fn equipment_stack(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: u32,
         slot: EquipmentSlot,
     ) -> Option<Option<ItemStack>> {
@@ -1023,11 +1106,14 @@ impl ServerGame<'_> {
 
     /// A mob's equipment with its worn overlays, or an armor stand's resident equipment.
     pub(in crate::game::server_side) fn equipment_stack_source<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
         entity: u32,
         slot: EquipmentSlot,
     ) -> Option<Option<EquipmentRead<'a>>> {
-        if let Some(mob) = lp.common.lv
+        if let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1035,7 +1121,9 @@ impl ServerGame<'_> {
         {
             return Some(finalize::equipment_slot(mob, slot));
         }
-        let stand = lp.common.lv
+        let stand = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1050,7 +1138,8 @@ impl ServerGame<'_> {
     /// The equipment write `set_equipment` makes (#932), deferred: whether it
     /// landed. False where the entity is gone or a client's copy refuses.
     pub(in crate::game::server_side) fn write_entity_equipment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         slot: EquipmentSlot,
         stack: Option<ItemStack>,
@@ -1063,7 +1152,12 @@ impl ServerGame<'_> {
     }
     /// Drops `stack` at the middle of the block at `pos`, as a block entity's handler gives up
     /// what it can't put back.
-    pub(in crate::game) fn drop_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], stack: ItemStack) {
+    pub(in crate::game) fn drop_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        stack: ItemStack,
+    ) {
         if self.entity_ids_exhausted() {
             return;
         }
@@ -1094,7 +1188,10 @@ pub mod tests {
     use sunrise_sim::lan::{NetConfig, hub::HubConfig};
 
     /// A world open to LAN on a dedicated server, as a guest's actions run.
-    pub fn open_to_lan(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn open_to_lan(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         game.options.dedicated = Some(Vec::new());
         let settings = super::super::lan::LanSettings {
             port: 0,
@@ -1124,7 +1221,10 @@ pub mod tests {
     }
 
     /// A zombie mob, standing at the origin.
-    pub fn zombie(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> u32 {
+    pub fn zombie(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> u32 {
         let kind = game
             .res
             .mob_types()
@@ -1175,7 +1275,10 @@ pub mod tests {
     }
 
     /// The open menu of guest 1 (UUID 123).
-    pub fn menu_of(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> MenuRef {
+    pub fn menu_of(
+        game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> MenuRef {
         let player = game.player(lp, 123).unwrap();
         game.player_container_menu(lp, player).unwrap()
     }
@@ -1260,7 +1363,9 @@ pub mod tests {
     /// A seller with 3 diamonds in slot 0 and a buyer with 5 emeralds in slot 0, beside
     /// `buyer_rest` in every other slot and the off hand.
     pub fn traders(
-        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, buyer_rest: Option<ItemStack>,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        buyer_rest: Option<ItemStack>,
     ) {
         open_to_lan(game, lp);
         let mut seller = guest(1);
@@ -1311,7 +1416,12 @@ pub mod tests {
             .insert((0, 64, 0), BlockEntity::Chest(slots));
     }
 
-    pub fn pig(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, y: f64) {
+    pub fn pig(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        y: f64,
+    ) {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             id,
@@ -1321,7 +1431,10 @@ pub mod tests {
         ));
     }
 
-    pub fn hopper_slot(_game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Option<ItemStack> {
+    pub fn hopper_slot(
+        _game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<ItemStack> {
         match lp.common.lv.world.block_entities.get(&(0, 64, 0)) {
             Some(BlockEntity::Chest(slots)) => slots[0].clone(),
             _ => panic!("the hopper is gone"),
@@ -1330,7 +1443,8 @@ pub mod tests {
 
     /// A chunk at the origin, open to LAN, with a full water cauldron at (2, 64, 0).
     pub fn with_cauldron(
-        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
     ) -> mod_api::LevelRef {
         use mod_api::BlockUpdateFlags;
         use sunrise_level::chunk::Chunk;

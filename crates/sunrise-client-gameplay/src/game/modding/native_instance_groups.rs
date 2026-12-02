@@ -123,63 +123,70 @@ impl InstanceGroupStorage {
 
 macro_rules! impl_instance_groups {
     ($view:ty) => {
-impl InstanceGroups for $view {
-    fn create_group(&self, model: ModelRef, capacity: u32) -> Result<InstanceGroupRef, GroupError> {
-        let fields = model.fields();
-        if fields.generation != self.g.client.standalone_geometry.generation() {
-            return Err(GroupError::Model(mod_api::ModelError::StaleModel));
+        impl InstanceGroups for $view {
+            fn create_group(
+                &self,
+                model: ModelRef,
+                capacity: u32,
+            ) -> Result<InstanceGroupRef, GroupError> {
+                let fields = model.fields();
+                if fields.generation != self.g.client.standalone_geometry.generation() {
+                    return Err(GroupError::Model(mod_api::ModelError::StaleModel));
+                }
+                self.g
+                    .client
+                    .standalone_geometry
+                    .instance_slot(fields.slot)
+                    .ok_or(GroupError::Model(mod_api::ModelError::UnknownModel))?;
+                let owner = mod_api::content::crash::current_native_mod();
+                let mut storage = self.g.client.instance_groups.borrow_mut();
+                self.g
+                    .client
+                    .prepared_model_draws
+                    .borrow_mut()
+                    .reserve((capacity as usize).min(16_384));
+                storage.next = storage
+                    .next
+                    .checked_add(1)
+                    .expect("instance group epoch exhausted");
+                let mut group = Group {
+                    generation: storage.next,
+                    owner,
+                    submitted: false,
+                    model,
+                    copies: vec![ModelInstance::at([0.0; 3], 0xFFFF_FFFF); capacity as usize],
+                    len: 0,
+                    transform: Mat4::IDENTITY,
+                    composed: vec![ModelInstance::at([0.0; 3], 0xFFFF_FFFF); capacity as usize],
+                    records: vec![
+                        PreparedModelInstance::new(
+                            Mat4::IDENTITY,
+                            DVec3::ZERO,
+                            DVec3::ZERO,
+                            [1.0; 4],
+                            0
+                        );
+                        capacity as usize
+                    ],
+                    #[cfg(test)]
+                    converted_bytes: 0,
+                };
+                group.rewrite(0..capacity as usize);
+                let index = storage
+                    .groups
+                    .iter()
+                    .position(Option::is_none)
+                    .unwrap_or(storage.groups.len());
+                let handle =
+                    mod_api::__private::built::instance_group_ref(group.generation, index as u32);
+                if index == storage.groups.len() {
+                    storage.groups.push(Some(group));
+                } else {
+                    storage.groups[index] = Some(group);
+                }
+                Ok(handle)
+            }
         }
-        self.g.client
-            .standalone_geometry
-            .instance_slot(fields.slot)
-            .ok_or(GroupError::Model(mod_api::ModelError::UnknownModel))?;
-        let owner = mod_api::content::crash::current_native_mod();
-        let mut storage = self.g.client.instance_groups.borrow_mut();
-        self.g.client
-            .prepared_model_draws
-            .borrow_mut()
-            .reserve((capacity as usize).min(16_384));
-        storage.next = storage
-            .next
-            .checked_add(1)
-            .expect("instance group epoch exhausted");
-        let mut group = Group {
-            generation: storage.next,
-            owner,
-            submitted: false,
-            model,
-            copies: vec![ModelInstance::at([0.0; 3], 0xFFFF_FFFF); capacity as usize],
-            len: 0,
-            transform: Mat4::IDENTITY,
-            composed: vec![ModelInstance::at([0.0; 3], 0xFFFF_FFFF); capacity as usize],
-            records: vec![
-                PreparedModelInstance::new(
-                    Mat4::IDENTITY,
-                    DVec3::ZERO,
-                    DVec3::ZERO,
-                    [1.0; 4],
-                    0
-                );
-                capacity as usize
-            ],
-            #[cfg(test)]
-            converted_bytes: 0,
-        };
-        group.rewrite(0..capacity as usize);
-        let index = storage
-            .groups
-            .iter()
-            .position(Option::is_none)
-            .unwrap_or(storage.groups.len());
-        let handle = mod_api::__private::built::instance_group_ref(group.generation, index as u32);
-        if index == storage.groups.len() {
-            storage.groups.push(Some(group));
-        } else {
-            storage.groups[index] = Some(group);
-        }
-        Ok(handle)
-    }
-}
     };
 }
 
@@ -456,7 +463,8 @@ impl ClientGame<'_> {
     /// Resolve `stack`'s item render state once for `display` and `seed`
     /// (`ClientRenderClientHost::prepare_item`).
     pub(in crate::game) fn prepare_item(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &sunrise_items::items::ItemStack,
         display: ItemDisplayContext,
         seed: i32,
@@ -497,7 +505,8 @@ impl ClientGame<'_> {
     /// Draw a retained [`PreparedItemRef`] under `draw`'s active pose
     /// (`BlockEntityDrawContext::prepared_item`).
     pub(in crate::game) fn native_draw_prepared_item(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw<'_>,
         handle: PreparedItemRef,
     ) -> Result<(), ModelError> {

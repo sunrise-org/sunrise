@@ -140,7 +140,7 @@ fn attribute_reports_and_removes_a_reloaded_mobs_saved_effect_modifier() {
         assert!(game.run_command(
             lp, r#"summon minecraft:zombie 2.5 64 2.5 {NoAI:1b,Tags:["r"],UUID:[I;4473,0,0,1],attributes:[{id:"minecraft:scale",base:1d,modifiers:[{id:"testfx:effect/stun_scale",amount:0.5d,operation:"add_multiplied_base"}]}]}"#
         ));
-        let scale = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+        let scale = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             lp.common.lv
                 .entities
                 .mobs

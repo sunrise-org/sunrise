@@ -6,7 +6,8 @@ use sunrise_sim::mobs::finalize::EquipmentRead;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn living_weapon_item(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {

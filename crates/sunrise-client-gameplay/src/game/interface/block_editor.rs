@@ -195,12 +195,15 @@ impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.open*Block`: the edit screen for the block entity at
     /// `pos`.
     pub(in crate::game::client_side) fn open_block_editor(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: Pos,
         editor: Box<dyn Editor>,
     ) {
         let mut screen = BlockEditScreen::new(pos, editor);
-        let opening = lp.common.lv
+        let opening = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -223,7 +226,11 @@ impl crate::game::ClientGame<'_> {
     /// A use of a game master block on a server's client, which opens the
     /// screen itself (`BlockEntity.usedBy`) while the server only answers the
     /// click. The block at `pos`, when the player may use it.
-    pub(in crate::game::client_side) fn open_block_editor_if_editable(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn open_block_editor_if_editable(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         if !self.common.can_use_game_master_blocks(&lp.common) {
             return;
         }
@@ -345,11 +352,14 @@ impl crate::game::ClientGame<'_> {
     /// Run `f` on the open screen with its block entity; the screen closes
     /// when the block is gone (`BlockEntity` removed).
     fn with_block_editor<R>(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         f: impl FnOnce(&mut BlockEditScreen, &mut BlockEntity) -> R,
     ) -> Option<R> {
         let mut screen = self.client.block_editor.0.take()?;
-        let result = lp.common.lv
+        let result = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&screen.pos)
@@ -384,7 +394,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn draw_block_editor(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_block_editor(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let cursor = self.client.cursor;
         let Some(items) = self.with_block_editor(lp, |s, e| {
             let items = s.editor.items(e, batch.width, batch.height);
@@ -393,8 +407,16 @@ impl crate::game::ClientGame<'_> {
             }
             items
         }) else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         let atlas = &self.client.gui.atlas;
@@ -406,9 +428,17 @@ impl crate::game::ClientGame<'_> {
             rgba(0x10, 0x10, 0x10, 0xD0),
         );
         self.draw_deferred_subtitles(batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let Some(mut screen) = self.client.block_editor.0.take() else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         // Buttons first, then the labels and boxes, as `Screen` renders its
@@ -493,7 +523,11 @@ impl crate::game::ClientGame<'_> {
             }
         }
         self.client.block_editor.0 = Some(screen);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         let screen = self.client.block_editor.0.as_ref().unwrap();
         // The focus navigator's pointer is hidden, not an actual mouse hover.
         let navigation_focus = self.screen_focus_rect();
@@ -516,7 +550,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn block_editor_click(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn block_editor_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let size = self
             .client
             .renderer
@@ -588,7 +625,8 @@ impl crate::game::ClientGame<'_> {
     /// `capture_drag` is true only for a live primary-button pointer press, so a programmatic
     /// `press(id)` never retargets an in-flight physical slider drag.
     pub(in crate::game) fn block_editor_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         mapped_cursor: (f32, f32),
         original_rect: [f32; 4],
@@ -715,7 +753,8 @@ impl crate::game::ClientGame<'_> {
     /// A key pressed on an edit screen: Enter is Done, Escape cancels, Tab
     /// moves between the boxes, the rest edits the focused one.
     pub(in crate::game::client_side) fn block_editor_key_code(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
         text: Option<&str>,
@@ -839,7 +878,8 @@ impl crate::game::ClientGame<'_> {
 
     /// A status for the open screen.
     pub(in crate::game::client_side) fn block_editor_status(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         status: Text,
         size: Option<[i32; 3]>,
     ) {
@@ -876,7 +916,11 @@ impl crate::game::ClientGame<'_> {
 
     /// Characters typed (`type TEXT` from the agent control): into the box
     /// with the focus.
-    pub(in crate::game::client_side) fn block_editor_type(&mut self, lp: &mut crate::game::ClientTurn, typed: &str) {
+    pub(in crate::game::client_side) fn block_editor_type(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        typed: &str,
+    ) {
         let Some(mut screen) = self.client.block_editor.0.take() else {
             return;
         };

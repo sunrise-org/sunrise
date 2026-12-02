@@ -182,7 +182,7 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             );
             // The rest of the death still runs once: the pig's loot is on the ground.
             let porkchops =
-                |g: &sunrise_gameplay::game::ServerGame<'_>,
+                |_g: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

@@ -6,7 +6,10 @@ use sunrise_sim::save::level_mods;
 impl crate::game::ClientGame<'_> {
     /// `onAbort`: the confirm screen's Back or Escape reopens the Data
     /// Packs screen with the selection it had.
-    pub(in crate::game::client_side) fn reopen_data_packs(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn reopen_data_packs(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         let action = self
             .client
             .title
@@ -30,7 +33,9 @@ impl crate::game::ClientGame<'_> {
             Action::Language => {
                 self.open_options_at(lp, true, sunrise_client::options_ui::Page::Language)
             }
-            Action::Sounds => self.open_options_at(lp, true, sunrise_client::options_ui::Page::Sound),
+            Action::Sounds => {
+                self.open_options_at(lp, true, sunrise_client::options_ui::Page::Sound)
+            }
             Action::Credits => {
                 self.open_options_at(lp, true, sunrise_client::options_ui::Page::Credits)
             }
@@ -53,7 +58,8 @@ impl crate::game::ClientGame<'_> {
                 name,
                 lan,
                 realm,
-            } => self.connect_server_with_options(lp, 
+            } => self.connect_server_with_options(
+                lp,
                 &address,
                 &self.common.options.player_name(),
                 None,
@@ -87,7 +93,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Enter a local world from the client: it runs on the client's server thread.
     pub(in crate::game::client_side) fn open_world(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         folder: &str,
         name: Option<&str>,
         seed: Option<i64>,
@@ -103,13 +110,16 @@ impl crate::game::ClientGame<'_> {
             return Ok(());
         }
         sunrise_gameplay_common::game::world_preload::world_data_used();
-        if self.defer_world_entry(lp, PendingWorldEntry::Local {
-            folder: folder.to_owned(),
-            name: name.map(str::to_owned),
-            seed,
-            creative,
-            create: create.cloned().map(Box::new),
-        })? {
+        if self.defer_world_entry(
+            lp,
+            PendingWorldEntry::Local {
+                folder: folder.to_owned(),
+                name: name.map(str::to_owned),
+                seed,
+                creative,
+                create: create.cloned().map(Box::new),
+            },
+        )? {
             return Ok(());
         }
         // A world saved with mods that are not loaded now asks first (#3856), unless the player
@@ -249,7 +259,10 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
 
-    pub(in crate::game::client_side) fn close_world(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn close_world(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         self.client.destroying.clear();
         self.set_client_mining(lp, None);
         // Pause-menu and death-screen exits use the normal world-close action.

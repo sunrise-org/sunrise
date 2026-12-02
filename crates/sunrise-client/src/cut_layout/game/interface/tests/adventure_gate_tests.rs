@@ -16,7 +16,7 @@ fn game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -74,7 +74,7 @@ fn client_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.with_here(|game, lp| {
+    game.with_here(|_game, lp| {
         lp.common.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
@@ -144,7 +144,7 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
             on_big_stack(|| {
                 let mut resources = None;
                 let mut fixture = game(&mut resources);
-                let mut game = fixture.game_mut();
+                let game = fixture.game_mut();
                 game.with_turn(|game, lp| {
                     assert!(
                         game.ui

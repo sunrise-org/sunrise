@@ -22,7 +22,10 @@ pub fn with_spawn(spawn: Spawn, tick: impl FnOnce()) {
     assert!(AFTER_TAKE.take().is_none(), "tick did not lift its batch");
 }
 
-pub fn after_take(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+pub fn after_take(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     if let Some(spawn) = AFTER_TAKE.take() {
         spawn(game, lp);
     }
@@ -55,29 +58,31 @@ pub fn in_both_dimensions(
             std::process::id(),
             std::thread::current().id()
         )));
-        crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
-            game.server.world_root = root.0.clone();
-            game.enter_level(lp, dimension).unwrap();
-            use sunrise_sim::join_seq::residency::{Kind, Owner};
-            let balance = PassBalance {
-                journal: game
-                    .resident_entities
-                    .table
-                    .borrow()
-                    .producer()
-                    .observe_structural_events(),
-                owner: Owner {
-                    dimension: lp.common.lv.dim.key(),
-                    kind: Kind::Mob,
-                },
-            };
-            test(game, lp, &balance);
-            balance.assert_parked(game, lp);
-            assert_eq!(
-                lp.common.lv.dim, dimension,
-                "fixture changed the selected dimension"
-            );
-        }));
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.server.world_root = root.0.clone();
+                game.enter_level(lp, dimension).unwrap();
+                use sunrise_sim::join_seq::residency::{Kind, Owner};
+                let balance = PassBalance {
+                    journal: game
+                        .resident_entities
+                        .table
+                        .borrow()
+                        .producer()
+                        .observe_structural_events(),
+                    owner: Owner {
+                        dimension: lp.common.lv.dim.key(),
+                        kind: Kind::Mob,
+                    },
+                };
+                test(game, lp, &balance);
+                balance.assert_parked(game, lp);
+                assert_eq!(
+                    lp.common.lv.dim, dimension,
+                    "fixture changed the selected dimension"
+                );
+            })
+        });
     }
 }
 
@@ -108,7 +113,11 @@ impl PassBalance {
         assert_eq!(depth, 0, "actual caller abandoned a lifted pass");
         lifts
     }
-    fn assert_parked(&self, game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    fn assert_parked(
+        &self,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let home = lp.common.lv.dim;
         let away = match home {
             sunrise_gameplay_common::game::Dim::Overworld => {
@@ -132,7 +141,10 @@ pub fn assert_mob_spawn_survives(
     action: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     const SPAWNED: u32 = 1_900_000_000;
-    fn spawn(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    fn spawn(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut mob = sunrise_sim::mobs::Mob::new(
             SPAWNED,
@@ -172,7 +184,8 @@ pub fn assert_mob_spawn_survives(
     let join = lp.common.lv.entities.mobs[index].core.join;
     expected.push((SPAWNED, join));
     assert_eq!(
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -212,7 +225,10 @@ pub fn assert_projectile_spawn_survives(
     action: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     const ID: u32 = 1_900_000_002;
-    fn spawn(_game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    fn spawn(
+        _game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let mut p = sunrise_sim::projectiles::Projectile::new(
             sunrise_sim::projectiles::ProjectileKind::Egg,
             sunrise_core::geometry::Vec3::new(3.5, 80.0, 3.5),
@@ -243,7 +259,8 @@ pub fn assert_projectile_spawn_survives(
     let join = p.core.join;
     expected.push((ID, join));
     assert_eq!(
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -252,7 +269,8 @@ pub fn assert_projectile_spawn_survives(
         expected
     );
     let mut original = lp.common.lv.entities.projectiles.lift();
-    lp.common.lv
+    lp.common
+        .lv
         .entities
         .projectiles
         .push(original.extract(join).unwrap());

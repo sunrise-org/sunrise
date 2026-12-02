@@ -5,7 +5,8 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl crate::game::ClientGame<'_> {
     /// Raw `ClientLevel.addBreakingParticles`: one crumb on the given face, with no sound or hook.
     pub(in crate::game) fn add_breaking_particle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         state: BlockStateId,
         face: Direction,
@@ -33,13 +34,21 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ClientLevel.addDestroyBlockEffect`: decide using the destroyed state, not the block
     /// that now occupies `pos`, then add the default burst per outline box unless handled.
-    pub(in crate::game) fn destroy_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], state: BlockStateId) {
+    pub(in crate::game) fn destroy_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) {
         if self.client.settings.extras.hide_block_particles || self.common.res.facts().is_air(state)
         {
             return;
         }
         let spawn = self.common.res.facts().get(state).spawn_terrain_particles;
-        if self.mod_add_destroy_effects(lp, state, pos).unwrap_or(!spawn) {
+        if self
+            .mod_add_destroy_effects(lp, state, pos)
+            .unwrap_or(!spawn)
+        {
             return;
         }
         let Some((sprite, tint)) = self.particle_sprite(lp, state, pos) else {
@@ -53,7 +62,12 @@ impl crate::game::ClientGame<'_> {
         });
     }
     /// `HoneyBlock.showParticles`: the crumb count of entity event 53 or 54.
-    pub(in crate::game::client_side) fn honey_entity_particles(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3], event: i8) {
+    pub(in crate::game::client_side) fn honey_entity_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        at: [f64; 3],
+        event: i8,
+    ) {
         let Some(count) = sunrise_sim::landing::honey_particle_count(event) else {
             return;
         };

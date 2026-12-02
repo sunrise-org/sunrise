@@ -13,7 +13,8 @@ impl crate::game::ClientGame<'_> {
     /// `AbstractContainerScreen` reports inventory close as handled but still
     /// performs swap, clone and throw before returning false for those actions.
     pub(in crate::game::client_side) fn container_screen_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         raw: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
     ) -> Result<bool> {
@@ -101,7 +102,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `AbstractContainerScreen.keyPressed`: the inventory binding closes the current menu.
-    pub(in crate::game::client_side) fn close_inventory_key(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn close_inventory_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.client.screen == Screen::Creative {
             self.clear_screen_focus();
             if let Some(c) = lp.common.pl.carried.take() {
@@ -117,7 +121,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `CreativeModeInventoryScreen.keyPressed` on the search tab: a hotbar
     /// key over a slot swaps before the search box sees it.
-    pub(in crate::game::client_side) fn search_tab_hotbar_key(&mut self, lp: &mut crate::game::ClientTurn, code: KeyCode) -> bool {
+    pub(in crate::game::client_side) fn search_tab_hotbar_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        code: KeyCode,
+    ) -> bool {
         use sunrise_client::creative::{Hover, search_key_swaps};
         let numeric = HOTBAR_DIGITS.contains(&code) || NUMERIC_KEYS.contains(&code);
         if !numeric {
@@ -148,7 +156,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Number keys, F and Q over a slot of the open menu: SWAP with a hotbar
     /// slot or the off hand, THROW one or the whole stack.
-    pub(in crate::game::client_side) fn inventory_hotkey(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> bool {
+    pub(in crate::game::client_side) fn inventory_hotkey(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+    ) -> bool {
         use sunrise_client::container_screen::{HotbarKey, hotbar_swap};
         use sunrise_sim::menu::Input;
         let Some(size) = self
@@ -161,7 +173,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1) else {
+        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
+        else {
             return false;
         };
         let hotbar = HOTBAR_DIGITS
@@ -184,7 +197,10 @@ impl crate::game::ClientGame<'_> {
     /// The pick block key bound to a keyboard key, over a slot of the open
     /// menu (`AbstractContainerScreen.keyPressed`): `CLONE` with button 0. The
     /// search tab's box takes the key instead.
-    pub(in crate::game::client_side) fn inventory_pick_key(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn inventory_pick_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let menu = (self.client.screen == Screen::Inventory
             || (self.client.screen == Screen::Creative
                 && !self.client.creative_screen.0.tab().search))
@@ -209,7 +225,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The plain inventory mouse press: starts a quick craft drag when a
     /// stack is held, gathers on a double click, else the normal click.
-    pub(in crate::game::client_side) fn inventory_press(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn inventory_press(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         use sunrise_client::container_screen::Target;
         use sunrise_sim::menu::Input;
         if self.mod_browser_press(lp, right) {
@@ -350,7 +370,10 @@ impl crate::game::ClientGame<'_> {
         self.click_inventory(lp, right)
     }
     /// Mouse movement while a quick craft drag is running.
-    pub(in crate::game::client_side) fn inventory_drag_move(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn inventory_drag_move(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some((ty, slots)) = self.client.inv_drag.clone() else {
             return lp.common.pl.carried.is_some() || self.inventory_target(lp).0.is_some();
         };
@@ -396,7 +419,11 @@ impl crate::game::ClientGame<'_> {
         self.target_at(lp, &batch)
     }
     /// `inventory_target` for the frame `batch` describes.
-    pub fn target_at(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> (Option<usize>, bool) {
+    pub fn target_at(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> (Option<usize>, bool) {
         let slot = self.slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1);
         // A mod screen may place a slot beyond its image: a click on one is
         // not a click outside the window.
@@ -438,7 +465,11 @@ impl crate::game::ClientGame<'_> {
         );
     }
     /// `hasClickedOutside` of the open screen at the cursor.
-    pub(in crate::game::client_side) fn clicked_outside(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> bool {
+    pub(in crate::game::client_side) fn clicked_outside(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> bool {
         use sunrise_client::container_screen::{Book, clicked_outside};
         let image = self.container_image(lp, batch);
         let book = self
@@ -455,7 +486,11 @@ impl crate::game::ClientGame<'_> {
         )
     }
     /// The open container screen's window: its place and size.
-    pub fn container_image(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> sunrise_client::container_screen::Image {
+    pub fn container_image(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> sunrise_client::container_screen::Image {
         match self.built_container(batch) {
             Some(layout) => Self::image_of(layout.image),
             None => Self::image_of(self.container_image_parts(lp, batch)),
@@ -464,7 +499,11 @@ impl crate::game::ClientGame<'_> {
     /// `leftPos`, `topPos`, `imageWidth`, `imageHeight` from the game's state
     /// alone: the container build's own arithmetic, and the fallback when no
     /// build holds this size.
-    pub(in crate::game::client_side) fn container_image_parts(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> [f32; 4] {
+    pub(in crate::game::client_side) fn container_image_parts(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> [f32; 4] {
         let (ox, oy) = self.inventory_origin_unbuilt(lp, batch);
         let (shift, width, height) = if self.client.screen == Screen::Creative {
             (0.0, Creative::WIDTH, Creative::HEIGHT)
@@ -491,7 +530,12 @@ impl crate::game::ClientGame<'_> {
     /// A click outside the window (slot id -999): `THROW` does nothing; a
     /// `PICKUP` drops the carried stack (left) or one of it (right), thrown
     /// from the hand (`AbstractContainerMenu.doClick`, `LivingEntity.drop`).
-    pub fn throw_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool, input: sunrise_sim::menu::Input) {
+    pub fn throw_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+        input: sunrise_sim::menu::Input,
+    ) {
         let button = i32::from(right);
         if self.client.remote.is_some() {
             if self.client.screen == Screen::Creative {
@@ -509,7 +553,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Settle the slot action before releasing a screen child. Return true
     /// only for an early swallowed release.
-    pub(in crate::game::client_side) fn inventory_mouse_release(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn inventory_mouse_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         use sunrise_client::container_screen::{Release, Target};
         let (slot, outside) = self.inventory_target(lp);
         let dragged = self
@@ -553,7 +601,10 @@ impl crate::game::ClientGame<'_> {
     /// full size (`CLONE`), a carried stack starts a quick craft drag of type
     /// 2 that fills every slot it crosses; without infinite materials the
     /// press does nothing.
-    pub(in crate::game::client_side) fn inventory_pick_press(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn inventory_pick_press(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         use sunrise_client::container_screen::{Button, Target};
         let (slot, outside) = self.inventory_target(lp);
         let was_crafting = self.client.inv_clicks.quick_crafting().is_some();
@@ -583,7 +634,10 @@ impl crate::game::ClientGame<'_> {
     /// The pick block button's release (`mouseReleased`): ends its quick
     /// craft drag, cancels another button's, or clones onto the slot under a
     /// carried stack (`CLONE`, which only an item tab's display slot takes).
-    pub(in crate::game::client_side) fn inventory_pick_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn inventory_pick_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         use sunrise_client::container_screen::{Button, Release, Target};
         let (slot, outside) = self.inventory_target(lp);
         let dragged = self
@@ -614,7 +668,10 @@ impl crate::game::ClientGame<'_> {
         false
     }
     /// Mouse release: finishes a quick craft drag (one slot is a plain click).
-    pub(in crate::game::client_side) fn inventory_release(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn inventory_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         use sunrise_sim::menu::Input;
         let Some((ty, slots)) = self.client.inv_drag.take() else {
             return;

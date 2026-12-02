@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// Server-side.
     #[inline(never)]
     pub(in crate::game) fn native_makes_piglins_neutral(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         wearer: LivingRef,
         neutral: &mut bool,

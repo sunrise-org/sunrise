@@ -12,7 +12,12 @@ use {
 impl crate::game::ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.handleEditBook`: a guest's book in a
     /// hotbar slot or its off hand (`updateBookContents`, `signBook`).
-    pub(in crate::game::server_side) fn lan_edit_book(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, p: play::EditBook) {
+    pub(in crate::game::server_side) fn lan_edit_book(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        p: play::EditBook,
+    ) {
         if !((0..9).contains(&p.slot) || p.slot == super::shield::OFFHAND_SLOT as i32) {
             return;
         }
@@ -27,12 +32,11 @@ impl crate::game::ServerGame<'_> {
                 .stack_in(&lp.common, p.slot as usize)
                 .is_some_and(|stack| &*stack.item == "minecraft:writable_book");
             if writable
-                && let (Some(player), Some(name)) = (
-                    lp.pl.lan_acting_uuid,
-                    lp.pl.lan_acting_name.clone(),
-                )
+                && let (Some(player), Some(name)) =
+                    (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
             {
-                g.native_player_edit_book(lp, 
+                g.native_player_edit_book(
+                    lp,
                     player,
                     &name,
                     p.pages.len() as i32,
@@ -60,9 +64,13 @@ impl crate::game::ServerGame<'_> {
     /// The lectern menu's book and page back in the block entity: a new page
     /// is `LecternBlock.signalPageChange` (the 2-tick pulse, level event
     /// 1043), a book gone `onBookItemRemove` (`resetBookState`).
-    pub(in crate::game) fn lectern_menu_done(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), menu: &Menu) {
-        let Some(BlockEntity::Lectern(l)) = lp.common.lv.world.block_entities.get_mut(&key)
-        else {
+    pub(in crate::game) fn lectern_menu_done(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+        menu: &Menu,
+    ) {
+        let Some(BlockEntity::Lectern(l)) = lp.common.lv.world.block_entities.get_mut(&key) else {
             return;
         };
         let (taken_book, before) = (l.book.clone(), l.page);
@@ -72,11 +80,11 @@ impl crate::game::ServerGame<'_> {
             self.set_lectern_powered(lp, key, false);
             self.set_lectern_has_book(lp, key, false, None);
             self.container_changed(lp, key);
-            if let (Some(player), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            ) {
-                self.native_player_take_lectern_book(lp, 
+            if let (Some(player), Some(name)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            {
+                self.native_player_take_lectern_book(
+                    lp,
                     player,
                     &name,
                     [key.0, key.1, key.2],
@@ -88,11 +96,11 @@ impl crate::game::ServerGame<'_> {
             lp.lv.lectern_pulses.push((key, 2));
             self.server_level_event_at(lp, 1043, [key.0, key.1, key.2], 0);
             self.container_changed(lp, key);
-            if let (Some(player), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            ) {
-                self.native_player_lectern_page_change(lp, 
+            if let (Some(player), Some(name)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            {
+                self.native_player_lectern_page_change(
+                    lp,
                     player,
                     &name,
                     [key.0, key.1, key.2],
@@ -119,7 +127,11 @@ impl crate::game::ServerGame<'_> {
     /// A server's player writes in its own client's editor
     /// (`LocalPlayer.openItemGui`), and reads on its own client once told to
     /// (`ServerPlayer.openItemGui`'s ClientboundOpenBookPacket).
-    pub(in crate::game::server_side) fn use_book(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
+    pub(in crate::game::server_side) fn use_book(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) -> bool {
         assert!(self.is_logical_server(), "use_book called on Client role");
         let written = match &*stack.item {
             "minecraft:writable_book" => false,
@@ -147,7 +159,12 @@ impl crate::game::ServerGame<'_> {
         true
     }
     /// `LecternBlock.useItemOn`: a book goes onto an empty lectern.
-    pub fn use_lectern(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
+    pub fn use_lectern(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        held: Option<&ItemStack>,
+    ) -> bool {
         let key = (pos[0], pos[1], pos[2]);
         if &*self
             .common
@@ -182,7 +199,8 @@ impl crate::game::ServerGame<'_> {
                 page: 0,
             }),
         );
-        self.set_lectern_has_book(lp, 
+        self.set_lectern_has_book(
+            lp,
             key,
             true,
             self.common.is_logical_server().then_some(Who::Player),
@@ -197,18 +215,22 @@ impl crate::game::ServerGame<'_> {
         ];
         self.server_play_sound("minecraft:item.book.put", at, 1.0, 1.0);
         self.container_changed(lp, key);
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             self.native_player_insert_lectern_book(lp, player, &name, pos, &book.item);
         }
         true
     }
     /// The book and quill at `slot` takes the pages, or with a title becomes
     /// the written book its writer signed.
-    pub fn write_book(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: usize, pages: Vec<String>, title: Option<String>) {
-        let author = lp.pl
+    pub fn write_book(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: usize,
+        pages: Vec<String>,
+        title: Option<String>,
+    ) {
+        let author = lp
+            .pl
             .lan_acting_name
             .clone()
             .unwrap_or_else(|| super::chat_common::PLAYER_NAME.to_owned());
@@ -217,7 +239,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ServerPlayer.openItemGui` -> `WrittenBookContent.resolveForItem`: resolve selectors/scores.
-    pub(in crate::game::server_side) fn resolve_held_book(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn resolve_held_book(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         let Some(mut book) = self
             .common
             .held(&lp.common)
@@ -262,7 +287,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn set_lectern_powered(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         powered: bool,
     ) {
@@ -275,10 +301,17 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `LecternBlock.resetBookState`: the property with the block change event.
-    pub fn set_lectern_has_book(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), has_book: bool, who: Option<Who>) {
+    pub fn set_lectern_has_book(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+        has_book: bool,
+        who: Option<Who>,
+    ) {
         self.set_lectern_property(lp, key, "has_book", has_book);
         let after = lp.common.lv.world.block(key.0, key.1, key.2);
-        self.post_block_game_event(lp, 
+        self.post_block_game_event(
+            lp,
             "minecraft:block_change",
             [key.0, key.1, key.2],
             who,
@@ -286,7 +319,13 @@ impl crate::game::ServerGame<'_> {
         );
     }
 
-    pub fn set_lectern_property(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), name: &str, value: bool) {
+    pub fn set_lectern_property(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+        name: &str,
+        value: bool,
+    ) {
         let state = lp.common.lv.world.block(key.0, key.1, key.2);
         let registry = self.common.pack.assets.registry;
         let Some(mut s) = registry.state(state).cloned() else {
@@ -305,7 +344,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `LecternMenu` over the lectern at `key`: its book and page.
-    pub(in crate::game) fn lectern_menu(&self, lp: &crate::game::server_side::ServerTurn, key: (i32, i32, i32)) -> Option<Menu> {
+    pub(in crate::game) fn lectern_menu(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) -> Option<Menu> {
         let Some(BlockEntity::Lectern(l)) = lp.common.lv.world.block_entities.get(&key) else {
             return None;
         };

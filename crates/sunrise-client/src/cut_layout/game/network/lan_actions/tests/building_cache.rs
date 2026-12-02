@@ -223,7 +223,8 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
                 *g.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stone", 1));
                 g.server.forced_hit = Some(hit);
                 g.server.guest_use = Some(GuestUse::on_block(Hand::Main));
-                g.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit))).unwrap();
+                g.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit)))
+                    .unwrap();
                 g.server.guest_use = None;
             })
             .unwrap();

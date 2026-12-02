@@ -459,7 +459,7 @@ fn block_parts_answer_explosion_resistance() {
                 .unwrap();
             };
             let cube =
-                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     for x in 2..=4 {
                         for y in 64..=66 {
@@ -470,7 +470,7 @@ fn block_parts_answer_explosion_resistance() {
                     }
                 };
             let dirt_left =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     (2..=4)
                         .flat_map(|x| (64..=66).flat_map(move |y| (2..=4).map(move |z| (x, y, z))))
@@ -640,7 +640,7 @@ fn block_parts_answer_drops_from_explosions() {
             assert_eq!(lp.common.lv.entities.tnts.len(), primed + 2);
             // Refused infested stone lets no silverfish out; the one beside it does.
             let silverfish =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

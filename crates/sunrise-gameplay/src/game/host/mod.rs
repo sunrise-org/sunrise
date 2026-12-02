@@ -27,7 +27,10 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
         &mut self,
         callback: &mut dyn for<'loan> FnMut(&'loan mut dyn ServerHost, &'loan TransactionContext),
     ) -> Result<(), TransactionUnavailable> {
-        let frame = self.g.current_storage_frame().ok_or(TransactionUnavailable)?;
+        let frame = self
+            .g
+            .current_storage_frame()
+            .ok_or(TransactionUnavailable)?;
         frame.lend(|tx| callback(self, tx));
         Ok(())
     }
@@ -39,7 +42,10 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
             &'loan TransactionContext,
         ) -> bool,
     ) -> Result<bool, TransactionScopeError> {
-        self.g.scoped_storage(&mut *self.lp, |game, lp, tx| callback(&mut game.at(lp), tx).then_some(()))
+        self.g
+            .scoped_storage(&mut *self.lp, |game, lp, tx| {
+                callback(&mut game.at(lp), tx).then_some(())
+            })
             .map(|settled| settled.is_some())
     }
 
@@ -52,13 +58,16 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
             &'loan ItemPlace,
         ) -> bool,
     ) -> Result<Option<Option<ItemStack>>, ScratchScopeError> {
-        let engine_stack = self.g
+        let engine_stack = self
+            .g
             .stack_boundary_items()
             .ok_or(StackWriteError::Unavailable)
             .and_then(|items| stack.try_into_engine_preserving_count(&items))
             .map_err(ScratchScopeError::Stack)?;
-        let taken = self.g
-            .scratch_scope(&mut *self.lp,
+        let taken = self
+            .g
+            .scratch_scope(
+                &mut *self.lp,
                 Some(engine_stack.item.clone()),
                 engine_stack,
                 |game, lp, tx, place| callback(&mut game.at(lp), tx, place),
@@ -76,12 +85,14 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
             &'loan ItemPlace,
         ) -> bool,
     ) -> Result<Option<(Option<ItemStack>, Option<ItemStack>)>, ScratchScopeError> {
-        let engine_stack = self.g
+        let engine_stack = self
+            .g
             .stack_boundary_items()
             .ok_or(StackWriteError::Unavailable)
             .and_then(|items| stack.try_into_engine_preserving_count(&items))
             .map_err(ScratchScopeError::Stack)?;
-        let taken = self.g
+        let taken = self
+            .g
             .scratch_scope(&mut *self.lp, None, engine_stack, |game, lp, tx, place| {
                 callback(&mut game.at(lp), tx, place)
             })
@@ -137,9 +148,9 @@ sunrise_gameplay_common::game::native_tags::impl_tags!(
 sunrise_gameplay_common::game::native_tags::impl_tags!(
     crate::game::server_side::ServerAtRef<'_, '_>,
     view,
-    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(&*view.g),
-    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(&*view.g),
-    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(&*view.g)
+    sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(view.g),
+    sunrise_gameplay_common::game::tables::WorldTablesExt::loaded_biome_keys(view.g),
+    sunrise_gameplay_common::game::side_ops::modapi_modding::ModapiModdingSideGameExt::side_custom_tag_source(view.g)
 );
 
 include!(concat!(env!("OUT_DIR"), "/game_host_generated.rs"));

@@ -2,7 +2,11 @@
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    pub(super) fn mob_at<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, object: MobObject) -> &'a Mob {
+    pub(super) fn mob_at<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        object: MobObject,
+    ) -> &'a Mob {
         match object {
             MobObject::Resident(index) => &lp.common.lv.entities.mobs[index],
             MobObject::OffLevel(id) => lp.common.lv.persist.off_level[&id]
@@ -11,10 +15,16 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(super) fn mob_at_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, object: MobObject) -> &'a mut Mob {
+    pub(super) fn mob_at_mut<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        object: MobObject,
+    ) -> &'a mut Mob {
         match object {
             MobObject::Resident(index) => &mut lp.common.lv.entities.mobs[index],
-            MobObject::OffLevel(id) => lp.common.lv
+            MobObject::OffLevel(id) => lp
+                .common
+                .lv
                 .persist
                 .off_level
                 .get_mut(&id)
@@ -24,8 +34,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Mutate an extant mob object without making it resident.
-    pub fn mob_object_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, id: u32) -> Option<&'a mut Mob> {
-        if let Some(index) = lp.common.lv
+    pub fn mob_object_mut<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<&'a mut Mob> {
+        if let Some(index) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -33,7 +49,8 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(&mut lp.common.lv.entities.mobs[index]);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .off_level
             .get_mut(&id)
@@ -43,16 +60,19 @@ impl crate::game::ServerGame<'_> {
     /// A boat object, resident or retained as the root of a passenger graph.
     /// Selectors, tracking and ticking keep iterating `boats` instead.
     pub fn boat_object<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<&'a sunrise_gameplay_common::game::boats_common::Boat> {
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .boats
             .iter()
             .find(|boat| boat.core.id == id)
             .or_else(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .off_level
                     .get(&id)
@@ -63,16 +83,19 @@ impl crate::game::ServerGame<'_> {
     /// A minecart object, resident or retained as the root of a passenger graph.
     /// Selectors, tracking and ticking keep iterating `carts` instead.
     pub fn cart_object<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<&'a sunrise_gameplay_common::game::minecarts::Minecart> {
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .carts
             .iter()
             .find(|cart| cart.core.id == id)
             .or_else(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .off_level
                     .get(&id)
@@ -82,9 +105,13 @@ impl crate::game::ServerGame<'_> {
 
     /// Internal topology only: resident objects followed by retained passengers.
     /// Callers needing level membership must continue to iterate `mobs` instead.
-    pub fn mob_objects<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> impl Iterator<Item = &'a Mob> {
+    pub fn mob_objects<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> impl Iterator<Item = &'a Mob> {
         lp.common.lv.entities.mobs.iter().chain(
-            lp.common.lv
+            lp.common
+                .lv
                 .persist
                 .off_level
                 .values()
@@ -93,7 +120,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_item_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -109,7 +137,8 @@ impl crate::game::ServerGame<'_> {
             if let Some(state) = transferred {
                 self.adopt_transferred_entity_state(lp, e.core.id, state);
             }
-            self.remember_loaded_entity_before_bound_install(lp, 
+            self.remember_loaded_entity_before_bound_install(
+                lp,
                 e.core.id,
                 Some(uuid.unwrap_or(fresh)),
                 tag,
@@ -120,7 +149,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_orb_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         mut transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -147,7 +177,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn prepare_loaded_projectile_before_install(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: &mut sunrise_sim::projectiles::Projectile,
         tag: &Tag,
         uuid: Option<[i32; 4]>,
@@ -162,7 +193,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_arrow_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
@@ -187,7 +219,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_spit_or_bullet_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
@@ -206,7 +239,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_fireball_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
@@ -225,7 +259,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_throwable_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
@@ -247,7 +282,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn resolve_loaded_falling_uuid_before_install(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: &Tag,
         uuid: Option<[i32; 4]>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -260,7 +296,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_falling_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut tag: Tag,
         uuid: Option<[i32; 4]>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -318,7 +355,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn remember_loaded_entity_after_install(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         uuid: Option<[i32; 4]>,
         tag: Tag,
@@ -331,7 +369,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_trident_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -352,7 +391,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_rocket_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
@@ -370,7 +410,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_tnt_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -379,7 +420,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_tnt_with_portal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -404,8 +446,11 @@ impl crate::game::ServerGame<'_> {
             let block_state = tag
                 .get("block_state")
                 .and_then(|v| entity_nbt::state_from_nbt(self.common.pack.assets.registry, v));
-            lp.common.lv.entities.tnts.push(
-                sunrise_gameplay_common::game::tnt_common::PrimedTnt {
+            lp.common
+                .lv
+                .entities
+                .tnts
+                .push(sunrise_gameplay_common::game::tnt_common::PrimedTnt {
                     size_answer: None,
                     used_portal,
                     attachment_lifetime: Default::default(),
@@ -432,8 +477,7 @@ impl crate::game::ServerGame<'_> {
                     // kept to 0..128.
                     power: entity_nbt::tnt_power(&tag),
                     block_state,
-                },
-            );
+                });
             // `PrimedTnt.readAdditionalSaveData` calls `setFuse` and `setBlockState`,
             // marking non-default values dirty across pairing until the first `sendChanges`.
             if fuse != 80 {
@@ -449,7 +493,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn load_boat_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         k: &str,
@@ -508,7 +553,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn load_cart_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         uuid: Option<[i32; 4]>,
         k: &str,
@@ -548,7 +594,8 @@ impl crate::game::ServerGame<'_> {
 
     #[cfg(not(feature = "test-support"))]
     pub(in crate::game::server_side) fn uuid_admission_refused(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         uuid: Option<[i32; 4]>,
     ) -> bool {
         self.resident_uuid_conflicts(lp, uuid)
@@ -564,7 +611,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `PersistentEntitySectionManager.addEntityUuid` refuses a UUID held by another resident object.
-    fn resident_uuid_conflicts(&self, lp: &crate::game::server_side::ServerTurn, uuid: Option<[i32; 4]>) -> bool {
+    fn resident_uuid_conflicts(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: Option<[i32; 4]>,
+    ) -> bool {
         uuid.is_some_and(|uuid| {
             self.target_with_uuid(lp, uuid)
                 .is_some_and(|target| target != crate::game::commands::Target::Player)
@@ -572,7 +623,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn load_mob_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         mount: Option<u32>,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -611,7 +663,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(super) fn install_loaded_mob(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         (mut m, uuid): (Mob, [i32; 4]),
         tag: Tag,
         mount: Option<u32>,
@@ -663,7 +716,8 @@ impl crate::game::ServerGame<'_> {
         if finalize {
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
             let difficulty = self.common.local_difficulty(&lp.common, at);
-            self.finalize_plain(lp, 
+            self.finalize_plain(
+                lp,
                 &mut m,
                 &difficulty,
                 sunrise_sim::mobs::spawn_rules::Reason::Structure,
@@ -701,7 +755,11 @@ impl crate::game::ServerGame<'_> {
     /// passengers Sunrise doesn't simulate stay. An entry no entity loads
     /// from goes (`EntityType.loadPassengersRecursive` mounts only a loaded
     /// one): not a compound, or no registered type (`EntityType.by`).
-    pub(super) fn take_passengers(&mut self, lp: &mut crate::game::server_side::ServerTurn, tag: &mut Tag) -> Vec<Tag> {
+    pub(super) fn take_passengers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        tag: &mut Tag,
+    ) -> Vec<Tag> {
         // Without the registry nothing can be told apart: keep every entry.
         let registry = self.entity_types_loaded();
         let mut riders = Vec::new();
@@ -736,34 +794,47 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.shouldBeSaved`: the mobs riding entity `id` under `tag`'s
     /// `Passengers`, after the passengers it kept from loading. Discarded
     /// passengers cannot save even before their list entry is swept.
-    pub(super) fn mob_passenger_objects(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Vec<MobObject> {
-        let mut riders: Vec<(i64, u32, MobObject)> =
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .enumerate()
-                .filter(|(_, mob)| mob.extra.mount == Some(id) && !mob.removed)
-                .map(|(index, mob)| {
-                    (
-                        mob.extra.vehicle_order,
-                        mob.core.id,
-                        MobObject::Resident(index),
-                    )
-                })
-                .chain(lp.common.lv.persist.off_level.iter().filter_map(
-                    |(&object_id, object)| {
+    pub(super) fn mob_passenger_objects(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Vec<MobObject> {
+        let mut riders: Vec<(i64, u32, MobObject)> = lp
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .enumerate()
+            .filter(|(_, mob)| mob.extra.mount == Some(id) && !mob.removed)
+            .map(|(index, mob)| {
+                (
+                    mob.extra.vehicle_order,
+                    mob.core.id,
+                    MobObject::Resident(index),
+                )
+            })
+            .chain(
+                lp.common
+                    .lv
+                    .persist
+                    .off_level
+                    .iter()
+                    .filter_map(|(&object_id, object)| {
                         let mob = object.as_mob()?;
                         (mob.extra.mount == Some(id) && !mob.removed).then_some((
                             mob.extra.vehicle_order,
                             mob.core.id,
                             MobObject::OffLevel(object_id),
                         ))
-                    },
-                ))
-                .collect();
+                    }),
+            )
+            .collect();
         riders.sort_by_key(|&(order, id, _)| (order, id));
-        if let Some(driver) = self.common.mob_object(&lp.common, id).and_then(|mob| mob.extra.rider)
+        if let Some(driver) = self
+            .common
+            .mob_object(&lp.common, id)
+            .and_then(|mob| mob.extra.rider)
             && let Some(position) = riders.iter().position(|&(_, id, _)| id == driver)
             && position != 0
         {
@@ -773,7 +844,11 @@ impl crate::game::ServerGame<'_> {
         riders.into_iter().map(|(_, _, object)| object).collect()
     }
 
-    pub fn mob_passenger_ids(&self, lp: &crate::game::server_side::ServerTurn, root: u32) -> Vec<u32> {
+    pub fn mob_passenger_ids(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        root: u32,
+    ) -> Vec<u32> {
         self.mob_passenger_objects(lp, root)
             .into_iter()
             .map(|object| self.mob_at(lp, object).core.id)
@@ -782,7 +857,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Capture after tree serialization and before source removal. This consumes
     /// each object's runtime ownership once, independently of duplicate UUIDs.
-    pub fn capture_vehicle_tree_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, root: u32) -> Option<TransferredVehicleTree> {
+    pub fn capture_vehicle_tree_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        root: u32,
+    ) -> Option<TransferredVehicleTree> {
         let (kind, name) = if let Some(mob) = self.common.mob_object(&lp.common, root) {
             (
                 VehicleTreeKind::Mob,
@@ -799,7 +878,9 @@ impl crate::game::ServerGame<'_> {
             )
         } else if let Some(cart) = self.cart_object(lp, root) {
             (VehicleTreeKind::Cart, cart.kind.id().to_owned())
-        } else if lp.common.lv
+        } else if lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -807,11 +888,7 @@ impl crate::game::ServerGame<'_> {
         {
             (VehicleTreeKind::Stand, "minecraft:armor_stand".to_owned())
         } else {
-            let other = lp.lv
-                .others
-                .0
-                .iter()
-                .find(|other| other.id == root)?;
+            let other = lp.lv.others.0.iter().find(|other| other.id == root)?;
             (VehicleTreeKind::Other, other.kind.clone())
         };
         let passengers = self
@@ -829,7 +906,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn prepare_vehicle_transfer(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut tag: Tag,
         tree: TransferredVehicleTree,
     ) -> Option<PreparedVehicleTransfer> {
@@ -865,7 +943,8 @@ impl crate::game::ServerGame<'_> {
     /// residency. `Entity.teleportCrossDimension` admits every passenger before
     /// its copied vehicle, whether that root is a mob, boat or minecart.
     pub fn restore_vehicle_tree_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         tree: TransferredVehicleTree,
     ) -> Option<RestoredVehicleTree> {
@@ -889,7 +968,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(super) fn restore_vehicle_transfer(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tree: PreparedVehicleTransfer,
         by_source: &mut HashMap<u32, u32>,
     ) -> Option<u32> {
@@ -926,7 +1006,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(super) fn restore_vehicle_object(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tag: Tag,
         kind: VehicleTreeKind,
         name: &str,
@@ -944,7 +1025,8 @@ impl crate::game::ServerGame<'_> {
             VehicleTreeKind::Stand => {
                 let id = candidate_entity_id(self.server.next_entity);
                 self.load_armor_stand_transferred(lp, tag, uuid, Some(state));
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -955,15 +1037,21 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(super) fn mob_object_slot(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<MobObject> {
-        lp.common.lv
+    pub(super) fn mob_object_slot(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<MobObject> {
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|mob| mob.core.id == id)
             .map(MobObject::Resident)
             .or_else(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .off_level
                     .get(&id)
@@ -972,18 +1060,32 @@ impl crate::game::ServerGame<'_> {
             })
     }
 
-    pub(super) fn mob_object_tree_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, object: MobObject, transferring: bool) -> Tag {
+    pub(super) fn mob_object_tree_nbt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        object: MobObject,
+        transferring: bool,
+    ) -> Tag {
         let id = self.mob_at(lp, object).core.id;
         let mut tag = self.mob_object_nbt(lp, object);
         self.put_passengers_for(lp, &mut tag, id, transferring);
         tag
     }
 
-    pub(super) fn mob_object_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, object: MobObject) -> Tag {
+    pub(super) fn mob_object_nbt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        object: MobObject,
+    ) -> Tag {
         self.mob_object_tag(lp, object, true)
     }
 
-    pub(super) fn mob_object_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, object: MobObject, include_id: bool) -> Tag {
+    pub(super) fn mob_object_tag(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        object: MobObject,
+        include_id: bool,
+    ) -> Tag {
         let id = self.mob_at(lp, object).core.id;
         let uuid = self.uuid_for(lp, id);
         // A warden's anger names each suspect by UUID. A mob that has never been
@@ -1041,7 +1143,9 @@ impl crate::game::ServerGame<'_> {
         // target still in the world gets it now, so `uuid_of` can name it.
         if let Some(sunrise_sim::mobs::Who::Mob(target)) = self.mob_at(lp, object).extra.angry_at
             && target != 0
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1052,7 +1156,9 @@ impl crate::game::ServerGame<'_> {
         // The mob that last hurt it, still resident, gets its UUID now, as the
         // anger target does, so `put_last_hurt_by_mob` can name it.
         if let Some(sunrise_sim::mobs::Who::Mob(attacker)) = self.mob_at(lp, object).ai.last_hurt_by
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1061,7 +1167,9 @@ impl crate::game::ServerGame<'_> {
             self.uuid_for(lp, attacker);
         }
         use sunrise_sim::mobs::leash::Holder;
-        let mut retained = lp.common.lv
+        let mut retained = lp
+            .common
+            .lv
             .persist
             .raw
             .get(&id)
@@ -1106,11 +1214,13 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game::server_side) fn retain_refused_admission(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         object: OffLevel,
     ) {
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .insert_refused_object(lp.common.lv.dim.key(), id, object);
     }
@@ -1118,16 +1228,17 @@ impl crate::game::ServerGame<'_> {
     /// Trace only edges touching off-level objects. A rejected leaf is owned
     /// by its resident vehicle; an orphaned rejected ancestor can instead be
     /// owned by a resident descendant or a player riding it.
-    pub(super) fn retain_off_level_objects(&mut self, lp: &mut crate::game::server_side::ServerTurn, retained: &mut HashSet<u32>) {
+    pub(super) fn retain_off_level_objects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        retained: &mut HashSet<u32>,
+    ) {
         let mut links: HashMap<u32, Vec<u32>> = HashMap::new();
         for mob in self.mob_objects(lp) {
             if let Some(vehicle) = mob.extra.mount
                 && (lp.common.lv.persist.off_level.contains_key(&mob.core.id)
                     || lp.common.lv.persist.off_level.contains_key(&vehicle)
-                    || lp.common.lv
-                        .persist
-                        .removed_vehicles
-                        .contains_key(&vehicle))
+                    || lp.common.lv.persist.removed_vehicles.contains_key(&vehicle))
             {
                 links.entry(mob.core.id).or_default().push(vehicle);
                 links.entry(vehicle).or_default().push(mob.core.id);
@@ -1140,21 +1251,24 @@ impl crate::game::ServerGame<'_> {
                 .flat_map(|host| host.hub.guests.iter().filter_map(|guest| guest.vehicle)),
         ) {
             if lp.common.lv.persist.off_level.contains_key(&vehicle)
-                || lp.common.lv
-                    .persist
-                    .removed_vehicles
-                    .contains_key(&vehicle)
+                || lp.common.lv.persist.removed_vehicles.contains_key(&vehicle)
             {
                 retained.insert(vehicle);
             }
         }
         retained.extend(
-            lp.common.lv
+            lp.common
+                .lv
                 .persist
                 .removed_vehicles
                 .keys()
                 .copied()
-                .filter(|&id| self.common.general_passengers(&lp.common, id).next().is_some()),
+                .filter(|&id| {
+                    self.common
+                        .general_passengers(&lp.common, id)
+                        .next()
+                        .is_some()
+                }),
         );
         let mut pending: Vec<_> = links
             .keys()
@@ -1164,7 +1278,9 @@ impl crate::game::ServerGame<'_> {
         while let Some(id) = pending.pop() {
             for &neighbor in links.get(&id).into_iter().flatten() {
                 if (lp.common.lv.persist.off_level.contains_key(&neighbor)
-                    || lp.common.lv
+                    || lp
+                        .common
+                        .lv
                         .persist
                         .removed_vehicles
                         .contains_key(&neighbor))
@@ -1174,7 +1290,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        let gone: Vec<_> = lp.common.lv
+        let gone: Vec<_> = lp
+            .common
+            .lv
             .persist
             .off_level
             .keys()
@@ -1184,7 +1302,9 @@ impl crate::game::ServerGame<'_> {
         for id in gone {
             self.retire_unreferenced_refused_object(lp, id);
         }
-        let gone: Vec<_> = lp.common.lv
+        let gone: Vec<_> = lp
+            .common
+            .lv
             .persist
             .removed_vehicles
             .keys()
@@ -1197,13 +1317,21 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn retire_unreferenced_refused_object(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    fn retire_unreferenced_refused_object(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         lp.common.lv.persist.take_refused_object(id);
         self.forget_entity(lp, id);
     }
 
     #[inline(always)]
-    pub(in crate::game::server_side) fn retire_unreferenced_vehicle(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn retire_unreferenced_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         lp.common.lv.persist.remove_retained_vehicle(id);
         self.forget_entity(lp, id);
     }

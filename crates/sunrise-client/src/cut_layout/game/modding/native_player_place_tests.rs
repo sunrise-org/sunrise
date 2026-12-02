@@ -480,7 +480,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                 Ok(true)
             );
             let stack = ItemStack::new("minecraft:dirt", 5);
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_guest(lp, 13, |_game, lp| {
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone())
             })
             .unwrap();

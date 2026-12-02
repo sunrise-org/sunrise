@@ -1469,7 +1469,7 @@ impl sunrise_sim::crafting::CraftingRemainder for crate::game::client_side::Clie
         &self,
         stack: &sunrise_items::items::ItemStack,
     ) -> Option<sunrise_items::items::ItemStack> {
-        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(&*self.g, &*self.lp, stack)
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self.g, self.lp, stack)
     }
 }
 
@@ -1488,7 +1488,8 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAt<'_, '_>
         may_pickup: &mut bool,
         max_stack: &mut u32,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(&*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
+            &*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
@@ -1505,13 +1506,14 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAt<'_, '_>
         context: sunrise_sim::menu::SlotContext<'_>,
         allowed: &mut bool,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(&*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
+            &*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
         );
     }
 }
 impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAtRef<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self.g, menu)
     }
 
     fn rule(
@@ -1524,12 +1526,13 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAtRef<'_, 
         may_pickup: &mut bool,
         max_stack: &mut u32,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(&*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
+            self.g, self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(self.g, menu)
     }
 
     fn pick_all(
@@ -1541,7 +1544,8 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAtRef<'_, 
         context: sunrise_sim::menu::SlotContext<'_>,
         allowed: &mut bool,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(&*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
+            self.g, self.lp, menu, slot, carried, stack, context, allowed,
         );
     }
 }
@@ -1561,7 +1565,8 @@ impl mod_api::AttachmentHost for crate::game::client_side::ClientAt<'_, '_> {
         name: &str,
         sync: bool,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(&*self.g, namespace, name, sync,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(
+            &*self.g, namespace, name, sync,
         )
     }
 
@@ -1570,7 +1575,11 @@ impl mod_api::AttachmentHost for crate::game::client_side::ClientAt<'_, '_> {
         holder: mod_api::Holder,
         access: mod_api::AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(&mut *self.g, &mut *self.lp, holder, access,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(
+            &mut *self.g,
+            &mut *self.lp,
+            holder,
+            access,
         )
     }
 
@@ -1587,7 +1596,10 @@ pub use client_side::native_entity_refs;
 impl ClientGame<'_> {
     /// Runs `f` with the turn the client holds; the entry from the window and the shell.
     pub fn with_here<R>(&mut self, f: impl FnOnce(&mut Self, &mut ClientTurn) -> R) -> R {
-        let mut turn = self.here.take().expect("no turn in `here`: this call is already inside a turn");
+        let mut turn = self
+            .here
+            .take()
+            .expect("no turn in `here`: this call is already inside a turn");
         let r = f(self, &mut turn);
         self.here = Some(turn);
         r

@@ -16,9 +16,7 @@ use sunrise_sim::{entities::ArmorStand, motion::PlayerMotion};
 fn sign_outline_follows_scope_and_camera_subject_in_both_draw_paths() {
     in_own_process(
         "game::client_side::sign_outline_tests::sign_outline_follows_scope_and_camera_subject_in_both_draw_paths",
-        || {
-            super::native_entity_refs::tests::with_client_game(|game| game.with_here(check_signs))
-        },
+        || super::native_entity_refs::tests::with_client_game(|game| game.with_here(check_signs)),
     );
 }
 
@@ -37,17 +35,22 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
     let mut chunk = Chunk::empty(0, 0);
     let section = chunk.section_index(POS[1]).unwrap();
     std::sync::Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0x83);
-    lp.common.lv
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), std::sync::Arc::new(chunk));
-    let set_camera = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, camera_id| {
-        game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id }))
-            .unwrap();
-    };
+    let set_camera =
+        |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, camera_id| {
+            game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id }))
+                .unwrap();
+        };
     let remove = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id| {
-        game.handle_packet(lp, C::RemoveEntities(play::RemoveEntities { ids: vec![id] }))
-            .unwrap();
+        game.handle_packet(
+            lp,
+            C::RemoveEntities(play::RemoveEntities { ids: vec![id] }),
+        )
+        .unwrap();
     };
 
     let mut observed = Vec::new();
@@ -68,7 +71,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
         };
         // One red glyph. Holding the sign data, position and light fixed across the
         // series exercises cached vertices on both sides of an outline transition.
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .insert((0, 0, 0), sign(14, true));
@@ -195,7 +199,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
                     }
                     _ => visual,
                 };
-                let quads = render_glyphs(game, lp, (POS, state.0), visual, PARTIAL, cached, 'A').len();
+                let quads =
+                    render_glyphs(game, lp, (POS, state.0), visual, PARTIAL, cached, 'A').len();
                 println!("{block} {cached} {name}: {quads}");
                 observed.push((block, cached, name, quads, expected));
             }
@@ -209,7 +214,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             ("plain_near", 14, false, NEAR, 1),
         ] {
             lp.common.pl.player.as_mut().unwrap().position = Vec3::new(at.x, at.y, at.z);
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .insert((0, 0, 0), sign(color, glowing));
@@ -253,22 +259,23 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             .id("minecraft:minecart")
             .unwrap();
         for cached in [true, false] {
-            let check = |game: &crate::game::ClientGame<'_>, lp: &crate::game::ClientTurn, outlined| {
-                let glyphs = |character| {
-                    render_glyphs(game, lp, (POS, state.0), FAR, PARTIAL, cached, character)
+            let check =
+                |game: &crate::game::ClientGame<'_>, lp: &crate::game::ClientTurn, outlined| {
+                    let glyphs = |character| {
+                        render_glyphs(game, lp, (POS, state.0), FAR, PARTIAL, cached, character)
+                    };
+                    assert_eq!(
+                        glyphs('A'),
+                        [(0xFF00_6600, 0x3080, TEXT_POLYGON_OFFSET_SOLID_OVERLAY)],
+                        "{block} front, cached={cached}"
+                    );
+                    let mut expected_back = Vec::new();
+                    if outlined {
+                        expected_back.extend([(0xFF00_0066, 0xF0F0, TEXT_NORMAL_SOLID_OVERLAY); 8]);
+                    }
+                    expected_back.push((0xFF00_00FF, 0xF0F0, TEXT_POLYGON_OFFSET_SOLID_OVERLAY));
+                    assert_eq!(glyphs('B'), expected_back, "{block} back, cached={cached}");
                 };
-                assert_eq!(
-                    glyphs('A'),
-                    [(0xFF00_6600, 0x3080, TEXT_POLYGON_OFFSET_SOLID_OVERLAY)],
-                    "{block} front, cached={cached}"
-                );
-                let mut expected_back = Vec::new();
-                if outlined {
-                    expected_back.extend([(0xFF00_0066, 0xF0F0, TEXT_NORMAL_SOLID_OVERLAY); 8]);
-                }
-                expected_back.push((0xFF00_00FF, 0xF0F0, TEXT_POLYGON_OFFSET_SOLID_OVERLAY));
-                assert_eq!(glyphs('B'), expected_back, "{block} back, cached={cached}");
-            };
             set_camera(game, lp, player_id);
             check(game, lp, false);
 
@@ -308,17 +315,20 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             game.set_mapping_held("key.use", false);
 
             const CART: i32 = 32;
-            game.handle_packet(lp, C::AddEntity(play::AddEntity {
-                id: CART,
-                kind: cart_kind,
-                uuid: CART as _,
-                position: [2.5, 0.5, 0.5],
-                velocity: [0.0; 3],
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 0,
-            }))
+            game.handle_packet(
+                lp,
+                C::AddEntity(play::AddEntity {
+                    id: CART,
+                    kind: cart_kind,
+                    uuid: CART as _,
+                    position: [2.5, 0.5, 0.5],
+                    velocity: [0.0; 3],
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 0,
+                }),
+            )
             .unwrap();
             set_camera(game, lp, CART);
             check(game, lp, true);
@@ -332,7 +342,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             set_camera(game, lp, SUBJECT);
             check(game, lp, true);
             // Move after selection: removal must keep the last base position, not the first.
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .armor_stands
                 .last_mut()
@@ -341,7 +352,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
                 .position
                 .x = FAR.x;
             check(game, lp, false);
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .armor_stands
                 .last_mut()

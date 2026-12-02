@@ -43,11 +43,17 @@ type ExitFault = Box<dyn std::any::Any + Send>;
 impl crate::game::ServerGame<'_> {
     /// `as_guest`, with the system messages the guest's action earns (the
     /// `player::sendSystemMessage` of a packet handler) sent to that guest.
-    pub fn as_guest_messaged<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
+    pub fn as_guest_messaged<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Option<R> {
         // The outer capture comes back even when `f` panics (a native callback can), so later
         // feedback isn't trapped in this guest's capture. What the guest was already told still
         // reaches them before the panic goes on, after `as_guest` has restored the swap.
-        let (result, lines) = self.as_guest(lp, conn, |game, lp| game.capture_guest_messages(lp, f))?;
+        let (result, lines) =
+            self.as_guest(lp, conn, |game, lp| game.capture_guest_messages(lp, f))?;
         self.send_guest_messages(conn, lines);
         match result {
             Ok(result) => self.server.lan.is_some().then_some(result),
@@ -61,7 +67,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Restore the outer chat capture before the guest swap is unwound.
     pub(in crate::game) fn capture_guest_messages<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> (std::thread::Result<R>, Vec<sunrise_game_data::text::Text>) {
         let outer = self.server.chat_capture.replace(Vec::new());
@@ -90,8 +97,14 @@ impl crate::game::ServerGame<'_> {
     /// Resolve a recorded player entity id even when a nested turn has put that player
     /// aside: a suspended guest is a parked guest in the hub (see [`Self::outer_depth`]); the
     /// host's or console's player is the spare.
-    pub fn combat_player(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<CombatPlayer<'_>> {
-        if lp.common.pl
+    pub fn combat_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<CombatPlayer<'_>> {
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id as u32 == id)
@@ -188,7 +201,11 @@ impl crate::game::ServerGame<'_> {
     /// What reaches the players around a point (a beacon's powers, a splash
     /// potion, a warden's darkness, an elder guardian's curse) lands on each
     /// of them, not only on the host. A server has no player of its own.
-    pub fn for_each_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn)) {
+    pub fn for_each_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
+    ) {
         if lp.common.pl.player.is_some() && !lp.pl.lan_acting_fake {
             f(self, lp);
         }
@@ -213,7 +230,8 @@ impl crate::game::ServerGame<'_> {
     /// and recipe book, and what a suspended guest's row holds is its own.
     /// Erase the callback type so the swap code is shared by all callers.
     pub(in crate::game) fn guest_turn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         conn: u32,
         outer_dimension: Dim,
@@ -228,7 +246,9 @@ impl crate::game::ServerGame<'_> {
         let outer_body = BuildingPlayer {
             conn: lp.pl.lan_acting,
             dimension: outer_dimension,
-            bounds: lp.common.pl
+            bounds: lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| {
@@ -249,11 +269,11 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan_guest_swaps.contains(&conn) {
             return Err(TurnRefused::Nested);
         }
-        let other_boxes = lp.pl.lan_building_boxes.0.for_turn(
-            conn,
-            Some(outer_body),
-            building_players(host),
-        );
+        let other_boxes =
+            lp.pl
+                .lan_building_boxes
+                .0
+                .for_turn(conn, Some(outer_body), building_players(host));
         let fresh = host.hub.guests[i].motion.is_none();
         let loaded_cooldown = (fresh && host.hub.guests[i].loaded_body.is_some()).then(|| {
             host.hub.guests[i]
@@ -319,10 +339,9 @@ impl crate::game::ServerGame<'_> {
         }
         lp.common.pl.player_attachments =
             std::mem::take(host.hub.guests.attachments_mut(conn).unwrap());
-        self.server.sculk.exchange_player_mount(
-            &mut lp.pl.sculk_mount,
-            &mut outer.server.sculk_mount,
-        );
+        self.server
+            .sculk
+            .exchange_player_mount(&mut lp.pl.sculk_mount, &mut outer.server.sculk_mount);
         // The guest's own CombatTracker: damage to them is not the host's.
         // A new body starts with no record of the last one.
         if fresh {
@@ -438,7 +457,8 @@ impl crate::game::ServerGame<'_> {
         // The window's screens are the host's: a sign, book, command block or
         // mount menu the guest's action opens is not drawn over the host's
         // world (#687). The guest's client opens its own.
-        self.server_replace_pending_guest_ui(lp, 
+        self.server_replace_pending_guest_ui(
+            lp,
             crate::game::server_side::acting_state::ServerPendingGuestUi::default(),
         );
         // The host's crafting grid stays theirs; a crafting table the guest
@@ -448,12 +468,15 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.craft_grid.clear();
         lp.common.pl.craft_grid.resize(9, None);
         lp.common.pl.container = None;
-        self.server_set_acting_input(lp, crate::game::server_side::acting_state::ServerActingInput {
-            sneak: sneaking,
-            attack: lp.pl.digging.is_some(),
-            use_item: lp.common.pl.using.is_some(),
-            sprint: sprinting,
-        });
+        self.server_set_acting_input(
+            lp,
+            crate::game::server_side::acting_state::ServerActingInput {
+                sneak: sneaking,
+                attack: lp.pl.digging.is_some(),
+                use_item: lp.common.pl.using.is_some(),
+                sprint: sprinting,
+            },
+        );
         // The guest's vehicle (Entity.vehicle) for its turn.
         lp.common.pl.riding = guest_vehicle;
         // `Entity.isPassenger()` for that turn, from the same vehicle: the
@@ -551,12 +574,18 @@ impl crate::game::ServerGame<'_> {
         if fresh {
             self.apply_effect_status(lp);
         }
-        lp.common.pl.entity_reach =
-            self.common
-                .interaction_range(&mut lp.common, "minecraft:entity_interaction_range", 3.0, 5.0);
-        lp.common.pl.block_reach =
-            self.common
-                .interaction_range(&mut lp.common, "minecraft:block_interaction_range", 4.5, 5.0);
+        lp.common.pl.entity_reach = self.common.interaction_range(
+            &mut lp.common,
+            "minecraft:entity_interaction_range",
+            3.0,
+            5.0,
+        );
+        lp.common.pl.block_reach = self.common.interaction_range(
+            &mut lp.common,
+            "minecraft:block_interaction_range",
+            4.5,
+            5.0,
+        );
         lp.pl.lan_building_boxes.0 = other_boxes;
 
         run(self, lp);
@@ -570,7 +599,9 @@ impl crate::game::ServerGame<'_> {
         // turn's own panic made stays).
         let already_recorded = self.server.interrupted_turns.contains(&conn);
         self.record_interrupted_turn(conn);
-        let turn_events = lp.common.pl
+        let turn_events = lp
+            .common
+            .pl
             .player
             .as_mut()
             .map(|p| std::mem::take(&mut p.events))
@@ -611,15 +642,13 @@ impl crate::game::ServerGame<'_> {
             }
             // Player.playSound: everyone near but the guest, in the players' source,
             // through `ServerLevel.playSeededSound` like any level sound.
-            for (name, at, volume, pitch) in std::mem::take(&mut lp.pl.guest_player_sounds)
-            {
+            for (name, at, volume, pitch) in std::mem::take(&mut lp.pl.guest_player_sounds) {
                 let sound =
                     LevelSound::new(&name, at, volume, pitch).in_source(SoundSource::Players);
                 self.send_level_sound(lp, sound, Some(conn));
             }
             // Block-source sounds exclude the acting player, like player sounds.
-            for (name, at, volume, pitch) in std::mem::take(&mut lp.pl.guest_block_sounds)
-            {
+            for (name, at, volume, pitch) in std::mem::take(&mut lp.pl.guest_block_sounds) {
                 let sound =
                     LevelSound::new(&name, at, volume, pitch).in_source(SoundSource::Blocks);
                 self.send_level_sound(lp, sound, Some(conn));
@@ -921,7 +950,8 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some(key) = host_ender {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(outer.server.ender_items.clone()));
@@ -1040,7 +1070,11 @@ impl crate::game::ServerGame<'_> {
         Ok(panic)
     }
     /// The host can be parked below a projectile victim's guest turn.
-    pub(in crate::game) fn projectile_player_owner_id(&self, lp: &crate::game::server_side::ServerTurn, conn: Option<u32>) -> Option<u32> {
+    pub(in crate::game) fn projectile_player_owner_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: Option<u32>,
+    ) -> Option<u32> {
         self.player_entity_id_by_connection(lp, conn)
             .map(|id| id as u32)
             .or_else(|| {
@@ -1064,7 +1098,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Record the shot on its shooter, not on the victim whose damage turn is in place.
     pub(in crate::game) fn remember_player_projectile_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         shooter: u32,
         target: Option<u32>,
     ) {
@@ -1098,7 +1133,8 @@ impl crate::game::ServerGame<'_> {
     /// actor's inventory is in `Game` (its record holds the lender's); a suspended actor's is in its
     /// own record. The closure reads the item table and world while ownership is lent.
     pub fn with_own_record<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         f: impl FnOnce(
             &mut LanHost,
@@ -1141,7 +1177,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Run `f` as the guest `conn`: the host's player state is swapped for theirs.
     /// Returns `None` if the guest is missing or already active in a nested turn.
-    pub fn as_guest<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
+    pub fn as_guest<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Option<R> {
         let gi = self.guest_index(conn)?;
         self.as_guest_at(lp, gi, conn, f).ok()
     }
@@ -1149,7 +1190,8 @@ impl crate::game::ServerGame<'_> {
     /// `as_guest`, except that a guest whose turn this already is runs `f` where it stands:
     /// the pickups a mod asks for in a guest's own turn reach the same code the pass uses.
     pub(in crate::game) fn as_guest_here<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
@@ -1163,7 +1205,8 @@ impl crate::game::ServerGame<'_> {
     /// passes with its `conn`: the turn starts without another scan, and is refused when the
     /// guest there isn't `conn`.
     pub fn as_guest_at<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
@@ -1204,13 +1247,16 @@ impl crate::game::ServerGame<'_> {
     /// packet/tick turn's block-contact scope or handling a panic from `f`. When the caller
     /// has changed levels, the outer body is still in `outer_dimension`.
     pub fn with_guest_swap<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         outer_dimension: Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let i = self.guest_index(conn)?;
-        let (result, exit_fault) = self.with_guest_swap_at(lp, i, conn, outer_dimension, f).ok()?;
+        let (result, exit_fault) = self
+            .with_guest_swap_at(lp, i, conn, outer_dimension, f)
+            .ok()?;
         if let Some(payload) = exit_fault {
             std::panic::resume_unwind(payload);
         }
@@ -1218,7 +1264,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn with_guest_swap_at<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         conn: u32,
         outer_dimension: Dim,
@@ -1255,7 +1302,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The game mode fields without `set_mode`'s side effects on the host.
-    pub(in crate::game) fn set_mode_raw(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
+    pub(in crate::game) fn set_mode_raw(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+    ) {
         lp.common.pl.mode = crate::game::game_mode::mode_from_id(id);
         lp.common.pl.creative = lp.common.pl.mode == GameMode::Creative;
     }
@@ -1263,7 +1314,12 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.playHurtSound` for a guest: the server's `Entity.playSound`
     /// reaches every player around but the hurt one, whose own client plays it
     /// from `handleDamageEvent` (#4149).
-    pub(in crate::game) fn guest_hurt_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, sound: &str) {
+    pub(in crate::game) fn guest_hurt_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        sound: &str,
+    ) {
         let Some(at) = self
             .server
             .lan

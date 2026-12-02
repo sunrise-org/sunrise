@@ -11,7 +11,8 @@ impl crate::game::ClientGame<'_> {
     /// stack as holding none, and the game logs it once per item.
     /// Answer from the stack alone, and fast.
     pub(in crate::game) fn native_contained_fluid(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &mod_api::ItemStack,
         fluid: &mut Option<mod_api::FluidKey>,
     ) {

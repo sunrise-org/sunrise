@@ -9,7 +9,8 @@ impl crate::game::ClientGame<'_> {
     /// vanilla's answer; the parts of `stack`'s item may set it. Client-side.
     #[inline(never)]
     pub(in crate::game) fn native_should_cause_reequip_animation(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         old: Option<&ItemStack>,
         hand: Hand,

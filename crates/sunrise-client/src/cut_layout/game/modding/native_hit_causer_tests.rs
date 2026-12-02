@@ -228,7 +228,7 @@ fn shot(kind: ProjectileKind, owner: Who) -> Projectile {
 }
 
 fn mob_at(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Vec3 {
@@ -244,7 +244,7 @@ fn mob_at(
 }
 
 fn move_mob(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     to: Vec3,
@@ -513,7 +513,7 @@ fn guest_player(
         g.set_game_mode(lp, GameMode::Creative);
         g.set_game_mode(lp, GameMode::Survival);
         mark.set(
-            &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
             Holder::Player(13),
             9,
         )

@@ -4,7 +4,8 @@ impl crate::game::ServerGame<'_> {
     /// `result`; None hands the transfer on to the game's own grid transfer.
     #[inline(never)]
     pub(in crate::game) fn native_menu_transfer(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::MenuTransferCall<'_>,
     ) {
         self.fire_menu_transfer(lp, call);

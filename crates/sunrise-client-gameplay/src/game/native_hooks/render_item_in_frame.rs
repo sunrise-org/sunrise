@@ -5,7 +5,8 @@ use sunrise_items::items::ItemStack;
 impl crate::game::ClientGame<'_> {
     /// Before a visible item frame's item or map is drawn. Cancel hides the item, not the frame.
     pub(in crate::game) fn native_render_item_in_frame(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         pos: [i32; 3],
         stack: &ItemStack,

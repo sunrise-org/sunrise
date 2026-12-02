@@ -86,7 +86,9 @@ impl Hooks for Declare {
 
 /// A game with `mymod:dummy` and `mymod:ember` (fire immune) and their part, scoped as
 /// `tick_tests::with_counter` scopes its own.
-fn with_dummy(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, Arc<Lever>)) {
+fn with_dummy(
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, Arc<Lever>),
+) {
     let lever = Arc::new(Lever::default());
     mod_platform::__private::initialize().expect("test registration requires the mod API runtime");
     let _phase = mod_platform::__private::RegistrationGuard::open();
@@ -159,7 +161,15 @@ fn hurt(
     damage_type: &str,
     amount: f32,
 ) -> bool {
-    game.hurt_target(lp, Target::General(id), amount, damage_type, None, None, None)
+    game.hurt_target(
+        lp,
+        Target::General(id),
+        amount,
+        damage_type,
+        None,
+        None,
+        None,
+    )
 }
 
 fn heard(lever: &Lever) -> Vec<(String, f32)> {
@@ -345,7 +355,10 @@ fn an_explosion_calls_the_part() {
         assert_eq!(heard.len(), 1, "{heard:?}");
         assert!(heard[0].0.ends_with("explosion"), "{heard:?}");
         assert!(heard[0].1 > 0.0);
-        assert!(game.general_row(&lp.common, id).is_some(), "the engine removes nothing");
+        assert!(
+            game.general_row(&lp.common, id).is_some(),
+            "the engine removes nothing"
+        );
     });
 }
 
@@ -368,7 +381,10 @@ fn a_burning_row_takes_fire_damage_through_its_part() {
         assert!(heard(&lever).is_empty());
         tick(game, lp);
         assert_eq!(heard(&lever), [("minecraft:on_fire".to_owned(), 1.0)]);
-        assert_eq!(game.general_row(&lp.common, id).unwrap().base.fire_ticks, 19);
+        assert_eq!(
+            game.general_row(&lp.common, id).unwrap().base.fire_ticks,
+            19
+        );
         tick(game, lp);
         assert!(heard(&lever).is_empty());
     });

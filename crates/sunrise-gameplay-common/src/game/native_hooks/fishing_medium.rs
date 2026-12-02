@@ -9,7 +9,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// tick on the server, with the caster's state swapped in, and on each client that draws
     /// the bobber; only called when a mod listens.
     fn native_fishing_medium(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         bobber: EntityRef,
         position: [f64; 3],
@@ -18,7 +19,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         medium: &mut Option<Answered<mod_api::FishingMedium>>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_fishing_medium(
-            self,lp, 
+            self,
+            lp,
             level,
             bobber,
             position,

@@ -6,11 +6,19 @@ impl ClientGame<'_> {
         self.pick_section_move(id, to);
     }
 
-    pub(in crate::game) fn client_pick_section_sync_moved_id(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+    pub(in crate::game) fn client_pick_section_sync_moved_id(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
         self.pick_section_sync_moved_id(lp, id);
     }
 
-    pub(in crate::game) fn client_pick_section_remove(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+    pub(in crate::game) fn client_pick_section_remove(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
         self.pick_section_remove(lp, id);
     }
 
@@ -45,7 +53,8 @@ impl ClientGame<'_> {
     /// it put the entity in another section, and `handleRespawn`'s new player starts over.
     /// An entity a move only starts interpolating moves at the client's entity tick.
     pub fn handle_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         packet: sunrise_protocol::packets::play::Clientbound,
     ) -> super::Result<()> {
         use sunrise_protocol::packets::play::Clientbound as C;

@@ -51,7 +51,10 @@ impl ServerGame<'_> {
     }
 
     /// The tick's bound sounds, in the order they played, for the players.
-    pub(in crate::game::server_side) fn send_bound_sounds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn send_bound_sounds(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for s in std::mem::take(&mut self.server.bound_sounds) {
             let sound = LevelSound {
                 name: &s.name,
@@ -68,7 +71,12 @@ impl ServerGame<'_> {
     /// `Level.playSound`'s packet for the players near the sound's position in
     /// the level in place, but the player on connection `except`, once the
     /// mods allowed it.
-    pub(in crate::game) fn send_level_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, sound: LevelSound<'_>, except: Option<u32>) {
+    pub(in crate::game) fn send_level_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        sound: LevelSound<'_>,
+        except: Option<u32>,
+    ) {
         let at = sound.at;
         let dimension = lp.common.lv.dim.id();
         let Some(heard) = self.ask_level_sound(lp, dimension, sound) else {
@@ -88,7 +96,8 @@ impl ServerGame<'_> {
 
     /// A synchronous level sound, not captured again at the end of the tick.
     pub(in crate::game::server_side) fn play_immediate_level_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         sound: LevelSound<'_>,
     ) {
         self.send_level_sound(lp, sound, None);
@@ -101,7 +110,8 @@ impl ServerGame<'_> {
     /// or pitch that isn't finite and at least 0). With no listener, the sound
     /// as asked, borrowed.
     pub(in crate::game) fn ask_level_sound<'a>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         sound: LevelSound<'a>,
     ) -> Option<HeardSound<'a>> {
@@ -159,7 +169,8 @@ impl ServerGame<'_> {
             queued_before,
         };
         match entity {
-            Some(entity) => guard.game.native_play_level_sound_at_entity(lp, 
+            Some(entity) => guard.game.native_play_level_sound_at_entity(
+                lp,
                 mod_api::__private::PlayLevelSoundAtEntityCall {
                     entity,
                     sound: &mut id,
@@ -173,7 +184,8 @@ impl ServerGame<'_> {
             ),
             None => {
                 let level = guard.game.level(lp, dimension)?;
-                guard.game.native_play_level_sound_at_position(lp, 
+                guard.game.native_play_level_sound_at_position(
+                    lp,
                     mod_api::__private::PlayLevelSoundAtPositionCall {
                         level,
                         position: at,

@@ -10,13 +10,15 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// The breaking client fires it too (`MultiPlayerGameMode.destroyBlock`),
     /// with the state it read before the removal and no block entity.
     fn native_player_destroyed_block(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         block_entity: Option<Compound>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_player_destroyed_block(
-            self,lp, 
+            self,
+            lp,
             pos,
             state,
             block_entity,

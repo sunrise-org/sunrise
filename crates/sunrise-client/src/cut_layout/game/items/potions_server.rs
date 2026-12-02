@@ -1140,7 +1140,7 @@ pub(crate) mod mob_absorption_max_tests {
         test(&mut game);
     }
     fn pig(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1344,7 +1344,7 @@ pub(crate) mod mob_health_boost_tests {
         test(&mut game);
     }
     fn pig(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1517,7 +1517,7 @@ pub(crate) mod mob_health_boost_tests {
                 }
                 ids.push(i);
             }
-            let state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| -> Vec<(f32, f32)> {
+            let state = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| -> Vec<(f32, f32)> {
                 ids.iter()
                     .map(|&i| {
                         (
@@ -1639,7 +1639,7 @@ pub(crate) mod depleted_absorption_tests {
     }
     /// The mob in the level with UUID word `n`.
     fn pig(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1657,7 +1657,7 @@ pub(crate) mod depleted_absorption_tests {
     }
     /// Absorption's remaining ticks on the mob, if it has the effect.
     fn absorption(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         i: usize,
     ) -> Option<i32> {
@@ -1812,7 +1812,7 @@ pub(crate) mod depleted_absorption_tests {
                     )));
                 }
             }
-            let effect = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, i: usize, id: &str| {
+            let effect = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, i: usize, id: &str| {
                 lp.common.lv.entities.mobs[i]
                     .extra
                     .effects
@@ -2272,7 +2272,7 @@ pub(crate) mod declared_modifier_player_tests {
                 let lucky = brewing::effect("testfx:lucky").unwrap();
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
                 let luck =
-                    |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .pl
@@ -2295,7 +2295,7 @@ pub(crate) mod declared_modifier_player_tests {
                 assert!(game.apply_player_effect(lp, EffectInstance::from_def(lucky, 2, 1)));
                 assert_eq!(luck(game, lp), 2.0);
                 let active =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .pl

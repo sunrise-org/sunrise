@@ -76,7 +76,7 @@ mod tests {
                 );
                 assert!(
                     mod_api::prelude::RecipePropertiesHost::mod_recipe_property_contains(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         "minecraft:custom_input",
                         item
                     )
@@ -85,7 +85,7 @@ mod tests {
                 let accepts = |game: &sunrise_client_gameplay::game::ClientGame<'_>, lp: &sunrise_client_gameplay::game::ClientTurn,
                                stack: &ItemStack| {
                     sunrise_sim::menu::apply_menu_slot_rules(
-                        Some(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp } as &dyn sunrise_sim::menu::SlotRules),
+                        Some(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp } as &dyn sunrise_sim::menu::SlotRules),
                         "pot:menu",
                         0,
                         stack,
@@ -104,7 +104,7 @@ mod tests {
                 assert!(!accepts(game, lp, &stack));
                 assert!(
                     !mod_api::prelude::RecipePropertiesHost::mod_recipe_property_contains(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         "minecraft:custom_input",
                         item
                     )

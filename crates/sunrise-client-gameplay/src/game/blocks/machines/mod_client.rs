@@ -15,10 +15,16 @@ pub(in crate::game) enum Screen {
 }
 
 impl ClientGame<'_> {
-    pub(in crate::game) fn machine_layout_selector(&self, lp: &crate::game::ClientTurn) -> Option<bool> {
+    pub(in crate::game) fn machine_layout_selector(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<bool> {
         self.machine_screen(lp).map(|s| s == Screen::Hopper)
     }
-    pub(in crate::game::client_side) fn machine_screen(&self, lp: &crate::game::ClientTurn) -> Option<Screen> {
+    pub(in crate::game::client_side) fn machine_screen(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<Screen> {
         let key = lp.common.pl.container?;
         // A mod's screen over a hopper or dispenser menu lays out its own slots.
         if self.native_screen_inventory_y(lp).is_some() {
@@ -33,8 +39,9 @@ impl ClientGame<'_> {
             };
         }
         if key.1 == super::minecarts::CART_KEY_Y {
-            return (self.common.open_cart_kind(&lp.common) == Some(super::minecarts::CartKind::Hopper))
-                .then_some(Screen::Hopper);
+            return (self.common.open_cart_kind(&lp.common)
+                == Some(super::minecarts::CartKind::Hopper))
+            .then_some(Screen::Hopper);
         }
         let state = lp.common.lv.world.block(key.0, key.1, key.2);
         match &*self.common.res.facts().get(state).name {
@@ -49,7 +56,9 @@ impl ClientGame<'_> {
         if let Some(height) = self.native_screen_height(lp) {
             return height;
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == sunrise_gameplay_common::game::stations_common::Kind::Beacon)
@@ -70,7 +79,11 @@ impl ClientGame<'_> {
         }
     }
     /// HopperMenu / DispenserMenu slot layouts; None for other screens.
-    pub(in crate::game) fn machine_slot_position(&self, lp: &crate::game::ClientTurn, i: usize) -> Option<(f32, f32)> {
+    pub(in crate::game) fn machine_slot_position(
+        &self,
+        lp: &crate::game::ClientTurn,
+        i: usize,
+    ) -> Option<(f32, f32)> {
         let screen = self.machine_screen(lp)?;
         let inventory_y = if screen == Screen::Hopper { 51.0 } else { 84.0 };
         Some(match i {

@@ -98,13 +98,18 @@ pub(in crate::game::server_side) fn equipment_stack(stack: Option<ItemStack>) ->
 
 impl ServerGame<'_> {
     /// What a living handle names now: a player, a mob, an armor stand or the dragon.
-    pub(in crate::game) fn native_living_target(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Target> {
+    pub(in crate::game) fn native_living_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<Target> {
         self.native_entity_target(lp, living.entity())
             .filter(|t| t.is_living())
     }
     /// A direct, non-damaging call to the short `LivingEntity.knockback` entry.
     pub(in crate::game) fn living_knockback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         strength: f64,
         [x, z]: [f64; 2],
@@ -129,16 +134,12 @@ impl ServerGame<'_> {
                 .player_knockback_from_mod(lp, living, target, knock, SOURCE)
                 .is_some(),
             Target::Mob(_) => {
-                let Some(i) = self
-                    .common
-                    .mob_index
-                    .find(&lp.common.lv.entities.mobs, id)
-                else {
+                let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) else {
                     return false;
                 };
                 let plan = self.prepare_knockback_credit(lp, id as i32, None, &NO_ATTACK);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &NO_ATTACK,
                     &mut credit,
@@ -158,7 +159,7 @@ impl ServerGame<'_> {
                 let resistance = self.dragon_knockback_resistance(lp);
                 let plan = self.prepare_knockback_credit(lp, id as i32, None, &NO_ATTACK);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &NO_ATTACK,
                     &mut credit,
@@ -174,7 +175,8 @@ impl ServerGame<'_> {
 
     /// Lend the victim's own body and level to the player path without switching turns or levels.
     pub(in crate::game::server_side) fn player_knockback_from_mod(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         target: Target,
         knock: Knock,
@@ -240,7 +242,11 @@ impl ServerGame<'_> {
 
     /// [`Self::attack_of`] for a remembered attacker, which may be a mob in another loaded
     /// level: its main-hand stack is read there.
-    pub(in crate::game::server_side) fn last_attacker_attack(&self, lp: &crate::game::server_side::ServerTurn, attacker: u32) -> Attack {
+    pub(in crate::game::server_side) fn last_attacker_attack(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        attacker: u32,
+    ) -> Attack {
         let mut attack = self.attack_of(lp, attacker as i32);
         if let Some((_, mob)) = self.mob_in_other_level(lp, attacker)
             && !mod_api::__private::mods().is_empty()
@@ -251,13 +257,16 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn knock_back_armor_stand(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         mut knock: Knock,
         source: mod_api::HurtSource<'_>,
         attack: &Attack,
     ) -> bool {
-        let Some(index) = lp.common.lv
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -277,7 +286,7 @@ impl ServerGame<'_> {
             .unwrap_or(0.0);
         let plan = self.prepare_knockback_credit(lp, id as i32, None, attack);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+        let level = crate::game::server_side::entity_server::damage_level_of!(lp;
             self,
             attack,
             &mut credit,
@@ -297,18 +306,27 @@ impl ServerGame<'_> {
     }
 
     /// Server arm for living handle resolution.
-    pub(in crate::game) fn server_living_read_target(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Target> {
+    pub(in crate::game) fn server_living_read_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<Target> {
         self.native_living_target(lp, living)
     }
 
     /// Server arm for whether a remembered hurt target is still alive (`native_surface`).
-    pub(in crate::game) fn server_living_target_alive(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    pub(in crate::game) fn server_living_target_alive(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
         self.last_hurt_target_alive(lp, id)
     }
 
     /// Server arm for how long `living` has been using its active item (`native_living_blocking`).
     pub(in crate::game) fn server_living_use_ticks(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<Option<u32>> {
         match self.server_living_read_target(lp, living)? {
@@ -323,7 +341,9 @@ impl ServerGame<'_> {
                     .map(|(_, t)| t),
             ),
             Target::Mob(id) => {
-                let mob = lp.common.lv
+                let mob = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -338,17 +358,23 @@ impl ServerGame<'_> {
     }
 
     /// Server arm for `LivingEntity.getUsedItemHand` (`native_living_blocking`).
-    pub(in crate::game) fn server_living_used_item_hand(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Hand> {
+    pub(in crate::game) fn server_living_used_item_hand(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<Hand> {
         self.living_used_item_hand(lp, living)
     }
 
     /// Server arm for `AttributeMap.getValue`.
     pub(in crate::game) fn server_living_attribute_value(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
         id: &str,
     ) -> Option<f64> {
-        self.native_living_attribute(lp, 
+        self.native_living_attribute(
+            lp,
             living,
             id,
             sunrise_world::attribute_map::ValueKind::Computed,
@@ -364,7 +390,8 @@ impl ServerGame<'_> {
     /// not have, a non-finite amount, the dragon (whose attributes nothing
     /// reads yet), a stale handle, or on a client.
     pub(in crate::game) fn living_add_attribute_modifier(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         modifier: AttributeModifier,
@@ -378,7 +405,8 @@ impl ServerGame<'_> {
     /// the new one's lifetime wins. False as `add_attribute_modifier` is,
     /// except that a taken id is replaced.
     pub(in crate::game) fn living_replace_attribute_modifier(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         modifier: AttributeModifier,
@@ -391,25 +419,33 @@ impl ServerGame<'_> {
     /// (`AttributeInstance.removeModifier`), whatever its lifetime. False when
     /// there was none, and in the cases `add_attribute_modifier` is.
     pub(in crate::game) fn living_remove_attribute_modifier(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         id: &Identifier,
     ) -> bool {
-        self.native_living_write(lp, living, attribute, AttributeWrite::Remove(id.to_string()))
+        self.native_living_write(
+            lp,
+            living,
+            attribute,
+            AttributeWrite::Remove(id.to_string()),
+        )
     }
 
     /// Sets the attribute's base value (`AttributeInstance.setBaseValue`);
     /// the value stays within the attribute's range. False for a non-finite
     /// base, and in the cases `add_attribute_modifier` is.
     pub fn living_set_attribute_base(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         base: f64,
     ) -> bool {
         base.is_finite()
-            && self.native_living_write(lp, 
+            && self.native_living_write(
+                lp,
                 living,
                 attribute,
                 AttributeWrite::Base(self.mod_base_in_range(attribute, base)),
@@ -430,7 +466,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn native_living_add_modifier(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         modifier: AttributeModifier,
@@ -462,7 +499,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn native_living_write(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         name: &str,
         write: AttributeWrite,
@@ -481,7 +519,11 @@ impl ServerGame<'_> {
     /// nothing, carrying no one this side holds back). None for a stale
     /// handle, an armor stand or the dragon: the portal walk carries
     /// neither as its own traveller.
-    pub(in crate::game) fn living_can_use_portal(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+    pub(in crate::game) fn living_can_use_portal(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             // The engine's own gate, the one the client's portal entry runs
             // (`player_can_use_portal`, #943).
@@ -495,7 +537,9 @@ impl ServerGame<'_> {
                 )
             }
             Target::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -513,14 +557,17 @@ impl ServerGame<'_> {
     /// mob's; a player's attack reach is another rule (the interaction range
     /// attribute), so a player answers None.
     pub(in crate::game) fn living_in_melee_range(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
         target: EntityRef,
     ) -> Option<bool> {
         let Target::Mob(id) = self.native_living_read_target(lp, living)? else {
             return None;
         };
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -530,7 +577,7 @@ impl ServerGame<'_> {
             sunrise_core::geometry::Vec3::new(min[0], min[1], min[2]),
             sunrise_core::geometry::Vec3::new(max[0], max[1], max[2]),
         );
-        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
         let w = mob_at.mob_world_base(&[]);
         Some(m.melee_reaches(&w, bounds))
     }
@@ -540,15 +587,21 @@ impl ServerGame<'_> {
     /// `#freeze_immune_wearables` worn), a player's (`PlayerMotion::can_freeze`:
     /// not a spectator, no immune armor). None for a stale handle, an armor
     /// stand or the dragon.
-    pub(in crate::game) fn living_can_freeze(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+    pub(in crate::game) fn living_can_freeze(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id && !m.removed)?;
-                let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
                 let w = mob_at.mob_world_base(&[]);
                 Some(sunrise_sim::mobs::ai::can_freeze(m, &w))
             }
@@ -559,10 +612,16 @@ impl ServerGame<'_> {
     /// Membership in the live `#can_breathe_under_water` tag for a mob.
     /// The tag read only, not the whole drown decision. None for a stale handle,
     /// an armor stand or the dragon.
-    pub(in crate::game) fn living_can_breathe_underwater(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+    pub(in crate::game) fn living_can_breathe_underwater(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
-                let mob = lp.common.lv
+                let mob = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -582,9 +641,13 @@ impl ServerGame<'_> {
     /// the block at the sleeping position, its `facing` where that block is
     /// one of `#minecraft:beds`. None where the sleeper keeps no position,
     /// the block is not a bed, or the handle is stale.
-    pub(in crate::game) fn living_bed_orientation(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Direction> {
+    pub(in crate::game) fn living_bed_orientation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<Direction> {
         let pos = self.living_sleeping_pos(lp, living)?;
-        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
         let w = mob_at.mob_world_base(&[]);
         let name = w.block_name(pos[0], pos[1], pos[2]);
         if !w.has_tag("minecraft:beds", name) {
@@ -602,7 +665,11 @@ impl ServerGame<'_> {
     /// Whether the entity is alive (`LivingEntity.isAlive`; Paper's
     /// `Entity#isDead` is its inverse). A dying mob, mid death
     /// animation, is not.
-    pub(in crate::game) fn living_alive(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+    pub(in crate::game) fn living_alive(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<bool> {
         self.living_health(lp, living).map(alive_at)
     }
 
@@ -610,22 +677,35 @@ impl ServerGame<'_> {
     /// `Damageable#setHealth`), cut to its maximum health. No heal or damage
     /// hook runs. False for a stale handle, a non-finite value, an armor stand
     /// or the dragon.
-    pub(in crate::game) fn living_set_health(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, health: f32) -> bool {
+    pub(in crate::game) fn living_set_health(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        health: f32,
+    ) -> bool {
         if !health.is_finite() {
             return false;
         }
         match self.native_living_target(lp, living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
                 .for_player(lp, t, |g, lp| {
-                    let max =
-                        lp.common.pl.player
-                            .as_mut()?
-                            .attribute("minecraft:max_health")
-                            .ok()? as f32;
+                    let max = lp
+                        .common
+                        .pl
+                        .player
+                        .as_mut()?
+                        .attribute("minecraft:max_health")
+                        .ok()? as f32;
                     let health = health.min(max);
-                    let revived = lp.common.pl.player.as_ref()?.health.health() <= 0.0 && health > 0.0;
+                    let revived =
+                        lp.common.pl.player.as_ref()?.health.health() <= 0.0 && health > 0.0;
                     g.journal_player_health(lp);
-                    lp.common.pl.player.as_mut()?.set_health(health, false).ok()?;
+                    lp.common
+                        .pl
+                        .player
+                        .as_mut()?
+                        .set_health(health, false)
+                        .ok()?;
                     if revived
                         && let Some(conn) = lp.pl.lan_acting
                         && let Some(host) = g.server.lan.as_mut()
@@ -645,7 +725,9 @@ impl ServerGame<'_> {
                 .is_some(),
             Some(Target::Mob(id)) => {
                 self.journal_mob_health(lp, id);
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -671,7 +753,12 @@ impl ServerGame<'_> {
     /// `living_heal` hook, which may change or cancel it. A dead or dying
     /// entity isn't healed, and health stops at the maximum. False for a stale
     /// handle, a non-finite amount, a zero-health entity, an armor stand or the dragon.
-    pub(in crate::game) fn living_heal(&mut self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef, amount: f32) -> bool {
+    pub(in crate::game) fn living_heal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        living: LivingRef,
+        amount: f32,
+    ) -> bool {
         if !amount.is_finite()
             || !self
                 .living_health(lp, living)
@@ -686,7 +773,9 @@ impl ServerGame<'_> {
                 })
                 .is_some(),
             Some(Target::Mob(id)) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -709,12 +798,13 @@ impl ServerGame<'_> {
     /// `LivingEntity.getKillCredit`: the remembered player takes precedence,
     /// even if the player cannot be resolved; otherwise the last hurting mob,
     /// in whichever loaded level it is now (`credited_entity`).
-    pub(in crate::game) fn living_kill_credit(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<EntityRef> {
+    pub(in crate::game) fn living_kill_credit(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<EntityRef> {
         let credit = match self.native_living_target(lp, living)? {
-            Target::Player => lp.pl
-                .combat
-                .0
-                .player_credit(lp.common.lv.world.game_time),
+            Target::Player => lp.pl.combat.0.player_credit(lp.common.lv.world.game_time),
             Target::Guest(conn) => self
                 .server
                 .lan
@@ -729,9 +819,10 @@ impl ServerGame<'_> {
         if let Some(credit) = credit {
             let conn = self.resolve_player_credit(lp, credit)?;
             let id = self.player_entity_id_by_connection(lp, conn)?;
-            return self.entity(lp, sunrise_gameplay_common::game::entity_ids::entity_id_bits(
-                id,
-            ));
+            return self.entity(
+                lp,
+                sunrise_gameplay_common::game::entity_ids::entity_id_bits(id),
+            );
         }
         self.living_last_attacker(lp, living)
     }
@@ -742,9 +833,14 @@ impl ServerGame<'_> {
     /// `armadillo.rs` reads it). None for a stale handle, a window that has
     /// passed, an attacker that is gone, an armor stand, the dragon or a
     /// client.
-    pub(in crate::game) fn living_last_attacker(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<EntityRef> {
+    pub(in crate::game) fn living_last_attacker(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<EntityRef> {
         match self.native_living_target(lp, living)? {
-            Target::Player => lp.pl
+            Target::Player => lp
+                .pl
                 .combat
                 .0
                 .kill_credit(lp.common.lv.world.game_time)
@@ -758,7 +854,9 @@ impl ServerGame<'_> {
                 .kill_credit(lp.common.lv.world.game_time)
                 .and_then(|id| self.credited_entity(lp, id)),
             Target::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -777,8 +875,10 @@ impl ServerGame<'_> {
                     // is out of reach (the same None the other players'
                     // handles read while the hub is out).
                     Who::Player => {
-                        let conn =
-                            self.resolve_player_credit(lp, *self.server.last_hurt_by_player.get(&id)?)?;
+                        let conn = self.resolve_player_credit(
+                            lp,
+                            *self.server.last_hurt_by_player.get(&id)?,
+                        )?;
                         match conn {
                             None if lp.pl.lan_acting.is_some() => None,
                             None => Some(lp.common.pl.player.as_ref()?.entity_id as u32),
@@ -803,7 +903,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn living_last_hurt_mob(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<(EntityRef, i32)> {
         let (id, timestamp) = self.living_last_hurt_record(lp, living)?;
@@ -814,7 +915,8 @@ impl ServerGame<'_> {
 
     /// The holder's `lastHurtMob` id and `lastHurtMobTimestamp`, its target unresolved.
     pub(in crate::game::server_side) fn living_last_hurt_record(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<(u32, i32)> {
         match self.native_living_target(lp, living)? {
@@ -828,8 +930,7 @@ impl ServerGame<'_> {
             }
             Target::Mob(id) => {
                 let (_, join) = self.last_hurt_living_target(lp, id)?;
-                lp.common.lv.entities.mobs[lp.common.lv.entities.mobs.locate(join)?]
-                    .last_hurt_mob
+                lp.common.lv.entities.mobs[lp.common.lv.entities.mobs.locate(join)?].last_hurt_mob
             }
             Target::Stand(id) => {
                 let (_, join) = self.last_hurt_living_target(lp, id)?;
@@ -838,7 +939,8 @@ impl ServerGame<'_> {
                 .last_hurt_mob
             }
             Target::Dragon(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -852,15 +954,24 @@ impl ServerGame<'_> {
     /// `EntityReference.getEntity` for a kill credit, which looks through
     /// every level (`getEntityInAnyDimension`): the entity `id` in the level
     /// in place, else [`Self::credited_elsewhere`].
-    pub(in crate::game::server_side) fn credited_entity(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityRef> {
-        self.entity(lp, id).or_else(|| self.credited_elsewhere(lp, id))
+    pub(in crate::game::server_side) fn credited_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityRef> {
+        self.entity(lp, id)
+            .or_else(|| self.credited_elsewhere(lp, id))
     }
 
     /// A credited mob that is not in the level in place under `id`: the same
     /// id in another loaded level (a vehicle keeps it), or the id the
     /// dimension changes since gave that same mob (`Levels::travelled`), in
     /// whichever loaded level it is now. Never another entity holding its UUID.
-    pub(in crate::game::server_side) fn credited_elsewhere(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityRef> {
+    pub(in crate::game::server_side) fn credited_elsewhere(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let mut id = id;
         loop {
@@ -876,7 +987,8 @@ impl ServerGame<'_> {
 
     /// Server arm for resolving one live equipment slot without copying.
     pub(in crate::game) fn server_living_equipment_stack<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
         living: LivingRef,
         slot: EquipmentSlot,
     ) -> Option<EquipmentRead<'a>> {
@@ -885,14 +997,16 @@ impl ServerGame<'_> {
 
     /// Read one equipment slot of an already resolved target.
     pub(in crate::game) fn equipment_stack_for<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
         target: Target,
         slot: EquipmentSlot,
     ) -> Option<EquipmentRead<'a>> {
         let body = match target {
             // A removed mob still lends what it wears.
             Target::Mob(id) => sunrise_sim::health::LivingBody::Mob(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -905,7 +1019,8 @@ impl ServerGame<'_> {
 
     /// Read the drop chance for one equipment slot of a mob in the active level.
     pub(in crate::game) fn living_equipment_drop_chance(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
         slot: EquipmentSlot,
     ) -> Option<f32> {
@@ -915,7 +1030,9 @@ impl ServerGame<'_> {
         let Target::Mob(id) = self.native_living_target(lp, living)? else {
             return None;
         };
-        let mob = lp.common.lv
+        let mob = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -935,7 +1052,8 @@ impl ServerGame<'_> {
 
     /// Damage an equipped stack without an equip/unequip notification.
     pub fn living_hurt_and_break(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         slot: EquipmentSlot,
         amount: i32,
@@ -943,7 +1061,9 @@ impl ServerGame<'_> {
         let target = self.native_living_target(lp, living)?;
         if matches!(target, Target::Player | Target::Guest(_)) {
             return self
-                .for_player(lp, target, |game, lp| game.damage_player_equipment(lp, slot, amount))
+                .for_player(lp, target, |game, lp| {
+                    game.damage_player_equipment(lp, slot, amount)
+                })
                 .flatten();
         }
         let stack = self
@@ -965,7 +1085,8 @@ impl ServerGame<'_> {
         }
         match target {
             Target::Mob(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -973,7 +1094,8 @@ impl ServerGame<'_> {
                     .set_equipment_stack(slot as usize, updated);
             }
             Target::Stand(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -982,7 +1104,8 @@ impl ServerGame<'_> {
                     .set(slot as usize, updated);
             }
             Target::Dragon(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_mut()
@@ -1003,7 +1126,8 @@ impl ServerGame<'_> {
     }
 
     pub fn damage_player_equipment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         slot: EquipmentSlot,
         amount: i32,
     ) -> Option<ItemStack> {
@@ -1062,7 +1186,8 @@ impl ServerGame<'_> {
     /// sound when there is one, and the `equip` (the stack is equippable) or
     /// `unequip` game event.
     pub(in crate::game) fn equip_item_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         sound: Option<String>,
         equips: bool,
@@ -1071,7 +1196,8 @@ impl ServerGame<'_> {
         if let Some(sound) = sound {
             self.server_play_sound(&sound, at, 1.0, 1.0);
         }
-        self.post_game_event(lp, 
+        self.post_game_event(
+            lp,
             if equips {
                 "minecraft:equip"
             } else {
@@ -1087,7 +1213,8 @@ impl ServerGame<'_> {
     /// writes them, with its equip events and sound. None, air or a zero count
     /// empties the hand. False means unsupported or stale.
     pub fn living_set_hand_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         hand: Hand,
         stack: Option<ItemStack>,
@@ -1104,7 +1231,8 @@ impl ServerGame<'_> {
     /// inside `host.transaction`. A mob's write makes any equip/unequip event
     /// and equip sound immediately; a stand's or the dragon's makes neither. API 382.
     pub fn living_set_equipment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         slot: EquipmentSlot,
         stack: Option<ItemStack>,
@@ -1117,7 +1245,8 @@ impl ServerGame<'_> {
     /// attribute map change at once, as later steps of the same transaction
     /// read them.
     pub(in crate::game::server_side) fn write_living_equipment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         slot: EquipmentSlot,
         stack: Option<ItemStack>,
@@ -1133,7 +1262,9 @@ impl ServerGame<'_> {
         let stack = equipment_stack(stack);
         let equippable = stack.as_ref().and_then(|s| self.equippable_slot_sound(s));
         if let Target::Mob(id) = t {
-            let Some(mob) = lp.common.lv
+            let Some(mob) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -1168,15 +1299,24 @@ impl ServerGame<'_> {
                         .flatten()
                 });
                 if defer {
-                    self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::Equip {
-                        at: [at.x, at.y, at.z],
-                        sound,
-                        equips: equippable.is_some(),
-                        who: id,
-                    });
+                    self.after_commit(
+                        lp,
+                        sunrise_gameplay_common::game::transactions::After::Equip {
+                            at: [at.x, at.y, at.z],
+                            sound,
+                            equips: equippable.is_some(),
+                            who: id,
+                        },
+                    );
                 } else {
                     let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(id)), None);
-                    self.equip_item_effects(lp, [at.x, at.y, at.z], sound, equippable.is_some(), ctx);
+                    self.equip_item_effects(
+                        lp,
+                        [at.x, at.y, at.z],
+                        sound,
+                        equippable.is_some(),
+                        ctx,
+                    );
                 }
             }
             // The stack's attribute modifiers go on the live map at once, so
@@ -1192,7 +1332,9 @@ impl ServerGame<'_> {
         // `LivingEntity.onEquipItem` for the entities that keep no equip state
         // of their own: the stand and the dragon (not silent, never spectators).
         let equip_event_at = match t {
-            Target::Stand(id) => lp.common.lv
+            Target::Stand(id) => lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -1204,7 +1346,9 @@ impl ServerGame<'_> {
                         a.first_tick,
                     )
                 }),
-            Target::Dragon(id) => lp.common.lv
+            Target::Dragon(id) => lp
+                .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -1237,12 +1381,15 @@ impl ServerGame<'_> {
                 unreachable!("only a stand or the dragon gets here")
             };
             if defer {
-                self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::Equip {
-                    at: [at.x, at.y, at.z],
-                    sound,
-                    equips: equippable.is_some(),
-                    who: id,
-                });
+                self.after_commit(
+                    lp,
+                    sunrise_gameplay_common::game::transactions::After::Equip {
+                        at: [at.x, at.y, at.z],
+                        sound,
+                        equips: equippable.is_some(),
+                        who: id,
+                    },
+                );
             } else {
                 let ctx_who = Some(sunrise_sim::mobs::Who::Mob(id));
                 let ctx = self.who_context(lp, ctx_who, None);
@@ -1282,7 +1429,8 @@ impl ServerGame<'_> {
     /// None for an empty stack, a stand or the dragon, a stale handle, or an
     /// item a mod kept out. API @API:living_refs@.
     pub fn living_drop(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         stack: ItemStack,
         throw_randomly: bool,
@@ -1312,12 +1460,20 @@ impl ServerGame<'_> {
     }
     /// `TamableAnimal.isTame`, `AbstractHorse.isTamed`: None for a kind that
     /// can't be tamed or a stale handle. API @API:living_refs@.
-    pub fn living_is_tamed(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+    pub fn living_is_tamed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<bool> {
         self.native_tamable(lp, living).map(|m| m.extra.tame)
     }
     /// The owner's UUID (`OwnableEntity.getOwnerReference`): None for a wild
     /// mob, a kind that can't be tamed, or a stale handle. API @API:living_refs@.
-    pub fn living_owner(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<u128> {
+    pub fn living_owner(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<u128> {
         let owner = self.native_tamable(lp, living)?.extra.owner?;
         Some(sunrise_sim::lan::playerdata::ints_uuid(owner))
     }
@@ -1325,7 +1481,11 @@ impl ServerGame<'_> {
     /// acts) or a guest. Resolved through [`Self::player`], so it names the same player
     /// `host.player(uuid)` does, and only when that player is this entity. None for any other
     /// living entity, a fake player acting, a stale handle or on a client.
-    pub(in crate::game) fn living_player(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<mod_api::PlayerRef> {
+    pub(in crate::game) fn living_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<mod_api::PlayerRef> {
         if !self.common.is_logical_server() {
             return None;
         }
@@ -1343,11 +1503,16 @@ impl ServerGame<'_> {
             .filter(|player| player.entity() == living.entity())
     }
     /// The mob a handle names, when it is a `TamableAnimal` or an `AbstractHorse`.
-    pub(in crate::game::server_side) fn native_tamable<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, living: LivingRef) -> Option<&'a Mob> {
+    pub(in crate::game::server_side) fn native_tamable<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<&'a Mob> {
         let Target::Mob(id) = self.native_living_target(lp, living)? else {
             return None;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1357,7 +1522,8 @@ impl ServerGame<'_> {
     /// in the level in place through `as_guest` (`native_as_player`). False
     /// when it didn't run.
     pub(in crate::game::server_side) fn native_as_living_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
@@ -1372,7 +1538,8 @@ impl ServerGame<'_> {
     }
     /// The acting player's half of `living_drop`: the id of the item entity.
     pub fn native_player_drop(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         randomly: bool,
         thrown_from_hand: bool,
@@ -1388,13 +1555,16 @@ impl ServerGame<'_> {
     }
     /// A mob's half of `living_drop`: the id of the item entity.
     pub(in crate::game::server_side) fn native_mob_drop(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         stack: ItemStack,
         randomly: bool,
         thrown_from_hand: bool,
     ) -> Option<u32> {
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()

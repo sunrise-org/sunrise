@@ -14,7 +14,8 @@ mod nbt;
 impl crate::game::ClientGame<'_> {
     /// `LevelRenderer.destroyBlockProgress` for this client's own view only.
     pub(in crate::game) fn level_set_client_break_progress(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         level: LevelRef,
         breaker: i32,
         pos: [i32; 3],
@@ -32,7 +33,12 @@ impl crate::game::ClientGame<'_> {
     /// (`ask_edited_light_emission`) and relights locally; nothing goes to the server.
     /// False for a stale or foreign level, before login, or for a position that isn't loaded or
     /// is outside build height.
-    pub fn level_check_light(&mut self, lp: &mut crate::game::ClientTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+    pub fn level_check_light(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> bool {
         if self.native_client_level() != Some(level)
             || lp.common.lv.world.carrier_fences.locks_cell(&pos)
             || !lp.common.lv.world.loaded(pos[0], pos[2])
@@ -46,7 +52,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Client-side `Entity.getType`: `minecraft:zombie`.
     pub(in crate::game) fn client_entity_kind(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<mod_api::EntityTypeKey> {
         if let Some((constructing, kind)) = self.client.constructing_size_kind
@@ -63,7 +70,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The level the entity is in on the client (`Entity.level`).
-    pub(in crate::game) fn client_entity_level(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<LevelRef> {
+    pub(in crate::game) fn client_entity_level(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<LevelRef> {
         (self.native_client_entity_target(lp, entity).is_some()
             || self.native_client_tracked(entity).is_some())
         .then(|| LevelRef::new(entity.epoch(), self.native_level_key(lp)))
@@ -78,7 +89,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Visit intersecting, readable entities in `ClientLevel.getEntities` query order.
     pub(in crate::game) fn client_level_visit_entities_in(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
@@ -107,12 +119,7 @@ impl crate::game::ClientGame<'_> {
                 return Ok(ControlFlow::Break(()));
             }
         }
-        if let Some(dragon) = lp.common.lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| d.id != 0)
-        {
+        if let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
             let mut cursor = None;
             while let Some(id) = lp.common.lv.entities.dragon.next_part(&mut cursor) {
                 if let Some(part) =
@@ -133,7 +140,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Resolve a client section member's box without consulting server residency.
     pub(in crate::game::client_side) fn client_query_body(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
         member: PickMember,
     ) -> Option<Aabb> {
@@ -158,15 +166,12 @@ impl crate::game::ClientGame<'_> {
                 let remote = self.client.remote.as_ref()?;
                 remote.tracked(member.id as i32)?;
                 let id = member.id;
-                if let Some(dragon) = lp.common.lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .filter(|d| d.id == id)
-                {
+                if let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id == id) {
                     return Some(dragon.body_bounds());
                 }
-                if let Some(frame) = lp.common.lv
+                if let Some(frame) = lp
+                    .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -174,11 +179,7 @@ impl crate::game::ClientGame<'_> {
                 {
                     return Some(aabb_extents(frame.bounds()));
                 }
-                if let Some(painting) = lp.common.lv
-                    .entities
-                    .paintings
-                    .iter()
-                    .find(|p| p.id == id)
+                if let Some(painting) = lp.common.lv.entities.paintings.iter().find(|p| p.id == id)
                 {
                     return Some(aabb_extents(painting.bounds()));
                 }

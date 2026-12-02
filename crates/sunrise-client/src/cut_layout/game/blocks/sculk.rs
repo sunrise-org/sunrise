@@ -62,8 +62,14 @@ pub(crate) mod shriek_capture_tests {
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command(lp, "forceload add 0 0"));
-            assert!(game.run_command(lp, "setblock 4 200 4 sculk_shrieker[waterlogged=false] strict"));
-            assert!(game.run_command(lp, "setblock 7 200 4 sculk_shrieker[waterlogged=true] strict"));
+            assert!(game.run_command(
+                lp,
+                "setblock 4 200 4 sculk_shrieker[waterlogged=false] strict"
+            ));
+            assert!(game.run_command(
+                lp,
+                "setblock 7 200 4 sculk_shrieker[waterlogged=true] strict"
+            ));
             assert_eq!(
                 game.state_property(lp.common.lv.world.block(4, 200, 4), "waterlogged"),
                 Some("false")

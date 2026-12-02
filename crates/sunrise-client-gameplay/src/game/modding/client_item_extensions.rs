@@ -236,7 +236,8 @@ impl crate::game::ClientGame<'_> {
     /// Returns `minecraft:default` when no extension is registered, the provider returns `None`,
     /// the stack cannot cross the API boundary, or the provider panics.
     pub(in crate::game::client_side) fn item_tooltip_font(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &sunrise_items::items::ItemStack,
     ) -> Cow<'static, mod_api::Identifier> {
         let default = Cow::Borrowed(&*DEFAULT_TOOLTIP_FONT_ID);
@@ -260,7 +261,10 @@ impl crate::game::ClientGame<'_> {
         };
         part.owner()
             .call("client item extensions", "tooltip_font", || {
-                part.value().tooltip_font(&crate::game::client_side::ClientAtRef { g: self, lp }, &api_stack)
+                part.value().tooltip_font(
+                    &crate::game::client_side::ClientAtRef { g: self, lp },
+                    &api_stack,
+                )
             })
             .ok()
             .flatten()
@@ -273,7 +277,8 @@ impl crate::game::ClientGame<'_> {
     /// Both are `true` when no extension is registered, the stack cannot cross the API boundary,
     /// or the provider panics.
     pub(in crate::game::client_side) fn dropped_stack_motion(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &sunrise_items::items::ItemStack,
     ) -> DroppedStackMotion {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
@@ -292,11 +297,16 @@ impl crate::game::ClientGame<'_> {
         let Ok(api_stack) = stack.try_into_api() else {
             return DroppedStackMotion::VANILLA;
         };
-        dispatch_dropped_stack_motion(&crate::game::client_side::ClientAtRef { g: self, lp }, part, &api_stack)
+        dispatch_dropped_stack_motion(
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            part,
+            &api_stack,
+        )
     }
 
     pub(in crate::game::client_side) fn extended_equipment_materials<'a>(
-        &'a self, lp: &crate::game::ClientTurn,
+        &'a self,
+        lp: &crate::game::ClientTurn,
         piece: &super::equipment_piece::EquipmentPiece<'_>,
         stack: &EquipmentRead<'_>,
         trim: Option<super::equipment_piece::MaterialBinding<'a>>,
@@ -1223,10 +1233,10 @@ mod tests {
     #[ignore = "daily"]
     fn mob_worn_callbacks_read_gear_and_submit_reload_bound_uvs() {
         use crate::game::native_entity_refs::tests::{run_fresh_cases, with_client_game};
-        use sunrise_gameplay_common::game::SideGame as _;
         use mod_api::{Component, ItemStackView, Tag};
         use sunrise_client::{hud::Rect, mobs::render};
         use sunrise_core::{equipment_slot::EquipmentSlot, geometry::Vec3};
+        use sunrise_gameplay_common::game::SideGame as _;
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::{Mob, finalize};
 
@@ -1344,8 +1354,10 @@ mod tests {
                         let read = finalize::equipment_slot(&mob, slot).unwrap();
                         assert!(read.base().enchantments().is_empty());
                         let metadata =
-                            sunrise_gameplay_common::game::api_values::stack_read_metadata(read.base())
-                                .unwrap();
+                            sunrise_gameplay_common::game::api_values::stack_read_metadata(
+                                read.base(),
+                            )
+                            .unwrap();
                         sunrise_gameplay_common::game::native_equipment_read::with_equipment_view(
                             &read,
                             metadata,
@@ -1363,8 +1375,10 @@ mod tests {
                         mob.extra.set_slot_stack(slot as usize, Some(stack));
                         let read = finalize::equipment_slot(&mob, slot).unwrap();
                         let metadata =
-                            sunrise_gameplay_common::game::api_values::stack_read_metadata(read.base())
-                                .unwrap();
+                            sunrise_gameplay_common::game::api_values::stack_read_metadata(
+                                read.base(),
+                            )
+                            .unwrap();
                         sunrise_gameplay_common::game::native_equipment_read::with_equipment_view(
                             &read,
                             metadata,
@@ -1373,7 +1387,10 @@ mod tests {
                             },
                         );
                         let atlas = |name: &str| {
-                            assert_ne!(name, SPRITE, "the mob submission already has the bound UVs");
+                            assert_ne!(
+                                name, SPRITE,
+                                "the mob submission already has the bound UVs"
+                            );
                             Some([0.0, 0.0, 1.0, 1.0])
                         };
                         let mut vertices = Vec::new();
@@ -1741,7 +1758,8 @@ mod tests {
             || {
                 crate::game::native_entity_refs::tests::with_client_game(|game| {
                     game.with_here(|game, lp| {
-                        let item = mod_api::__private::item_key("minecraft:iron_chestplate").unwrap();
+                        let item =
+                            mod_api::__private::item_key("minecraft:iron_chestplate").unwrap();
                         let layers = [EquipmentAssetLayer {
                             texture: "original".into(),
                             dyeable: false,
@@ -1771,7 +1789,10 @@ mod tests {
                         {
                             let _owner = owner("reads_level");
                             registry
-                                .client_item_extensions(item, Arc::new(ReadsLevel(answered.clone())))
+                                .client_item_extensions(
+                                    item,
+                                    Arc::new(ReadsLevel(answered.clone())),
+                                )
                                 .unwrap();
                         }
                         let part = &registry.state.items[&item];

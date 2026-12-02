@@ -12,24 +12,34 @@ impl crate::game::CommonGame<'_> {
         lp.pl.creative && self.ui.registries.permission >= 2
     }
 
-    pub fn command_block<'a>(&self, lp: &'a crate::game::CommonTurn, pos: Pos) -> Option<&'a CommandBlock> {
+    pub fn command_block<'a>(
+        &self,
+        lp: &'a crate::game::CommonTurn,
+        pos: Pos,
+    ) -> Option<&'a CommandBlock> {
         match lp.lv.world.block_entities.get(&pos)? {
             BlockEntity::CommandBlock(c) => Some(c),
             _ => None,
         }
     }
 
-    pub fn block_state_at(&self, lp: &crate::game::CommonTurn, pos: Pos) -> Option<&'static BlockState> {
+    pub fn block_state_at(
+        &self,
+        lp: &crate::game::CommonTurn,
+        pos: Pos,
+    ) -> Option<&'static BlockState> {
         let registry = self.pack.assets.registry;
         state_of(registry, lp.lv.world.block(pos.0, pos.1, pos.2))
     }
 
     pub fn edit_command_cart<R>(
-        &mut self, lp: &mut crate::game::CommonTurn,
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
         id: u32,
         edit: impl FnOnce(&mut Minecart) -> R,
     ) -> Option<R> {
-        let i = lp.lv
+        let i = lp
+            .lv
             .entities
             .carts
             .iter()

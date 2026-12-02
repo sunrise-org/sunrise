@@ -14,7 +14,8 @@ use sunrise_game_data::Result;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::motion::PlayerMotion;
 
-fn add(lp: &mut crate::game::ClientTurn, 
+fn add(
+    lp: &mut crate::game::ClientTurn,
     game: &mut crate::game::ClientGame<'_>,
     options: &ParticleOptions,
     at: [f64; 3],
@@ -24,7 +25,10 @@ fn add(lp: &mut crate::game::ClientTurn,
     let Ok(options) = options.try_into_api() else {
         return false;
     };
-    let host: &mut dyn ClientHost = &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp };
+    let host: &mut dyn ClientHost = &mut crate::game::client_side::ClientAt {
+        g: &mut *game,
+        lp: &mut *lp,
+    };
     host.add_particle(&options, at, velocity)
 }
 
@@ -41,7 +45,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn run_native_client_particles_fixture(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         directory: &Path,
     ) -> Result<()> {
         // The fixture stands in for a joined client level, where the mods' calls run in the
@@ -50,7 +55,10 @@ impl ClientGame<'_> {
         let smoke = ParticleOptions::simple(ParticleType::Smoke);
         self.client.particles.0.requested = Some(Vec::new());
         lp.common.pl.player = None;
-        assert!(!add(lp, self, &smoke, at, [0.0; 3]), "menu has no client level");
+        assert!(
+            !add(lp, self, &smoke, at, [0.0; 3]),
+            "menu has no client level"
+        );
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
@@ -161,7 +169,8 @@ impl ClientGame<'_> {
             "ordinary minimal setting is retained"
         );
         self.client.particles.0.particle_level = 0;
-        assert!(add(lp, 
+        assert!(add(
+            lp,
             self,
             &ParticleOptions::named("fixture:spark"),
             at,
@@ -349,7 +358,8 @@ mod tests {
     fn registered_provider_receives_host_and_network_spawns_with_live_level() {
         run_with_game_stack(|| {
             mod_platform::testing::with_mods(Default::default(), || {
-                with_client_game(|game| game.with_here(|game, lp| {
+                with_client_game(|game| {
+                    game.with_here(|game, lp| {
                     let (pipe, _server) = Pipe::pair();
                     game.connect_local(lp, pipe, "ParticleFixture").unwrap();
                     let registry = game.pack.assets.registry;
@@ -479,7 +489,8 @@ mod tests {
                             "engine draws cannot shift packet spread"
                         );
                     });
-                }));
+                })
+                });
             });
         });
     }
@@ -492,29 +503,35 @@ mod tests {
             let mods = vec![ModEntry::new("fixture", Box::new(provider.clone()))];
             mod_platform::testing::with_mods(mods.into(), || {
                 // with_client_game completes the fresh Parts epoch using the same registry resolver as content_root; the prepared base has no sprite JSON for this ID.
-                with_client_game(|game| game.with_here(|game, lp| {
-                    assert!(
-                        game.pack
-                            .source
-                            .read("assets/fixture/particles/encoded.json")
-                            .is_err()
-                    );
-                    let key = mod_api::__private::particle_named_key(TYPE).unwrap();
-                    assert_eq!(
-                        mod_api::__private::particle_kind(key),
-                        Some(mod_api::__private::ParticleKind::Custom)
-                    );
-                    let mut engine = fixture_engine(&game.pack.source);
-                    let level =
-                        ParticleLevel::new(&lp.common.lv.world, game.res.facts(), game.collision);
-                    let options = provider.ty.get().unwrap().options(7);
-                    let options = ParticleOptions::typed(options.typed().unwrap().clone()).unwrap();
-                    engine.create_with_level(Some(&level), &options, [0.0; 3], [0.0; 3]);
-                    engine.tick(&level);
-                    assert_eq!(provider.binds.load(Ordering::Relaxed), 0);
-                    assert!(provider.observed.lock().unwrap().is_empty());
-                    assert!(engine.is_empty());
-                }));
+                with_client_game(|game| {
+                    game.with_here(|game, lp| {
+                        assert!(
+                            game.pack
+                                .source
+                                .read("assets/fixture/particles/encoded.json")
+                                .is_err()
+                        );
+                        let key = mod_api::__private::particle_named_key(TYPE).unwrap();
+                        assert_eq!(
+                            mod_api::__private::particle_kind(key),
+                            Some(mod_api::__private::ParticleKind::Custom)
+                        );
+                        let mut engine = fixture_engine(&game.pack.source);
+                        let level = ParticleLevel::new(
+                            &lp.common.lv.world,
+                            game.res.facts(),
+                            game.collision,
+                        );
+                        let options = provider.ty.get().unwrap().options(7);
+                        let options =
+                            ParticleOptions::typed(options.typed().unwrap().clone()).unwrap();
+                        engine.create_with_level(Some(&level), &options, [0.0; 3], [0.0; 3]);
+                        engine.tick(&level);
+                        assert_eq!(provider.binds.load(Ordering::Relaxed), 0);
+                        assert!(provider.observed.lock().unwrap().is_empty());
+                        assert!(engine.is_empty());
+                    })
+                });
             });
         });
     }
@@ -526,47 +543,53 @@ mod tests {
             let provider = Provider::default();
             let mods = vec![ModEntry::new("fixture", Box::new(provider.clone()))];
             mod_platform::testing::with_mods(mods.into(), || {
-                with_client_game(|game| game.with_here(|game, lp| {
-                    let _server = logged_client(game, lp);
-                    game.client.particles.0 = fixture_engine(&sprite_description());
-                    let at = [0.0, 100.0, 0.0];
-                    let options = provider.ty.get().unwrap().options(7);
-                    let debris = [ExplosionParticle {
-                        options: ParticleOptions::typed(options.typed().unwrap().clone()).unwrap(),
-                        scaling: 1.0,
-                        speed: 1.0,
-                        weight: 1,
-                    }];
-                    game.client.particles.0.camera = at;
-                    game.client.particles.0.track_explosion(at, 1.0, 1, &debris);
-                    game.particle_fixture_tick(lp);
-                    assert_eq!(provider.observed.lock().unwrap().len(), 1);
-                    provider.observed.lock().unwrap().clear();
+                with_client_game(|game| {
+                    game.with_here(|game, lp| {
+                        let _server = logged_client(game, lp);
+                        game.client.particles.0 = fixture_engine(&sprite_description());
+                        let at = [0.0, 100.0, 0.0];
+                        let options = provider.ty.get().unwrap().options(7);
+                        let debris = [ExplosionParticle {
+                            options: ParticleOptions::typed(options.typed().unwrap().clone())
+                                .unwrap(),
+                            scaling: 1.0,
+                            speed: 1.0,
+                            weight: 1,
+                        }];
+                        game.client.particles.0.camera = at;
+                        game.client.particles.0.track_explosion(at, 1.0, 1, &debris);
+                        game.particle_fixture_tick(lp);
+                        assert_eq!(provider.observed.lock().unwrap().len(), 1);
+                        provider.observed.lock().unwrap().clear();
 
-                    game.client.particles.0.track_explosion(at, 1.0, 1, &debris);
-                    game.handle_packet(lp, Clientbound::Respawn(Respawn {
-                        spawn: SpawnInfo {
-                            dimension_type: 0,
-                            dimension: "minecraft:the_nether".into(),
-                            seed: 0,
-                            game_type: 0,
-                            previous_game_type: None,
-                            debug: false,
-                            flat: false,
-                            last_death: None,
-                            portal_cooldown: 0,
-                            sea_level: 32,
-                        },
-                        keep: 0,
-                    }))
-                    .unwrap();
-                    assert_eq!(lp.common.lv.dim.id(), "minecraft:the_nether");
-                    game.client.particles.0.camera = at;
-                    game.client.particles.0.particle_level = 0;
-                    game.particle_fixture_tick(lp);
-                    assert!(provider.observed.lock().unwrap().is_empty());
-                    assert!(game.client.particles.0.is_empty());
-                }));
+                        game.client.particles.0.track_explosion(at, 1.0, 1, &debris);
+                        game.handle_packet(
+                            lp,
+                            Clientbound::Respawn(Respawn {
+                                spawn: SpawnInfo {
+                                    dimension_type: 0,
+                                    dimension: "minecraft:the_nether".into(),
+                                    seed: 0,
+                                    game_type: 0,
+                                    previous_game_type: None,
+                                    debug: false,
+                                    flat: false,
+                                    last_death: None,
+                                    portal_cooldown: 0,
+                                    sea_level: 32,
+                                },
+                                keep: 0,
+                            }),
+                        )
+                        .unwrap();
+                        assert_eq!(lp.common.lv.dim.id(), "minecraft:the_nether");
+                        game.client.particles.0.camera = at;
+                        game.client.particles.0.particle_level = 0;
+                        game.particle_fixture_tick(lp);
+                        assert!(provider.observed.lock().unwrap().is_empty());
+                        assert!(game.client.particles.0.is_empty());
+                    })
+                });
             });
         });
     }

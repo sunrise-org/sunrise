@@ -23,7 +23,8 @@ impl ClientGame<'_> {
     /// Client-only landing block crumbs (`particle_sprite` + local particle engine,
     /// e.g. sniffer digging).
     pub(in crate::game) fn client_landing_dust(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         state: BlockStateId,
         at: Vec3,
         count: i32,
@@ -54,7 +55,11 @@ impl ClientGame<'_> {
     /// `ClientPacketListener.handleExplosion`: the blast's particles (its
     /// block particles as the packet lists them) and its sound, when the
     /// packet carries it, then the player's push.
-    pub(in crate::game::client_side) fn remote_explode(&mut self, lp: &mut crate::game::ClientTurn, p: &play::Explode) {
+    pub(in crate::game::client_side) fn remote_explode(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: &play::Explode,
+    ) {
         if p.play_sound {
             let pitch = (1.0
                 + (self.client.particles.0.random().next_float()
@@ -121,7 +126,8 @@ impl ClientGame<'_> {
     /// moving by speed times spread; otherwise each is spread and sped up by
     /// gaussians on each axis.
     pub(in crate::game::client_side) fn remote_level_particles(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: &play::LevelParticles,
     ) {
         let Some(options) = self.received_particle(lp, &p.particle, p.pos) else {
@@ -144,7 +150,12 @@ impl ClientGame<'_> {
     }
     /// The options a server's particle stands for (None for a type or data
     /// this client doesn't draw).
-    pub fn received_particle(&mut self, lp: &mut crate::game::ClientTurn, p: &Particle, at: [f64; 3]) -> Option<ParticleOptions> {
+    pub fn received_particle(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: &Particle,
+        at: [f64; 3],
+    ) -> Option<ParticleOptions> {
         if let Some(ParticleData::Mod { name, options }) = &p.data {
             return decode_mod_particle(name, options);
         }
@@ -168,7 +179,8 @@ impl ClientGame<'_> {
                 );
                 self.item_particle_options(lp, &stack)?
             }
-            Some(ParticleData::State(s)) => self.block_provider_options(lp, 
+            Some(ParticleData::State(s)) => self.block_provider_options(
+                lp,
                 ty,
                 BlockStateId(*s as u32),
                 at.map(|v| v.floor() as i32),
@@ -212,7 +224,8 @@ impl ClientGame<'_> {
     /// no destination at all: vanilla makes the particle and removes it on its
     /// first tick, so nothing of it is ever drawn.
     pub(in crate::game) fn vibration_destination(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         source: &NetworkPositionSource,
     ) -> Option<[f64; 3]> {
         match source {
@@ -223,7 +236,8 @@ impl ClientGame<'_> {
             ]),
             NetworkPositionSource::Entity { id, y_offset } => {
                 let id = u32::try_from(*id).ok()?;
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()

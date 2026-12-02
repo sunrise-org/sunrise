@@ -38,7 +38,8 @@ impl crate::game::ServerGame<'_> {
     /// above it. Sunrise keeps no point-of-interest index, so this scans the
     /// loaded chunks the way `/locate poi` does.
     pub(in crate::game::server_side) fn find_lightning_rod(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         center: [i32; 3],
     ) -> Option<[i32; 3]> {
         const RANGE: i32 = 128;
@@ -81,7 +82,9 @@ impl crate::game::ServerGame<'_> {
                         if d > i64::from(RANGE * RANGE) || best.is_some_and(|(b, _)| d >= b) {
                             continue;
                         }
-                        let surface = lp.common.lv
+                        let surface = lp
+                            .common
+                            .lv
                             .world
                             .world_surface(p[0], p[2], |s| facts.is_air(s));
                         if p[1] == surface - 1 {
@@ -96,17 +99,26 @@ impl crate::game::ServerGame<'_> {
     /// `findLightningTargetAround`: the closest lightning rod, else a living
     /// entity under open sky in the column (3 blocks around), else the top of
     /// the column.
-    pub(in crate::game) fn lightning_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, x: i32, z: i32) -> Option<[i32; 3]> {
+    pub(in crate::game) fn lightning_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        x: i32,
+        z: i32,
+    ) -> Option<[i32; 3]> {
         if !lp.common.lv.world.loaded(x, z) {
             return None;
         }
-        let top =
-            self.with_level(lp, |b, level, _| b.motion_blocking_top(level, BlockPos::new(x, 0, z)));
+        let top = self.with_level(lp, |b, level, _| {
+            b.motion_blocking_top(level, BlockPos::new(x, 0, z))
+        });
         if let Some(rod) = self.find_lightning_rod(lp, [x, top.y, z]) {
             return Some(rod);
         }
-        let sees_sky = |_g: &Self, p: [i32; 3]| lp.common.lv.world.light(p[0], p[1], p[2]) >> 4 == 15;
-        let mut candidates: Vec<[i32; 3]> = lp.common.lv
+        let sees_sky =
+            |_g: &Self, p: [i32; 3]| lp.common.lv.world.light(p[0], p[1], p[2]) >> 4 == 15;
+        let mut candidates: Vec<[i32; 3]> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -121,7 +133,9 @@ impl crate::game::ServerGame<'_> {
             .filter(|p| (p[0] - x).abs() <= 3 && (p[2] - z).abs() <= 3 && p[1] >= top.y - 3)
             .filter(|p| sees_sky(self, *p))
             .collect();
-        if let Some(p) = lp.common.pl
+        if let Some(p) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying())
@@ -140,7 +154,9 @@ impl crate::game::ServerGame<'_> {
             candidates.push(p);
         }
         if !candidates.is_empty() {
-            let i = lp.common.lv
+            let i = lp
+                .common
+                .lv
                 .world
                 .random
                 .next_int_bound(candidates.len() as i32)
@@ -149,19 +165,31 @@ impl crate::game::ServerGame<'_> {
         }
         Some([x, top.y, z])
     }
-    pub fn spawn_bolt(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], visual_only: bool) {
+    pub fn spawn_bolt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        visual_only: bool,
+    ) {
         let id = self.take_entity_id();
         let (bolt, uuid) = Bolt::new(id, at, visual_only);
         self.install_bolt_with_constructor_uuid(lp, id, uuid, bolt);
     }
 
     #[inline(always)]
-    fn install_bolt_with_constructor_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, uuid: [i32; 4], bolt: Bolt) {
+    fn install_bolt_with_constructor_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        uuid: [i32; 4],
+        bolt: Bolt,
+    ) {
         lp.common.lv.persist.uuids.insert(id, uuid);
         lp.common.lv.entities.bolts.push(bolt);
     }
     pub(in crate::game) fn lightning_strike_allowed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         pos: [i32; 3],
         cause: &str,
@@ -171,17 +199,16 @@ impl crate::game::ServerGame<'_> {
         !cancel
     }
     /// Remove a live bolt and release its UUID and scoreboard membership.
-    pub(in crate::game::server_side) fn remove_bolt(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn remove_bolt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         let uuid = lp.common.lv.persist.uuid_of(id);
         let before = lp.common.lv.entities.bolts.len();
         lp.common.lv.entities.bolts.retain(|b| b.id != id);
         if lp.common.lv.entities.bolts.len() != before {
-            crate::game::record_departure!(
-                lp.common.lv.dim,
-                id,
-                "minecraft:lightning_bolt",
-                None
-            );
+            crate::game::record_departure!(lp.common.lv.dim, id, "minecraft:lightning_bolt", None);
             if let Some(uuid) = uuid {
                 self.common
                     .score
@@ -193,7 +220,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.saveWithoutId` for a live bolt (`/data get` and `NbtPredicate`, never chunk saves).
     pub(in crate::game::server_side) fn bolt_tag(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         b: &Bolt,
         uuid: [i32; 4],
         include_id: bool,
@@ -208,24 +236,32 @@ impl crate::game::ServerGame<'_> {
         b.to_nbt(pos, uuid, include_id, lp.common.lv.persist.raw.get(&b.id))
     }
     pub(in crate::game::server_side) fn vehicle_position_by_id(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) -> Option<[f64; 3]> {
         if let Some(target) = self.level_entity(lp, vehicle as i32) {
             return self.target_position(lp, target);
         }
-        lp.common.pl
+        lp.common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id as u32 == vehicle)
             .map(|p| [p.position.x, p.position.y, p.position.z])
     }
-    pub(in crate::game) fn vehicle_passenger_pos(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Option<[f64; 3]> {
+    pub(in crate::game) fn vehicle_passenger_pos(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+    ) -> Option<[f64; 3]> {
         if let Some(seat) = self.seat(lp, vehicle) {
             let p = seat.passenger_position(0.0);
             return Some([p.x, p.y, p.z]);
         }
-        if let Some(mob) = lp.common.lv
+        if let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -234,7 +270,9 @@ impl crate::game::ServerGame<'_> {
             let y = mob.core.position.y + f64::from(mob.height());
             return Some([mob.core.position.x, y, mob.core.position.z]);
         }
-        if let Some(boat) = lp.common.lv
+        if let Some(boat) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -246,7 +284,9 @@ impl crate::game::ServerGame<'_> {
                 boat.core.position.z,
             ]);
         }
-        if let Some(cart) = lp.common.lv
+        if let Some(cart) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -265,7 +305,8 @@ impl crate::game::ServerGame<'_> {
     /// can survive, when a player is within the fire-spread radius. Returns how
     /// many blocks it set on fire.
     pub(in crate::game) fn bolt_fire(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         extra: i32,
         random: &mut LegacyRandom,
@@ -316,12 +357,7 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area(lp);
         let ids: Vec<u32> = lp.common.lv.entities.bolts.iter().map(|b| b.id).collect();
         for id in ids {
-            let Some(i) = lp.common.lv
-                .entities
-                .bolts
-                .iter()
-                .position(|b| b.id == id)
-            else {
+            let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
                 continue;
             };
             let mut at = lp.common.lv.entities.bolts[i].at;
@@ -333,7 +369,9 @@ impl crate::game::ServerGame<'_> {
             crate::game::record_turn!(lp.common.lv.dim, id, "minecraft:lightning_bolt", mount);
             let mount_gone = mount.is_some_and(|vehicle| {
                 self.level_entity(lp, vehicle as i32).is_none()
-                    && !lp.common.pl
+                    && !lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.entity_id as u32 == vehicle)
@@ -372,12 +410,7 @@ impl crate::game::ServerGame<'_> {
                 if !visual_only && self.common.ui.difficulty >= 2 {
                     let mut rng = lp.common.lv.entities.bolts[i].random.clone();
                     let set = self.bolt_fire(lp, at, 4, &mut rng);
-                    if let Some(i) = lp.common.lv
-                        .entities
-                        .bolts
-                        .iter()
-                        .position(|b| b.id == id)
-                    {
+                    if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) {
                         lp.common.lv.entities.bolts.update(i, |b| {
                             b.random = rng;
                             b.fires += set;
@@ -391,12 +424,7 @@ impl crate::game::ServerGame<'_> {
                 let ctx = self.entity_event_context(lp, id, None);
                 self.post_game_event(lp, "minecraft:lightning_strike", at, ctx);
             }
-            let Some(i) = lp.common.lv
-                .entities
-                .bolts
-                .iter()
-                .position(|b| b.id == id)
-            else {
+            let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
                 continue;
             };
             enum Step {
@@ -438,11 +466,7 @@ impl crate::game::ServerGame<'_> {
                     if !visual_only {
                         let mut rng = lp.common.lv.entities.bolts[i].random.clone();
                         let set = self.bolt_fire(lp, at, 0, &mut rng);
-                        if let Some(i) = lp.common.lv
-                            .entities
-                            .bolts
-                            .iter()
-                            .position(|b| b.id == id)
+                        if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id)
                         {
                             lp.common.lv.entities.bolts.update(i, |b| {
                                 b.random = rng;
@@ -454,29 +478,18 @@ impl crate::game::ServerGame<'_> {
                 Step::Active | Step::Idle => {}
             }
             if matches!(step, Step::Reflash | Step::Active) && !visual_only {
-                let Some(i) = lp.common.lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .position(|b| b.id == id)
-                else {
+                let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
                     continue;
                 };
-                let (mut strike, cause) = lp.common.lv
+                let (mut strike, cause) = lp
+                    .common
+                    .lv
                     .entities
                     .bolts
                     .update(i, |b| (std::mem::take(&mut b.strike), b.cause));
                 let struck = self.thunder_hit_state(lp, id, at, &mut strike);
-                if let Some(i) = lp.common.lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .position(|b| b.id == id)
-                {
-                    lp.common.lv
-                        .entities
-                        .bolts
-                        .update(i, |b| b.strike = strike);
+                if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) {
+                    lp.common.lv.entities.bolts.update(i, |b| b.strike = strike);
                 }
                 if let Some(cause) = cause {
                     let who = cause.map_or(Target::Player, Target::Guest);
@@ -484,11 +497,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             // Entity.rideTick: vehicle.positionRider(this).
-            if let Some(i) = lp.common.lv
-                .entities
-                .bolts
-                .iter()
-                .position(|b| b.id == id)
+            if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id)
                 && let Some(vehicle) = lp.common.lv.entities.bolts[i].mount
                 && let Some(seat) = self.vehicle_passenger_pos(lp, vehicle)
             {
@@ -545,19 +554,26 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `LightningBolt.clearCopperOnLightningStrike` at the block the bolt struck.
-    pub(in crate::game::server_side) fn bolt_clear_copper(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) {
+    pub(in crate::game::server_side) fn bolt_clear_copper(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+    ) {
         let p = BlockPos::new(
             at[0].floor() as i32,
             (at[1] - 1.0e-6).floor() as i32,
             at[2].floor() as i32,
         );
-        self.with_level(lp, |b, level, ticks| b.lightning_clear_copper(level, ticks, p));
+        self.with_level(lp, |b, level, ticks| {
+            b.lightning_clear_copper(level, ticks, p)
+        });
         let _ = self.server_process_level_events(lp);
     }
     /// `LightningStrikeTrigger` at the bolt's discard: every player within 256
     /// blocks, with the mobs in its 30-block box that it did not hit.
     pub(in crate::game::server_side) fn lightning_strike_triggers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         fires: i32,
         hit: &[u32],
@@ -569,7 +585,9 @@ impl crate::game::ServerGame<'_> {
             blocks_set_on_fire: fires,
             ..Default::default()
         };
-        let viewers: Vec<EntityView> = lp.common.lv
+        let viewers: Vec<EntityView> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -585,7 +603,8 @@ impl crate::game::ServerGame<'_> {
         // The item entities in the box are viewers too (`getEntities` is every entity).
         let mut viewers = viewers;
         viewers.extend(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -607,7 +626,13 @@ impl crate::game::ServerGame<'_> {
                 && p[1] <= at[1] + 9.0
         };
         self.for_each_player(lp, |g, lp| {
-            let Some(p) = lp.common.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
+            let Some(p) = lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .filter(|p| !p.health.dead_or_dying())
+            else {
                 return;
             };
             let pos = [p.position.x, p.position.y, p.position.z];
@@ -628,7 +653,12 @@ impl crate::game::ServerGame<'_> {
     /// How many entities of `stage` the strike reaches: one loop per list over
     /// the borrowed slices, where a kind that takes no stage folds away, so a
     /// stage nobody is in is skipped without walking the handles.
-    pub(in crate::game) fn thunder_count(&self, lp: &crate::game::server_side::ServerTurn, strike: Aabb, stage: ThunderHit) -> usize {
+    pub(in crate::game) fn thunder_count(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        strike: Aabb,
+        stage: ThunderHit,
+    ) -> usize {
         let lists = entity_lists_of!(lp.common);
         let mut n = 0;
         for_each_entity!(lists, e => {
@@ -640,7 +670,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether the strike reaches `h` and its kind takes `stage`.
     pub(in crate::game) fn thunder_struck(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         h: EntityHandle,
         strike: Aabb,
         stage: ThunderHit,
@@ -654,13 +685,22 @@ impl crate::game::ServerGame<'_> {
     /// orbs are hit too (`VehicleEntity.hurtServer` adds 5 x 10 > 40 and
     /// destroys them; an orb has 5 health).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn thunder_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, b: &mut Bolt) -> Vec<EntityView> {
+    pub fn thunder_hit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        b: &mut Bolt,
+    ) -> Vec<EntityView> {
         self.thunder_hit_state(lp, b.id, b.at, &mut b.strike)
     }
     /// `EntityStruckByLightningEvent`, before `thunderHit` on entity `entity`
     /// from bolt `bolt`: false when a mod cancelled the hit. The entity still
     /// counts as struck (`hitEntities`).
-    pub(in crate::game) fn lightning_may_strike(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: u32, bolt: u32) -> bool {
+    pub(in crate::game) fn lightning_may_strike(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: u32,
+        bolt: u32,
+    ) -> bool {
         if !self.native_authoritative()
             || !mod_api::__private::listened(mod_api::HookId::EntityStruckByLightning)
         {
@@ -670,7 +710,8 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         let mut cancel = false;
-        self.native_entity_struck_by_lightning(lp, 
+        self.native_entity_struck_by_lightning(
+            lp,
             mod_api::EntityRef::new(epoch, entity),
             mod_api::EntityRef::new(epoch, bolt),
             &mut cancel,
@@ -679,7 +720,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Load a `minecraft:lightning_bolt` from NBT (`/summon`, `/execute summon`, or a `Passengers` entry).
     pub(in crate::game::server_side) fn load_bolt(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut tag: sunrise_core::nbt::Tag,
         mount: Option<u32>,
         from_command: bool,
@@ -728,7 +770,8 @@ impl crate::game::ServerGame<'_> {
         Some(id)
     }
     pub(in crate::game) fn thunder_hit_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         bolt: u32,
         at: [f64; 3],
         state: &mut StrikeState,
@@ -804,7 +847,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Species::Turtle => {
                     m.damage(
-                        crate::game::entity_server::damage_level_of!(lp; 
+                        crate::game::entity_server::damage_level_of!(lp;
                             self,
                             &sunrise_sim::health::NO_ATTACK,
                             no_push,
@@ -843,7 +886,7 @@ impl crate::game::ServerGame<'_> {
             }
 
             m.damage(
-                crate::game::entity_server::damage_level_of!(lp; 
+                crate::game::entity_server::damage_level_of!(lp;
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
@@ -906,7 +949,8 @@ impl crate::game::ServerGame<'_> {
                         position: Some(at),
                         direct_type: None,
                     };
-                    let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
+                    let vanilla =
+                        self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
                     if !self.native_nonliving_invulnerable(lp, id, &kind, source, vanilla) {
                         self.hurt_boat(lp, i, 5.0, false);
                     }
@@ -923,7 +967,8 @@ impl crate::game::ServerGame<'_> {
                         position: Some(at),
                         direct_type: None,
                     };
-                    let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
+                    let vanilla =
+                        self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
                     if !self.native_nonliving_invulnerable(lp, id, kind, source, vanilla) {
                         self.hurt_cart(lp, i, 5.0, false, false, CartHit::default());
                     }
@@ -937,8 +982,10 @@ impl crate::game::ServerGame<'_> {
                         position: Some(at),
                         direct_type: None,
                     };
-                    let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
-                    if !self.native_nonliving_invulnerable(lp, 
+                    let vanilla =
+                        self.saved_refuses_damage(lp, id, "minecraft:lightning_bolt", false);
+                    if !self.native_nonliving_invulnerable(
+                        lp,
                         id,
                         "minecraft:experience_orb",
                         source,
@@ -1005,7 +1052,8 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let id = e.core.id;
-            self.hurt_item_entity(lp, 
+            self.hurt_item_entity(
+                lp,
                 id,
                 5.0,
                 "minecraft:lightning_bolt",
@@ -1020,7 +1068,10 @@ impl crate::game::ServerGame<'_> {
     /// `ServerChunkCache.tickSpawningChunk`: one `tickThunder` roll per
     /// spawning chunk (within 128 blocks of a player) that is in entity
     /// ticking range.
-    pub(in crate::game::server_side) fn tick_thunder(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_thunder(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         // isRaining (rain level > 0.2) and isThundering (> 0.9) both need
         // Level.canHaveWeather: sky light, no ceiling and not the End.
         let (rain, thunder) = lp.common.lv.world.weather.levels(1.0);
@@ -1037,7 +1088,9 @@ impl crate::game::ServerGame<'_> {
             .candidates
             .retain(|&(x, z)| levels.random_ticking(x, z));
         for (cx, cz) in scratch.candidates.drain(..) {
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .world
                 .random
                 .next_int_bound(100_000)
@@ -1059,7 +1112,10 @@ impl crate::game::ServerGame<'_> {
             // (`getCurrentDifficultyAt(pos)`).
             let difficulty = f64::from(
                 self.common
-                    .local_difficulty(&lp.common, [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])])
+                    .local_difficulty(
+                        &lp.common,
+                        [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])],
+                    )
                     .effective,
             );
             let below = &self
@@ -1082,7 +1138,9 @@ impl crate::game::ServerGame<'_> {
                 let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
                 // ServerLevel.tickChunk: a trap horse waits for a player.
                 if let Some(id) = self.spawn_mob_raw(lp, "minecraft:skeleton_horse", at, false)
-                    && let Some(h) = lp.common.lv
+                    && let Some(h) = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -1122,52 +1180,56 @@ mod fire_radius_tests {
     #[ignore = "daily"]
     fn a_bolt_away_from_players_starts_no_fire() {
         use sunrise_game_data::gamerules::Value;
-        with_game(|game| game.with_turn(|game, lp| {
-            lp.common.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            lp.common.lv
-                .block_ticks
-                .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
-                .unwrap();
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            let air = game.res.facts().air;
-            lp.common.lv.world.set(8, 64, 8, stone).unwrap();
-            let bolt = [8.5, 65.0, 8.5];
-            // (radius, player's x): fires expected at the strike.
-            for (radius, player_x, fires) in [
-                (128, 12.5, true),
-                (1, 12.5, false),
-                (0, 8.5, false),
-                (-1, 1000.0, true),
-            ] {
-                lp.common.lv.world.set(8, 65, 8, air).unwrap();
-                game.ui
-                    .rules
-                    .set("fire_spread_radius_around_player", Value::Int(radius));
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(player_x, 65.0, 8.5),
-                )));
-                let random = lp.common.lv.world.random.clone();
-                let mut bolt_random = LegacyRandom::new(0);
-                let set = game.bolt_fire(lp, bolt, 4, &mut bolt_random);
-                let burning = lp.common.lv.world.block(8, 65, 8) != air;
-                assert_eq!((set > 0, burning), (fires, fires), "radius {radius}");
-                if !fires {
-                    // Neither the bolt nor level RNG draws when fire is disallowed.
-                    assert_eq!(bolt_random.next_long(), LegacyRandom::new(0).next_long());
-                    let mut before = random;
-                    assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
+                    .unwrap();
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                let air = game.res.facts().air;
+                lp.common.lv.world.set(8, 64, 8, stone).unwrap();
+                let bolt = [8.5, 65.0, 8.5];
+                // (radius, player's x): fires expected at the strike.
+                for (radius, player_x, fires) in [
+                    (128, 12.5, true),
+                    (1, 12.5, false),
+                    (0, 8.5, false),
+                    (-1, 1000.0, true),
+                ] {
+                    lp.common.lv.world.set(8, 65, 8, air).unwrap();
+                    game.ui
+                        .rules
+                        .set("fire_spread_radius_around_player", Value::Int(radius));
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(player_x, 65.0, 8.5),
+                    )));
+                    let random = lp.common.lv.world.random.clone();
+                    let mut bolt_random = LegacyRandom::new(0);
+                    let set = game.bolt_fire(lp, bolt, 4, &mut bolt_random);
+                    let burning = lp.common.lv.world.block(8, 65, 8) != air;
+                    assert_eq!((set > 0, burning), (fires, fires), "radius {radius}");
+                    if !fires {
+                        // Neither the bolt nor level RNG draws when fire is disallowed.
+                        assert_eq!(bolt_random.next_long(), LegacyRandom::new(0).next_long());
+                        let mut before = random;
+                        assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+                    }
                 }
-            }
-        }));
+            })
+        });
     }
 }
 
@@ -1236,43 +1298,48 @@ mod strike_tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
-                game.options.dedicated = Some(Vec::new());
-                game.ui.difficulty = 2;
-                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                for (id, x) in [(spared, 0.0), (struck, 1.0)] {
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        id,
-                        pig.clone(),
-                        Vec3::new(x, 64.0, 0.0),
-                        0.0,
-                    ));
-                }
-                let mut bolt = Bolt::struck_at(77, [0.5, 64.0, 0.5]);
-                game.thunder_hit(lp, &mut bolt);
-                let kind = |lp: &crate::game::server_side::ServerTurn, id| {
-                    lp.common.lv
+            crate::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    game.ui.difficulty = 2;
+                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    for (id, x) in [(spared, 0.0), (struck, 1.0)] {
+                        lp.common.lv.entities.mobs.push(Mob::new(
+                            id,
+                            pig.clone(),
+                            Vec3::new(x, 64.0, 0.0),
+                            0.0,
+                        ));
+                    }
+                    let mut bolt = Bolt::struck_at(77, [0.5, 64.0, 0.5]);
+                    game.thunder_hit(lp, &mut bolt);
+                    let kind = |lp: &crate::game::server_side::ServerTurn, id| {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == id && !m.removed)
+                            .map(|m| m.species())
+                    };
+                    assert_eq!(kind(lp, spared), Some(Species::Pig));
+                    assert_eq!(kind(lp, struck), None, "converted");
+                    let spared_pig = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
-                        .find(|m| m.core.id == id && !m.removed)
-                        .map(|m| m.species())
-                };
-                assert_eq!(kind(lp, spared), Some(Species::Pig));
-                assert_eq!(kind(lp, struck), None, "converted");
-                let spared_pig = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == spared && !m.removed)
-                    .unwrap();
-                assert!(spared_pig.fire_ticks <= 0, "no fire");
-                let mut heard = heard.lock().unwrap().clone();
-                heard.sort();
-                assert_eq!(heard, [(spared, 77), (struck, 77)]);
-                bolt.strike.hit.sort();
-                assert_eq!(bolt.strike.hit, [spared, struck]);
-            }));
+                        .find(|m| m.core.id == spared && !m.removed)
+                        .unwrap();
+                    assert!(spared_pig.fire_ticks <= 0, "no fire");
+                    let mut heard = heard.lock().unwrap().clone();
+                    heard.sort();
+                    assert_eq!(heard, [(spared, 77), (struck, 77)]);
+                    bolt.strike.hit.sort();
+                    assert_eq!(bolt.strike.hit, [spared, struck]);
+                })
+            });
         });
     }
 }

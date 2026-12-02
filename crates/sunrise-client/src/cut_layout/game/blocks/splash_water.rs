@@ -12,7 +12,7 @@ mod tests {
     fn a_doused_campfire_posts_block_change_from_the_potion_owner() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let pos = [2, 4, 3];
         game.with_turn(|game, lp| {
             let campfire = game

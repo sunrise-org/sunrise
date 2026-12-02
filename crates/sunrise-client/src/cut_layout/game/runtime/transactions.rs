@@ -12,9 +12,9 @@ pub(crate) mod tests {
         TransactionContext, TransactionError,
     };
     use std::{sync::Arc, time::Instant};
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
-    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_hooks::ModGameExt1;
     use sunrise_gameplay_common::game::native_menu_refs_common::NativeMenuRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1;
@@ -59,7 +59,7 @@ pub(crate) mod tests {
                     AT,
                 );
                 let stone = BlockStatesHost::block_state_id(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "minecraft:stone",
                 )
                 .unwrap();
@@ -254,7 +254,7 @@ pub(crate) mod tests {
                 })
                 .unwrap();
             game.as_guest(lp, 12, |game, lp| {
-                let setup = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                let setup = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common.lv.world.set(pos[0], pos[1], pos[2], full).unwrap();
                     lp.common.pl
                         .inventory
@@ -454,7 +454,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn chest_items(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> Vec<(usize, u32)> {
         let Some(BlockEntity::Chest(items)) = lp.common.lv.world.block_entities.get(&(0, 64, 0))
@@ -1021,7 +1021,7 @@ pub(crate) mod tests {
             lp.common.lv.world.block_log = Some(Vec::new());
             lp.common.lv.world.path_writes = Some(Vec::new());
             let queues =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     let world = &lp.common.lv.world;
                     (
@@ -1171,7 +1171,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .unwrap()
                 .id();
-            let len = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let len = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                        lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                 lp.common
                     .lv
@@ -1274,8 +1274,9 @@ pub(crate) mod tests {
             game.spawn_item(lp, sticks(4), [0.5, 70.0, 6.5], [0.0; 3], 10);
             let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
             let entity = mod_api::ItemPlace::ItemEntity { id };
-            let count =
-                |lp: &sunrise_gameplay::game::server_side::ServerTurn| lp.common.lv.entities.dropped.len();
+            let count = |lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                lp.common.lv.entities.dropped.len()
+            };
             let items = count(lp);
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -1387,9 +1388,9 @@ pub(crate) mod mod_capability_tests {
     use std::sync::Arc;
     use sunrise_core::nbt::{Compound, Tag};
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt;
-    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_level::chunk::Chunk;
     use sunrise_level::containers::{BlockEntity, ModBlockEntity, ModBlockEntityFields};
 

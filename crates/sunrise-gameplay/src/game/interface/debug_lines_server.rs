@@ -6,7 +6,11 @@ impl ServerGame<'_> {
     /// The server thread's half of the debug entries, in the level of
     /// `dim` while it is in place: the server chunk's heightmaps, the local
     /// difficulty, the last spawn state and the chunk source's counts.
-    pub(in crate::game) fn server_debug_lines(&self, lp: &crate::game::server_side::ServerTurn, feet: [i32; 3]) -> ServerDebug {
+    pub(in crate::game) fn server_debug_lines(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        feet: [i32; 3],
+    ) -> ServerDebug {
         let [x, y, z] = feet;
         let key = (x >> 4, z >> 4);
         let loaded = lp.common.lv.world.chunks.contains_key(&key);
@@ -33,7 +37,11 @@ impl ServerGame<'_> {
             self.common.debug_entity_count(&lp.common),
             lp.common.lv.world.chunks.len(),
         );
-        let chunks = Some((loaded, entities, self.common.debug_entity_sections(&lp.common)));
+        let chunks = Some((
+            loaded,
+            entities,
+            self.common.debug_entity_sections(&lp.common),
+        ));
         ServerDebug {
             heights,
             difficulty,

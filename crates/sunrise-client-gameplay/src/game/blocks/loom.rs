@@ -48,8 +48,13 @@ fn inside(p: (f32, f32), x: f32, y: f32, w: f32, h: f32) -> bool {
 impl crate::game::ClientGame<'_> {
     /// `LoomScreen.containerChanged`: the error flag, whether the pattern
     /// buttons show (only when an input changed), and the scroller reset.
-    pub(in crate::game::client_side) fn loom_screen_changed(&mut self, lp: &mut crate::game::ClientTurn) {
-        let Some(s) = lp.common.pl
+    pub(in crate::game::client_side) fn loom_screen_changed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
+        let Some(s) = lp
+            .common
+            .pl
             .station
             .as_mut()
             .filter(|s| s.kind == Kind::Loom)
@@ -89,8 +94,14 @@ impl crate::game::ClientGame<'_> {
         taken
     }
     /// A left click inside the loom's pattern grid or scroller.
-    pub(in crate::game::client_side) fn loom_click(&mut self, lp: &mut crate::game::ClientTurn, local: (f32, f32)) -> bool {
-        let Some(start_row) = lp.common.pl
+    pub(in crate::game::client_side) fn loom_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        local: (f32, f32),
+    ) -> bool {
+        let Some(start_row) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|_| self.client.station_loom.display)
@@ -114,8 +125,13 @@ impl crate::game::ClientGame<'_> {
         false
     }
     /// The pattern buttons a controller can focus (GUI origin relative).
-    pub(in crate::game::client_side) fn loom_targets(&self, lp: &crate::game::ClientTurn) -> Vec<[f32; 4]> {
-        let Some(loom) = lp.common.pl
+    pub(in crate::game::client_side) fn loom_targets(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<[f32; 4]> {
+        let Some(loom) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .map(|_| &self.client.station_loom)
@@ -137,7 +153,10 @@ impl crate::game::ClientGame<'_> {
             .collect()
     }
     /// `LoomScreen.mouseDragged` on the scroller.
-    pub(in crate::game::client_side) fn loom_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn loom_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(size) = self
             .client
             .renderer
@@ -147,10 +166,10 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let (_, oy) = self.inventory_origin(lp, &HudBatch::new(
-            size,
-            self.client.settings.gui_scale_inputs(),
-        ));
+        let (_, oy) = self.inventory_origin(
+            lp,
+            &HudBatch::new(size, self.client.settings.gui_scale_inputs()),
+        );
         let cursor_y = self.client.cursor.1;
         if lp.common.pl.station.is_none() {
             return false;
@@ -164,11 +183,18 @@ impl crate::game::ClientGame<'_> {
         }
         false
     }
-    pub(in crate::game::client_side) fn loom_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn loom_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         lp.common.pl.station.is_some() && std::mem::take(&mut self.client.station_loom.scrolling)
     }
     /// `LoomScreen.mouseScrolled`.
-    pub(in crate::game::client_side) fn loom_scroll(&mut self, lp: &mut crate::game::ClientTurn, d: f32) -> bool {
+    pub(in crate::game::client_side) fn loom_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        d: f32,
+    ) -> bool {
         if lp.common.pl.station.is_none() {
             return false;
         }
@@ -308,7 +334,8 @@ impl crate::game::ClientGame<'_> {
     /// `LoomScreen.extractBackground` after the background (the verified
     /// `screen_layout::loom`); returns the hovered pattern's tooltip.
     pub(in crate::game::client_side) fn draw_loom(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         ox: f32,
         oy: f32,

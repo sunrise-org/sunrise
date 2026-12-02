@@ -55,7 +55,9 @@ impl crate::game::ServerGame<'_> {
         }
         // ServerPlayerGameMode.changeGameModeForPlayer: a player left flying
         // by the change lands when the ground is within a block.
-        let flying = lp.common.pl
+        let flying = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.flying)
@@ -80,18 +82,25 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `ServerPlayer.setGameMode(SPECTATOR)`: `stopRiding`.
-    pub(in crate::game::server_side) fn dismount_for_spectator(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn dismount_for_spectator(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(id) = lp.common.pl.riding else {
             return;
         };
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id)
         {
             self.dismount(lp, i);
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()

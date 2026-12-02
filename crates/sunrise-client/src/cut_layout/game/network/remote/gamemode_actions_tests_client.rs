@@ -349,7 +349,7 @@ fn mining_destroy_delay_reads_five_after_a_creative_attack_then_counts_down() {
                             let host: &dyn ClientHost =
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                     g: game,
-                                    lp: &*lp,
+                                    lp,
                                 };
                             host.mining_destroy_delay()
                         };

@@ -55,7 +55,12 @@ impl RemoteLight {
 impl ClientGame<'_> {
     /// A chunk packet's column was adopted, with its block entities in the
     /// level: the client chunk seam (milestone 8) tells `client_chunk_load`.
-    pub(in crate::game::client_side) fn client_chunk_load(&mut self, lp: &mut crate::game::ClientTurn, x: i32, z: i32) {
+    pub(in crate::game::client_side) fn client_chunk_load(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: i32,
+        z: i32,
+    ) {
         if !mod_api::__private::listened(mod_api::HookId::ClientChunkLoad) {
             return;
         }
@@ -68,7 +73,13 @@ impl ClientGame<'_> {
     /// event for it, its data still there. Tells `client_chunk_unload` and,
     /// when the level stays (`level_stays`), `on_chunk_unloaded`: a level that
     /// goes takes its block entities with it. Its passages go with it.
-    pub fn client_chunk_unload(&mut self, lp: &mut crate::game::ClientTurn, x: i32, z: i32, level_stays: bool) {
+    pub fn client_chunk_unload(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: i32,
+        z: i32,
+        level_stays: bool,
+    ) {
         self.forget_chunk_passages(x, z);
         if mod_api::__private::listened(mod_api::HookId::ClientChunkUnload)
             && let Some(level) = self.native_client_level()
@@ -96,7 +107,8 @@ impl ClientGame<'_> {
     /// its block entities load their update tags. `decoded` is the column the
     /// decoder made with `format`; another format since means decode again.
     pub fn remote_chunk(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: &play::LevelChunkWithLight,
         decoded: Option<(&Arc<ChunkFormat>, Result<Chunk, String>)>,
     ) {
@@ -215,7 +227,9 @@ impl ClientGame<'_> {
             r.attachments.retain(|holder, _| match *holder {
                 Holder::BlockEntity([bx, by, bz]) => {
                     (bx >> 4, bz >> 4) != (x, z)
-                        || lp.common.lv
+                        || lp
+                            .common
+                            .lv
                             .world
                             .block_entities
                             .contains_key(&(bx, by, bz))
@@ -234,7 +248,8 @@ impl ClientGame<'_> {
     /// `LevelChunk.replaceWithPacketData`'s block entities of column `(x, z)`, as its chunk
     /// packet lists them: each made for its block, then loading its update tag.
     pub(in crate::game::client_side) fn load_block_entities(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         (x, z): (i32, i32),
         infos: &[sunrise_protocol::chunk::BlockEntityInfo],
     ) {
@@ -252,7 +267,8 @@ impl ClientGame<'_> {
             let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
             self.sync_block_entity(lp, pos, None, state);
             // LevelChunk.replaceWithPacketData: the block entity loads its update tag.
-            self.remote_block_entity_data(lp, 
+            self.remote_block_entity_data(
+                lp,
                 [pos.0, pos.1, pos.2],
                 info.kind,
                 mod_api::BlockEntityDataSource::Chunk,
@@ -266,7 +282,11 @@ impl ClientGame<'_> {
     /// its new biomes (`ClientChunkCache.replaceBiomes`), then every section
     /// of it and of its neighbours is drawn again, as their colours blend
     /// across columns (`LevelExtractor.setSectionDirty`).
-    pub(in crate::game) fn remote_chunks_biomes(&mut self, lp: &mut crate::game::ClientTurn, p: &play::ChunksBiomes) {
+    pub(in crate::game) fn remote_chunks_biomes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: &play::ChunksBiomes,
+    ) {
         let Some(format) = self.client.remote.as_ref().map(|r| r.chunk_format.clone()) else {
             return;
         };
@@ -284,16 +304,16 @@ impl ClientGame<'_> {
                 log::warn!("Sunrise: biomes of chunk {x} {z}: {e}");
             }
         }
-        let mask = sunrise_level::section_mask::SectionMask::below(
-            lp.common.lv.world.layout().sections(),
-        );
+        let mask =
+            sunrise_level::section_mask::SectionMask::below(lp.common.lv.world.layout().sections());
         for data in &p.chunks {
             let [x, z] = data.pos;
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     let n = (x + dx, z + dz);
                     if lp.common.lv.world.chunks.contains_key(&n) {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .world
                             .dirty_sections
                             .insert_column_mask(n, mask);

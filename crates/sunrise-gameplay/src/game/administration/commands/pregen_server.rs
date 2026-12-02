@@ -8,7 +8,12 @@ use sunrise_game_data::text::{self, Text};
 use sunrise_sim::pregen::{Pregen, Shape};
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn cmd_pregen(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_pregen(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         match id {
             "pregen.start" => {
                 if self.server.cmds.0.pregen.is_some() {
@@ -72,7 +77,8 @@ impl crate::game::ServerGame<'_> {
                 if pause && lp.common.lv.dim == dim {
                     lp.lv.streaming.set_band(None);
                 }
-                self.feedback(lp, 
+                self.feedback(
+                    lp,
                     Text::literal(if pause { "Paused. " } else { "Continuing. " }).append(progress),
                 );
                 Ok(1)
@@ -112,7 +118,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether the level in place has a running task, which the server pumps
     /// between its ticks (`pump_chunks`).
-    pub(in crate::game::server_side) fn pregen_runs_here(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn pregen_runs_here(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         self.server
             .cmds
             .0
@@ -124,7 +133,8 @@ impl crate::game::ServerGame<'_> {
     /// hand them the next jobs as soon as each one is done, rather than once
     /// a tick. Return time spent waiting for workers, not running chunk tasks.
     pub(in crate::game::server_side) fn pump_chunks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         until: Instant,
         paused: bool,
     ) -> Duration {
@@ -142,14 +152,14 @@ impl crate::game::ServerGame<'_> {
         let viewed = self.viewed_level(lp.common.lv.dim).is_some();
         let mut idle = Duration::ZERO;
         while self.pregen_runs_here(lp)
-            || ((players || viewed || !lp.lv.streaming.forced.is_empty())
-                && lp.lv.streaming.busy())
+            || ((players || viewed || !lp.lv.streaming.forced.is_empty()) && lp.lv.streaming.busy())
         {
             let now = Instant::now();
             if now >= until {
                 break;
             }
-            idle += lp.lv
+            idle += lp
+                .lv
                 .streaming
                 .wait((until - now).min(Duration::from_millis(5)));
             self.server_update_world(lp);
@@ -160,7 +170,10 @@ impl crate::game::ServerGame<'_> {
     /// Move the task's band past the rows that are lit and hand it to the
     /// level's streaming, and report the progress now and then. Runs before
     /// each streaming update of the level in place.
-    pub(in crate::game::server_side) fn tick_pregen(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_pregen(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(task) = self.server.cmds.0.pregen.as_mut() else {
             return;
         };
@@ -189,8 +202,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter(|k| chunks.get(k).is_some_and(|c| !c.postprocess.is_empty()))
                 .count();
-            let [missing, lighting, unlit] =
-                streaming.unstick_light(&mut lp.common.lv.world, &row);
+            let [missing, lighting, unlit] = streaming.unstick_light(&mut lp.common.lv.world, &row);
             log::warn!(
                 "Sunrise: pregeneration waits on row {:?}: {missing} not loaded, {lighting} being lit, \
                  {unlit} unlit with no light job (queued again), {waiting} not post-processed; {:?}",

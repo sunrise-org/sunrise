@@ -100,7 +100,8 @@ pub(crate) mod tests {
         }
 
         let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
-        with_game_at(root, |game| game.with_turn(|game, lp| {
+        with_game_at(root, |game| {
+            game.with_turn(|game, lp| {
             let particle = Tag::compound([("type", Tag::String("minecraft:flame".into()))]);
             for (uuid, x, input, contents, scale) in [
                 (
@@ -210,7 +211,8 @@ pub(crate) mod tests {
             let previous = active.hidden.as_ref().unwrap();
             assert_eq!((active.duration, active.visible), (30, false));
             assert_eq!((previous.duration, previous.visible), (225, true));
-        }));
+        })
+        });
     }
 
     #[test]

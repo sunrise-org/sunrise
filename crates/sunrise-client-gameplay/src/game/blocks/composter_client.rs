@@ -4,7 +4,11 @@ use sunrise_core::{position::BlockPos, random::RandomSource};
 use sunrise_items::items::ItemStack;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 
-fn composter_level(lp: &crate::game::ClientTurn, game: &crate::game::ClientGame<'_>, pos: [i32; 3]) -> Option<i32> {
+fn composter_level(
+    lp: &crate::game::ClientTurn,
+    game: &crate::game::ClientGame<'_>,
+    pos: [i32; 3],
+) -> Option<i32> {
     let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
     let s = game.pack.assets.registry.state(state)?;
     if &*s.name != "minecraft:composter" {
@@ -16,7 +20,8 @@ fn composter_level(lp: &crate::game::ClientTurn, game: &crate::game::ClientGame<
 impl ClientGame<'_> {
     /// `ComposterBlock.useItemOn` on a client level: compostable item and level below 8.
     pub(in crate::game::client_side) fn composter_takes(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {
@@ -30,7 +35,12 @@ impl ClientGame<'_> {
             })
     }
     /// `ComposterBlock.handleFill` (level event 1500) on the client: sound and 10 particles.
-    pub(in crate::game) fn composter_fill_event(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos, success: bool) {
+    pub(in crate::game) fn composter_fill_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: BlockPos,
+        success: bool,
+    ) {
         let center = [
             f64::from(pos.x) + 0.5,
             f64::from(pos.y) + 0.5,

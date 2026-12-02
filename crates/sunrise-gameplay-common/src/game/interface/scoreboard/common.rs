@@ -87,7 +87,11 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Entity.getTeam`: the team holding this entity's scoreboard name (its UUID).
-    fn entity_team<'__loan>(&'__loan self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<&'__loan sb::Team>
+    fn entity_team<'__loan>(
+        &'__loan self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        id: u32,
+    ) -> Option<&'__loan sb::Team>
     where
         '__sg: '__loan,
     {
@@ -100,7 +104,11 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// [`mob_team`](Self::mob_team) of a mob at hand, without looking it up.
-    fn mob_team_of<'__loan>(&'__loan self, lp: &crate::game::Turn<Self::TurnSide>, m: &sunrise_sim::mobs::Mob) -> Option<&'__loan sb::Team>
+    fn mob_team_of<'__loan>(
+        &'__loan self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        m: &sunrise_sim::mobs::Mob,
+    ) -> Option<&'__loan sb::Team>
     where
         '__sg: '__loan,
     {
@@ -112,7 +120,8 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// A mob's own team, else its tamed owner's (`owner` is asked only then).
     fn team_with_owner<'__loan>(
-        &'__loan self, lp: &crate::game::Turn<Self::TurnSide>,
+        &'__loan self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         owner: impl FnOnce() -> Option<[i32; 4]>,
     ) -> Option<&'__loan sb::Team>
@@ -130,12 +139,17 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `TamableAnimal.getRootOwner().getScoreboardName`: a pet's owner, through
     /// owners that are tamed pets themselves.
-    fn root_owner_name(&self, lp: &crate::game::Turn<Self::TurnSide>, owner: [i32; 4]) -> Option<String> {
+    fn root_owner_name(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        owner: [i32; 4],
+    ) -> Option<String> {
         let pet_owner = |uuid: [i32; 4]| {
             let Target::Mob(pet) = self.target_by_uuid(lp, ints_uuid(uuid))? else {
                 return None;
             };
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()

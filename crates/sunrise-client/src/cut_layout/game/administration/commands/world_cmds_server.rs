@@ -277,7 +277,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 let dimension = lp.common.lv.dim;
                 let receivers = attribute_guests(game, lp);
                 for (conn, name) in [(2, "Bob"), (3, "Carol")] {
-                    let mut g = game.command_guest(conn).unwrap();
+                    let g = game.command_guest(conn).unwrap();
                     assert_eq!(g.uuid, sunrise_protocol::crypto::offline_uuid(name));
                     assert_eq!(g.health, 20.0);
                     assert!(g.loaded && g.placed);

@@ -62,7 +62,11 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub fn podium_top(&self, lp: &crate::game::CommonTurn) -> Vec3 {
-        Vec3::new(0.5, f64::from(self.motion_blocking_no_leaves(lp, 0, 0)), 0.5)
+        Vec3::new(
+            0.5,
+            f64::from(self.motion_blocking_no_leaves(lp, 0, 0)),
+            0.5,
+        )
     }
 
     /// `getHeadLookVector`.
@@ -189,7 +193,9 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Resolves a crosshair target id (including synthetic dragon-part ids) to its wire entity id.
     fn wire_entity_id(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<i32> {
         if (SPECIAL..SPECIAL + 8).contains(&id) {
-            let dragon = lp.common.lv
+            let dragon = lp
+                .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -202,7 +208,11 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The dragon the level holds and the index (`getSubEntities` order) of
     /// its part with that entity id, while the dragon is there, dying or
     /// not: a part is an entity for as long as its parent is.
-    fn resident_dragon_part<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>, id: u32) -> Option<(&'__loan Dragon, usize)>
+    fn resident_dragon_part<'__loan>(
+        &'__loan self,
+        lp: &'__loan crate::game::Turn<Self::TurnSide>,
+        id: u32,
+    ) -> Option<(&'__loan Dragon, usize)>
     where
         '__sg: '__loan,
     {
@@ -214,7 +224,9 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`EnderDragonPart`s follow the dragon's id for its tracking lifetime).
     fn tracked_special_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: i32) -> Option<Aabb> {
         let uid = id as u32;
-        if let Some(d) = lp.common.lv
+        if let Some(d) = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -224,7 +236,8 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Some(d.part_box(part));
         }
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .crystals
             .iter()
@@ -256,10 +269,10 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             f64::from(above[1]),
             f64::from(above[2]),
         );
-        !self.side_entity_in(lp, Aabb::new(
-            Vec3::new(x, y, z),
-            Vec3::new(x + 1.0, y + 2.0, z + 1.0),
-        ))
+        !self.side_entity_in(
+            lp,
+            Aabb::new(Vec3::new(x, y, z), Vec3::new(x + 1.0, y + 2.0, z + 1.0)),
+        )
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> DragonCommonGameExt1<'__sg> for G {}

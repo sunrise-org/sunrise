@@ -109,7 +109,8 @@ impl crate::game::ClientGame<'_> {
     /// experience bottles: the item (GROUND) facing the camera at scale 1,
     /// lit at the light probe (the eye, 0.85 of the 0.25 height).
     pub(in crate::game::client_side) fn thrown_potion_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -181,7 +182,8 @@ impl crate::game::ClientGame<'_> {
     /// draw their own effect list when `EffectsInInventory.canSeeEffects`
     /// (32 or more pixels right of the screen).
     pub(in crate::game::client_side) fn screen_shows_active_effects(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> bool {
         let (ox, image_width) = match self.client.screen {
@@ -202,12 +204,19 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Hud.extractEffects`: icons top-right, beneficial row then harmful row;
     /// every screen but the inventories keeps them.
-    pub(in crate::game::client_side) fn draw_effect_icons(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) {
-        if lp.common.pl.potion_effects.list.is_empty() || self.screen_shows_active_effects(lp, batch)
+    pub(in crate::game::client_side) fn draw_effect_icons(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
+        if lp.common.pl.potion_effects.list.is_empty()
+            || self.screen_shows_active_effects(lp, batch)
         {
             return;
         }
-        let icons: Vec<hud_overlays::EffectIcon> = lp.common.pl
+        let icons: Vec<hud_overlays::EffectIcon> = lp
+            .common
+            .pl
             .potion_effects
             .list
             .iter()
@@ -221,7 +230,8 @@ impl crate::game::ClientGame<'_> {
     /// `ScreenEvent.RenderInventoryMobEffects` fires when the build lays the
     /// panels out once a frame, and its answer is kept in the build.
     pub(in crate::game::client_side) fn draw_inventory_effects(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         origin: (f32, f32),
         image_width: i32,
@@ -243,7 +253,8 @@ impl crate::game::ClientGame<'_> {
     /// A hovered panel's tooltip lines, after `GatherEffectScreenTooltipsEvent`
     /// (fired only while a mod listens).
     pub(in crate::game::client_side) fn effect_tooltip(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         hovered: inventory_effects::HoveredEffectPanel<'_, '_>,
     ) -> Vec<(Text, u32)> {
@@ -260,7 +271,8 @@ impl crate::game::ClientGame<'_> {
     /// The rectangle `draw_inventory_effects` covers, none with no effects
     /// or too little room right of the window, laid out as `layout` says.
     pub(in crate::game::client_side) fn inventory_effects_rect(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         origin: [f32; 2],
         image_width: f32,
@@ -287,7 +299,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn effect_panels<'a>(
-        &self, lp: &'a crate::game::ClientTurn,
+        &self,
+        lp: &'a crate::game::ClientTurn,
         space: &inventory_effects::EffectsSpace,
         layout: &inventory_effects::EffectsLayout,
     ) -> Vec<inventory_effects::EffectPanel<'a>> {
@@ -307,7 +320,8 @@ impl crate::game::ClientGame<'_> {
     /// builds twice in one frame (`apply_ui_settings` then `observe_screen`),
     /// and the second build reuses the first one's answer.
     pub(in crate::game::client_side) fn inventory_effects_layout(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         space: &inventory_effects::EffectsSpace,
         rect: [f32; 4],
     ) -> inventory_effects::EffectsLayout {
@@ -326,11 +340,14 @@ impl crate::game::ClientGame<'_> {
             return answer;
         }
         // Asked while the screen is laid out: nothing is drawn beside it yet.
-        let view = super::screen_backgrounds::without_regions(
-            &self.screen_view_at(lp, self.client.screen, rect),
-        );
+        let view = super::screen_backgrounds::without_regions(&self.screen_view_at(
+            lp,
+            self.client.screen,
+            rect,
+        ));
         let mut canceled = false;
-        self.native_screen_render_inventory_mob_effects(lp, 
+        self.native_screen_render_inventory_mob_effects(
+            lp,
             &view,
             space.available(),
             &mut layout.compact,
@@ -346,7 +363,10 @@ impl crate::game::ClientGame<'_> {
         );
         layout
     }
-    pub(in crate::game::client_side) fn effects_json(&self, lp: &crate::game::ClientTurn) -> serde_json::Value {
+    pub(in crate::game::client_side) fn effects_json(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> serde_json::Value {
         serde_json::json!({
             "active": lp.common.pl.potion_effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
             "thrown": self.potions.thrown.iter().map(|t| [t.position.x, t.position.y, t.position.z]).collect::<Vec<_>>(),
@@ -612,152 +632,169 @@ pub(in crate::game) mod tests {
                 mod_api::Flow::Cancel
             }
         }
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            for (screen, screen_id, image_width) in [
-                (Screen::Inventory, "inventory", 176),
-                (Screen::Creative, "creative", 195),
-            ] {
-                game.client.screen = screen;
-                // Fixed panel position; right-side room selects wide or compact.
-                // The longer effect name also clips in the smallest wide layout.
-                for case in [
-                    Case {
-                        room: 200,
-                        id: "speed",
-                        name: "Speed II",
-                        default_tooltip: false,
-                    },
-                    Case {
-                        room: 100,
-                        id: "speed",
-                        name: "Speed II",
-                        default_tooltip: true,
-                    },
-                    Case {
-                        room: 120,
-                        id: "fire_resistance",
-                        name: "Fire Resistance II",
-                        default_tooltip: true,
-                    },
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                for (screen, screen_id, image_width) in [
+                    (Screen::Inventory, "inventory", 176),
+                    (Screen::Creative, "creative", 195),
                 ] {
-                    lp.common.pl.potion_effects.list = vec![EffectInstance::new(case.id, 450, 1)];
-                    let left = 102 + image_width;
-                    let origin = (100.0, 50.0);
-                    let mut batch = HudBatch::scratch([(left + case.room) as u32, 480]);
-                    game.client.cursor = ((left + 7) as f32, 57.0);
-                    let vanilla = if case.default_tooltip {
-                        vec![
-                            (case.name.to_owned(), u32::MAX),
-                            ("00:22".to_owned(), u32::MAX),
-                        ]
-                    } else {
-                        Vec::new()
-                    };
-                    let lines = game
-                        .draw_inventory_effects(lp, &mut batch, origin, image_width)
-                        .unwrap();
-                    assert_eq!(
-                        lines
-                            .iter()
-                            .map(|(text, color)| (text.plain(), *color))
-                            .collect::<Vec<_>>(),
-                        vanilla
-                    );
-                    // The existing shared renderer draws nothing for an unchanged
-                    // empty list, without running other tooltip hooks.
-                    let painted = batch.vertices.len();
-                    game.draw_tooltip_lines(
-                        lp,
-                        &mut batch,
-                        &lines,
-                        game.client.cursor.0,
-                        game.client.cursor.1,
-                    );
-                    assert_eq!(batch.vertices.len() > painted, case.default_tooltip);
-
-                    for suppress in [false, true] {
-                        let calls = Arc::new(AtomicUsize::new(0));
-                        let listener = Mod {
-                            screen: screen_id,
-                            case,
-                            suppress,
-                            calls: calls.clone(),
+                    game.client.screen = screen;
+                    // Fixed panel position; right-side room selects wide or compact.
+                    // The longer effect name also clips in the smallest wide layout.
+                    for case in [
+                        Case {
+                            room: 200,
+                            id: "speed",
+                            name: "Speed II",
+                            default_tooltip: false,
+                        },
+                        Case {
+                            room: 100,
+                            id: "speed",
+                            name: "Speed II",
+                            default_tooltip: true,
+                        },
+                        Case {
+                            room: 120,
+                            id: "fire_resistance",
+                            name: "Fire Resistance II",
+                            default_tooltip: true,
+                        },
+                    ] {
+                        lp.common.pl.potion_effects.list =
+                            vec![EffectInstance::new(case.id, 450, 1)];
+                        let left = 102 + image_width;
+                        let origin = (100.0, 50.0);
+                        let mut batch = HudBatch::scratch([(left + case.room) as u32, 480]);
+                        game.client.cursor = ((left + 7) as f32, 57.0);
+                        let vanilla = if case.default_tooltip {
+                            vec![
+                                (case.name.to_owned(), u32::MAX),
+                                ("00:22".to_owned(), u32::MAX),
+                            ]
+                        } else {
+                            Vec::new()
                         };
-                        let mods: Mods =
-                            vec![ModEntry::new("effect-tips", Box::new(listener.clone()))].into();
-                        mod_platform::testing::with_mods(mods, || {
-                            let lines = game
-                                .draw_inventory_effects(lp, &mut batch, origin, image_width)
-                                .unwrap();
-                            let plain: Vec<_> = lines
+                        let lines = game
+                            .draw_inventory_effects(lp, &mut batch, origin, image_width)
+                            .unwrap();
+                        assert_eq!(
+                            lines
                                 .iter()
                                 .map(|(text, color)| (text.plain(), *color))
-                                .collect();
-                            let mut expected = vanilla.clone();
-                            if suppress {
-                                expected.clear();
-                            } else {
-                                expected.push(("Fast feet".to_owned(), 0xff55ffff));
-                            }
-                            assert_eq!(plain, expected);
-                            assert_eq!(calls.load(Ordering::Relaxed), 1);
-                            let painted = batch.vertices.len();
-                            game.draw_tooltip_lines(
-                        lp,
-                                &mut batch,
-                                &lines,
-                                game.client.cursor.0,
-                                game.client.cursor.1,
-                            );
-                            assert_eq!(batch.vertices.len() > painted, !suppress);
+                                .collect::<Vec<_>>(),
+                            vanilla
+                        );
+                        // The existing shared renderer draws nothing for an unchanged
+                        // empty list, without running other tooltip hooks.
+                        let painted = batch.vertices.len();
+                        game.draw_tooltip_lines(
+                            lp,
+                            &mut batch,
+                            &lines,
+                            game.client.cursor.0,
+                            game.client.cursor.1,
+                        );
+                        assert_eq!(batch.vertices.len() > painted, case.default_tooltip);
 
-                            // A miss, a hidden layout and too little room must
-                            // never gather tooltips, even with a subscriber.
-                            game.client.cursor = (0.0, 0.0);
-                            assert!(
-                                game.draw_inventory_effects(lp, &mut batch, origin, image_width)
-                                    .is_none()
-                            );
-                            game.client.cursor = ((left + 7) as f32, 57.0);
-                            let hidden: Mods = vec![
-                                ModEntry::new("effect-tips", Box::new(listener.clone())),
-                                ModEntry::new("hide-panels", Box::new(HidePanels)),
-                            ]
-                            .into();
-                            mod_platform::testing::with_mods(hidden, || {
-                                // Layout hooks run at screen construction, not painting.
-                                game.client.frames += 1;
-                                let space = crate::game::ClientGame::effects_space(
-                                    &batch,
-                                    [origin.0, origin.1],
-                                    image_width as f32,
-                                );
-                                let layout = game.inventory_effects_layout(
+                        for suppress in [false, true] {
+                            let calls = Arc::new(AtomicUsize::new(0));
+                            let listener = Mod {
+                                screen: screen_id,
+                                case,
+                                suppress,
+                                calls: calls.clone(),
+                            };
+                            let mods: Mods =
+                                vec![ModEntry::new("effect-tips", Box::new(listener.clone()))]
+                                    .into();
+                            mod_platform::testing::with_mods(mods, || {
+                                let lines = game
+                                    .draw_inventory_effects(lp, &mut batch, origin, image_width)
+                                    .unwrap();
+                                let plain: Vec<_> = lines
+                                    .iter()
+                                    .map(|(text, color)| (text.plain(), *color))
+                                    .collect();
+                                let mut expected = vanilla.clone();
+                                if suppress {
+                                    expected.clear();
+                                } else {
+                                    expected.push(("Fast feet".to_owned(), 0xff55ffff));
+                                }
+                                assert_eq!(plain, expected);
+                                assert_eq!(calls.load(Ordering::Relaxed), 1);
+                                let painted = batch.vertices.len();
+                                game.draw_tooltip_lines(
                                     lp,
-                                    &space,
-                                    [origin.0, origin.1, image_width as f32, 166.0],
+                                    &mut batch,
+                                    &lines,
+                                    game.client.cursor.0,
+                                    game.client.cursor.1,
                                 );
-                                let panels = game.effect_panels(lp, &space, &layout);
+                                assert_eq!(batch.vertices.len() > painted, !suppress);
+
+                                // A miss, a hidden layout and too little room must
+                                // never gather tooltips, even with a subscriber.
+                                game.client.cursor = (0.0, 0.0);
                                 assert!(
-                                    inventory_effects::paint(
+                                    game.draw_inventory_effects(
+                                        lp,
                                         &mut batch,
-                                        &game.client.gui.atlas,
-                                        &panels,
-                                        [game.client.cursor.0 as i32, game.client.cursor.1 as i32],
+                                        origin,
+                                        image_width
                                     )
                                     .is_none()
                                 );
-                            });
-                            let mut narrow = HudBatch::scratch([(left + 31) as u32, 480]);
-                            assert!(
-                                game.draw_inventory_effects(lp, &mut narrow, origin, image_width)
+                                game.client.cursor = ((left + 7) as f32, 57.0);
+                                let hidden: Mods = vec![
+                                    ModEntry::new("effect-tips", Box::new(listener.clone())),
+                                    ModEntry::new("hide-panels", Box::new(HidePanels)),
+                                ]
+                                .into();
+                                mod_platform::testing::with_mods(hidden, || {
+                                    // Layout hooks run at screen construction, not painting.
+                                    game.client.frames += 1;
+                                    let space = crate::game::ClientGame::effects_space(
+                                        &batch,
+                                        [origin.0, origin.1],
+                                        image_width as f32,
+                                    );
+                                    let layout = game.inventory_effects_layout(
+                                        lp,
+                                        &space,
+                                        [origin.0, origin.1, image_width as f32, 166.0],
+                                    );
+                                    let panels = game.effect_panels(lp, &space, &layout);
+                                    assert!(
+                                        inventory_effects::paint(
+                                            &mut batch,
+                                            &game.client.gui.atlas,
+                                            &panels,
+                                            [
+                                                game.client.cursor.0 as i32,
+                                                game.client.cursor.1 as i32
+                                            ],
+                                        )
+                                        .is_none()
+                                    );
+                                });
+                                let mut narrow = HudBatch::scratch([(left + 31) as u32, 480]);
+                                assert!(
+                                    game.draw_inventory_effects(
+                                        lp,
+                                        &mut narrow,
+                                        origin,
+                                        image_width
+                                    )
                                     .is_none()
-                            );
-                            assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        });
+                                );
+                                assert_eq!(calls.load(Ordering::Relaxed), 1);
+                            });
+                        }
                     }
                 }
-            }
-        }));
+            })
+        });
     }
 }

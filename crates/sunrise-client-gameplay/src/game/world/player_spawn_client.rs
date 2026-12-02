@@ -4,7 +4,8 @@ impl crate::game::ClientGame<'_> {
     #[inline(always)]
     #[allow(dead_code)]
     pub(in crate::game) fn spawn_player_client(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         player: PlayerMotion,
         feet: Vec3,
         entering: bool,

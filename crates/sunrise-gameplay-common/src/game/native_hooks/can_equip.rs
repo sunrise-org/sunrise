@@ -8,7 +8,8 @@ impl NativeHookHost<'_> {
     /// change it, reading live state through the read-only `Host` (`equip_answers.rs`). Both sides.
     #[inline(never)]
     pub(in crate::game) fn native_can_equip(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         stack: &mod_api::ItemStack,
         slot: &str,
         entity: LivingRef,

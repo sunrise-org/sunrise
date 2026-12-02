@@ -7,7 +7,11 @@ use sunrise_gameplay_common::game::saving::ClosingSave;
 use sunrise_gameplay_common::game::saving::Stage;
 
 impl crate::game::ClientGame<'_> {
-    pub fn begin_closing_save(&mut self, lp: &mut crate::game::ClientTurn, quit: bool) -> Result<()> {
+    pub fn begin_closing_save(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        quit: bool,
+    ) -> Result<()> {
         if quit {
             self.client.client_quit.set(ClientQuit::Stopping);
             self.close_client_tasks();

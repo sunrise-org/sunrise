@@ -17,7 +17,12 @@ impl crate::game::CommonGame<'_> {
 
 pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Report an applied destruction, not a hand edit made by a listener.
-    fn player_item_destroyed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, original: &ItemStack, hand: Option<Hand>) {
+    fn player_item_destroyed(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        original: &ItemStack,
+        hand: Option<Hand>,
+    ) {
         if original.count == 0
             || &*original.item == "minecraft:air"
             || !mod_api::__private::listened(mod_api::HookId::PlayerDestroyItem)
@@ -30,7 +35,12 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Consume from a player slot after the caller's creative-mode gate.
     /// Notify before a use remainder replaces the now-empty stack.
-    fn consume_player_slot(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, slot: usize, amount: u32) {
+    fn consume_player_slot(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        slot: usize,
+        amount: u32,
+    ) {
         let original = mod_api::__private::listened(mod_api::HookId::PlayerDestroyItem)
             .then(|| self.stack_in(&lp.common, slot).cloned())
             .flatten();
@@ -48,7 +58,9 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             edit(self.stack_in_mut(&mut lp.common, slot));
         }
-        if self.stack_in(&lp.common, slot).is_none_or(|stack| stack.count == 0)
+        if self
+            .stack_in(&lp.common, slot)
+            .is_none_or(|stack| stack.count == 0)
             && let Some(original) = original
         {
             self.player_item_destroyed(lp, &original, hand);
@@ -70,7 +82,9 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return;
         }
         let slot = self.held_slot(&lp.common);
-        let last = self.stack_in(&lp.common, slot).is_some_and(|stack| stack.count == 1);
+        let last = self
+            .stack_in(&lp.common, slot)
+            .is_some_and(|stack| stack.count == 1);
         self.consume_player_slot(lp, slot, 1);
         if &*placed.item == "minecraft:powder_snow_bucket"
             && (!last || self.stack_in(&lp.common, slot).is_none())

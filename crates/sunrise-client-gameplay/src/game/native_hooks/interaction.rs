@@ -16,7 +16,8 @@ impl crate::game::ClientGame<'_> {
     /// Uncancelled attacks and uses also honour false by suppressing natural swings.
     /// Pick only vetoes its packet and never swings.
     pub(in crate::game) fn native_interaction_key_mapping_triggered(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: InteractionKey,
         hand: Hand,
         attempt: InteractionAttempt,
@@ -27,13 +28,15 @@ impl crate::game::ClientGame<'_> {
     }
     /// Preserve cancellation and swing independently during dispatch.
     pub fn native_interaction(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: InteractionKey,
         hand: Hand,
         attempt: InteractionAttempt,
     ) -> InteractionDecision {
         let (mut swing, mut canceled) = (true, false);
-        self.native_interaction_key_mapping_triggered(lp, 
+        self.native_interaction_key_mapping_triggered(
+            lp,
             key,
             hand,
             attempt,

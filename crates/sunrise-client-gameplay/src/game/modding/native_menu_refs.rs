@@ -15,7 +15,12 @@ impl ClientGame<'_> {
     /// Refuses stale menus, invalid slots/hotbar indices, spectators, non-client hosts,
     /// the creative inventory screen and empty batches without changing items.
     /// True means submitted, not accepted by the server: its corrections win.
-    pub fn menu_click(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef, clicks: &[MenuClick]) -> bool {
+    pub fn menu_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        menu: MenuRef,
+        clicks: &[MenuClick],
+    ) -> bool {
         if self.common.is_logical_server()
             || self.client.screen == super::Screen::Creative
             || self.common.spectator(&lp.common)
@@ -33,7 +38,8 @@ impl ClientGame<'_> {
 
     /// Clear the creative screen's local cursor without sending a packet.
     pub(in crate::game) fn menu_destroy_carried(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         menu: MenuRef,
     ) -> Result<bool, mod_api::CarriedDestroyError> {
         use mod_api::CarriedDestroyError;
@@ -62,7 +68,11 @@ impl ClientGame<'_> {
     /// server is told (`ContainerClose`) and the screen goes. Refuses stale
     /// menus, non-client hosts and a menu whose screen is not open, such as
     /// the inventory menu while playing.
-    pub(in crate::game) fn menu_close(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef) -> bool {
+    pub(in crate::game) fn menu_close(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        menu: MenuRef,
+    ) -> bool {
         if self.common.is_logical_server()
             || self.client.screen != super::Screen::Inventory
             || self.native_client_menu_name(menu).is_none()
@@ -103,7 +113,12 @@ impl ClientGame<'_> {
     /// or the wheel; no sound, that is the screen's. Refuses
     /// stale menus, non-client hosts and the inventory menu, which no server
     /// opened. True means sent, not that the menu took it.
-    pub(in crate::game) fn menu_click_button(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef, button: i32) -> bool {
+    pub(in crate::game) fn menu_click_button(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        menu: MenuRef,
+        button: i32,
+    ) -> bool {
         !self.common.is_logical_server()
             && self.native_client_menu_name(menu).is_some()
             && self.remote_button_click(lp, button)
@@ -112,7 +127,11 @@ impl ClientGame<'_> {
     /// Number of slots currently accepted into the local player's open container or creative
     /// screen's active quick-craft drag (`AbstractContainerScreen.isQuickCrafting` /
     /// `quickCraftSlots.size()`). `None` when no quick-craft drag is active or unavailable.
-    pub(in crate::game) fn menu_quick_craft_slot_count(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<usize> {
+    pub(in crate::game) fn menu_quick_craft_slot_count(
+        &self,
+        lp: &crate::game::ClientTurn,
+        menu: MenuRef,
+    ) -> Option<usize> {
         if self.common.is_logical_server()
             || !matches!(
                 self.client.screen,
@@ -129,7 +148,11 @@ impl ClientGame<'_> {
     /// Abandon the open container or creative screen's active quick-craft gesture without moving
     /// items or sending a click, leaving the physical release to normal cleanup without
     /// committing the drag or picking up another slot.
-    pub(in crate::game) fn menu_cancel_quick_craft(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef) -> bool {
+    pub(in crate::game) fn menu_cancel_quick_craft(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        menu: MenuRef,
+    ) -> bool {
         if self.common.is_logical_server()
             || !matches!(
                 self.client.screen,
@@ -148,7 +171,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn menu_slot_boxes(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<Vec<Option<[f32; 4]>>> {
+    pub(in crate::game) fn menu_slot_boxes(
+        &self,
+        lp: &crate::game::ClientTurn,
+        menu: MenuRef,
+    ) -> Option<Vec<Option<[f32; 4]>>> {
         if !matches!(
             self.client.screen,
             super::Screen::Inventory | super::Screen::Creative
@@ -165,7 +192,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn menu_creative_catalog(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         menu: MenuRef,
     ) -> Option<Vec<([f32; 4], Option<ItemStack>)>> {
         use sunrise_client::creative::Creative;
@@ -192,7 +220,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn inventory_menu_slot_boxes(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         window: i32,
         name: &str,
         batch: &super::HudBatch,
@@ -227,13 +256,16 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn menu_merchant_offers<'a>(
-        &self, lp: &'a crate::game::ClientTurn,
+        &self,
+        lp: &'a crate::game::ClientTurn,
         menu: MenuRef,
     ) -> Result<Option<&'a [sunrise_sim::merchant::MerchantOffer]>, LevelReadError> {
         if self.native_client_menu_name(menu) != Some("minecraft:merchant") {
             return Ok(None);
         }
-        let merchant = lp.common.pl
+        let merchant = lp
+            .common
+            .pl
             .station
             .as_ref()
             .and_then(|station| station.merchant.as_ref())
@@ -264,7 +296,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_container_menu(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<MenuRef> {
         self.player_read_both(lp, player)?;
@@ -327,13 +360,18 @@ impl ClientGame<'_> {
         Some(remote.state_id)
     }
 
-    pub(in crate::game) fn client_menu_carried(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<Option<ItemStack>> {
+    pub(in crate::game) fn client_menu_carried(
+        &self,
+        lp: &crate::game::ClientTurn,
+        menu: MenuRef,
+    ) -> Option<Option<ItemStack>> {
         self.native_client_menu_name(menu)?;
         Some(lp.common.pl.carried.clone())
     }
 
     pub(in crate::game) fn client_menu_slot(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         menu: MenuRef,
         slot: usize,
     ) -> Option<Option<ItemStack>> {
@@ -346,17 +384,25 @@ impl ClientGame<'_> {
     /// mods' `menu_slot_rules` and `can_equip` Parts lent. None for a stale or foreign menu, an
     /// index outside it, or a menu the client's prediction does not model.
     pub(in crate::game) fn menu_slot_holds(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         menu: MenuRef,
         slot: usize,
         stack: &ItemStack,
     ) -> Option<u32> {
-        self.with_client_menu_slot(lp, menu, slot, |built, env| built.slot_holds(env, slot, stack))
+        self.with_client_menu_slot(lp, menu, slot, |built, env| {
+            built.slot_holds(env, slot, stack)
+        })
     }
 
     /// `Slot.mayPickup` of the local player's open menu as this client's click prediction asks
     /// it, with the stack the slot holds. None as for [`Self::menu_slot_holds`].
-    pub(in crate::game) fn menu_slot_gives(&self, lp: &crate::game::ClientTurn, menu: MenuRef, slot: usize) -> Option<bool> {
+    pub(in crate::game) fn menu_slot_gives(
+        &self,
+        lp: &crate::game::ClientTurn,
+        menu: MenuRef,
+        slot: usize,
+    ) -> Option<bool> {
         self.with_client_menu_slot(lp, menu, slot, |built, env| built.slot_gives(env, slot))
     }
 
@@ -366,7 +412,8 @@ impl ClientGame<'_> {
     /// when the built menu is not the one `menu` names (another registry menu type: a window the
     /// client's prediction does not model) or has no such slot.
     fn with_client_menu_slot<R>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         menu: MenuRef,
         slot: usize,
         ask: impl FnOnce(&sunrise_sim::menu::Menu, &sunrise_sim::menu::Env) -> R,
@@ -551,7 +598,9 @@ pub mod tests {
             &Mutex<Option<(MenuRef, usize)>>,
         ),
     ) {
-        with_panel(slots, |game, opening| game.with_here(|game, lp| test(game, lp, opening)));
+        with_panel(slots, |game, opening| {
+            game.with_here(|game, lp| test(game, lp, opening))
+        });
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -592,13 +641,19 @@ pub mod tests {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::game::client_side) fn open_panel(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn open_panel(
+        game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         use sunrise_protocol::packets::play::{Clientbound, OpenScreen};
-        game.handle_packet(lp, Clientbound::OpenScreen(OpenScreen {
-            container: 1,
-            menu: 0,
-            title: sunrise_core::nbt::Tag::String("Panel".into()),
-        }))
+        game.handle_packet(
+            lp,
+            Clientbound::OpenScreen(OpenScreen {
+                container: 1,
+                menu: 0,
+                title: sunrise_core::nbt::Tag::String("Panel".into()),
+            }),
+        )
         .unwrap();
         assert!(game.native_screen_shown(lp));
     }
@@ -657,44 +712,46 @@ pub mod tests {
         use sunrise_gameplay_common::game::SideAt;
 
         game.with_here(|game, lp| {
-        game.client.screen = super::super::Screen::Inventory;
-        let batch =
-            super::super::HudBatch::new([800, 600], game.client.settings.gui_scale_inputs());
-        let boxes = game
-            .inventory_menu_slot_boxes(lp, 0, "inventory", &batch)
-            .unwrap();
-        assert_eq!(boxes.len(), 46);
-        for (index, expected_slot) in [(0, 200), (9, 9), (36, 0), (45, 504)] {
-            let [x, y, w, h] = boxes[index].unwrap();
-            assert_eq!(
-                game.slot_at(lp, &batch, x + w / 2.0, y + h / 2.0),
-                Some(expected_slot)
+            game.client.screen = super::super::Screen::Inventory;
+            let batch =
+                super::super::HudBatch::new([800, 600], game.client.settings.gui_scale_inputs());
+            let boxes = game
+                .inventory_menu_slot_boxes(lp, 0, "inventory", &batch)
+                .unwrap();
+            assert_eq!(boxes.len(), 46);
+            for (index, expected_slot) in [(0, 200), (9, 9), (36, 0), (45, 504)] {
+                let [x, y, w, h] = boxes[index].unwrap();
+                assert_eq!(
+                    game.slot_at(lp, &batch, x + w / 2.0, y + h / 2.0),
+                    Some(expected_slot)
+                );
+            }
+            assert!(
+                game.inventory_menu_slot_boxes(lp, 1, PANEL, &batch)
+                    .is_none()
             );
-        }
-        assert!(game.inventory_menu_slot_boxes(lp, 1, PANEL, &batch).is_none());
-        game.client.screen = super::super::Screen::Playing;
-        open_panel(game, lp);
-        let menu = game
-            .player_container_menu(lp, game.local_player().unwrap())
-            .unwrap();
-        assert_eq!(
-            *opening.lock().unwrap(),
-            Some((menu, 0)),
-            "the same live handle and count are available during screen_opening"
-        );
-        assert!(
-            game.inventory_menu_slot_boxes(lp, 1, "unsupported", &batch)
-                .is_none()
-        );
-        assert_eq!(
-            game.inventory_menu_slot_boxes(lp, 1, PANEL, &batch),
-            Some(vec![])
-        );
-        assert!(
-            SideAt::as_server_host_mut(&mut game.at(lp)).is_none(),
-            "the client cannot write the live menu's data slots"
-        );
-    
+            game.client.screen = super::super::Screen::Playing;
+            open_panel(game, lp);
+            let menu = game
+                .player_container_menu(lp, game.local_player().unwrap())
+                .unwrap();
+            assert_eq!(
+                *opening.lock().unwrap(),
+                Some((menu, 0)),
+                "the same live handle and count are available during screen_opening"
+            );
+            assert!(
+                game.inventory_menu_slot_boxes(lp, 1, "unsupported", &batch)
+                    .is_none()
+            );
+            assert_eq!(
+                game.inventory_menu_slot_boxes(lp, 1, PANEL, &batch),
+                Some(vec![])
+            );
+            assert!(
+                SideAt::as_server_host_mut(&mut game.at(lp)).is_none(),
+                "the client cannot write the live menu's data slots"
+            );
         });
     }
 
@@ -875,7 +932,9 @@ pub mod tests {
                 with_panel_here(0, |game, lp, _| {
                     let _window = offscreen_window(game, lp);
                     let batch = window_batch(game);
-                    let hover = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, slot: usize| {
+                    let hover = |game: &mut crate::game::ClientGame<'_>,
+                                 lp: &mut crate::game::ClientTurn,
+                                 slot: usize| {
                         let (ox, oy) = game.inventory_origin(lp, &batch);
                         let (x, y) = game.slot_position(lp, slot);
                         game.client.cursor = (ox + x + 8.0, oy + y + 8.0);
@@ -914,7 +973,10 @@ pub mod tests {
                     let (ox, oy) = game.inventory_origin(lp, &batch);
                     let (tx, ty) = Creative::TRASH_POSITION;
                     game.client.cursor = (ox + tx + 8.0, oy + ty + 8.0);
-                    assert_eq!(ScreensClientHost::screen_hovered_stack(&game.at_ref(lp)), None);
+                    assert_eq!(
+                        ScreensClientHost::screen_hovered_stack(&game.at_ref(lp)),
+                        None
+                    );
 
                     // Seven rows: scrolled to the bottom, the first shown row is the third.
                     creative_tab(game, |t| !t.inventory && !t.search && !t.items.is_empty());
@@ -1012,7 +1074,9 @@ pub mod tests {
 
                     // (item, count, custom name) of each cell, from the fixture above.
                     type Want = Option<(&'static str, u32, Option<Tag>)>;
-                    let check = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, want: &dyn Fn(usize) -> Want| {
+                    let check = |game: &mut ClientGame<'_>,
+                                 lp: &mut crate::game::ClientTurn,
+                                 want: &dyn Fn(usize) -> Want| {
                         let at = game.at_ref(lp);
                         let host: &dyn mod_api::ClientHost = &at;
                         let menu = host.local_player().unwrap().container_menu(host).unwrap();
@@ -1270,14 +1334,22 @@ pub mod tests {
                         MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         None
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), menu));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(
+                        &mut game.at(lp),
+                        menu
+                    ));
                     assert_eq!(
                         MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), stale),
                         None
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), stale));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(
+                        &mut game.at(lp),
+                        stale
+                    ));
 
-                    let move_to_slot = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, slot: usize| {
+                    let move_to_slot = |game: &mut crate::game::ClientGame<'_>,
+                                        lp: &mut crate::game::ClientTurn,
+                                        slot: usize| {
                         let (ox, oy) = game.inventory_origin(lp, &batch);
                         let (x, y) = game.slot_position(lp, slot);
                         game.client.cursor = (ox + x + 8.0, oy + y + 8.0);
@@ -1293,13 +1365,22 @@ pub mod tests {
                         MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         Some(1)
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), stale));
-                    assert!(MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), menu));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(
+                        &mut game.at(lp),
+                        stale
+                    ));
+                    assert!(MenusClientBackendMut::menu_cancel_quick_craft(
+                        &mut game.at(lp),
+                        menu
+                    ));
                     assert_eq!(
                         MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         None
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), menu));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(
+                        &mut game.at(lp),
+                        menu
+                    ));
                     // Physical release reaches normal cleanup and is swallowed without moving items.
                     assert!(game.inventory_mouse_release(lp, false));
                     assert_eq!(lp.common.pl.carried, Some(stone.clone()));

@@ -35,7 +35,8 @@ impl CriterionContext for NativeCriterion<'_> {
 impl crate::game::ServerGame<'_> {
     /// Runs the borrowed matcher for this custom trigger in the target player's level.
     pub(in crate::game) fn player_trigger_criterion(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         trigger: &Identifier,
         test: &mut dyn CriterionTest,
@@ -47,12 +48,15 @@ impl crate::game::ServerGame<'_> {
         if adv::is_builtin_trigger(trigger) {
             return Err(TriggerCriterionError::BuiltinTrigger);
         }
-        self.with_criterion_player(lp, player, |g, lp| g.trigger_mod_criteria(lp, trigger, test))?
+        self.with_criterion_player(lp, player, |g, lp| {
+            g.trigger_mod_criteria(lp, trigger, test)
+        })?
     }
 
     /// Fire only `default_block_use` for a use a mod handled.
     pub(in crate::game) fn player_trigger_block_use(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
     ) -> Result<(), TriggerCriterionError> {
@@ -63,7 +67,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Fire only `item_used_on_block` against the pre-use snapshot.
     pub(in crate::game) fn player_trigger_item_used_on_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         original: &sunrise_items::items::ItemStack,
@@ -75,16 +80,20 @@ impl crate::game::ServerGame<'_> {
 
     /// The same consume_item criterion path food and potions use, in the player's level.
     pub(in crate::game) fn player_trigger_consume_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stack: &sunrise_items::items::ItemStack,
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(lp, player, |g, lp| g.trigger_item(lp, "minecraft:consume_item", stack))
+        self.with_criterion_player(lp, player, |g, lp| {
+            g.trigger_item(lp, "minecraft:consume_item", stack)
+        })
     }
 
     /// Fire in the player's own level; each predicate decides which world facts it needs.
     fn with_criterion_player<T>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         fire: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> Result<T, TriggerCriterionError> {
@@ -101,7 +110,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `trigger` for a mod's trigger, for the player in place.
     fn trigger_mod_criteria(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         trigger: &str,
         test: &mut dyn CriterionTest,
     ) -> Result<(), TriggerCriterionError> {

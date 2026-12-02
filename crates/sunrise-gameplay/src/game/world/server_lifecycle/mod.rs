@@ -20,9 +20,13 @@ impl ServerGame<'_> {
     /// `MinecraftServer.runServer`'s finally: once startup begins, every exit
     /// stops and saves the server, including a failed init or tick.
     pub fn run_server_lifecycle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dedicated: bool,
-        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<ServerRunOutcome>,
+        run: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+        ) -> Result<ServerRunOutcome>,
     ) -> Result<()> {
         let run = catch_unwind(AssertUnwindSafe(|| run(self, lp)));
         let crashed = run.is_err();
@@ -51,7 +55,8 @@ impl ServerGame<'_> {
     /// Vanilla's nested `stopServer` finally: a listener panic still reaches
     /// cleanup, storage release and `server_stopped`, and the error is kept.
     fn shutdown_started_server(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dedicated: bool,
         crashed: bool,
         orderly: bool,
@@ -62,9 +67,9 @@ impl ServerGame<'_> {
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         self.native_lifecycle.begin_close();
         if orderly {
-            if let Err(payload) =
-                catch_unwind(AssertUnwindSafe(|| self.native_server_stopping(lp, dedicated)))
-            {
+            if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+                self.native_server_stopping(lp, dedicated)
+            })) {
                 remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
             }
             self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
@@ -85,14 +90,15 @@ impl ServerGame<'_> {
                 remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
             }
         }
-        if let Err(payload) =
-            catch_unwind(AssertUnwindSafe(|| self.native_server_stopped(lp, dedicated)))
-        {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+            self.native_server_stopped(lp, dedicated)
+        })) {
             remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
         }
         // ServerLifecycleHooks.handleServerStopped posts the event before
         // unloading the world's SYNCED configs, even on a failed run.
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_configs_server_stop(lp))) {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_configs_server_stop(lp)))
+        {
             remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
         }
         match failure {
@@ -120,7 +126,12 @@ impl ServerGame<'_> {
     /// fires; only the saves read the exclusion. When that is the single-player owner, or the hub is lost
     /// (`crashed` and no hub, or an interrupted turn and no hub), `level.dat` is written without
     /// a new player file, keeping a legacy `Data.Player`.
-    pub fn exclude_interrupted_players(&mut self, lp: &mut crate::game::server_side::ServerTurn, crashed: bool, warn: impl Fn(&str)) {
+    pub fn exclude_interrupted_players(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        crashed: bool,
+        warn: impl Fn(&str),
+    ) {
         let mut conns = self.server.interrupted_turns.clone();
         conns.extend(self.server.lan_guest_swaps.iter().copied());
         conns.extend(lp.pl.lan_acting);
@@ -164,7 +175,12 @@ impl ServerGame<'_> {
     /// open must never overwrite a world the server did not successfully adopt.
     /// The session lock is not that marker: it is installed before the prepared
     /// level, so tag reads work, and a save in that gap would write the placeholder.
-    pub fn finish_server_save(&mut self, lp: &mut crate::game::server_side::ServerTurn, dedicated: bool, crashed: bool) -> Result<()> {
+    pub fn finish_server_save(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dedicated: bool,
+        crashed: bool,
+    ) -> Result<()> {
         let before = lp.lv.save.0.record_save_failures();
         // 1. Network admission and published-state teardown (`getConnection().stop()`).
         self.stop_serving();
@@ -184,7 +200,8 @@ impl ServerGame<'_> {
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if !crashed
             && !dedicated
-            && let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.award_leave_game_to_all(lp)))
+            && let Err(payload) =
+                catch_unwind(AssertUnwindSafe(|| self.award_leave_game_to_all(lp)))
             && result.is_ok()
         {
             result = Err(shutdown_panic(payload.as_ref()).into());

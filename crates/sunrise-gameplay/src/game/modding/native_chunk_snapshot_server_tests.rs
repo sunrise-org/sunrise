@@ -2,8 +2,8 @@
 use crate::game::native_entity_refs::tests::with_game;
 use mod_api::{Authority, ChunkRef, DimensionKey, Heightmap, LevelRef};
 use std::sync::Arc;
-use sunrise_gameplay_common::game::api_values;
 use sunrise_gameplay_common::game::SideGame as _;
+use sunrise_gameplay_common::game::api_values;
 use sunrise_gameplay_common::game::native_chunk_snapshot::EngineChunkSnapshot;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
@@ -51,17 +51,15 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
             }
             column.set_biome_cell(0, 16, 0, desert_idx); // quart (0, 0, 0) in section 4
 
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((2, -3), Arc::new(column));
+            lp.common.lv.world.chunks.insert((2, -3), Arc::new(column));
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let chunk_ref = game.chunk(lp, level, [2, -3]).unwrap();
 
             // Record live section Arc pointer before capture to prove zero-copy COW sharing.
             let pre_sec4_ptr = Arc::as_ptr(&lp.common.lv.world.chunks[&(2, -3)].sections[4]);
-            let snap = chunk_ref.snapshot(&game.at_ref(lp)).expect("snapshot of loaded chunk");
+            let snap = chunk_ref
+                .snapshot(&game.at_ref(lp))
+                .expect("snapshot of loaded chunk");
             assert_eq!(snap.pos(), [2, -3]);
             assert_eq!(snap.min_y(), -64);
             assert_eq!(snap.height(), 384);

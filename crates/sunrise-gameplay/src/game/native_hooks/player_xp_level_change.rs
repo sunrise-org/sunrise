@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// player's state is swapped in, so `native_acting_player`, `native_tell`
     /// and the item helpers reach them. Server-side.
     pub(in crate::game) fn native_player_xp_level_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         levels: &mut i32,

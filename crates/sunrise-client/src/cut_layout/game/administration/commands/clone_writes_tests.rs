@@ -53,7 +53,7 @@ pub(crate) fn game<'a>(
 
 /// Gives the current level the empty chunk at `x, z`, as an opened world has it.
 pub(crate) fn load_chunk(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     x: i32,
     z: i32,

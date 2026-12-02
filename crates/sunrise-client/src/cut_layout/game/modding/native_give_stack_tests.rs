@@ -18,7 +18,7 @@ fn api_item(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     snbt: &str,
 ) -> Option<ItemStack> {
-    let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+    let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     host.item_from_snbt(snbt)
 }
 

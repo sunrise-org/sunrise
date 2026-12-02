@@ -115,7 +115,12 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> ActionTarget<GameHost<'a, 'g, S>>
             _ => Err(Outcome::Stale(StaleReason::Snapshot)),
         }
     }
-    fn apply(&self, lp: &mut crate::game::Turn<S::TurnSide>, host: &mut GameHost<'a, 'g, S>, _: PickupPlan) {
+    fn apply(
+        &self,
+        lp: &mut crate::game::Turn<S::TurnSide>,
+        host: &mut GameHost<'a, 'g, S>,
+        _: PickupPlan,
+    ) {
         let perform = self.shared.perform.take().expect("a pickup runs once");
         let answer = self.shared.answer.take();
         perform(host.game, lp, answer.as_ref());
@@ -166,12 +171,19 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// With no listener on this side this is `perform(self, None)` and nothing else: no
     /// transaction, no decision, no allocation.
     fn stacked_pickup<'p>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         route: MenuId,
         frozen: StackedClick,
         current: impl Fn(&Self, &crate::game::Turn<Self::TurnSide>) -> Option<StackedClick> + 'p,
-        probe_carried: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, Option<ItemStack>, Option<ItemStack>) -> bool,
-        perform: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, Option<&StackedOutcome>) + 'p,
+        probe_carried: impl FnOnce(
+            &mut Self,
+            &mut crate::game::Turn<Self::TurnSide>,
+            Option<ItemStack>,
+            Option<ItemStack>,
+        ) -> bool,
+        perform: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, Option<&StackedOutcome>)
+        + 'p,
     ) -> Pickup {
         let server = self.is_logical_server();
         if !stacked_listened_for_side(server) {
@@ -209,7 +221,8 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (outcome, ran) = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
             let fired = shared.clone();
-            let outcome = decision::run(lp, 
+            let outcome = decision::run(
+                lp,
                 &mut host,
                 &target,
                 |_, _| PickupPlan,
@@ -333,7 +346,12 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     game: &mut __Side,
     shared: &Shared<'_, __Side, crate::game::Turn<__Side::TurnSide>>,
     lp: &mut crate::game::Turn<__Side::TurnSide>,
-    probe_carried: impl FnOnce(&mut __Side, &mut crate::game::Turn<__Side::TurnSide>, Option<ItemStack>, Option<ItemStack>) -> bool,
+    probe_carried: impl FnOnce(
+        &mut __Side,
+        &mut crate::game::Turn<__Side::TurnSide>,
+        Option<ItemStack>,
+        Option<ItemStack>,
+    ) -> bool,
 ) -> Reply {
     let frozen = &shared.frozen;
     let (Ok(carried), Ok(clicked)) = (frozen.carried.try_into_api(), frozen.clicked.try_into_api())
@@ -398,7 +416,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
         let mut canceled = false;
         let mut click = click_for(frozen, direction, lent);
         crate::game::native_hooks::item_stacked_on_other::ItemStackedPartGameExt::item_stacked_on_other_part(
-            game,lp, 
+            game,lp,
             item,
             &mut click,
             &mut canceled,
@@ -421,7 +439,8 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     {
         any_part_ran = true;
         match part(
-            game, lp,
+            game,
+            lp,
             &mut lent,
             &mut working,
             &carried.item,
@@ -459,7 +478,8 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     {
         any_part_ran = true;
         match part(
-            game, lp,
+            game,
+            lp,
             &mut lent,
             &mut working,
             &clicked.item,

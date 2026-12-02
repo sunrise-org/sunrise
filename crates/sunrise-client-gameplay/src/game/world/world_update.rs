@@ -105,7 +105,8 @@ impl crate::game::ClientGame<'_> {
                     lp.common.lv.world.block_entities.unload_column(column);
                 }
             });
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_names
                 .retain(|p, _| !gone.contains(&(p.0 >> 4, p.2 >> 4)));
@@ -159,7 +160,8 @@ impl crate::game::ClientGame<'_> {
                 let fresh: sunrise_level::fast_hash::FxHashSet<(i32, i32, i32)> =
                     uploads.iter().map(|upload| upload.key).collect();
                 let current = |upload: &sunrise_client_render::streaming::MeshUpload| {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .world
                         .chunks
                         .contains_key(&(upload.key.0, upload.key.2))

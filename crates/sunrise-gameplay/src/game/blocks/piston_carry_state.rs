@@ -6,7 +6,8 @@ use sunrise_level::world::BlockEntityExtras;
 impl ServerGame<'_> {
     /// Runs before with_level returns: no menu, ticker, save or packet sees an old owner.
     pub(in crate::game::server_side) fn finish_piston_position_changes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         changes: Vec<PositionChange>,
     ) {
         if changes.is_empty() {
@@ -26,7 +27,9 @@ impl ServerGame<'_> {
                     self.server
                         .mod_container_viewers
                         .retain(|(_, at), _| *at != from);
-                    if lp.common.lv
+                    if lp
+                        .common
+                        .lv
                         .world
                         .block_entities
                         .carried(&to)
@@ -38,7 +41,9 @@ impl ServerGame<'_> {
                     {
                         self.jukebox_removed(lp, [from.0, from.1, from.2]);
                     }
-                    if lp.common.pl
+                    if lp
+                        .common
+                        .pl
                         .container
                         .is_some_and(|at| at == from || Some(at) == partner)
                     {
@@ -76,7 +81,8 @@ impl ServerGame<'_> {
                 }
                 PositionChange::Land { at } => {
                     if lp.common.lv.world.block_entities.get(&at).is_none() {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .world
                             .set_block_entity_extras(at, BlockEntityExtras::default());
                         lp.common.lv.world.block_names.remove(&at);

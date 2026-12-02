@@ -132,7 +132,7 @@ fn lan_game<'a>(
 fn tick_status_lines_reach_the_other_operators() {
     let mut resources = None;
     let (mut fixture, rx) = lan_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "tick freeze"));
         assert_eq!(

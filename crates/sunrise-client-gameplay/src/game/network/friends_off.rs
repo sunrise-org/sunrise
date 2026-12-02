@@ -20,17 +20,36 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn tick_friends(&mut self, _lp: &mut crate::game::ClientTurn) {}
 
     /// Only reached by naming the screen (`sunrise-ctl`): back to the pause menu.
-    pub(in crate::game::client_side) fn draw_friends_screen(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+    pub(in crate::game::client_side) fn draw_friends_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         self.set_screen(lp, Screen::Paused);
     }
 
-    pub(in crate::game) fn friends_screen_press_child(&mut self, _lp: &mut crate::game::ClientTurn, _tag: u64) -> bool {
+    pub(in crate::game) fn friends_screen_press_child(
+        &mut self,
+        _lp: &mut crate::game::ClientTurn,
+        _tag: u64,
+    ) -> bool {
         false
     }
 
-    pub(in crate::game::client_side) fn friends_screen_click(&mut self, _lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn friends_screen_click(
+        &mut self,
+        _lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         false
     }
 

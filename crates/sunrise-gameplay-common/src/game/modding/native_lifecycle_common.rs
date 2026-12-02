@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn finish_world_closed_common(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         close_server_chunk_state: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>),
         clear_composter_randoms: impl FnOnce(&mut Self),
     ) {
@@ -25,7 +26,11 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.native_lifecycle_open_at(lp, fresh_epoch());
     }
 
-    fn native_lifecycle_open_at(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, epoch: WorldEpoch) {
+    fn native_lifecycle_open_at(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        epoch: WorldEpoch,
+    ) {
         self.side_lifecycle_open_at(lp, epoch);
     }
 

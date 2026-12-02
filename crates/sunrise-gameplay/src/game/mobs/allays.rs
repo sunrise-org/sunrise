@@ -21,12 +21,16 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn tick_allays(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        sunrise_gameplay::allays::tick_allays(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp });
+        sunrise_gameplay::allays::tick_allays(&mut crate::game::server_side::ServerAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
     /// `Allay.mobInteract`: duplicate when dancing with an amethyst shard,
     /// take the held item, or hand back what it holds.
     pub(in crate::game) fn interact_allay(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         item: Option<&ItemStack>,
     ) -> bool {
@@ -45,7 +49,9 @@ impl crate::game::ServerGame<'_> {
             let pos = at;
             lp.common.lv.entities.mobs[index].extra.egg_time = 6000;
             if let Some(id) = self.spawn_mob_raw(lp, "minecraft:allay", pos, true)
-                && let Some(c) = lp.common.lv
+                && let Some(c) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -118,7 +124,8 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         })
     }
     fn guest_player(&self, uuid: [i32; 4]) -> Option<AllayPlayer> {
-        self.g.lan_present(&*self.lp)
+        self.g
+            .lan_present(&*self.lp)
             .into_iter()
             .find(|p| p.uuid == uuid && !p.spectator)
             .map(|p| AllayPlayer {
@@ -144,7 +151,8 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         except_actor: bool,
     ) {
         crate::game::ServerGame::play_mob_bound_sound(
-            self.g,&mut *self.lp, 
+            self.g,
+            &mut *self.lp,
             index,
             event,
             source,
@@ -154,7 +162,10 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         );
     }
     fn with_sight_view<R>(&self, scan: impl FnOnce(SightView<'_>) -> R) -> R {
-        let view = crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp };
+        let view = crate::game::server_side::ServerAtRef {
+            g: &*self.g,
+            lp: &*self.lp,
+        };
         let w = view.mob_world_base(&[]);
         scan(SightView {
             mobs: &self.lp.common.lv.entities.mobs,
@@ -176,7 +187,14 @@ impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
         velocity: [f64; 3],
         pickup_delay: i32,
     ) {
-        crate::game::ServerGame::spawn_item(self.g,&mut *self.lp,  stack, position, velocity, pickup_delay);
+        crate::game::ServerGame::spawn_item(
+            self.g,
+            &mut *self.lp,
+            stack,
+            position,
+            velocity,
+            pickup_delay,
+        );
     }
 }
 

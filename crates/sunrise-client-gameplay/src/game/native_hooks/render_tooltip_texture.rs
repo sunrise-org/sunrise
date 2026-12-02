@@ -9,7 +9,8 @@ impl crate::game::ClientGame<'_> {
     /// sprites; left `None`, it is the solid fills in `background` and the `border_top` to
     /// `border_bottom` gradient, as ARGB. Stack is None for tooltips not associated with an item.
     pub(in crate::game) fn native_render_tooltip_texture(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: Option<&ItemStack>,
         texture: &mut Option<Identifier>,
         background: &mut u32,

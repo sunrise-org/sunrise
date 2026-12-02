@@ -73,7 +73,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Pre-model visibility hook for dynamic block-entity geometry.
-    pub(in crate::game::client_side) fn block_entity_occluded(&self, lp: &crate::game::client_side::ClientTurn, bounds: Aabb) -> bool {
+    pub(in crate::game::client_side) fn block_entity_occluded(
+        &self,
+        lp: &crate::game::client_side::ClientTurn,
+        bounds: Aabb,
+    ) -> bool {
         self.occlusion_hidden(lp, None, 0, Some(bounds))
     }
 
@@ -243,7 +247,8 @@ impl crate::game::ClientGame<'_> {
     /// `LevelRenderer.isSectionCompiledAndVisible(BlockPos)`: entities outside build height
     /// always render; inside build height they wait for a compiled section past the fade gate.
     pub(in crate::game::client_side) fn entity_section_visible(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         position: glam::DVec3,
         now: std::time::Instant,
     ) -> bool {
@@ -305,7 +310,11 @@ impl crate::game::ClientGame<'_> {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn prepare_occlusion_culling(&mut self, lp: &mut crate::game::ClientTurn, camera: glam::DVec3) {
+    pub(in crate::game::client_side) fn prepare_occlusion_culling(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        camera: glam::DVec3,
+    ) {
         self.client.occlusion.0.section_camera = None;
         self.client.occlusion.0.section_visibility_valid = false;
         let entity_mode = self.client.settings.sunrise.entity_culling;
@@ -370,7 +379,10 @@ impl crate::game::ClientGame<'_> {
             .then(|| OcclusionCuller::new(camera.to_array(), 8_192));
     }
 
-    pub(in crate::game::client_side) fn finish_async_occlusion_culling(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn finish_async_occlusion_culling(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if let Some(culler) = &mut self.client.occlusion.0.async_culler {
             culler.finish_frame(&lp.common.lv.world, self.common.res.facts());
         }

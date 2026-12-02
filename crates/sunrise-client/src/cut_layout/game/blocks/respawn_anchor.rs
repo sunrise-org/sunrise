@@ -41,7 +41,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
     fn command_forced_free_point_survives_real_guest_death_and_respawn_packet() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.set_allow_commands(true);
             let scratch = std::env::temp_dir().join(format!(
@@ -241,7 +241,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             drop(host);
             std::fs::remove_dir_all(scratch).unwrap();
         });
-        drop(game);
+        let _ = game;
         drop(fixture);
     }
 }
@@ -354,7 +354,7 @@ pub(crate) mod pitch_preservation_controls {
     fn bed_and_anchor_facing_ignore_stored_pitch() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let stone = game
                 .pack

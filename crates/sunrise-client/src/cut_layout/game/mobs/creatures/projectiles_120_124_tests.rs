@@ -407,7 +407,7 @@ pub(crate) fn run_witness_spectator_player_120() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut failures = Vec::new();
 
     game.with_turn(|game, lp| {for case in &witness.gap_120_spectator {
@@ -549,7 +549,7 @@ pub(crate) fn run_witness_wind_charge_end_crystal_121() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut failures = Vec::new();
 
     game.with_turn(|game, lp| {for case in &witness.gap_121_wind_crystal {
@@ -664,7 +664,7 @@ pub(crate) fn run_witness_trident_enderman_dodge_122() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut failures = Vec::new();
 
     game.with_turn(|game, lp| {for case in &witness.gap_122_trident_enderman {
@@ -961,7 +961,7 @@ pub(crate) fn run_witness_piercing_arrow_multihit_123() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut failures = Vec::new();
     let xbow = r#"{id:"minecraft:crossbow",count:1}"#;
 
@@ -1298,7 +1298,7 @@ pub(crate) fn summon_rocket_seeded(
 }
 
 pub(crate) fn check_review_entity(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     label: &str,
     tick: usize,
@@ -1638,7 +1638,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut failures = Vec::new();
     game.with_turn(|game, lp| {let owner = player_uuid_nbt(&*game);
 

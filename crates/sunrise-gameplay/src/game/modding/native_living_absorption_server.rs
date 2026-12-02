@@ -6,7 +6,11 @@ use mod_api::LivingRef;
 
 impl ServerGame<'_> {
     /// Server arm for `LivingEntity.getAbsorptionAmount`.
-    pub(in crate::game) fn server_living_absorption(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<f32> {
+    pub(in crate::game) fn server_living_absorption(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<f32> {
         let target = self.server_living_read_target(lp, living)?;
         super::native_living_body::body_absorption(self.native_living_body(lp, target)?)
     }
@@ -17,7 +21,8 @@ impl ServerGame<'_> {
     /// False for a stale handle, a non-finite amount, an armor stand or the
     /// dragon.
     pub(in crate::game) fn living_set_absorption(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         amount: f32,
     ) -> bool {
@@ -35,7 +40,9 @@ impl ServerGame<'_> {
                 .is_some(),
             Some(Target::Mob(id)) => {
                 self.journal_mob_health(lp, id);
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()

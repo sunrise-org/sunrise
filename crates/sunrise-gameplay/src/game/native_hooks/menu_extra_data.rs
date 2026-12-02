@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// answer only for your blocks. Live data slots travel separately. The
     /// player's state is not swapped in.
     pub(in crate::game) fn native_menu_extra_data(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         menu: &str,
         block: &str,

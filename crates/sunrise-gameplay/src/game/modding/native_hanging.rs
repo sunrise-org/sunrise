@@ -7,13 +7,16 @@ use sunrise_core::geometry::Direction;
 impl crate::game::ServerGame<'_> {
     /// `HangingEntity.setDirection`: the facing, from which the yaw, pitch and bounds follow.
     pub fn entity_set_hanging_direction(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         direction: Direction,
     ) -> bool {
         let pos = match self.native_entity_target(lp, entity) {
             Some(Target::Frame(id)) => {
-                let Some(frame) = lp.common.lv
+                let Some(frame) = lp
+                    .common
+                    .lv
                     .entities
                     .item_frames
                     .iter_mut()
@@ -28,7 +31,9 @@ impl crate::game::ServerGame<'_> {
                 let Some(facing) = data_2d(direction) else {
                     return false;
                 };
-                let Some(painting) = lp.common.lv
+                let Some(painting) = lp
+                    .common
+                    .lv
                     .entities
                     .paintings
                     .iter_mut()
@@ -41,7 +46,8 @@ impl crate::game::ServerGame<'_> {
             }
             _ => return false,
         };
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -49,11 +55,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ItemFrame.setRotation`: `rotation % 8`, then the comparators reading the frame.
-    pub fn entity_set_item_frame_rotation(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, rotation: u8) -> bool {
+    pub fn entity_set_item_frame_rotation(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        rotation: u8,
+    ) -> bool {
         let Some(Target::Frame(id)) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let Some(frame) = lp.common.lv
+        let Some(frame) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter_mut()
@@ -63,7 +76,8 @@ impl crate::game::ServerGame<'_> {
         };
         frame.rotation = (rotation % 8) as i8;
         let pos = frame.pos;
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));

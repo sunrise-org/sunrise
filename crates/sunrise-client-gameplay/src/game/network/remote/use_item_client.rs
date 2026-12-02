@@ -36,7 +36,9 @@ impl crate::game::ClientGame<'_> {
             lp.common.pl.using = None;
             lp.common.pl.use_start = Default::default();
             // Another item stops the use (`stopUsingItem`); an emptied hand is used up.
-            if let Some(began) = began.filter(|_| self.common.stack_in(&lp.common, hand_slot).is_some()) {
+            if let Some(began) =
+                began.filter(|_| self.common.stack_in(&lp.common, hand_slot).is_some())
+            {
                 let time_left = ticks_left(lp.common.pl.use_duration, ticks);
                 self.stopped_using(lp, &began, Some(self.own_entity_id(lp)), hand, time_left);
             }
@@ -119,12 +121,15 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let seq = self.next_sequence();
-        self.send(lp, S::UseItem(play::UseItem {
-            hand: hand_id(hand),
-            sequence: seq,
-            yaw: lp.common.pl.yaw,
-            pitch: lp.common.pl.pitch,
-        }));
+        self.send(
+            lp,
+            S::UseItem(play::UseItem {
+                hand: hand_id(hand),
+                sequence: seq,
+                yaw: lp.common.pl.yaw,
+                pitch: lp.common.pl.pitch,
+            }),
+        );
         let Some(info) = self.items().get(&held.item).cloned() else {
             return false;
         };
@@ -143,7 +148,9 @@ impl crate::game::ClientGame<'_> {
         }
         // Item.use: Equippable.swapWithEquipmentSlot runs on this client too, so
         // the armor slot and the hand change at once (the server confirms).
-        if info.equip_slot.is_some() && self.with_hand(lp, hand, |g, lp| g.client_equip_from_hand(lp, &held)) {
+        if info.equip_slot.is_some()
+            && self.with_hand(lp, hand, |g, lp| g.client_equip_from_hand(lp, &held))
+        {
             // Equippable.swapWithEquipmentSlot's SUCCESS (SwingSource.CLIENT).
             self.with_hand(lp, hand, PresentationSideGameExt::swing_arm);
             return true;
@@ -155,7 +162,8 @@ impl crate::game::ClientGame<'_> {
         if &*held.item == "minecraft:bucket"
             || sunrise_items::items::bucket_contents(&held.item).is_some()
         {
-            let (succeeded, changes, sounds) = self.with_hand(lp, hand, |g, lp| g.remote_use_bucket(lp, &held));
+            let (succeeded, changes, sounds) =
+                self.with_hand(lp, hand, |g, lp| g.remote_use_bucket(lp, &held));
             if let Some(changes) = changes {
                 self.predict_blocks(lp, &changes, seq);
             }
@@ -234,10 +242,7 @@ impl crate::game::ClientGame<'_> {
         if instant_cooldown {
             self.client_apply_use_cooldown(lp, &held);
         }
-        let gliding = lp.common.pl
-            .player
-            .as_ref()
-            .is_some_and(|p| p.fall_flying);
+        let gliding = lp.common.pl.player.as_ref().is_some_and(|p| p.fall_flying);
         // FireworkRocketItem.use while gliding: SUCCESS (SwingSource.PREDICTED),
         // so startUseItem swings this hand itself; a vanilla server swings it
         // for the other players only.

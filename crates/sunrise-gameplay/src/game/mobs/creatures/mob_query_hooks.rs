@@ -11,8 +11,8 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         ) {
             return None;
         }
-        let level_ref = self.g.level(&*self.lp, self.lp.common.lv.dim.id())?;
-        let level = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(&*self.lp, 
+        let level_ref = self.g.level(self.lp, self.lp.common.lv.dim.id())?;
+        let level = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(self.lp, 
             self.g,
             level_ref,
             &self.lp.common.lv.world,
@@ -64,7 +64,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         is_brain: bool,
         target: Option<Who>,
     ) -> sunrise_sim::mobs::TargetChange {
-        self.g.native_mob_change_target_in_tick(&*self.lp, mob, world, is_brain, target)
+        self.g.native_mob_change_target_in_tick(self.lp, mob, world, is_brain, target)
     }
 
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool {
@@ -75,11 +75,11 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
             return false;
         };
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        let Some(player) = self.g.player(&*self.lp, uuid) else {
+        let Some(player) = self.g.player(self.lp, uuid) else {
             return false;
         };
         let mut cancel = false;
-        self.g.native_enderman_anger(&*self.lp, 
+        self.g.native_enderman_anger(self.lp, 
             mod_api::EntityRef::new(epoch, enderman),
             player,
             &mut cancel,
@@ -95,11 +95,11 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
             return disguised;
         };
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        let Some(player) = self.g.player(&*self.lp, uuid) else {
+        let Some(player) = self.g.player(self.lp, uuid) else {
             return disguised;
         };
         let mut disguised = disguised;
-        self.g.native_gaze_disguise(&*self.lp, 
+        self.g.native_gaze_disguise(self.lp, 
             mod_api::EntityRef::new(epoch, observer),
             player,
             &mut disguised,
@@ -107,23 +107,23 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         disguised
     }
     fn can_grief(&self, mob: u32, rule: bool) -> bool {
-        self.g.entity_grief(&*self.lp, mob, rule)
+        self.g.entity_grief(self.lp, mob, rule)
     }
     fn grief_hooked(&self) -> bool {
         crate::game::ServerGame::grief_hooked(self.g)
     }
     fn can_entity_destroy(&self, mob: u32, pos: [i32; 3], vanilla: bool) -> bool {
-        self.g.entity_may_destroy(&*self.lp, mob, pos, vanilla)
+        self.g.entity_may_destroy(self.lp, mob, pos, vanilla)
     }
     fn living_visibility(&self, player: &PlayerView, looking: u32, visibility: f64) -> f64 {
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        match self.g.player(&*self.lp, uuid) {
-            Some(player) => self.g.scaled_visibility(&*self.lp, |_| player.entity(), looking, visibility),
+        match self.g.player(self.lp, uuid) {
+            Some(player) => self.g.scaled_visibility(self.lp, |_| player.entity(), looking, visibility),
             None => visibility,
         }
     }
     fn living_visibility_mob(&self, target: u32, looking: u32, visibility: f64) -> f64 {
-        self.g.scaled_visibility(&*self.lp, 
+        self.g.scaled_visibility(self.lp, 
             |epoch| mod_api::EntityRef::new(epoch, target),
             looking,
             visibility,

@@ -72,10 +72,18 @@ impl ServerGame<'_> {
     /// `SkeletonTrapGoal.enchant` (`EnchantmentHelper.enchantItemFromProvider`
     /// with `mob_spawn_equipment` and `skeleton.getRandom()`): nothing is drawn
     /// when the slot is empty.
-    pub fn enchant_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, slot: usize, special: f32) {
+    pub fn enchant_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        slot: usize,
+        special: f32,
+    ) {
         let items = server_world_items!(self);
         let enchantments = &server_world_stations!(self).enchantments;
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -101,13 +109,16 @@ impl ServerGame<'_> {
     /// `Pillager` / `Vindicator.applyRaidBuffs`: enchants a fresh crossbow or
     /// iron axe through the world's raid enchantment providers.
     pub(in crate::game::server_side) fn apply_raid_buffs(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         kind: RaiderType,
         wave: i32,
         odds: f32,
     ) {
-        let Some(pos) = lp.common.lv
+        let Some(pos) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -119,7 +130,9 @@ impl ServerGame<'_> {
         let special = self.local_difficulty(&lp.common, pos).special();
         let items = server_world_items!(self);
         let enchantments = &server_world_stations!(self).enchantments;
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()

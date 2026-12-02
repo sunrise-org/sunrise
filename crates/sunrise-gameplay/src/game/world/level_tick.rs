@@ -7,7 +7,11 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// What the tick runs after the local player's own update: effects, the
     /// world's entities and blocks, and the network hub.
-    pub fn tick_world(&mut self, lp: &mut crate::game::server_side::ServerTurn, running: bool) -> Result<()> {
+    pub fn tick_world(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        running: bool,
+    ) -> Result<()> {
         let mut sent = None;
         for phase in LEGACY_LEVEL_SCHEDULE {
             let steps = match phase {
@@ -31,11 +35,12 @@ impl crate::game::ServerGame<'_> {
                         self.score_destroyed_entities(lp);
                     }
                     LegacyStep::Effects => {
-                        sunrise_level::spans::time("tick_effects", || self.tick_effects(lp, running));
+                        sunrise_level::spans::time("tick_effects", || {
+                            self.tick_effects(lp, running)
+                        });
                     }
                     LegacyStep::PlayerUsing => {
-                        lp.pl.shield_cooldown =
-                            lp.pl.shield_cooldown.saturating_sub(1);
+                        lp.pl.shield_cooldown = lp.pl.shield_cooldown.saturating_sub(1);
                         lp.common.pl.cooldowns.tick();
                         sunrise_level::spans::time("tick_using", || {
                             crate::rng_count::in_consumer(
@@ -78,7 +83,9 @@ impl crate::game::ServerGame<'_> {
                         sunrise_level::spans::time("tick_paintings", || self.tick_paintings(lp));
                     }
                     LegacyStep::ItemFrames => {
-                        sunrise_level::spans::time("tick_item_frames", || self.tick_item_frames(lp));
+                        sunrise_level::spans::time("tick_item_frames", || {
+                            self.tick_item_frames(lp)
+                        });
                     }
                     LegacyStep::ExplicitKnots => {
                         self.tick_explicit_knots(lp);

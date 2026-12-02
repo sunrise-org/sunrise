@@ -54,8 +54,14 @@ pub trait SpearGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Player.cannotAttackWithItem` for the held item: a spear needs its
     /// `minimum_attack_charge` of 1, counting `tolerance` ticks more than the
     /// `ticker` ticks charged.
-    fn cannot_attack_with_item(&self, lp: &crate::game::Turn<Self::TurnSide>, ticker: i32, tolerance: i32) -> bool {
-        self.held(&lp.common).is_some_and(|s| Kinetic::of(&s.item).is_some())
+    fn cannot_attack_with_item(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        ticker: i32,
+        tolerance: i32,
+    ) -> bool {
+        self.held(&lp.common)
+            .is_some_and(|s| Kinetic::of(&s.item).is_some())
             && (ticker + tolerance) as f32 / delay(self.main_hand_attack_speed(lp)) < 1.0
     }
 }

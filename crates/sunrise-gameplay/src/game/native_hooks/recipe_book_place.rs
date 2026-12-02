@@ -3,7 +3,8 @@ impl crate::game::ServerGame<'_> {
     /// [`mod_api::RecipeBookPlacement`] (`Nothing`, `Ghost`, or `Grid`).
     #[inline(never)]
     pub(in crate::game) fn native_recipe_book_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: mod_api::__private::RecipeBookPlaceCall<'_>,
     ) {
         self.fire_recipe_book_place(lp, call);

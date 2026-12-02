@@ -69,7 +69,7 @@ pub(crate) mod tests {
                     handle(game, lp, 14),
                 );
                 let other = game.living(lp, game.entity(lp, 15).unwrap()).unwrap();
-                let state = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let state = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
                              id| {
                     lp.common
@@ -546,7 +546,7 @@ pub(crate) mod tests {
                         .unwrap();
                     assert_eq!(game.mob_portal_eligible(lp, mob), expected);
                     let host: &dyn mod_api::Host =
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
                     assert_eq!(handle.can_use_portal(host), Some(expected));
                 };
                 check(game, lp, cow, true);

@@ -13,7 +13,8 @@ use sunrise_gameplay_common::game::{native_hooks::sound_id, transactions::After}
 impl crate::game::ServerGame<'_> {
     /// Where `player` is reached now: the window's own player or a guest.
     pub(in crate::game::server_side) fn native_player_sound_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Target> {
         if self.player(lp, player.uuid()) != Some(player) {
@@ -28,7 +29,8 @@ impl crate::game::ServerGame<'_> {
     /// sounds that match `sound` (an event id) and `source`; `None` matches
     /// any. True means accepted, not delivered.
     pub fn player_stop_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         sound: Option<&str>,
         source: Option<SoundSource>,
@@ -43,12 +45,15 @@ impl crate::game::ServerGame<'_> {
         if !self.has_level_transaction(lp) {
             self.stop_sound_for(lp, &[target], sound, source);
         } else {
-            self.after_commit(lp, After::LevelWrite(Box::new(PendingWrite::PlayerStopSound {
-                level: lp.common.lv.dim,
-                player,
-                sound: sound.map(str::to_owned),
-                source,
-            })));
+            self.after_commit(
+                lp,
+                After::LevelWrite(Box::new(PendingWrite::PlayerStopSound {
+                    level: lp.common.lv.dim,
+                    player,
+                    sound: sound.map(str::to_owned),
+                    source,
+                })),
+            );
         }
         true
     }
@@ -57,7 +62,8 @@ impl crate::game::ServerGame<'_> {
     /// level random's `nextLong`, drawn when the sound publishes. True means
     /// accepted, not delivered.
     pub fn player_play_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         sound: &str,
         source: SoundSource,
@@ -77,15 +83,18 @@ impl crate::game::ServerGame<'_> {
             let seed = lp.common.lv.world.random.next_long();
             self.play_sound_to(lp, target, sound, at, volume, pitch, source.index(), seed);
         } else {
-            self.after_commit(lp, After::LevelWrite(Box::new(PendingWrite::PlayerSound {
-                level: lp.common.lv.dim,
-                player,
-                sound: sound.to_owned(),
-                at,
-                source: source.index(),
-                volume,
-                pitch,
-            })));
+            self.after_commit(
+                lp,
+                After::LevelWrite(Box::new(PendingWrite::PlayerSound {
+                    level: lp.common.lv.dim,
+                    player,
+                    sound: sound.to_owned(),
+                    at,
+                    source: source.index(),
+                    volume,
+                    pitch,
+                })),
+            );
         }
         true
     }
@@ -95,7 +104,8 @@ impl crate::game::ServerGame<'_> {
     /// where it is now, the entity's own player too. True means queued, not
     /// heard; false for an entity outside the level in place.
     pub fn entity_play_bound_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         sound: &str,
         source: SoundSource,
@@ -107,7 +117,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.playSeededSound(except, entity, sound, source, volume, pitch, seed)`:
     /// [`Self::entity_play_bound_sound`] leaving out `except`'s client, with the caller's seed.
     pub(in crate::game) fn entity_play_seeded_bound_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         sound: &str,
         source: SoundSource,
@@ -124,7 +135,8 @@ impl crate::game::ServerGame<'_> {
     /// A sound bound to `entity` from where it is now, leaving out connection `except`, with
     /// `seed` as [`NativeSoundRequest`](super::native_level_effects::NativeSoundRequest) says.
     fn native_bound_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         sound: &str,
         source: SoundSource,
@@ -143,18 +155,21 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return false;
         };
-        self.native_queue_sound(lp, super::native_level_effects::NativeSoundRequest {
-            level,
-            sound,
-            at,
-            source,
-            volume,
-            pitch,
-            except,
-            entity: Some(id),
-            inline_range: None,
-            seed,
-        })
+        self.native_queue_sound(
+            lp,
+            super::native_level_effects::NativeSoundRequest {
+                level,
+                sound,
+                at,
+                source,
+                volume,
+                pitch,
+                except,
+                entity: Some(id),
+                inline_range: None,
+                seed,
+            },
+        )
     }
 }
 

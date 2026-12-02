@@ -3,7 +3,12 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// `MinecartTNT.explode`: with explosions disabled, only a primed cart is
     /// discarded. An unprimed cart survives, including its current tick.
-    pub fn explode_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &mut Minecart, speed_sqr: f64) -> bool {
+    pub fn explode_cart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &mut Minecart,
+        speed_sqr: f64,
+    ) -> bool {
         let explodes = self
             .common
             .ui
@@ -29,7 +34,9 @@ impl crate::game::ServerGame<'_> {
         // dismount hooks run. store_back transfers the resident owner's
         // attachment lifetime to the replacement; removing that owner later
         // also preserves any changes made by the hooks.
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -43,7 +50,9 @@ impl crate::game::ServerGame<'_> {
         let silent = explodes && self.entity_silent(lp, c.core.id);
         if self
             .with_destroying_vehicle(lp, target, |game, lp| {
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -51,7 +60,9 @@ impl crate::game::ServerGame<'_> {
                 {
                     game.release_vehicle_container(&mut lp.common, c.core.id);
                 }
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -64,7 +75,8 @@ impl crate::game::ServerGame<'_> {
                         removed.kind.id(),
                         Some("killed")
                     );
-                    game.retain_removed_vehicle(lp, 
+                    game.retain_removed_vehicle(
+                        lp,
                         c.core.id,
                         sunrise_gameplay_common::game::entity_memory::RemovedVehicle::Cart(removed),
                     );
@@ -86,7 +98,8 @@ impl crate::game::ServerGame<'_> {
         lp.pl.combat.0.explosion_in_water = self.bounds_in_water(lp, c.bounds());
         lp.pl.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
         let _ = self.with_hive_emptying_blast(lp, |g, lp| {
-            g.server_explode_from(lp, 
+            g.server_explode_from(
+                lp,
                 at,
                 power,
                 interaction,

@@ -10,7 +10,8 @@ use sunrise_sim::{entities::arrows::back_off, projectiles::ProjectileWorld};
 impl ClientGame<'_> {
     /// ThrownTridentRenderer.
     pub(in crate::game) fn trident_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -48,7 +49,8 @@ impl ClientGame<'_> {
         self.draw_tridents(lp, camera, live, out);
     }
     pub(in crate::game::client_side) fn draw_tridents<'a>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         tridents: impl Iterator<Item = (&'a ThrownTrident, [f64; 3])>,
         out: &mut Vec<Vertex>,
@@ -148,7 +150,8 @@ impl ClientGame<'_> {
         self.mark_motion(out.len(), 0);
     }
     pub(in crate::game::client_side) fn pickup_trident_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -169,7 +172,12 @@ impl ClientGame<'_> {
             });
         self.draw_tridents(lp, camera, taken, out);
     }
-    pub(in crate::game) fn client_in_rain(&self, lp: &crate::game::ClientTurn, at: Vec3, top: f64) -> bool {
+    pub(in crate::game) fn client_in_rain(
+        &self,
+        lp: &crate::game::ClientTurn,
+        at: Vec3,
+        top: f64,
+    ) -> bool {
         let p = BlockPos::new(
             at.x.floor() as i32,
             at.y.floor() as i32,
@@ -179,7 +187,11 @@ impl ClientGame<'_> {
         self.raining_at(lp, p) || self.raining_at(lp, up)
     }
     /// Client-side `TridentItem.releaseUsing` for Riptide spin prediction.
-    pub(in crate::game) fn client_release_trident(&mut self, lp: &mut crate::game::ClientTurn, ticks: u32) {
+    pub(in crate::game) fn client_release_trident(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ticks: u32,
+    ) {
         if ticks < 10 {
             return;
         }
@@ -217,12 +229,15 @@ impl ClientGame<'_> {
             p.auto_spin_attack_dmg = 8.0;
             p.auto_spin_attack_item = spin_stack;
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.ground.on_ground)
         {
-            let _ = self.move_local_player(lp, 
+            let _ = self.move_local_player(
+                lp,
                 sunrise_world::entity_move::MoverType::SelfMovement,
                 Vec3::new(0.0, f64::from(1.1999999f32), 0.0),
                 true,

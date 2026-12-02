@@ -22,7 +22,8 @@ use sunrise_world::{
 
 impl ServerGame<'_> {
     pub fn entity_roll_death_loot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         table: Option<&Identifier>,
         source: LootDamageSource<'_>,
@@ -49,7 +50,8 @@ impl ServerGame<'_> {
         }
         let mob = match target {
             Target::Mob(id) => Some(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()

@@ -7,7 +7,8 @@ use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
 impl crate::game::ServerGame<'_> {
     pub fn spawn_projectile_from_rotation(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: LivingRef,
         entity_type: &Identifier,
         stack: &ItemStack,
@@ -44,7 +45,8 @@ impl crate::game::ServerGame<'_> {
         let [yaw, pitch] = self.entity_rotation(lp, entity)?;
         let motion = self.native_entity_known_speed(lp, entity)?;
         let on_ground = self.entity_on_ground(lp, entity)?;
-        let ((who, uuid, guest), vehicle) = self.native_projectile_owner_fields(lp, Some(entity))?;
+        let ((who, uuid, guest), vehicle) =
+            self.native_projectile_owner_fields(lp, Some(entity))?;
         // WindChargeItem's factory uses eye height directly; the other
         // supported factories use ThrowableItemProjectile's widened 0.1F offset.
         let start_y = if matches!(&kind, ProjectileKind::WindCharge) {
@@ -64,7 +66,8 @@ impl crate::game::ServerGame<'_> {
     /// owner may be an inactive guest; resolve that body before inserting the shot
     /// so join listeners see its real owner in the right level.
     pub(in crate::game::server_side) fn spawn_owned_projectile(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: Option<Target>,
         shot: Projectile,
         stack: &ItemStack,

@@ -29,14 +29,21 @@ impl ServerGame<'_> {
     /// `LevelChunk.isTicking` (block coordinates): a block-ticking chunk from
     /// every player's tickets (`update_chunk_tickets`), its entities loaded
     /// (`ServerLevel.areEntitiesLoaded`).
-    pub fn block_ticking_area(&self, lp: &crate::game::server_side::ServerTurn) -> impl Fn(i32, i32) -> bool + use<> {
+    pub fn block_ticking_area(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> impl Fn(i32, i32) -> bool + use<> {
         let levels = lp.lv.chunk_ticking.tickets.levels();
         let pending = lp.common.lv.world.entities_pending.clone();
         move |x, z| block_ticking_at(&levels, &pending, x, z)
     }
     /// `AbstractFurnaceBlockEntity.serverTick` of the furnace at `pos`, and
     /// its block's `lit` following it.
-    pub fn tick_furnace(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> Result<()> {
+    pub fn tick_furnace(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Result<()> {
         // What the hooks need from before the tick, without cloning stacks: the
         // fuel's id if the furnace can be out after this tick's countdown, the
         // input's id (a last item is gone after it smelts) and the result count.
@@ -89,7 +96,8 @@ impl ServerGame<'_> {
             let step = if needs_part {
                 let mut furnace = furnace.clone();
                 let step = plan.apply(&mut furnace, &mut drops, |s| self.crafting_remainder(lp, s));
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .block_entities
                     .insert(pos, BlockEntity::Furnace(furnace));
@@ -104,8 +112,7 @@ impl ServerGame<'_> {
                     sunrise_sim::crafting::CraftingRemainder::crafting_remainder(items, s)
                 })
             };
-            let Some(BlockEntity::Furnace(f)) = lp.common.lv.world.block_entities.get(&pos)
-            else {
+            let Some(BlockEntity::Furnace(f)) = lp.common.lv.world.block_entities.get(&pos) else {
                 return Ok(());
             };
             let burning = before.1.filter(|_| step.consumed_fuel);

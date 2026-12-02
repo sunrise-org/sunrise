@@ -36,13 +36,15 @@ impl crate::game::ServerGame<'_> {
     /// entity ids exhausted. Inside a transaction the handle comes back at
     /// once: a join a mod cancels at the root commit leaves its handle stale.
     pub fn level_summon(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [f64; 3],
         nbt: Compound,
     ) -> Result<Option<EntityRef>, LevelWriteError> {
-        self.with_server_level_mut(lp, 
+        self.with_server_level_mut(
+            lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
@@ -164,7 +166,12 @@ impl crate::game::ServerGame<'_> {
     /// until then. The same holds for a call a listener makes while that commit is told: its
     /// joins are told after the batch being told. A `through` is the commit's own flush of one
     /// batch, never held.
-    pub fn native_joins_flush(&mut self, lp: &mut crate::game::server_side::ServerTurn, loaded_from_disk: bool, watch: u32) -> bool {
+    pub fn native_joins_flush(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        loaded_from_disk: bool,
+        watch: u32,
+    ) -> bool {
         self.flush_joins(lp, loaded_from_disk, watch, &[], None)
     }
 
@@ -172,14 +179,16 @@ impl crate::game::ServerGame<'_> {
     /// for an unrelated item still being decided by `item_toss`. The level's journal
     /// can hold the join, but construction still happens at the call.
     pub(in crate::game) fn announce_fresh_join(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         handle: super::entity::EntityHandle,
         id: u32,
     ) -> bool {
         if !self.common.is_logical_server() || mod_api::__private::mods().is_empty() {
             return true;
         }
-        if self.common.hold_announcement(&mut lp.common, 
+        if self.common.hold_announcement(
+            &mut lp.common,
             sunrise_gameplay_common::game::transactions::entities::Announcement::FreshJoin {
                 handle,
                 id,
@@ -197,7 +206,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Admit one fresh row now, either synchronously or when its journal is told.
     pub(in crate::game) fn admit_fresh_join(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         handle: super::entity::EntityHandle,
         id: u32,
     ) -> bool {
@@ -221,7 +231,8 @@ impl crate::game::ServerGame<'_> {
     /// `through`, none that joined after it: a root commit's, for the entities its transaction
     /// added and removed, each held flush keeping its own `loaded_from_disk`.
     pub(in crate::game::server_side) fn flush_joins(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         loaded_from_disk: bool,
         watch: u32,
         removed: &[u32],
@@ -237,7 +248,8 @@ impl crate::game::ServerGame<'_> {
         // Read before this call's own announcement is held: it reaches the entities to construct.
         let held_before = self.common.held_joins_through(&lp.common);
         if through.is_none()
-            && self.common.hold_announcement(&mut lp.common, 
+            && self.common.hold_announcement(
+                &mut lp.common,
                 sunrise_gameplay_common::game::transactions::entities::Announcement::Joins {
                     loaded_from_disk,
                     through: sunrise_sim::join_seq::JoinSeq::latest(),
@@ -262,7 +274,8 @@ impl crate::game::ServerGame<'_> {
         if self.common.native_lifecycle.held_joins.is_empty() {
             lp.common.lv.persist.joined_seq = lp.common.lv.persist.joined_seq.max(observed);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .admitted_joins
             .retain(|&(seq, _)| seq > lp.common.lv.persist.joined_seq);
@@ -270,7 +283,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn construct_held_join_batch(&mut self, lp: &mut crate::game::server_side::ServerTurn, held_before: sunrise_sim::join_seq::JoinSeq) {
+    fn construct_held_join_batch(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        held_before: sunrise_sim::join_seq::JoinSeq,
+    ) {
         // A held toss may have stopped construction before the prior batch ceiling.
         let mut mark = lp.common.lv.persist.joined_seq;
         if self.common.native_lifecycle.held_joins.is_empty() {
@@ -286,7 +303,13 @@ impl crate::game::ServerGame<'_> {
     /// The shared `PersistentEntitySectionManager.addEntity` boundary, for a fresh
     /// row or for a row waiting in a batch. NeoForge asks `EntityJoinLevelEvent`
     /// before filing the entity in its section.
-    fn admit_join(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: Slot, id: u32, loaded_from_disk: bool) -> bool {
+    fn admit_join(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: Slot,
+        id: u32,
+        loaded_from_disk: bool,
+    ) -> bool {
         let (kind, at) = self.slot_kind_and_position(lp, slot);
         let kind = kind.into_owned();
         let mut canceled = false;
@@ -299,7 +322,8 @@ impl crate::game::ServerGame<'_> {
             super::resident_walk_tests::probe_batch_admission(self, lp, id);
             // No lifecycle epoch means no mod is loaded to hear it.
             if let Some(epoch) = self.common.native_lifecycle.epoch() {
-                self.native_entity_join_level(lp, 
+                self.native_entity_join_level(
+                    lp,
                     dimension,
                     &kind,
                     [at.x, at.y, at.z],
@@ -347,14 +371,25 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn file_admitted_join(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: String, at: Vec3) {
+    fn file_admitted_join(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: String,
+        at: Vec3,
+    ) {
         self.remember_join(lp, id, kind);
         self.entity_section_joined(lp, id, [at.x, at.y, at.z]);
     }
 
     /// `Entity.<init>` comes before `addFreshEntity`: an entity that started on a path that
     /// doesn't tell it (`entity_initialization.rs`) is told here.
-    fn construct_joining(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str) {
+    fn construct_joining(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+    ) {
         self.initialize_entity(lp, mod_api::Holder::Entity(id), kind);
         // Constructor writes were canonical but unbound before insertion.
         // The real lifetime is now resident, before join listeners query it.
@@ -406,7 +441,8 @@ impl crate::game::ServerGame<'_> {
     /// The entity inserted earliest after `mark` (and, with a `through`, no later than it), but
     /// the `skipped`.
     fn next_unannounced(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mark: sunrise_sim::join_seq::JoinSeq,
         skipped: &[u32],
         through: Option<sunrise_sim::join_seq::JoinSeq>,
@@ -416,7 +452,9 @@ impl crate::game::ServerGame<'_> {
         let mut best: Option<(Slot, u32, JoinSeq)> = None;
         let mut offer = |slot: Slot, id: u32, seq: JoinSeq| {
             if skipped.contains(&id)
-                || lp.common.lv
+                || lp
+                    .common
+                    .lv
                     .persist
                     .removals
                     .iter()
@@ -435,7 +473,8 @@ impl crate::game::ServerGame<'_> {
             }
         };
         for handle in self.entity_handles(&lp.common) {
-            let (id, seq) = super::entity::with_entity!(lp.common, handle, e => (e.id(), e.join_seq()));
+            let (id, seq) =
+                super::entity::with_entity!(lp.common, handle, e => (e.id(), e.join_seq()));
             offer(Slot::Walk(handle), id, seq);
         }
         for (i, c) in lp.common.lv.entities.crystals.iter().enumerate() {
@@ -453,7 +492,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(d) = lp.common.lv.entities.dragon.as_ref() {
             offer(Slot::Apart(Apart::Dragon), d.id, d.join);
         }
-        for (i, other) in lp.lv
+        for (i, other) in lp
+            .lv
             .others
             .0
             .iter()
@@ -467,20 +507,30 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn join_was_announced(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .live
             .binary_search_by_key(&id, |entry| entry.0)
             .is_ok()
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .persist
                 .admitted_joins
                 .iter()
                 .any(|&(_, admitted)| admitted == id)
     }
 
-    fn remember_join(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: String) {
-        let index = lp.common.lv
+    fn remember_join(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: String,
+    ) {
+        let index = lp
+            .common
+            .lv
             .persist
             .live
             .binary_search_by_key(&id, |entry| entry.0)
@@ -488,7 +538,11 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.persist.live.insert(index, (id, kind, true));
     }
     /// The type id and position a mod is told of.
-    fn slot_kind_and_position<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, slot: Slot) -> (std::borrow::Cow<'a, str>, Vec3) {
+    fn slot_kind_and_position<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        slot: Slot,
+    ) -> (std::borrow::Cow<'a, str>, Vec3) {
         use super::entity::Entity;
         let block = |p: [i32; 3]| {
             Vec3::new(
@@ -528,7 +582,8 @@ impl crate::game::ServerGame<'_> {
             ),
             Slot::Apart(Apart::Dragon) => (
                 "minecraft:ender_dragon".into(),
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -537,40 +592,58 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn refresh_join_slot(&self, lp: &crate::game::server_side::ServerTurn, id: u32, slot: Slot) -> Option<Slot> {
+    fn refresh_join_slot(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+        slot: Slot,
+    ) -> Option<Slot> {
         let apart = match slot {
-            Slot::Walk(handle) => return self.refresh_entity_handle(lp, id, handle).map(Slot::Walk),
-            Slot::Apart(Apart::Crystal(_)) => lp.common.lv
+            Slot::Walk(handle) => {
+                return self.refresh_entity_handle(lp, id, handle).map(Slot::Walk);
+            }
+            Slot::Apart(Apart::Crystal(_)) => lp
+                .common
+                .lv
                 .entities
                 .crystals
                 .iter()
                 .position(|e| e.id == id)
                 .map(Apart::Crystal),
-            Slot::Apart(Apart::Cushion(_)) => lp.common.lv
+            Slot::Apart(Apart::Cushion(_)) => lp
+                .common
+                .lv
                 .entities
                 .cushions
                 .iter()
                 .position(|e| e.id == id)
                 .map(Apart::Cushion),
-            Slot::Apart(Apart::Painting(_)) => lp.common.lv
+            Slot::Apart(Apart::Painting(_)) => lp
+                .common
+                .lv
                 .entities
                 .paintings
                 .iter()
                 .position(|e| e.id == id)
                 .map(Apart::Painting),
-            Slot::Apart(Apart::Frame(_)) => lp.common.lv
+            Slot::Apart(Apart::Frame(_)) => lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
                 .position(|e| e.id == id)
                 .map(Apart::Frame),
-            Slot::Apart(Apart::Other(_)) => lp.lv
+            Slot::Apart(Apart::Other(_)) => lp
+                .lv
                 .others
                 .0
                 .iter()
                 .position(|e| e.id == id)
                 .map(Apart::Other),
-            Slot::Apart(Apart::Dragon) => lp.common.lv
+            Slot::Apart(Apart::Dragon) => lp
+                .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -580,7 +653,13 @@ impl crate::game::ServerGame<'_> {
         apart.map(Slot::Apart)
     }
     #[inline(always)]
-    fn retire_refused_join(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: Slot, id: u32, admission: &std::thread::Result<()>) {
+    fn retire_refused_join(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: Slot,
+        id: u32,
+        admission: &std::thread::Result<()>,
+    ) {
         // A listener may have changed which row occupies the original index.
         if let Some(slot) = self.refresh_join_slot(lp, id, slot) {
             let retained = admission.is_ok()
@@ -627,26 +706,28 @@ impl crate::game::ServerGame<'_> {
             }
         }
         lp.common.lv.persist.joined_seq = lp.common.lv.persist.joined_seq.max(observed);
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .admitted_joins
             .retain(|&(seq, _)| seq > lp.common.lv.persist.joined_seq);
     }
     /// An entity taken out of the level without leaving it (an item through
     /// an End gateway): forgotten, not told of.
-    pub(in crate::game::server_side) fn native_leave_skip(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn native_leave_skip(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         self.entity_section_forget(lp, id);
-        if let Ok(i) = lp.common.lv
-            .persist
-            .live
-            .binary_search_by_key(&id, |l| l.0)
-        {
+        if let Ok(i) = lp.common.lv.persist.live.binary_search_by_key(&id, |l| l.0) {
             lp.common.lv.persist.live.remove(i);
         }
     }
     /// Entity `id` has left the level: told once, if mods were told it joined.
     pub fn native_entity_left(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        if self.common.hold_announcement(&mut lp.common, 
+        if self.common.hold_announcement(
+            &mut lp.common,
             sunrise_gameplay_common::game::transactions::entities::Announcement::Left(id),
         ) {
             return;
@@ -655,13 +736,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::native_entity_left`] told now, though a transaction or a commit holds the rest:
     /// the root commit's own telling.
-    pub(in crate::game::server_side) fn entity_left_now(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn entity_left_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         self.entity_section_forget(lp, id);
-        if let Ok(i) = lp.common.lv
-            .persist
-            .live
-            .binary_search_by_key(&id, |l| l.0)
-        {
+        if let Ok(i) = lp.common.lv.persist.live.binary_search_by_key(&id, |l| l.0) {
             let (id, kind, _) = lp.common.lv.persist.live.remove(i);
             let dimension = lp.common.lv.dim.id();
             self.native_entity_leave_level(lp, dimension, id, &kind);
@@ -675,7 +756,8 @@ impl crate::game::ServerGame<'_> {
     pub fn native_leaves_flush(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.native_removals_flush(lp);
         if lp.common.lv.persist.live.is_empty()
-            || self.common.hold_announcement(&mut lp.common, 
+            || self.common.hold_announcement(
+                &mut lp.common,
                 sunrise_gameplay_common::game::transactions::entities::Announcement::Leaves,
             )
         {
@@ -685,7 +767,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::native_leaves_flush`] past its guards and told now, though a transaction or a
     /// commit holds the rest: the root commit's own telling.
-    pub(in crate::game::server_side) fn leaves_now(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn leaves_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         use super::entity::Entity;
         for l in &mut lp.common.lv.persist.live {
             l.2 = false;
@@ -699,22 +784,26 @@ impl crate::game::ServerGame<'_> {
         super::entity::for_each_entity!(super::entity::entity_lists_of!(lp.common), e => {
             seen(e.id());
         });
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .crystals
             .iter()
             .for_each(|c| seen(c.id));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .cushions
             .iter()
             .for_each(|c| seen(c.id));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .paintings
             .iter()
             .for_each(|p| seen(p.id));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -928,7 +1017,6 @@ mod departure_order_tests {
     use crate::game::{
         native_entity_refs::tests::with_resident_game, natural_spawning::NaturalAdmission,
     };
-    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_sim::mobs::Mob;
 
     #[test]

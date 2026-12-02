@@ -257,7 +257,8 @@ impl crate::game::ClientGame<'_> {
     /// The targets the keyboard reaches: no slots, no inventory tabs, paired with
     /// each target's collector identity and `tab_order_group`.
     pub(in crate::game::client_side) fn key_targets_with_meta(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
     ) -> Vec<(Target, widgets::TargetMeta)> {
         // Advancements' tabs aren't widgets either: vanilla clicks them by hand. Statistics'
         // stay out too until a parity check settles where its tab bar sits in the order.
@@ -283,7 +284,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The targets the keyboard reaches: no slots, no inventory tabs.
-    pub(in crate::game::client_side) fn key_targets(&self, lp: &crate::game::ClientTurn) -> Vec<Target> {
+    pub(in crate::game::client_side) fn key_targets(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<Target> {
         self.key_targets_with_meta(lp)
             .into_iter()
             .map(|(t, _)| t)
@@ -310,7 +314,11 @@ impl crate::game::ClientGame<'_> {
 
     /// The inventory screen's slots as targets, at the positions the
     /// frame draws them (a mod screen's moved slots included).
-    pub fn inventory_slot_targets(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> Vec<Target> {
+    pub fn inventory_slot_targets(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> Vec<Target> {
         let (ox, oy) = self.inventory_origin(lp, batch);
         self.slots(lp)
             .into_iter()
@@ -331,7 +339,10 @@ impl crate::game::ClientGame<'_> {
             .collect()
     }
 
-    fn all_focus_targets_with_meta(&self, lp: &crate::game::ClientTurn) -> Vec<(Target, widgets::TargetMeta)> {
+    fn all_focus_targets_with_meta(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<(Target, widgets::TargetMeta)> {
         let mut targets = key_focus::drawn_targets_with_meta();
         targets.extend(
             self.mounted_widget_targets()
@@ -421,7 +432,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Send the window a pointer move to `at` (GUI pixels), as the mouse would.
-    fn menu_pointer_to(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, at: (f32, f32)) {
+    fn menu_pointer_to(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        at: (f32, f32),
+    ) {
         let (Some(window), Some(projection)) = (
             self.client.window.0.as_ref(),
             self.renderer_pointer_projection(),
@@ -434,7 +450,8 @@ impl crate::game::ClientGame<'_> {
             at.1.clamp(0.0, projection.gui.size[1] as f32 - 1.0),
         );
         let position = projection.window_pointer(at);
-        self.menu_synthetic_event(lp, 
+        self.menu_synthetic_event(
+            lp,
             event_loop,
             id,
             WindowEvent::CursorMoved {
@@ -447,7 +464,13 @@ impl crate::game::ClientGame<'_> {
         self.client.menu_focus.pointer = Some(self.client.cursor);
     }
 
-    fn menu_pointer_button(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, right: bool, pressed: bool) {
+    fn menu_pointer_button(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        right: bool,
+        pressed: bool,
+    ) {
         let Some(id) = self.client.window.0.as_ref().map(|w| w.id()) else {
             return;
         };
@@ -461,7 +484,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             ElementState::Released
         };
-        self.menu_synthetic_event(lp, 
+        self.menu_synthetic_event(
+            lp,
             event_loop,
             id,
             WindowEvent::MouseInput {
@@ -476,14 +500,16 @@ impl crate::game::ClientGame<'_> {
     /// A pointer event keyboard focus sends, as the window would send it
     /// (marked, so it isn't taken for the real mouse).
     fn menu_synthetic_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         event: WindowEvent,
         retained_sample: Option<PointerSample>,
     ) {
         let was = std::mem::replace(&mut self.client.menu_focus.synthetic, true);
-        self.handle_window_event_with_sample(lp, 
+        self.handle_window_event_with_sample(
+            lp,
             event_loop,
             id,
             event,
@@ -499,7 +525,13 @@ impl crate::game::ClientGame<'_> {
         self.client.menu_focus.synthetic
     }
 
-    fn menu_click_at(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, at: (f32, f32), right: bool) {
+    fn menu_click_at(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        at: (f32, f32),
+        right: bool,
+    ) {
         self.menu_pointer_to(lp, event_loop, at);
         self.menu_pointer_button(lp, event_loop, right, true);
         self.menu_pointer_button(lp, event_loop, right, false);
@@ -509,7 +541,8 @@ impl crate::game::ClientGame<'_> {
     /// (`KeyboardHandler.keyPress`), updating `InputType` narration and holding
     /// any requested modifier keys for the duration of the call.
     pub(in crate::game::client_side) fn inject_key_with_loop(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         key: KeyCode,
         pressed: bool,
@@ -581,13 +614,18 @@ impl crate::game::ClientGame<'_> {
 
     /// Inject typed characters through the vanilla character entry point
     /// (`KeyboardHandler.charTyped`).
-    pub(in crate::game::client_side) fn inject_text_with_loop(&mut self, lp: &mut crate::game::ClientTurn, text: &str) {
+    pub(in crate::game::client_side) fn inject_text_with_loop(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        text: &str,
+    ) {
         self.screen_chars_typed(lp, Some(text));
     }
 
     /// Inject a pointer move (`MouseHandler.onMove`) to GUI pixel `at`.
     pub(in crate::game::client_side) fn inject_pointer_move_with_loop(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         at: (f32, f32),
     ) {
@@ -601,7 +639,8 @@ impl crate::game::ClientGame<'_> {
                 at.1.clamp(0.0, projection.gui.size[1] as f32 - 1.0),
             );
             let position = projection.window_pointer(clamped);
-            self.handle_window_event_with_sample(lp, 
+            self.handle_window_event_with_sample(
+                lp,
                 event_loop,
                 id,
                 WindowEvent::CursorMoved {
@@ -619,7 +658,8 @@ impl crate::game::ClientGame<'_> {
     /// Inject a mouse button press or release (`MouseHandler.onButton`) at the
     /// current cursor position, holding any requested modifiers around it.
     pub(in crate::game::client_side) fn inject_pointer_button_with_loop(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         button: MouseButton,
         pressed: bool,
@@ -646,7 +686,8 @@ impl crate::game::ClientGame<'_> {
             ElementState::Released
         };
         if let Some(id) = self.client.window.0.as_ref().map(|w| w.id()) {
-            self.handle_window_event_with_sample(lp, 
+            self.handle_window_event_with_sample(
+                lp,
                 event_loop,
                 id,
                 WindowEvent::MouseInput {
@@ -658,7 +699,8 @@ impl crate::game::ClientGame<'_> {
                 None,
             );
         } else if self.common.options.headless {
-            self.handle_window_event_with_sample(lp, 
+            self.handle_window_event_with_sample(
+                lp,
                 event_loop,
                 WindowId::dummy(),
                 WindowEvent::MouseInput {
@@ -682,7 +724,8 @@ impl crate::game::ClientGame<'_> {
     /// Inject a mouse-wheel event (`MouseHandler.onScroll`) delivered at GUI
     /// pixel `at` without disturbing the resting pointer position.
     pub(in crate::game::client_side) fn inject_scroll_with_loop(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         at: (f32, f32),
         dx: f32,
@@ -702,7 +745,8 @@ impl crate::game::ClientGame<'_> {
             self.client.cursor = at;
         }
         if let Some(id) = self.client.window.0.as_ref().map(|w| w.id()) {
-            self.handle_window_event_with_sample(lp, 
+            self.handle_window_event_with_sample(
+                lp,
                 event_loop,
                 id,
                 WindowEvent::MouseWheel {
@@ -714,7 +758,8 @@ impl crate::game::ClientGame<'_> {
                 None,
             );
         } else if self.common.options.headless {
-            self.handle_window_event_with_sample(lp, 
+            self.handle_window_event_with_sample(
+                lp,
                 event_loop,
                 WindowId::dummy(),
                 WindowEvent::MouseWheel {
@@ -733,7 +778,8 @@ impl crate::game::ClientGame<'_> {
     /// Scroll a list area during a vertical focus step past its visible rows.
     /// Aims at an uncovered point inside `area` so cycle widgets never eat it.
     fn menu_step_wheel(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         dir: FocusDir,
         area: Rect,
@@ -805,7 +851,8 @@ impl crate::game::ClientGame<'_> {
     /// (`widgets::steps_value`: the settings shell's choices): Right presses it,
     /// Left presses it with Shift, the screen's own step back.
     fn menu_focus_step_value(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         dir: FocusDir,
         focus: Target,
@@ -827,7 +874,13 @@ impl crate::game::ClientGame<'_> {
 
     /// Move a focused slider's handle by `by` GUI pixels (one pixel is
     /// vanilla's arrow-key step, `value + 1 / (width - 8)`), as a click there.
-    fn menu_focus_nudge(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, focus: Target, by: f32) {
+    fn menu_focus_nudge(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        focus: Target,
+        by: f32,
+    ) {
         let Kind::Slider { value, track } = focus.kind else {
             return;
         };
@@ -844,7 +897,8 @@ impl crate::game::ClientGame<'_> {
     /// of a list that can still scroll that way (`focus_nav::list_step`) scrolls
     /// it and goes on once the next frame is drawn.
     fn menu_focus_move(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         dir: FocusDir,
         focus: Target,
@@ -896,7 +950,12 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    fn menu_focus_on(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, target: Target) {
+    fn menu_focus_on(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        target: Target,
+    ) {
         let target = self.menu_focus_reveal(target);
         let left = self.client.menu_focus.focus.replace(target);
         if left.is_some_and(|l| !l.same_focus_target(target)) {
@@ -1058,7 +1117,12 @@ impl crate::game::ClientGame<'_> {
     /// Each poll while keyboard focus is active: find the focused widget in the
     /// new frame, finish a step that scrolled a list, and keep the virtual
     /// pointer on the focused widget.
-    fn menu_focus_follow(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, targets: &[Target]) {
+    fn menu_focus_follow(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        targets: &[Target],
+    ) {
         let rects: Vec<Rect> = targets.iter().map(|t| t.rect).collect();
         let ready = self
             .client
@@ -1196,7 +1260,11 @@ impl crate::game::ClientGame<'_> {
 
     /// Once per event-loop iteration: maintain keyboard focus across frames,
     /// independent of controllers (`poll_pads` and `controller.enabled`).
-    pub(in crate::game::client_side) fn menu_focus_frame(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl) {
+    pub(in crate::game::client_side) fn menu_focus_frame(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+    ) {
         self.key_focus_frame(lp);
         if !self.key_focus_screen() {
             self.client.menu_focus.clear_for_screen_exit();
@@ -1356,7 +1424,12 @@ impl crate::game::ClientGame<'_> {
     /// widget's own keys come first (a text field's caret, a slider's
     /// value). Whether the key was used; when not, the screen has it (a
     /// container also has Tab and the arrows once they moved the focus).
-    pub fn key_focus_key(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, key: KeyCode) -> Option<bool> {
+    pub fn key_focus_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        key: KeyCode,
+    ) -> Option<bool> {
         if self
             .client
             .title
@@ -1604,7 +1677,12 @@ impl crate::game::ClientGame<'_> {
     /// (a pressed button opened it), so once it is drawn the focus starts on
     /// its first widget (`Screen.setInitialFocus` after a key). Whether the
     /// focus is waiting for that or just started again.
-    fn key_focus_restart(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl, targets: &[Target]) -> bool {
+    fn key_focus_restart(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+        targets: &[Target],
+    ) -> bool {
         if !self.client.menu_focus.active {
             return false;
         }
@@ -1641,7 +1719,8 @@ impl crate::game::ClientGame<'_> {
     /// the caret) and the one left behind lets go of it, and a world row is
     /// selected (`AbstractSelectionList.setFocused`).
     fn key_focus_landed(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         left: Option<Target>,
         target: Target,
@@ -1682,7 +1761,8 @@ impl crate::game::ClientGame<'_> {
     /// `setLastInputType(MOUSE)`). Moving the mouse or scrolling never clears
     /// keyboard focus in vanilla.
     pub(in crate::game::client_side) fn key_focus_mouse(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         event: &WindowEvent,
         sample: Option<PointerSample>,
@@ -1754,7 +1834,11 @@ impl crate::game::ClientGame<'_> {
             })
     }
 
-    fn key_focus_to_mouse(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl) {
+    fn key_focus_to_mouse(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+    ) {
         if !std::mem::take(&mut self.client.menu_focus.active) {
             return;
         }
@@ -1767,7 +1851,8 @@ impl crate::game::ClientGame<'_> {
         menu.focus_name = None;
         let real = menu.real_pointer;
         if let (Some(sample), Some(id)) = (real, self.client.window.0.as_ref().map(|w| w.id())) {
-            self.menu_synthetic_event(lp, 
+            self.menu_synthetic_event(
+                lp,
                 event_loop,
                 id,
                 WindowEvent::CursorMoved {

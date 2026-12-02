@@ -20,7 +20,7 @@ mod tests {
     fn moves_worked_out_ahead_match_those_made_at_each_turn() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let feet = sunrise_core::geometry::Vec3::new(8.5, 70.0, 8.5);
         game.with_turn(|game, lp| {lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,

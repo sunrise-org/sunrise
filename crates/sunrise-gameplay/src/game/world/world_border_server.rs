@@ -30,7 +30,8 @@ impl LevelBorderMut<'_> {
 
 impl ServerGame<'_> {
     pub(in crate::game) fn border_mut<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         target: BorderTarget,
     ) -> Result<LevelBorderMut<'a>> {
         let (dimension, border) = match target {
@@ -65,7 +66,11 @@ impl ServerGame<'_> {
         })
     }
 
-    fn border_level_ref(&self, lp: &crate::game::server_side::ServerTurn, target: BorderTarget) -> Option<LevelRef> {
+    fn border_level_ref(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        target: BorderTarget,
+    ) -> Option<LevelRef> {
         match target {
             BorderTarget::Handle(level) => Some(level),
             BorderTarget::InPlace if self.is_logical_server() => self
@@ -79,7 +84,8 @@ impl ServerGame<'_> {
 
     /// `WorldBorder.setCenter`: notify even if the centre did not move.
     pub(in crate::game) fn set_border_center(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: BorderTarget,
         center: [f64; 2],
     ) -> Result<()> {
@@ -95,7 +101,8 @@ impl ServerGame<'_> {
 
     /// `WorldBorder.setSize` / `lerpSizeBetween`: read the packet back from the new extent.
     pub(in crate::game) fn set_border_size(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: BorderTarget,
         size: f64,
         ticks: i64,
@@ -154,7 +161,11 @@ impl ServerGame<'_> {
     }
 
     /// Notify listeners when a moving border reaches its target.
-    pub(in crate::game) fn tick_worldborder(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game) fn tick_worldborder(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         let border = if dim == lp.common.lv.dim {
             &mut lp.common.lv.border
         } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {

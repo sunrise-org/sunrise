@@ -40,7 +40,11 @@ thread_local! {
 impl crate::game::ServerGame<'_> {
     /// Server arm of [`Game::side_carry_pass`]: carries and shoves server-simulated
     /// entities (`MoveWho::Entity(_)`, excluding players and guests).
-    pub(in crate::game) fn server_carry_pass(&mut self, lp: &mut crate::game::server_side::ServerTurn, start: &Prepared) {
+    pub(in crate::game) fn server_carry_pass(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        start: &Prepared,
+    ) {
         if start.is_empty() || !self.server_any_collider_moved(lp, start) {
             return;
         }
@@ -57,7 +61,11 @@ impl crate::game::ServerGame<'_> {
         SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
     }
 
-    fn server_any_collider_moved(&self, lp: &crate::game::server_side::ServerTurn, start: &Prepared) -> bool {
+    fn server_any_collider_moved(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        start: &Prepared,
+    ) -> bool {
         start.placed().any(|p| {
             self.collider_now_frame(lp, p.id)
                 .is_some_and(|now| now != p.collider.frame)
@@ -65,7 +73,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn server_carry_in_order(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         start: &Prepared,
         steps: &StepHeights,
         scratch: &mut Scratch,
@@ -105,7 +114,8 @@ impl crate::game::ServerGame<'_> {
                         .iter()
                         .take_while(|r| r.support == collider)
                         .count();
-                    self.server_carry_riders_of(lp, 
+                    self.server_carry_riders_of(
+                        lp,
                         collider,
                         start,
                         &now,
@@ -122,7 +132,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn server_collider_riders(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         start: &Prepared,
         steps: &StepHeights,
         scratch: &mut Scratch,
@@ -165,7 +176,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The entity id of a server-carried body, whether it has no physics, and whether it rides.
     pub(in crate::game::server_side) fn server_carry_facts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: MoveWho,
     ) -> (u32, bool, bool) {
         match target {
@@ -181,7 +193,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn server_carry_riders_of(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         collider: u32,
         start: &Prepared,
         now: &Prepared,
@@ -215,7 +228,8 @@ impl crate::game::ServerGame<'_> {
             };
             if carried.length_squared() >= 1.0e-18 {
                 let _shove = Shove::enter(rider.id, collider);
-                self.move_pushed_body(lp, 
+                self.move_pushed_body(
+                    lp,
                     MoverType::Carried,
                     rider.target,
                     body,
@@ -224,11 +238,11 @@ impl crate::game::ServerGame<'_> {
                     stand_grid,
                 );
             }
-            let grounded = self
-                .push_body(lp, rider.target, None, steps)
-                .is_some_and(|after_body| {
-                    self.carried_body_grounded(lp, rider.target, rider.id, after_body)
-                });
+            let grounded =
+                self.push_body(lp, rider.target, None, steps)
+                    .is_some_and(|after_body| {
+                        self.carried_body_grounded(lp, rider.target, rider.id, after_body)
+                    });
             if let MoveWho::Entity(handle) = rider.target {
                 with_entity_mut!(lp.common, handle, entity => entity.set_piston_on_ground(grounded));
             }
@@ -237,7 +251,13 @@ impl crate::game::ServerGame<'_> {
 
     /// Collision inspection of the post-carry body and a downward support probe. A body that is
     /// already intersecting a block/entity/collider or has nothing under it is not grounded.
-    fn carried_body_grounded(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: MoveWho, id: u32, body: Body) -> bool {
+    fn carried_body_grounded(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: MoveWho,
+        id: u32,
+        body: Body,
+    ) -> bool {
         let entities = if target == MoveWho::Player {
             self.entity_collisions(lp, Mover::Player)
         } else {

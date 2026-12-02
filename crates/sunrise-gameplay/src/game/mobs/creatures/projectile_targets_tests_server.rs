@@ -12,7 +12,10 @@ pub enum TrackedTarget {
     NaturalKnot { id: u32, pig_id: u32 },
 }
 
-pub fn clear_entities(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+pub fn clear_entities(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     lp.common.lv.entities.mobs.clear();
     lp.common.lv.entities.dropped.clear();
     lp.common.lv.entities.boats.clear();
@@ -36,7 +39,9 @@ pub fn clear_entities(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::ga
 }
 
 pub fn summon_target(
-    game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, target: &str,
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    target: &str,
 ) -> TrackedTarget {
     match target {
         "armor_stand" => {
@@ -58,11 +63,17 @@ pub fn summon_target(
             TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_nogravity" => {
-            assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {NoGravity:1b}"));
+            assert!(game.run_command(
+                lp,
+                "summon minecraft:armor_stand 3.5 64.0 4.5 {NoGravity:1b}"
+            ));
             TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_invisible" => {
-            assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {Invisible:1b}"));
+            assert!(game.run_command(
+                lp,
+                "summon minecraft:armor_stand 3.5 64.0 4.5 {Invisible:1b}"
+            ));
             TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "painting" => {
@@ -78,7 +89,8 @@ pub fn summon_target(
             TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
         }
         "item_frame_empty" => {
-            assert!(game.run_command(lp,
+            assert!(game.run_command(
+                lp,
                 "summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b}"
             ));
             TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
@@ -96,7 +108,8 @@ pub fn summon_target(
             TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
         }
         "glow_item_frame_empty" => {
-            assert!(game.run_command(lp,
+            assert!(game.run_command(
+                lp,
                 "summon minecraft:glow_item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b}"
             ));
             TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
@@ -106,12 +119,14 @@ pub fn summon_target(
             TrackedTarget::ExplicitKnot(lp.lv.others.0.last().unwrap().id)
         }
         "leash_knot_tied" => {
-            assert!(game.run_command(lp,
+            assert!(game.run_command(
+                lp,
                 "summon minecraft:pig 3.5 64.0 6.5 {NoAI:1b,Silent:1b,leash:[I;3,64,4]}"
             ));
             let pig_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
             game.tick_server(lp, false).unwrap();
-            let id = *lp.lv
+            let id = *lp
+                .lv
                 .knot_state
                 .knot_ids
                 .get(&[3, 64, 4])
@@ -125,7 +140,8 @@ pub fn summon_target(
             TrackedTarget::Falling(lp.common.lv.entities.falling.last().unwrap().core.id)
         }
         "cushion" => {
-            assert!(game.run_command(lp,
+            assert!(game.run_command(
+                lp,
                 r#"summon minecraft:cushion 3.5 64.0 4.5 {block_pos:[I;3,64,4],color:"white"}"#
             ));
             TrackedTarget::Cushion(lp.common.lv.entities.cushions.last().unwrap().id)
@@ -134,21 +150,25 @@ pub fn summon_target(
     }
 }
 
-pub fn target_alive(_game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, target: TrackedTarget) -> bool {
+pub fn target_alive(
+    _game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    target: TrackedTarget,
+) -> bool {
     match target {
-        TrackedTarget::Stand(id) => lp.common.lv
+        TrackedTarget::Stand(id) => lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
             .any(|a| a.core.id == id),
         TrackedTarget::Painting(id) => lp.common.lv.entities.paintings.iter().any(|p| p.id == id),
-        TrackedTarget::Frame(id) => lp.common.lv
-            .entities
-            .item_frames
-            .iter()
-            .any(|f| f.id == id),
+        TrackedTarget::Frame(id) => lp.common.lv.entities.item_frames.iter().any(|f| f.id == id),
         TrackedTarget::Cushion(id) => lp.common.lv.entities.cushions.iter().any(|c| c.id == id),
-        TrackedTarget::Falling(id) => lp.common.lv
+        TrackedTarget::Falling(id) => lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -160,10 +180,16 @@ pub fn target_alive(_game: &crate::game::ServerGame<'_>, lp: &crate::game::serve
     }
 }
 
-pub fn target_bounds(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, target: TrackedTarget) -> Aabb {
+pub fn target_bounds(
+    game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    target: TrackedTarget,
+) -> Aabb {
     match target {
         TrackedTarget::Stand(id) => {
-            let a = lp.common.lv
+            let a = lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()

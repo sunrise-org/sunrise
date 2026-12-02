@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// the item's default stack (`resolve_primary_items`).
     #[inline(never)]
     pub(in crate::game) fn native_is_primary_item_for(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         enchantment: &str,
         primary: &mut bool,

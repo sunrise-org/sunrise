@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// remove entries, or cancel to make the list empty. Mods can read the world,
     /// but cannot write it during the spawn pass. 388.
     pub(in crate::game) fn native_potential_spawns(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         dimension: &str,
         category: &str,
         pos: [i32; 3],

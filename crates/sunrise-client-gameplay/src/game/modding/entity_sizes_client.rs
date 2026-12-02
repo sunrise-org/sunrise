@@ -8,15 +8,12 @@ impl ClientGame<'_> {
     /// What the client copy `id`'s size refresh computes now: its pose and vanilla size, with
     /// the answer it holds.
     pub(in crate::game::client_side) fn client_copy_size(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
         pose: Option<Pose>,
     ) -> Option<(Pose, [f32; 3], Option<SizeAnswer>)> {
-        if let Some(i) = self
-            .common
-            .mob_index
-            .find(&lp.common.lv.entities.mobs, id)
-        {
+        if let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) {
             let m = &lp.common.lv.entities.mobs[i];
             let pose = synced_pose(m);
             return Some((pose, m.vanilla_dims_in(pose), m.size_answer));
@@ -31,7 +28,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn set_client_copy_size(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
         answer: SizeAnswer,
     ) {
@@ -52,7 +50,12 @@ impl ClientGame<'_> {
     }
 
     /// `refreshDimensions` on a client's copy `id` of a server entity.
-    pub(in crate::game) fn native_client_copy_size(&mut self, lp: &mut crate::game::ClientTurn, id: u32, pose: Option<Pose>) {
+    pub(in crate::game) fn native_client_copy_size(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+        pose: Option<Pose>,
+    ) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
@@ -65,7 +68,8 @@ impl ClientGame<'_> {
 
     /// `EntityEvent.Size` from the constructor of a client's copy `id` of type `kind`.
     pub(in crate::game) fn native_constructing_size(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
         kind: &str,
     ) -> Option<SizeAnswer> {
@@ -83,14 +87,23 @@ impl ClientGame<'_> {
     }
 
     /// Keep the constructor's answer on the copy it was asked for, now that it exists.
-    pub(in crate::game) fn native_constructed_size(&mut self, lp: &mut crate::game::ClientTurn, id: u32, answer: Option<SizeAnswer>) {
+    pub(in crate::game) fn native_constructed_size(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+        answer: Option<SizeAnswer>,
+    ) {
         if let Some(answer) = answer {
             self.set_client_copy_size(lp, id, answer);
         }
     }
 
     /// The pose and vanilla size of the client copy `id` before a synched value lands.
-    pub(in crate::game) fn synched_size_key(&mut self, lp: &mut crate::game::ClientTurn, id: u32) -> Option<(Pose, [f32; 3])> {
+    pub(in crate::game) fn synched_size_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) -> Option<(Pose, [f32; 3])> {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return None;
         }
@@ -100,7 +113,8 @@ impl ClientGame<'_> {
 
     /// After a synched value `(index, value)` landed on the client copy `id`.
     pub(in crate::game) fn native_synched_size(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
         before: Option<(Pose, [f32; 3])>,
         index: u8,
@@ -123,7 +137,10 @@ impl ClientGame<'_> {
     }
 
     /// Resolve candidate sizes with the read Host before borrowing the body for motion.
-    pub(in crate::game) fn native_local_player_fit_sizes(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn native_local_player_fit_sizes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
@@ -135,7 +152,9 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(answers) = lp.common.pl
+        let Some(answers) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|body| self.body_fit_sizes(lp, id, body, body.size_answer))
@@ -160,7 +179,9 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(answer) = lp.common.pl
+        let Some(answer) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .and_then(|body| self.ask_body_size(lp, id, body))
@@ -175,11 +196,14 @@ impl ClientGame<'_> {
     /// The vanilla size of a client's copy `id` of a non-mob entity of type `kind`
     /// (`Entity.getDimensions(pose)`): its type's, or what its synched values make it.
     pub(in crate::game) fn client_object_dimensions(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: u32,
         kind: &str,
     ) -> Option<[f32; 3]> {
-        if let Some(a) = lp.common.lv
+        if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -199,7 +223,11 @@ impl ClientGame<'_> {
     }
 
     /// Size a client's copy `id` takes from its `entity_size` answer while its vanilla size holds.
-    pub(in crate::game::client_side) fn client_copy_answer(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<[f32; 3]> {
+    pub(in crate::game::client_side) fn client_copy_answer(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> Option<[f32; 3]> {
         let remote = self.client.remote.as_ref()?;
         let answer = remote.entities.get(&(id as i32))?.size_answer?;
         let size = answer.size?;
@@ -209,7 +237,8 @@ impl ClientGame<'_> {
 
     /// Bounding box of a client's copy `id` at `position`, preserving `vanilla`'s bottom.
     pub(in crate::game::client_side) fn client_copy_box_inner(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: u32,
         position: Vec3,
         vanilla: Aabb,
@@ -303,37 +332,42 @@ mod construction_tests {
         }
         let mods = vec![ModEntry::new("size_zombie", Box::new(SizeZombie))].into();
         mod_platform::testing::with_mods(mods, || {
-            with_client_game(|game| game.with_here(|game, lp| {
-                let _server = logged_client(game, lp);
-                game.common.native_lifecycle.begin_open(None);
-                let kind = game
-                    .client
-                    .remote
-                    .as_ref()
-                    .unwrap()
-                    .builtin
-                    .get("minecraft:entity_type")
-                    .unwrap()
-                    .id("minecraft:zombie")
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    game.common.native_lifecycle.begin_open(None);
+                    let kind = game
+                        .client
+                        .remote
+                        .as_ref()
+                        .unwrap()
+                        .builtin
+                        .get("minecraft:entity_type")
+                        .unwrap()
+                        .id("minecraft:zombie")
+                        .unwrap();
+                    game.handle_packet(
+                        lp,
+                        Clientbound::AddEntity(AddEntity {
+                            id: 32,
+                            uuid: 32,
+                            kind,
+                            position: [8.5, 70.0, 8.5],
+                            velocity: [0.0; 3],
+                            pitch: 0,
+                            yaw: 0,
+                            head_yaw: 0,
+                            data: 0,
+                        }),
+                    )
                     .unwrap();
-                game.handle_packet(lp, Clientbound::AddEntity(AddEntity {
-                    id: 32,
-                    uuid: 32,
-                    kind,
-                    position: [8.5, 70.0, 8.5],
-                    velocity: [0.0; 3],
-                    pitch: 0,
-                    yaw: 0,
-                    head_yaw: 0,
-                    data: 0,
-                }))
-                .unwrap();
-                let entity = EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), 32);
-                assert_eq!(
-                    game.client_entity_bounding_box(lp, entity),
-                    Some([[7.75, 70.0, 7.75], [9.25, 74.0, 9.25]]),
-                );
-            }));
+                    let entity = EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), 32);
+                    assert_eq!(
+                        game.client_entity_bounding_box(lp, entity),
+                        Some([[7.75, 70.0, 7.75], [9.25, 74.0, 9.25]]),
+                    );
+                })
+            });
         });
     }
 }

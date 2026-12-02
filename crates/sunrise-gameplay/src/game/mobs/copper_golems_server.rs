@@ -17,13 +17,21 @@ impl ServerGame<'_> {
     /// first opener posts CONTAINER_OPEN and the last closer CONTAINER_CLOSE
     /// (`ContainerOpenersCounter.incrementOpeners` / `decrementOpeners`), and
     /// the clients see the block event (`openerCountChanged`).
-    pub(in crate::game) fn golem_chest_open(&mut self, lp: &mut crate::game::server_side::ServerTurn, chest: [i32; 3], open: bool, mob: u32) {
+    pub(in crate::game) fn golem_chest_open(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        chest: [i32; 3],
+        open: bool,
+        mob: u32,
+    ) {
         let key = (chest[0], chest[1], chest[2]);
         if self.common.mod_menu_at(&lp.common, key).is_some() {
             self.mod_container_opener(lp, key, open, Some(sunrise_sim::mobs::Who::Mob(mob)), 3.0);
             return;
         }
-        let entry = lp.common.lv
+        let entry = lp
+            .common
+            .lv
             .world
             .chest_openers
             .entry(key)
@@ -54,7 +62,8 @@ impl ServerGame<'_> {
     }
     /// A copper golem took from or filled a chest slot.
     pub(in crate::game) fn golem_chest_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         chest: [i32; 3],
         slot: usize,
         stack: Option<ItemStack>,
@@ -69,7 +78,12 @@ impl ServerGame<'_> {
         }
     }
     /// `CopperGolem.mobInteract`; true when handled.
-    pub fn interact_copper_golem(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub fn interact_copper_golem(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         if lp.common.lv.entities.mobs[index].species() != Species::CopperGolem
             || !lp.common.lv.entities.mobs[index].alive()
         {
@@ -105,8 +119,10 @@ impl ServerGame<'_> {
         let name = item;
         let is_axe = name.ends_with("_axe");
         let waxed = lp.common.lv.entities.mobs[index].extra.vector[0] as i64 == -2;
-        if self.held_shears(lp, sunrise_gameplay_common::game::item_abilities::ability::SHEARS_HARVEST)
-            && self.common.golem_shearable(&lp.common, index)
+        if self.held_shears(
+            lp,
+            sunrise_gameplay_common::game::item_abilities::ability::SHEARS_HARVEST,
+        ) && self.common.golem_shearable(&lp.common, index)
         {
             // CopperGolem.shear: the sound, the antenna slot emptied (an
             // unequip) and the flower dropped 1.5 up.
@@ -167,8 +183,15 @@ impl ServerGame<'_> {
     }
     /// `OfferFlowerGoal.stop` (`MobEvent::Gift`): the item on the target's
     /// empty antenna, as a guaranteed drop.
-    pub fn receive_gift(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: u32, item: &'static str) {
-        if let Some(m) = lp.common.lv
+    pub fn receive_gift(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: u32,
+        item: &'static str,
+    ) {
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -181,16 +204,23 @@ impl ServerGame<'_> {
         }
     }
     /// `ContainerOpenersCounter.recheckOpeners` every five ticks.
-    pub(in crate::game) fn recheck_golem_openers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn recheck_golem_openers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.common.lv.world.game_time % RECHECK_TICKS != 0 {
             return;
         }
-        let open: Vec<(i32, i32, i32)> =
-            lp.common.lv.world.chest_openers.keys().copied().collect();
+        let open: Vec<(i32, i32, i32)> = lp.common.lv.world.chest_openers.keys().copied().collect();
         for key in open {
             let p = [key.0, key.1, key.2];
-            let other = self.common.chest_other_half(&lp.common, key).map(|o| [o.0, o.1, o.2]);
-            let range = lp.common.lv
+            let other = self
+                .common
+                .chest_other_half(&lp.common, key)
+                .map(|o| [o.0, o.1, o.2]);
+            let range = lp
+                .common
+                .lv
                 .world
                 .chest_openers
                 .get(&key)
@@ -208,7 +238,9 @@ impl ServerGame<'_> {
                     f64::from(p[2]) + 1.0 + range,
                 ),
             );
-            let count = lp.common.lv
+            let count = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -221,7 +253,9 @@ impl ServerGame<'_> {
                         && m.bounds().intersects(area)
                 })
                 .count() as i32;
-            let before = lp.common.lv
+            let before = lp
+                .common
+                .lv
                 .world
                 .chest_openers
                 .get(&key)
@@ -241,7 +275,12 @@ impl ServerGame<'_> {
         }
     }
     /// `ChestBlockEntity.playSound` for a chest the recheck closed.
-    pub(in crate::game::server_side) fn golem_chest_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: [i32; 3], open: bool) {
+    pub(in crate::game::server_side) fn golem_chest_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        open: bool,
+    ) {
         let name = self
             .common
             .res
@@ -272,7 +311,9 @@ impl ServerGame<'_> {
     }
     /// `CopperGolem.turnToStatue`, which its weathering asked for.
     pub fn golem_become_statue(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(i) = lp.common.lv
+        let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -284,7 +325,9 @@ impl ServerGame<'_> {
             let mut m = lp.common.lv.entities.mobs[i].clone();
             let became_statue = game.golem_turn_to_statue(lp, &mut m);
             let position = m.core.position.components();
-            if let Some(i) = lp.common.lv
+            if let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -313,7 +356,11 @@ impl ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game::server_side) fn golem_turn_to_statue(&mut self, lp: &mut crate::game::server_side::ServerTurn, m: &mut Mob) -> bool {
+    pub(in crate::game::server_side) fn golem_turn_to_statue(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &mut Mob,
+    ) -> bool {
         let pos = [
             m.core.position.x.floor() as i32,
             m.core.position.y.floor() as i32,
@@ -351,9 +398,15 @@ impl ServerGame<'_> {
         m.extra.opened_chest = None;
         true
     }
-    pub(in crate::game::server_side) fn golem_name_tag(&self, lp: &crate::game::server_side::ServerTurn, m: &Mob) -> Option<Tag> {
+    pub(in crate::game::server_side) fn golem_name_tag(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        m: &Mob,
+    ) -> Option<Tag> {
         let plain = m.custom_name.as_ref()?;
-        let saved = lp.common.lv
+        let saved = lp
+            .common
+            .lv
             .persist
             .raw
             .get(&m.core.id)
@@ -372,7 +425,12 @@ impl ServerGame<'_> {
                 .unwrap_or_else(|| Tag::String(plain.as_str().into())),
         )
     }
-    pub(in crate::game::server_side) fn name_golem(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, name: Tag) {
+    pub(in crate::game::server_side) fn name_golem(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        name: Tag,
+    ) {
         let plain = match &name {
             Tag::String(s) => Some(s.to_string_lossy()),
             Tag::Compound(_) => match name.get("text") {
@@ -381,7 +439,9 @@ impl ServerGame<'_> {
             },
             _ => None,
         };
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -390,7 +450,9 @@ impl ServerGame<'_> {
             m.custom_name = plain;
             m.custom_name_text = Some(sunrise_sim::entity_nbt::name_text(&name));
         }
-        if let Tag::Compound(raw) = lp.common.lv
+        if let Tag::Compound(raw) = lp
+            .common
+            .lv
             .persist
             .raw
             .entry(id)
@@ -399,14 +461,19 @@ impl ServerGame<'_> {
             raw.insert("CustomName".into(), name);
         }
     }
-    pub(in crate::game) fn golem_drop_equipment(&mut self, lp: &mut crate::game::server_side::ServerTurn, m: &mut Mob) {
+    pub(in crate::game) fn golem_drop_equipment(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &mut Mob,
+    ) {
         let at = m.core.position;
         for stack in sunrise_gameplay_common::game::golem_preserved_equipment(m) {
             self.spawn_at_location(lp, at, 0.0, stack);
         }
     }
     pub(in crate::game) fn use_golem_statue(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {
@@ -435,7 +502,9 @@ impl ServerGame<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         ];
-        let name = match lp.common.lv
+        let name = match lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -451,7 +520,9 @@ impl ServerGame<'_> {
         if let Some(name) = name {
             self.name_golem(lp, id, name);
         }
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -474,7 +545,8 @@ impl ServerGame<'_> {
         if let Some(replacement) = replacement {
             let _ = self.level_set(lp, pos, replacement);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .remove(&(pos[0], pos[1], pos[2]));

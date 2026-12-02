@@ -212,7 +212,8 @@ impl crate::game::ClientGame<'_> {
     /// within the budget a fresh scene prepares its remaining entities once (reusing the
     /// already-prepared `Existing` actors in their original slots) and refuses if one fails.
     pub fn native_draw_scene(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],
@@ -289,7 +290,15 @@ impl crate::game::ClientGame<'_> {
                         clock.partial,
                         clock.tick as f64 + f64::from(clock.partial),
                     );
-                    self.draw_scene_quads(lp, batch, rect, blocks, view, Some(scene_clock), |_, _| {})?
+                    self.draw_scene_quads(
+                        lp,
+                        batch,
+                        rect,
+                        blocks,
+                        view,
+                        Some(scene_clock),
+                        |_, _| {},
+                    )?
                 }
             }
             return Err(SceneError::TooManyScenes);
@@ -331,7 +340,8 @@ impl crate::game::ClientGame<'_> {
 
     /// `l`'s blocks, entities and particles as they are, `partial` into the next tick.
     fn draw_live(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],
@@ -347,7 +357,8 @@ impl crate::game::ClientGame<'_> {
             ..
         } = l;
         let scene_clock = (*tick as i64, partial, *tick as f64 + f64::from(partial));
-        self.draw_scene_quads(lp, 
+        self.draw_scene_quads(
+            lp,
             batch,
             rect,
             blocks,
@@ -357,7 +368,8 @@ impl crate::game::ClientGame<'_> {
                 for mob in mobs.iter() {
                     verts.clear();
                     // `DrawContext::entity`'s submission, in the scene's coordinates.
-                    self.gui_entity_geometry_at(lp, 
+                    self.gui_entity_geometry_at(
+                        lp,
                         mob,
                         partial,
                         DVec3::ZERO,
@@ -388,7 +400,8 @@ impl crate::game::ClientGame<'_> {
     /// preparing the remaining entries as `DrawContext::entity` prepares them (made for
     /// drawing only, nothing joins a level).
     fn live_scene(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         blocks: &[SceneBlock<'_>],
         scene: &Scene,
         owner: &'static str,

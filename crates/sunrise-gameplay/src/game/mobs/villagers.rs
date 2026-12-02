@@ -24,7 +24,7 @@ impl villager_brain::TradingPlayers for crate::game::server_side::ServerAtRef<'_
         {
             return Some(villager_brain::TradingPlayer {
                 uuid: self.g.common.level.player_uuid,
-                hero: self.g.hero_amplifier(&*self.lp),
+                hero: self.g.hero_amplifier(self.lp),
                 paying: station.inputs.iter().any(Option::is_some),
             });
         }
@@ -40,8 +40,13 @@ impl villager_brain::TradingPlayers for crate::game::server_side::ServerAtRef<'_
 }
 
 impl ServerGame<'_> {
-    pub(in crate::game::server_side) fn villager_index(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<usize> {
-        lp.common.lv
+    pub(in crate::game::server_side) fn villager_index(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<usize> {
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -53,7 +58,12 @@ impl ServerGame<'_> {
     /// `UseBonemeal.tick`'s `BoneMealItem.growCrop`: villager `id`'s first
     /// bone meal on `pos`, with level event 1505 and the next crop to work
     /// on when it grew.
-    pub(in crate::game::server_side) fn villager_bonemeal(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, pos: BlockPos) {
+    pub(in crate::game::server_side) fn villager_bonemeal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        pos: BlockPos,
+    ) {
         let Some(i) = self.villager_index(lp, id) else {
             return;
         };
@@ -67,7 +77,9 @@ impl ServerGame<'_> {
         let mut stack = inventory[slot].clone();
         let ask = self.bonemeal(lp, pos, false, &mut stack);
         let grown = ask.crop.unwrap_or_else(|| {
-            self.with_level(lp, |b, level, ticks| b.grow_crop(level, ticks, pos, ask.check))
+            self.with_level(lp, |b, level, ticks| {
+                b.grow_crop(level, ticks, pos, ask.check)
+            })
         });
         // A canceled `BonemealEvent` that succeeded uses none of the meal.
         if grown && ask.crop != Some(true) {
@@ -88,7 +100,8 @@ impl ServerGame<'_> {
         }
         if grown {
             villager_brain::bonemeal_grown(m, lp.common.lv.world.game_time);
-            lp.common.lv
+            lp.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::LevelEvent {
                     id: 1505,
@@ -102,7 +115,8 @@ impl ServerGame<'_> {
     /// `WorkAtComposter.useWorkstation`: at a composter the farmer makes
     /// bread, then composts seeds.
     pub(in crate::game::server_side) fn villager_work_at_composter(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         pos: [i32; 3],
     ) {
@@ -117,7 +131,11 @@ impl ServerGame<'_> {
     }
     /// `WorkAtComposter.makeBread`: up to three loaves from nine wheat while
     /// the villager holds at most 36 bread; what does not fit drops.
-    pub(in crate::game::server_side) fn villager_make_bread(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+    pub(in crate::game::server_side) fn villager_make_bread(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+    ) {
         let max_stack = self.item_max_stack("minecraft:bread");
         let e = villager::ext_mut(&mut lp.common.lv.entities.mobs[i]);
         if e.count_item("minecraft:bread") > 36 {
@@ -138,7 +156,8 @@ impl ServerGame<'_> {
     /// `BehaviorUtils.throwItem`: toss a stack from a villager's hand toward
     /// a point.
     pub(in crate::game::server_side) fn villager_throw(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         from: Vec3,
         eye: f64,
         to: Vec3,
@@ -153,7 +172,12 @@ impl ServerGame<'_> {
 
     /// `TradeWithVillager.tick` for one pair: gossip (at most once in 1200
     /// ticks for both), then surplus food and wanted wares tossed over.
-    pub(in crate::game::server_side) fn villager_meet(&mut self, lp: &mut crate::game::server_side::ServerTurn, a: u32, b: u32) {
+    pub(in crate::game::server_side) fn villager_meet(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        a: u32,
+        b: u32,
+    ) {
         let (Some(ia), Some(ib)) = (self.villager_index(lp, a), self.villager_index(lp, b)) else {
             return;
         };
@@ -178,7 +202,12 @@ impl ServerGame<'_> {
 
     /// `Villager.spawnGolemIfNeeded`: when enough villagers nearby that
     /// slept recently and saw no golem agree, an iron golem appears.
-    pub(in crate::game::server_side) fn villager_golem_check(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, needed: usize) {
+    pub(in crate::game::server_side) fn villager_golem_check(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        needed: usize,
+    ) {
         let Some(i) = self.villager_index(lp, id) else {
             return;
         };
@@ -195,7 +224,11 @@ impl ServerGame<'_> {
     }
     /// `SpawnUtil.trySpawnMob(IRON_GOLEM, ...)`: a golem near `start`, with
     /// the ambient sound `trySpawnMob` plays.
-    pub(in crate::game::server_side) fn try_spawn_iron_golem(&mut self, lp: &mut crate::game::server_side::ServerTurn, start: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn try_spawn_iron_golem(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        start: [i32; 3],
+    ) -> bool {
         let Some(kind) = self
             .common
             .res
@@ -208,7 +241,11 @@ impl ServerGame<'_> {
         let id = candidate_entity_id(self.server.next_entity);
         let mut random = lp.common.lv.world.random.clone();
         let golem = villager::summon_golem(
-            &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[]),
+            &crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            }
+            .mob_world_base(&[]),
             start,
             &mut random,
             |random, at, yaw| {
@@ -236,13 +273,16 @@ impl ServerGame<'_> {
     /// blocks is taken for the child, who is a baby villager of one of
     /// three villager types.
     pub(in crate::game::server_side) fn villager_birth(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: u32,
         partner: u32,
         child: Option<([i32; 3], Option<u8>)>,
     ) {
-        let (Some(ia), Some(ib)) = (self.villager_index(lp, parent), self.villager_index(lp, partner))
-        else {
+        let (Some(ia), Some(ib)) = (
+            self.villager_index(lp, parent),
+            self.villager_index(lp, partner),
+        ) else {
             return;
         };
         villager::ext_mut(&mut lp.common.lv.entities.mobs[ib])
@@ -257,7 +297,8 @@ impl ServerGame<'_> {
             return;
         };
         let variant = variant.unwrap_or_else(|| {
-            let facts = self.common.biome_facts(&lp.common, 
+            let facts = self.common.biome_facts(
+                &lp.common,
                 from.x.floor() as i32,
                 from.y.floor() as i32,
                 from.z.floor() as i32,
@@ -273,7 +314,9 @@ impl ServerGame<'_> {
             // no child to own it. Keep both parents' already-set breeding ages.
             return;
         };
-        if let Some(child) = lp.common.lv
+        if let Some(child) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -291,13 +334,13 @@ impl ServerGame<'_> {
     /// draws particles about the mob (villager 12, 13 and 14, taming 6 and 7,
     /// love 18): the guests get the byte, and this game draws it as its own
     /// client would.
-    pub(in crate::game) fn mob_event_particles(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, event: i8) {
-        let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+    pub(in crate::game) fn mob_event_particles(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        event: i8,
+    ) {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return;
         };
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -307,7 +350,10 @@ impl ServerGame<'_> {
     /// `NearestItemSensor.doTick` for the villagers whose sensor is due: the
     /// nearest dropped item within 32 blocks that `Villager.wantsToPickUp`
     /// accepts and the villager sees, or none.
-    pub(in crate::game::server_side) fn villager_item_sense(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn villager_item_sense(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.common.lv.entities.dropped.is_empty() {
             for m in &mut lp.common.lv.entities.mobs {
                 if m.species() == Species::Villager
@@ -344,7 +390,10 @@ impl ServerGame<'_> {
         let mut nearby =
             super::item_areas::ItemAreas::worthwhile(&lp.common.lv.entities.dropped, due.len())
                 .then(super::item_areas::ItemAreas::default);
-        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let mob_at = crate::game::server_side::ServerAtRef {
+            g: &*self,
+            lp: &*lp,
+        };
         let w = mob_at.mob_world_base(&[]);
         let mut found = Vec::new();
         for i in due {
@@ -404,7 +453,10 @@ impl ServerGame<'_> {
     }
     /// `Mob.aiStep` item pickup for villagers (`InventoryCarrier`): food,
     /// seeds and what their profession wants, from within a block.
-    pub(in crate::game::server_side) fn villager_pickups(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn villager_pickups(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let griefing = self
             .common
             .ui
@@ -503,13 +555,15 @@ impl ServerGame<'_> {
     }
 
     /// The UUID of a player by connection (None for the host).
-    pub fn player_uuid_of(&self, lp: &crate::game::server_side::ServerTurn, who: Option<u32>) -> Option<[i32; 4]> {
+    pub fn player_uuid_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        who: Option<u32>,
+    ) -> Option<[i32; 4]> {
         let uuid = match who {
             None => return self.common.level.player_uuid,
             // While that guest acts its own UUID is swapped in.
-            Some(conn) if lp.pl.lan_acting == Some(conn) => {
-                lp.pl.lan_acting_uuid?
-            }
+            Some(conn) if lp.pl.lan_acting == Some(conn) => lp.pl.lan_acting_uuid?,
             Some(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.uuid,
         };
         Some(sunrise_sim::lan::playerdata::uuid_ints(uuid))
@@ -517,7 +571,11 @@ impl ServerGame<'_> {
     /// Complete this hit before another hit can publish its effects. In
     /// `LivingEntity.hurtServer`, reputation and anger precede the damage
     /// broadcast, then `playHurtSound` and `playSecondaryHurtSound`.
-    pub(in crate::game::server_side) fn settle_villager_hurt(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    pub(in crate::game::server_side) fn settle_villager_hurt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         let Some(mob) = lp.common.lv.entities.mobs.get_mut(index) else {
             return;
         };
@@ -531,7 +589,8 @@ impl ServerGame<'_> {
         let sounds = std::mem::take(&mut ext.pending_hurt_sounds);
         let (id, at) = (mob.core.id, mob.core.position.components());
         if let Some(player) = player {
-            self.villager_prices_changed(lp, 
+            self.villager_prices_changed(
+                lp,
                 id,
                 Some(player.uuid),
                 TradeFeedback::AtHurt(player.trade_pitch),
@@ -551,31 +610,48 @@ impl ServerGame<'_> {
         }
         for villager::HurtSound(name, at, volume, pitch) in sounds.into_iter().flatten() {
             let name = full_id(name);
-            self.play_immediate_level_sound(lp, super::level_sounds_common::LevelSound::new(
-                &name, at, volume, pitch,
-            ));
+            self.play_immediate_level_sound(
+                lp,
+                super::level_sounds_common::LevelSound::new(&name, at, volume, pitch),
+            );
         }
     }
     /// `Villager.tellWitnessesThatIWasMurdered`: the villagers that saw a
     /// player kill one remember it as a major wrong.
     /// `killer` is the guest connection that last hurt it (None: the host).
-    pub fn villager_murdered(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: &Mob, by_player: bool, killer: Option<u32>) {
+    pub fn villager_murdered(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        victim: &Mob,
+        by_player: bool,
+        killer: Option<u32>,
+    ) {
         if victim.species() != Species::Villager || !by_player {
             return;
         }
         let Some(uuid) = self.player_uuid_of(lp, killer) else {
             return;
         };
-        let snapshot: Vec<_> = lp.common.lv
+        let snapshot: Vec<_> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .map(|m| m.seen(None, self.items()))
             .collect();
-        let witnesses =
-            villager_brain::murder_witnesses(&mut victim.clone(), &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&snapshot));
+        let witnesses = villager_brain::murder_witnesses(
+            &mut victim.clone(),
+            &crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            }
+            .mob_world_base(&snapshot),
+        );
         for id in witnesses {
-            let Some(m) = lp.common.lv
+            let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -592,7 +668,11 @@ impl ServerGame<'_> {
     }
     /// Retain the accepted trade's actual player until the eligible mob AI
     /// phase, including across menu close. XP and rewards stay in the session.
-    pub(in crate::game::server_side) fn villager_trade_pending(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn villager_trade_pending(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         let Some(player) = self.player_uuid_of(lp, lp.pl.lan_acting) else {
             return;
         };
@@ -602,7 +682,12 @@ impl ServerGame<'_> {
         villager::ext_mut(&mut lp.common.lv.entities.mobs[i]).last_traded_player = Some(player);
     }
     /// The TRADE reputation event from the player `uuid` (a guest's too).
-    pub(in crate::game::server_side) fn villager_traded_by(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, uuid: [i32; 4]) {
+    pub(in crate::game::server_side) fn villager_traded_by(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        uuid: [i32; 4],
+    ) {
         let Some(i) = self.villager_index(lp, id) else {
             return;
         };
@@ -621,7 +706,8 @@ impl ServerGame<'_> {
     /// `Villager.updateSpecialPrices` for the players trading with villager `id`
     /// (only the player `only`, when given).
     pub(in crate::game::server_side) fn villager_prices_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         only: Option<[i32; 4]>,
         feedback: TradeFeedback,
@@ -633,7 +719,8 @@ impl ServerGame<'_> {
     /// for the player as the work step saw them; `updateSellItem` then picks
     /// the result and the yes/no voice. Later edits are the last write.
     pub(in crate::game::server_side) fn villager_offers_open(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         restock: villager_brain::RestockNotice,
     ) {
         let villager_brain::RestockNotice {
@@ -657,29 +744,40 @@ impl ServerGame<'_> {
         }
     }
     /// `Villager.getPlayerReputation` of the local player.
-    pub(in crate::game::server_side) fn villager_reputation(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> i32 {
+    pub(in crate::game::server_side) fn villager_reputation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> i32 {
         let Some(uuid) = self.common.level.player_uuid else {
             return 0;
         };
         self.villager_reputation_of(lp, id, uuid)
     }
     /// `Villager.getPlayerReputation` of the player `uuid`.
-    pub fn villager_reputation_of(&self, lp: &crate::game::server_side::ServerTurn, id: u32, uuid: [i32; 4]) -> i32 {
+    pub fn villager_reputation_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+        uuid: [i32; 4],
+    ) -> i32 {
         self.villager_index(lp, id)
             .and_then(|i| villager::ext(&lp.common.lv.entities.mobs[i]))
             .map_or(0, |e| e.gossips.reputation(uuid))
     }
     /// The Hero of the Village amplifier of the player, if any.
-    pub(in crate::game) fn hero_amplifier(&self, lp: &crate::game::server_side::ServerTurn) -> Option<i32> {
-        lp.common.pl
-            .potion_effects
-            .amplifier("hero_of_the_village")
+    pub(in crate::game) fn hero_amplifier(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<i32> {
+        lp.common.pl.potion_effects.amplifier("hero_of_the_village")
     }
     /// `AbstractBedBlock.kickVillagerOutOfBed`: the first sleeping villager
     /// whose box touches the bed's head block wakes up
     /// (`Villager.stopSleeping`). Whether one did.
     pub(in crate::game::server_side) fn kick_villager_out_of_bed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         head: [i32; 3],
     ) -> bool {
         let min = Vec3::new(f64::from(head[0]), f64::from(head[1]), f64::from(head[2]));
@@ -696,7 +794,11 @@ impl ServerGame<'_> {
         true
     }
     /// Ask after this mob's tick Pre; its living tick applies the answer.
-    pub(in crate::game::server_side) fn sync_sleeping_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    pub(in crate::game::server_side) fn sync_sleeping_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         debug_assert!(self.is_logical_server(), "sync_sleeping_mob is server-only");
         if !self.common.is_logical_server()
             || !mod_api::__private::listened(mod_api::HookId::CanContinueSleeping)
@@ -722,8 +824,14 @@ impl ServerGame<'_> {
     }
     /// `LivingEntity.stopSleeping` for the villager `id`, outside its own
     /// tick: it stands up and its bed is no longer occupied.
-    pub(in crate::game::server_side) fn wake_villager(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(i) = lp.common.lv
+    pub(in crate::game::server_side) fn wake_villager(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
+        let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

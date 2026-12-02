@@ -13,7 +13,13 @@ impl ServerGame<'_> {
     /// (an end portal opening, the dragon's death roar): here, and sent to
     /// every guest whatever their dimension, each at their own position
     /// (`Hub::global_level_event`).
-    pub(in crate::game) fn global_level_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, pos: [i32; 3], data: i32) {
+    pub(in crate::game) fn global_level_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        pos: [i32; 3],
+        data: i32,
+    ) {
         let global = self
             .common
             .ui
@@ -44,7 +50,8 @@ impl ServerGame<'_> {
     /// Deliver one committed global level event immediately without touching unrelated
     /// `lan_global_events` or `lan_events`, preserving packet order across effect kinds.
     pub(in crate::game::server_side) fn deliver_global_level_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: i32,
         pos: [i32; 3],
         data: i32,
@@ -76,12 +83,24 @@ impl ServerGame<'_> {
         }
     }
     /// Queue and play level event `id` at `pos` (`Level.levelEvent`).
-    pub fn server_level_event_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, pos: [i32; 3], data: i32) {
+    pub fn server_level_event_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        pos: [i32; 3],
+        data: i32,
+    ) {
         self.level_event_from(lp, None, id, pos, data);
     }
 
     #[cfg(test)]
-    pub(in crate::game) fn level_event_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, pos: [i32; 3], data: i32) {
+    pub(in crate::game) fn level_event_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        pos: [i32; 3],
+        data: i32,
+    ) {
         self.server_level_event_at(lp, id, pos, data);
     }
 
@@ -89,7 +108,8 @@ impl ServerGame<'_> {
     /// `lan_events`, sending its packet directly when a LAN host is active so packet order matches
     /// commit order across effect kinds.
     pub(in crate::game::server_side) fn deliver_level_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: i32,
         pos: [i32; 3],
         data: i32,
@@ -124,7 +144,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn level_event_from(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: Option<sunrise_world::level::LevelEventPlayer>,
         id: i32,
         pos: [i32; 3],

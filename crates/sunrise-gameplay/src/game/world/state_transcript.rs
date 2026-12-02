@@ -108,7 +108,8 @@ pub(in crate::game) fn override_departure_reason(reason: &'static str) -> Reason
 }
 
 pub(in crate::game) fn record_vehicle_tree_departures(
-    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     ids: &[u32],
     reason: Option<&'static str>,
 ) {
@@ -117,32 +118,11 @@ pub(in crate::game) fn record_vehicle_tree_departures(
     }
     let dim = lp.common.lv.dim;
     for &id in ids {
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
             record_departure(dim, id, mob_kind(m), reason);
-        } else if let Some(b) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id)
-        {
+        } else if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
             record_departure(dim, id, b.native_type().as_ref(), reason);
-        } else if let Some(c) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id)
-        {
+        } else if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             record_departure(dim, id, c.kind.id(), reason);
         } else if lp
             .common
@@ -266,7 +246,11 @@ impl TranscriptWriter {
         Ok(())
     }
 
-    pub(in crate::game) fn begin_tick(&mut self, lp: &crate::game::server_side::ServerTurn, game: &ServerGame<'_>) -> Option<TickGuard> {
+    pub(in crate::game) fn begin_tick(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        game: &ServerGame<'_>,
+    ) -> Option<TickGuard> {
         if !self.enabled {
             return None;
         }
@@ -285,7 +269,8 @@ impl TranscriptWriter {
     }
 
     pub(in crate::game) fn record_point(
-        &mut self, lp: &crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
         op: usize,
         is_tick: bool,
@@ -539,13 +524,14 @@ fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::Serve
 }
 
 // Pure seat walk over shared stores; avoids replaceable game methods and vehicle rider caches.
-fn passive_passengers(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
+fn passive_passengers(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    vehicle: u32,
+) -> Vec<u32> {
     let mut seats: Vec<(i64, u32)> = Vec::new();
     let dim_id = lp.common.lv.dim.id();
-    let acting = lp
-        .pl
-        .lan_acting
-        .filter(|_| lp.common.pl.player.is_some());
+    let acting = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
     let mut acting_listed = false;
     if let Some(host) = game.server.lan.as_ref() {
         for g in host
@@ -606,7 +592,10 @@ fn passive_passengers(game: &ServerGame<'_>, lp: &crate::game::server_side::Serv
     seats.into_iter().map(|(_, id)| id).collect()
 }
 
-fn passive_player_uuid(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
+fn passive_player_uuid(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+) -> Option<u128> {
     lp.pl
         .lan_acting_uuid
         .map(uuid_ints)
@@ -614,7 +603,12 @@ fn passive_player_uuid(game: &ServerGame<'_>, lp: &crate::game::server_side::Ser
         .map(ints_uuid)
 }
 
-fn passive_uuid(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, id: u32, live: Option<[i32; 4]>) -> Option<u128> {
+fn passive_uuid(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+    live: Option<[i32; 4]>,
+) -> Option<u128> {
     let words = live
         .or_else(|| lp.common.lv.persist.uuid_of(id))
         .or_else(|| {
@@ -626,7 +620,11 @@ fn passive_uuid(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn
     Some(ints_uuid(words))
 }
 
-fn passive_saved_invulnerable_time(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, id: u32) -> i32 {
+fn passive_saved_invulnerable_time(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> i32 {
     match lp.common.lv.persist.raw.get(&id) {
         Some(Tag::Compound(map)) => match map.get(&"invulnerable_time".into()) {
             Some(Tag::Int(ticks)) => *ticks,
@@ -705,18 +703,16 @@ pub(in crate::game) fn thrown_potion_type(item: &str) -> &'static str {
     }
 }
 
-fn collect_members(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> sunrise_game_data::Result<Vec<Member>> {
+fn collect_members(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+) -> sunrise_game_data::Result<Vec<Member>> {
     let levels = lp.lv.chunk_ticking.tickets.levels();
     let in_ticking = |pos: Vec3| {
         let bx = pos.x.floor() as i32;
         let bz = pos.z.floor() as i32;
         levels.entity_ticking_at(bx, bz)
-            && lp
-                .common
-                .lv
-                .world
-                .chunks
-                .contains_key(&(bx >> 4, bz >> 4))
+            && lp.common.lv.world.chunks.contains_key(&(bx >> 4, bz >> 4))
     };
     let removals = &lp.common.lv.persist.removals;
     let mut members = Vec::new();

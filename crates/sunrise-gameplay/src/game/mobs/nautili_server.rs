@@ -5,7 +5,12 @@ use sunrise_sim::mobs::{equip::equippable_in_slot, nautilus};
 
 impl ServerGame<'_> {
     /// `AbstractNautilus.mobInteract`. Returns whether the click was used.
-    pub fn interact_nautilus(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub fn interact_nautilus(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let m = &lp.common.lv.entities.mobs[index];
         if !m.alive() || Some(m.core.id) == lp.common.pl.riding {
             return false;
@@ -53,7 +58,8 @@ impl ServerGame<'_> {
                     == 0;
                 let acting = self.acting_player_uuid(lp);
                 let (tamer, tamer_entity_id) = (self.native_acting_id(lp), self.own_entity_id(lp));
-                let tamed = rolled && !self.animal_tame_cancelled(lp, index, tamer, tamer_entity_id);
+                let tamed =
+                    rolled && !self.animal_tame_cancelled(lp, index, tamer, tamer_entity_id);
                 let m = &mut lp.common.lv.entities.mobs[index];
                 if tamed {
                     m.extra.tame = true;
@@ -62,7 +68,8 @@ impl ServerGame<'_> {
                     m.nav_stop();
                 }
                 if tamed {
-                    self.set_event_ai_target(lp, 
+                    self.set_event_ai_target(
+                        lp,
                         lp.common.lv.entities.mobs[index].core.id,
                         None,
                         lp.pl.lan_acting,
@@ -70,7 +77,8 @@ impl ServerGame<'_> {
                 }
                 let sound = nautilus::eat_sound(&lp.common.lv.entities.mobs[index]);
                 // TamableAnimal.spawnTamingParticles (entity event 7 or 6).
-                self.mob_event_particles(lp, 
+                self.mob_event_particles(
+                    lp,
                     lp.common.lv.entities.mobs[index].core.id,
                     if tamed { 7 } else { 6 },
                 );
@@ -186,7 +194,11 @@ impl ServerGame<'_> {
     /// `AbstractNautilus.interact` (`super.interact` is `Mob.interact`): any
     /// click on a nautilus, used or not, makes it persistent before its own
     /// handling runs.
-    pub(in crate::game::server_side) fn nautilus_clicked(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: Option<i32>) {
+    pub(in crate::game::server_side) fn nautilus_clicked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: Option<i32>,
+    ) {
         let Some(index) = id.and_then(|id| {
             sunrise_gameplay_common::game::item_actions::named_entity(
                 &lp.common.lv.entities.mobs,
@@ -200,12 +212,21 @@ impl ServerGame<'_> {
             lp.common.lv.entities.mobs[index].persistent = true;
         }
     }
-    pub(in crate::game::server_side) fn nautilus_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, sound: &str) {
+    pub(in crate::game::server_side) fn nautilus_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        sound: &str,
+    ) {
         let at = lp.common.lv.entities.mobs[index].center();
         self.server_play_sound(&format!("minecraft:{sound}"), at, 1.0, 1.0);
     }
     /// `AbstractNautilus.usePlayerItem`: bucketed fish leave a water bucket.
-    pub(in crate::game::server_side) fn use_nautilus_food(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: &str) {
+    pub(in crate::game::server_side) fn use_nautilus_food(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
+    ) {
         let bucket = self.item_tagged("minecraft:nautilus_bucket_food", item);
         self.consume_held(lp);
         if bucket && !lp.common.pl.creative {

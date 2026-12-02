@@ -3,7 +3,12 @@
 
 impl crate::game::ServerGame<'_> {
     /// Transfer the entity-owned state that is stored outside `Mob`.
-    pub(in crate::game) fn transfer_conversion_identity(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: u32, to: u32) {
+    pub(in crate::game) fn transfer_conversion_identity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        from: u32,
+        to: u32,
+    ) {
         use crate::game::commands::Target;
         use sunrise_sim::save::uuid_text;
 
@@ -30,7 +35,13 @@ impl crate::game::ServerGame<'_> {
     /// new mob of type `kind` through its saved form, over what the new mob's construction
     /// gave it. A value without a codec stays behind. The copy is not synced on its own: the new
     /// mob's spawn carries its synced values. A mob with no attachments costs one lookup.
-    pub(in crate::game) fn copy_conversion_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: u32, to: u32, kind: &str) {
+    pub(in crate::game) fn copy_conversion_attachments(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        from: u32,
+        to: u32,
+        kind: &str,
+    ) {
         let encode_context = self.attachment_codec_context(lp);
         let Some(saved) = self.common.entity_attachments.get(&from).map(|map| {
             map.to_nbt_for_save(encode_context.as_ref(), |owner, namespace, name, error| {

@@ -26,7 +26,7 @@ fn client_camera_entity_returns_to_player_after_removal() {
         game.with_here(|game, lp| {
             let camera = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
                           lp: &sunrise_client_gameplay::game::ClientTurn| {
-                (&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }
+                (&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp }
                     as &dyn ClientHost)
                     .camera_entity()
             };

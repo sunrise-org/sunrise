@@ -14,8 +14,14 @@ impl ClientGame<'_> {
     /// the player head at `pos`. The skin download is started here; while it
     /// is in flight (or when it cannot be got) the profile's default skin
     /// stands in. A head with no profile answers None: `SKIN_BY_TYPE`.
-    pub(in crate::game::client_side) fn skull_skin_at(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Option<String> {
-        let Some(BlockEntity::Skull(skull)) = lp.common.lv
+    pub(in crate::game::client_side) fn skull_skin_at(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) -> Option<String> {
+        let Some(BlockEntity::Skull(skull)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -69,7 +75,11 @@ impl ClientGame<'_> {
         Some(skin.fallback.to_owned())
     }
     /// `BellBlockEntity.updateEntities` on the client: entities within 48 blocks.
-    pub(in crate::game) fn client_bell_gather(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Vec<u64> {
+    pub(in crate::game) fn client_bell_gather(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) -> Vec<u64> {
         let area = Aabb::new(
             Vec3::new(
                 f64::from(pos[0]) - 48.0,
@@ -98,7 +108,8 @@ impl ClientGame<'_> {
     }
     /// `BellBlockEntity.clientTick`: resonance particles on the client copy.
     pub(in crate::game) fn client_tick_bell(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         tags: &sunrise_items::items::EntityTypeTags,
     ) {
@@ -143,8 +154,14 @@ impl ClientGame<'_> {
         }
     }
     /// Client conduit target resolution from `BlockEntity::Conduit(uuid)` + remote UUID table.
-    fn client_conduit_target(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Option<ConduitTarget> {
-        let Some(BlockEntity::Conduit(Some(uuid))) = lp.common.lv
+    fn client_conduit_target(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) -> Option<ConduitTarget> {
+        let Some(BlockEntity::Conduit(Some(uuid))) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -159,14 +176,17 @@ impl ClientGame<'_> {
             .and_then(|r| r.level_uuids.get(&u).copied())
             .map(|id| id as u32)
             .or_else(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .uuids
                     .iter()
                     .find(|&(_, v)| v == uuid)
                     .map(|(&id, _)| id)
             })?;
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -181,7 +201,8 @@ impl ClientGame<'_> {
     /// The client ticker of the animated block entity at `pos` (`ClientLevel.tickBlockEntities`),
     /// in the ticker list's order with every other client ticker.
     pub(in crate::game) fn tick_block_entity_anim(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         ticker: Ticker,
         anim: &mut AnimTick,

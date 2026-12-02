@@ -28,7 +28,12 @@ impl ServerGame<'_> {
     /// `GrowingPlantHeadBlock.getMaxAgeState` (age 25) with
     /// `block.growing_plant.crop`, the level hears a `block_change`, and the
     /// shears wear by one. True when it cropped (SUCCESS).
-    pub fn shears_crop(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], stack: &ItemStack) -> Result<bool> {
+    pub fn shears_crop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        stack: &ItemStack,
+    ) -> Result<bool> {
         if !self.stack_shears(lp, stack, SHEARS_TRIM) {
             return Ok(false);
         }
@@ -55,7 +60,8 @@ impl ServerGame<'_> {
             1.0,
         );
         self.level_set(lp, pos, max_age)?;
-        self.post_block_game_event(lp, 
+        self.post_block_game_event(
+            lp,
             "minecraft:block_change",
             pos,
             self.sculk_actor(),
@@ -70,7 +76,8 @@ impl ServerGame<'_> {
     }
     /// `BoneMealItem.useOn` for the targeted block.
     pub(in crate::game::server_side) fn use_bone_meal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
     ) -> Result<bool> {
         if &*stack.item != "minecraft:bone_meal" {

@@ -705,7 +705,8 @@ impl crate::game::ClientGame<'_> {
                             })
                 });
             (!unchanged).then(|| {
-                self.build_container_layout(lp, 
+                self.build_container_layout(
+                    lp,
                     &sunrise_client::hud::HudBatch::new(
                         framebuffer,
                         self.client.settings.gui_scale_inputs(),
@@ -758,7 +759,8 @@ impl crate::game::ClientGame<'_> {
     /// each creative tab of the page shown, then the effects beside the
     /// window. The book's tabs join them as painted (`publish_screen_regions`).
     fn collect_screen_regions(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         screen: Screen,
         layout: &ContainerLayout,
         width: f32,
@@ -793,7 +795,8 @@ impl crate::game::ClientGame<'_> {
     /// Called once the screen has drawn, before `screen_render_post`; the
     /// input hooks then read it until the next draw.
     pub(in crate::game::client_side) fn publish_screen_regions(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &HudBatch,
         region_screen: Option<Screen>,
     ) {

@@ -234,7 +234,7 @@ fn a_break_effect_follows_only_an_applied_break() {
                 )
                 .unwrap();
             let jump =
-                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

@@ -20,7 +20,11 @@ fn snap_use_item_rotation(yaw: &mut f32, pitch: &mut f32, target_yaw: f32, targe
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn guest_drop_carried(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
+    pub(in crate::game) fn guest_drop_carried(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+    ) {
         let carried = self.with_own_record(lp, gi, |host, _, _| {
             let conn = host.hub.guests[gi].conn;
             let mut stacks = host.hub.take_closed_menu_cursors(conn).collect::<Vec<_>>();
@@ -37,7 +41,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn drop_guest_items(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, stacks: Vec<ItemStack>) {
+    pub(in crate::game) fn drop_guest_items(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+        stacks: Vec<ItemStack>,
+    ) {
         if stacks.is_empty() {
             return;
         }
@@ -68,7 +77,9 @@ impl crate::game::ServerGame<'_> {
                 self.native_item_toss(lp, uuid, item, &mut canceled);
                 self.common.native_lifecycle.held_joins.pop();
                 if canceled {
-                    if let Some(at) = lp.common.lv
+                    if let Some(at) = lp
+                        .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -87,32 +98,25 @@ impl crate::game::ServerGame<'_> {
 
     /// Server-side box and interaction origin of a non-mob object or general row.
     pub(in crate::game) fn server_object_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: i32,
     ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
         use sunrise_gameplay_common::game::lan_common::corners;
         let at = |v: Vec3| [v.x, v.y, v.z];
         let centre = |p: [i32; 3]| p.map(|v| f64::from(v) + 0.5);
         let id = u32::try_from(id).ok()?;
-        if let Some(b) = lp.common.lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id)
-        {
+        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
             let (lo, hi) = corners(b.bounds());
             return Some((lo, hi, at(b.core.position)));
         }
-        if let Some(c) = lp.common.lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id)
-        {
+        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             let (lo, hi) = corners(c.bounds());
             return Some((lo, hi, at(c.core.position)));
         }
-        if let Some(a) = lp.common.lv
+        if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -128,7 +132,9 @@ impl crate::game::ServerGame<'_> {
             ));
             return Some((lo, hi, at(c.position)));
         }
-        if let Some(f) = lp.common.lv
+        if let Some(f) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -137,25 +143,17 @@ impl crate::game::ServerGame<'_> {
             let (lo, hi) = f.bounds();
             return Some((lo, hi, centre(f.pos)));
         }
-        if let Some(p) = lp.common.lv
-            .entities
-            .paintings
-            .iter()
-            .find(|p| p.id == id)
-        {
+        if let Some(p) = lp.common.lv.entities.paintings.iter().find(|p| p.id == id) {
             let (lo, hi) = p.bounds();
             return Some((lo, hi, centre(p.pos)));
         }
-        if let Some(t) = lp.common.lv
-            .entities
-            .tnts
-            .iter()
-            .find(|t| t.core.id == id)
-        {
+        if let Some(t) = lp.common.lv.entities.tnts.iter().find(|t| t.core.id == id) {
             let (lo, hi) = corners(t.bounds());
             return Some((lo, hi, at(t.core.position)));
         }
-        if let Some(f) = lp.common.lv
+        if let Some(f) = lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -171,7 +169,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether a block outline occludes the straight line from `eye` to `point`.
     pub(in crate::game::server_side) fn block_between(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         eye: [f64; 3],
         point: [f64; 3],
     ) -> bool {
@@ -196,7 +195,13 @@ impl crate::game::ServerGame<'_> {
     /// `Player.attack` for a player, a mob or another entity, and the deflection of a fireball,
     /// a wind charge or a shulker bullet. True when the blow landed. A fake player's
     /// `PlayerRef::perform_action` runs it as the packet does.
-    pub fn guest_attack(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, gi: usize, id: i32) -> Result<bool, ActionRefused> {
+    pub fn guest_attack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        gi: usize,
+        id: i32,
+    ) -> Result<bool, ActionRefused> {
         let Some(host) = self.server.lan.as_ref() else {
             return Err(ActionRefused::Stale);
         };
@@ -210,7 +215,10 @@ impl crate::game::ServerGame<'_> {
             if !self.inside_border(lp, &target) {
                 return Err(ActionRefused::Protected);
             }
-            if self.as_guest_at(lp, gi, conn, |g, lp| g.within_attack_range(&mut lp.common, &target)) != Ok(true) {
+            if self.as_guest_at(lp, gi, conn, |g, lp| {
+                g.within_attack_range(&mut lp.common, &target)
+            }) != Ok(true)
+            {
                 return Err(ActionRefused::OutOfReach);
             }
         }
@@ -221,7 +229,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn guest_player_attack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         id: i32,
@@ -264,7 +273,9 @@ impl crate::game::ServerGame<'_> {
             return Ok(Struck::Stopped);
         }
         if let Some(victim) = self.pvp_victim(conn, id) {
-            let Ok(Some(strike)) = self.as_guest_at(lp, gi, conn, |g, lp| g.pvp_strike(lp, id as u32)) else {
+            let Ok(Some(strike)) =
+                self.as_guest_at(lp, gi, conn, |g, lp| g.pvp_strike(lp, id as u32))
+            else {
                 return Ok(Struck::Stopped);
             };
             let Some(stops_sprint) = self.pvp_land(lp, victim, &strike) else {
@@ -311,13 +322,16 @@ impl crate::game::ServerGame<'_> {
                 Struck::Stopped
             });
         }
-        if let Some(index) = lp.common.lv
+        if let Some(index) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id as i32 == id && m.alive())
             .filter(|_| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -334,7 +348,9 @@ impl crate::game::ServerGame<'_> {
             // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
             let sent = self
                 .as_guest_at(lp, gi, conn, |g, lp| {
-                    let marked = lp.common.pl
+                    let marked = lp
+                        .common
+                        .pl
                         .player
                         .as_mut()
                         .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
@@ -360,12 +376,16 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::Stale);
         };
         let (old_yaw, old_pitch) = (host.hub.guests[gi].yaw, host.hub.guests[gi].pitch);
-        let boat = lp.common.lv
+        let boat = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|boat| boat.core.id as i32 == id);
-        let tnt = lp.common.lv
+        let tnt = lp
+            .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -397,7 +417,9 @@ impl crate::game::ServerGame<'_> {
         // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
         let sent = self
             .as_guest_at(lp, gi, conn, |g, lp| {
-                let marked = lp.common.pl
+                let marked = lp
+                    .common
+                    .pl
                     .player
                     .as_mut()
                     .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
@@ -444,7 +466,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.handleInteract`'s entity use for a guest or the persistent fake: the border and
     /// interaction range, then that entity and hand only, never an air-use fallback.
     pub fn guest_interact(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         id: i32,
@@ -485,7 +508,9 @@ impl crate::game::ServerGame<'_> {
         let before = host.hub.guests[gi].vehicle;
         // Packet interactions aim the server's ray at the clicked entity. A fake already
         // supplies its own viewpoint; its explicit target must not change that rotation.
-        if !host.hub.guests[gi].is_fake() && self.look_at_entity(lp, gi, id, Some(location)).is_none() {
+        if !host.hub.guests[gi].is_fake()
+            && self.look_at_entity(lp, gi, id, Some(location)).is_none()
+        {
             return Ok(false);
         }
         let target = InteractTarget { id, location };
@@ -513,7 +538,11 @@ impl crate::game::ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.handlePlayerAction` for STAB: the spear in
     /// the guest's main hand jabs once its charge allows it (with five ticks
     /// of tolerance). The guest's client is sent the dash Lunge gave them.
-    pub(in crate::game::server_side) fn guest_jab(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game::server_side) fn guest_jab(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -541,7 +570,12 @@ impl crate::game::ServerGame<'_> {
             self.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), Some(conn));
         }
     }
-    pub(in crate::game) fn guest_target_box(&self, lp: &crate::game::server_side::ServerTurn, gi: usize, id: i32) -> Option<Aabb> {
+    pub(in crate::game) fn guest_target_box(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        gi: usize,
+        id: i32,
+    ) -> Option<Aabb> {
         let host = self.server.lan.as_ref()?;
         let conn = host.hub.guests[gi].conn;
         if let Some(g) = host
@@ -552,7 +586,9 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(g.bounds());
         }
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -578,7 +614,9 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(p.x + half, p.y + knot.height, p.z + half),
             ));
         }
-        if let Some(p) = lp.common.lv
+        if let Some(p) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -588,7 +626,9 @@ impl crate::game::ServerGame<'_> {
         }
         // Tridents and firework rockets live in their own lists, not the projectile list.
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
-        if let Some(t) = lp.common.lv
+        if let Some(t) = lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -596,14 +636,19 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(sunrise_gameplay_common::game::entity::Entity::bounds(t));
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .rockets
             .iter()
             .find(|r| r.core.id == id)
             .map(sunrise_gameplay_common::game::entity::Entity::bounds)
     }
-    pub(in crate::game::server_side) fn guest_tick_death(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
+    pub(in crate::game::server_side) fn guest_tick_death(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+    ) {
         let removed = self.server.lan.as_mut().and_then(|host| {
             host.hub.guests.update(gi, |guest| {
                 if !guest.tick_death() || guest.death_time != 20 {
@@ -631,7 +676,8 @@ impl crate::game::ServerGame<'_> {
     /// True when the use consumed (`InteractionResult` a success or a consume). A fake player's
     /// `PlayerRef::perform_action` runs it as the packet does, with no rotation.
     pub(in crate::game::server_side) fn guest_use_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         hand: Hand,
@@ -675,7 +721,9 @@ impl crate::game::ServerGame<'_> {
         // SpawnEggItem.use calls ServerLevel.mayInteract at its own fluid ray's position.
         if spawn_egg {
             let hit = self
-                .as_guest_at(lp, gi, conn, |g, lp| g.with_hand(lp, hand, |g, lp| g.spawn_egg_fluid_hit(lp)))
+                .as_guest_at(lp, gi, conn, |g, lp| {
+                    g.with_hand(lp, hand, |g, lp| g.spawn_egg_fluid_hit(lp))
+                })
                 .ok()
                 .flatten();
             if hit.is_some_and(|h| self.under_spawn_protection(gi, h.pos)) {
@@ -719,7 +767,8 @@ impl crate::game::ServerGame<'_> {
     /// their block updates. The packet handler answers refusals. A fake player's
     /// `PlayerRef::perform_action` runs it as the packet does.
     pub fn guest_use_item_on(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         hit: Hit,
@@ -772,15 +821,15 @@ impl crate::game::ServerGame<'_> {
         let actor = actor
             .zip(level)
             .map(|(player, level)| ActorInLevel { player, level });
-        let (spectator, min_y, max_y) = if let Some((level, player)) = active_views(lp, self, level, gi)
-        {
-            let spectator = player.guest.spectator();
-            let (min, max) = level.build_limits();
-            (spectator, min, max)
-        } else {
-            let (min, max) = LevelView::resume(lp, self, level).build_limits();
-            (false, min, max)
-        };
+        let (spectator, min_y, max_y) =
+            if let Some((level, player)) = active_views(lp, self, level, gi) {
+                let spectator = player.guest.spectator();
+                let (min, max) = level.build_limits();
+                (spectator, min, max)
+            } else {
+                let (min, max) = LevelView::resume(lp, self, level).build_limits();
+                (false, min, max)
+            };
         let face = hit.face;
         // handleUseItemOn: above or below the world nothing is used and
         // the player is told the limit (the blocks are not resent);
@@ -906,14 +955,20 @@ impl crate::game::ServerGame<'_> {
     /// have (the handlers then find nothing either).
     /// `WorldBorder.isWithinBounds(target.blockPosition())` for an entity of this box:
     /// the block its feet are in (the box's bottom centre).
-    pub(in crate::game::server_side) fn inside_border(&self, lp: &crate::game::server_side::ServerTurn, target: &Aabb) -> bool {
+    pub(in crate::game::server_side) fn inside_border(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        target: &Aabb,
+    ) -> bool {
         let feet = target.bottom_center();
-        lp.common.lv
-            .border
-            .contains(feet.x.floor(), feet.z.floor())
+        lp.common.lv.border.contains(feet.x.floor(), feet.z.floor())
     }
     /// The fence of the knot whose entity id is `id` (`lan_assign_ids`).
-    pub(in crate::game::server_side) fn knot_at_id(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> Option<[i32; 3]> {
+    pub(in crate::game::server_side) fn knot_at_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: i32,
+    ) -> Option<[i32; 3]> {
         lp.lv
             .knot_state
             .knot_ids
@@ -926,7 +981,8 @@ impl crate::game::ServerGame<'_> {
     /// the point the client hit (the interact packet's location) when that
     /// is on it, else at its centre.
     pub(in crate::game::server_side) fn look_at_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         id: i32,
         location: Option<[f64; 3]>,
@@ -961,7 +1017,9 @@ impl crate::game::ServerGame<'_> {
             let on = (0..3).all(|k| (point[k] - inside[k]).abs() < 0.1);
             Some(if on { inside } else { middle })
         };
-        let mob_box = lp.common.lv
+        let mob_box = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1063,53 +1121,53 @@ mod tests {
         let mut resources = None;
         let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
         fixture.game_mut().with_turn(|game, lp| {
-        let _rx = host_for(game, lp);
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.dimension = "minecraft:overworld".into();
-            g.yaw = 15.0;
-            g.pitch = 25.0;
-            g.inventory[0] = Some(ItemStack::new("minecraft:snowball", 4));
-        });
+            let _rx = host_for(game, lp);
+            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.dimension = "minecraft:overworld".into();
+                g.yaw = 15.0;
+                g.pitch = 25.0;
+                g.inventory[0] = Some(ItemStack::new("minecraft:snowball", 4));
+            });
 
-        let cases = [
-            (1, f32::NAN, 120.0_f32, 15.0_f32, 90.0_f32, 3_u32),
-            (2, 405.0_f32, f32::INFINITY, 45.0_f32, 90.0_f32, 2_u32),
-            (3, f32::NEG_INFINITY, f32::NAN, 45.0_f32, 90.0_f32, 1_u32),
-        ];
-        for (sequence, yaw, pitch, want_yaw, want_pitch, want_count) in cases {
-            let built = encode_play_packet(&PlayPacketRequest::UseItem {
-                hand: 0,
-                sequence,
-                yaw,
-                pitch,
-            })
-            .expect("UseItem preserves non-finite float bits on the wire");
-            let decoded = Serverbound::decode(sb::USE_ITEM, &built.body).unwrap();
-            let before_proj = lp.common.lv.entities.projectiles.len();
-            game.lan_guest_packet(lp, 1, decoded);
+            let cases = [
+                (1, f32::NAN, 120.0_f32, 15.0_f32, 90.0_f32, 3_u32),
+                (2, 405.0_f32, f32::INFINITY, 45.0_f32, 90.0_f32, 2_u32),
+                (3, f32::NEG_INFINITY, f32::NAN, 45.0_f32, 90.0_f32, 1_u32),
+            ];
+            for (sequence, yaw, pitch, want_yaw, want_pitch, want_count) in cases {
+                let built = encode_play_packet(&PlayPacketRequest::UseItem {
+                    hand: 0,
+                    sequence,
+                    yaw,
+                    pitch,
+                })
+                .expect("UseItem preserves non-finite float bits on the wire");
+                let decoded = Serverbound::decode(sb::USE_ITEM, &built.body).unwrap();
+                let before_proj = lp.common.lv.entities.projectiles.len();
+                game.lan_guest_packet(lp, 1, decoded);
 
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.yaw, want_yaw, "sequence {sequence}");
-            assert_eq!(guest.pitch, want_pitch, "sequence {sequence}");
-            assert_eq!(
-                guest.inventory[0].as_ref().map(|s| s.count),
-                Some(want_count),
-                "sequence {sequence} still uses the held snowball"
-            );
-            assert_eq!(
-                lp.common.lv.entities.projectiles.len(),
-                before_proj + 1,
-                "sequence {sequence} spawns a snowball"
-            );
-            let proj = lp.common.lv.entities.projectiles.last().unwrap();
-            assert!(
-                proj.core.velocity.x.is_finite()
-                    && proj.core.velocity.y.is_finite()
-                    && proj.core.velocity.z.is_finite(),
-                "sequence {sequence} projectile velocity stays finite: {:?}",
-                proj.core.velocity
-            );
-        }
+                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                assert_eq!(guest.yaw, want_yaw, "sequence {sequence}");
+                assert_eq!(guest.pitch, want_pitch, "sequence {sequence}");
+                assert_eq!(
+                    guest.inventory[0].as_ref().map(|s| s.count),
+                    Some(want_count),
+                    "sequence {sequence} still uses the held snowball"
+                );
+                assert_eq!(
+                    lp.common.lv.entities.projectiles.len(),
+                    before_proj + 1,
+                    "sequence {sequence} spawns a snowball"
+                );
+                let proj = lp.common.lv.entities.projectiles.last().unwrap();
+                assert!(
+                    proj.core.velocity.x.is_finite()
+                        && proj.core.velocity.y.is_finite()
+                        && proj.core.velocity.z.is_finite(),
+                    "sequence {sequence} projectile velocity stays finite: {:?}",
+                    proj.core.velocity
+                );
+            }
         });
     }
 }

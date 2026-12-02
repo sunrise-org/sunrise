@@ -4,7 +4,8 @@ use sunrise_world::registry::BlockStateId;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn native_on_block_exploded(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         state: BlockStateId,
         block_entity: Option<BlockEntityRef>,
@@ -16,7 +17,8 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn notify_block_exploded(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         explosion: &mod_api::ExplosionStart<'_>,
@@ -32,7 +34,8 @@ impl crate::game::ServerGame<'_> {
         let block_entity = self
             .level(lp, lp.common.lv.dim.id())
             .and_then(|level| self.block_entity(lp, level, pos));
-        self.contained_block_exploded(lp, 
+        self.contained_block_exploded(
+            lp,
             BlockPos::new(pos[0], pos[1], pos[2]),
             state,
             block_entity,

@@ -20,7 +20,8 @@ impl crate::game::ServerGame<'_> {
     /// During a guest's turn, displaced outer players are excluded, as in
     /// `native_run_command`.
     pub(in crate::game) fn entity_run_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: mod_api::EntityRef,
         line: &str,
         level: mod_api::PermissionLevel,
@@ -32,7 +33,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The entity command's outcome and source feedback, also delivered to the player when audible.
     pub(in crate::game) fn entity_run_command_with_output(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: mod_api::EntityRef,
         line: &str,
         level: mod_api::PermissionLevel,
@@ -43,7 +45,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn run_entity_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: mod_api::EntityRef,
         line: &str,
         level: mod_api::PermissionLevel,
@@ -61,7 +64,9 @@ impl crate::game::ServerGame<'_> {
         match target {
             // The acting player, in place for this turn.
             Target::Player => match lp.pl.lan_acting_uuid {
-                Some(uuid) => self.run_command_as_player(lp, uuid, line, permission, suppress_output),
+                Some(uuid) => {
+                    self.run_command_as_player(lp, uuid, line, permission, suppress_output)
+                }
                 None => (false, Vec::new()),
             },
             Target::Guest(conn) => {
@@ -108,7 +113,8 @@ impl crate::game::ServerGame<'_> {
     /// `entity_run_command` for the player `uuid` in place: their own source,
     /// its lines sent to them and its `broadcastToAdmins` to the other operators.
     fn run_command_as_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         line: &str,
         permission: u8,
@@ -138,7 +144,8 @@ impl crate::game::ServerGame<'_> {
     /// `line` run from `source` at `permission`, with what it tells its source:
     /// the outer command's source, state and output are kept apart and put back.
     fn run_command_from(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: execute::Source,
         line: &str,
         permission: u8,

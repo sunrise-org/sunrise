@@ -11,7 +11,8 @@ impl SideOps for crate::game::server_side::ServerState {
         self.lan.iter().flat_map(|h| h.hub.online_players())
     }
 
-    fn side_object_target(lp: &crate::game::server_side::ServerTurn, 
+    fn side_object_target(
+        lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
         id: i32,
     ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {

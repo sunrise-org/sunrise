@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// dispenser (both `None`). `None` keeps vanilla's emptying; `Some(true)`
     /// the part placed the contents, `Some(false)` it failed.
     pub(in crate::game) fn native_empty_contents(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<PlayerRef>,
         pos: BlockPos,
         hit: Option<(BlockPos, Direction)>,
@@ -31,7 +32,8 @@ impl crate::game::ServerGame<'_> {
     /// `hit` names what they clicked, else by a dispenser: the Part's answer,
     /// `None` for vanilla's (and for an item without the Part).
     pub(in crate::game) fn native_empty_contents_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         hit: Option<(BlockPos, Direction)>,
         stack: &ItemStack,

@@ -1,9 +1,9 @@
 //! `PlayerRef::respawn` through the public handle: the Respawn button for a dead player, and
 //! each refusal by name.
-use mod_api::{Host, Hooks, PlayerRespawnedEvent, RespawnRefusal, ServerHost, prelude::*};
+use mod_api::{Hooks, PlayerRespawnedEvent, RespawnRefusal, ServerHost, prelude::*};
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
-use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
+use sunrise_gameplay::game::server_side::ServerAt;
 
 fn set_dead(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, dead: bool) {
     game.server

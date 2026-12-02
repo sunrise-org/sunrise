@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// are also omitted from ordinary blasts: Sunrise removes them without a
     /// velocity to change. Server-side. 374.
     pub(in crate::game) fn native_explosion_knockback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         center: [f64; 3],
         blocks: &[[i32; 3]],

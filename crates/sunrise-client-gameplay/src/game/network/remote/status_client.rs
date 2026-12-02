@@ -3,7 +3,10 @@ use sunrise_client::skins;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn remote_status(&self, lp: &crate::game::ClientTurn) -> Option<serde_json::Value> {
+    pub(in crate::game::client_side) fn remote_status(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<serde_json::Value> {
         let r = self.client.remote.as_ref()?;
         Some(serde_json::json!({
             "address": sunrise_client::net::shown_address(&r.session.address),
@@ -185,7 +188,9 @@ impl crate::game::ClientGame<'_> {
         // Only the skins drawn hold atlas slots: the level's players, not
         // every entry of a busy server's player list.
         // Build once: resolving each player must not scan every level entity.
-        let players: HashMap<_, _> = lp.common.lv
+        let players: HashMap<_, _> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -228,7 +233,9 @@ impl crate::game::ClientGame<'_> {
         // ClientMannequin.updateSkin (PlayerSkinRenderCache.lookup): a
         // mannequin's DATA_PROFILE `textures` property resolves like a
         // player's, never required to be signed.
-        let mannequins: Vec<(usize, sunrise_client::skins::Textures)> = lp.common.lv
+        let mannequins: Vec<(usize, sunrise_client::skins::Textures)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

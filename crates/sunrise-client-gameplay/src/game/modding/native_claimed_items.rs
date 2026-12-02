@@ -32,7 +32,11 @@ impl crate::game::ClientGame<'_> {
     pub fn view_hit(&self, lp: &crate::game::ClientTurn) -> Option<(f32, mod_api::Hit)> {
         self.cast_view_ray(lp, None)
     }
-    fn cast_view_ray(&self, lp: &crate::game::ClientTurn, max_distance: Option<f64>) -> Option<(f32, mod_api::Hit)> {
+    fn cast_view_ray(
+        &self,
+        lp: &crate::game::ClientTurn,
+        max_distance: Option<f64>,
+    ) -> Option<(f32, mod_api::Hit)> {
         use sunrise_core::geometry::{Axis, Vec3, traverse_blocks_window};
         use sunrise_gameplay_common::game::collider_rays::{ClipData, ColliderRays};
         use sunrise_level::collisions::SceneCollisions;
@@ -45,8 +49,7 @@ impl crate::game::ClientGame<'_> {
         };
         let player = lp.common.pl.player.as_ref()?;
         let eye = self.eye_position(&lp.common)?;
-        let dir =
-            sunrise_gameplay_common::game::view_vector(lp.common.pl.yaw, lp.common.pl.pitch);
+        let dir = sunrise_gameplay_common::game::view_vector(lp.common.pl.yaw, lp.common.pl.pitch);
         let (t_start, t_end) = loaded_ray_segment(
             lp.common.lv.world.chunks.keys().copied(),
             lp.common.lv.world.bottom_y(),
@@ -97,13 +100,12 @@ impl crate::game::ClientGame<'_> {
             }),
             report_unloaded: false,
         };
-        let (bottom_y, top_y) = (
-            lp.common.lv.world.bottom_y(),
-            lp.common.lv.world.top_y(),
-        );
+        let (bottom_y, top_y) = (lp.common.lv.world.bottom_y(), lp.common.lv.world.top_y());
         let (state, hit) = traverse_blocks_window(clip_from, walk_to, window, usize::MAX, |p| {
             if !(bottom_y..top_y).contains(&p.y)
-                || !lp.common.lv
+                || !lp
+                    .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(p.x >> 4, p.z >> 4))
@@ -165,7 +167,9 @@ impl crate::game::ClientGame<'_> {
         lp.common.pl.using.is_none()
             && !self.common.spectator(&lp.common)
             && self.client.screen != Screen::Dead
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.health.health() > 0.0)
@@ -177,7 +181,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Can the current client still hold this capture? Do not read the stack's components.
-    fn client_item_use_valid(&self, lp: &crate::game::ClientTurn, active: &ActiveClientItemUse) -> bool {
+    fn client_item_use_valid(
+        &self,
+        lp: &crate::game::ClientTurn,
+        active: &ActiveClientItemUse,
+    ) -> bool {
         active.slot == lp.common.pl.selected
             && self.can_capture_item_use(lp)
             && self
@@ -187,7 +195,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Read the live hotbar stack at `active.slot` when it still holds the same item kind.
-    fn live_client_item_use_stack(&self, lp: &crate::game::ClientTurn, active: &ActiveClientItemUse) -> Option<ItemStack> {
+    fn live_client_item_use_stack(
+        &self,
+        lp: &crate::game::ClientTurn,
+        active: &ActiveClientItemUse,
+    ) -> Option<ItemStack> {
         let stack = self.common.stack_in(&lp.common, active.slot)?;
         if stack.item != active.item_id || stack.count == 0 {
             return None;
@@ -196,7 +208,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Give the registered main-hand behavior this click instead of using a target or item.
-    pub(in crate::game::client_side) fn start_client_item_use(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn start_client_item_use(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let slot = lp.common.pl.selected;
         let Some(stack) = self.common.stack_in(&lp.common, slot) else {
             return false;
@@ -261,7 +276,8 @@ impl crate::game::ClientGame<'_> {
     /// Retire the capture before entering mod code. Only a valid input release calls
     /// `release_using`; every other end is a reset. Return whether a capture owned the input.
     pub(in crate::game::client_side) fn end_client_item_use(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         release_requested: bool,
     ) -> bool {
         let Some(mut active) = self.client.client_item_use.0.take() else {
@@ -297,7 +313,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn call_client_item_use(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mod_id: &'static str,
         phase: &'static str,
         invoke: impl FnOnce(&mut dyn ClientHost),
@@ -307,7 +324,10 @@ impl crate::game::ClientGame<'_> {
             hook: phase,
             part: Some("ClientItemUseBehavior"),
         });
-        invoke(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
+        invoke(&mut crate::game::client_side::ClientAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
 }
 

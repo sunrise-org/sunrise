@@ -33,7 +33,7 @@ fn capture(
     key: &AttachmentKey<u32>,
 ) -> Vec<(AttachmentHolder, u32, AttachmentWriteToken)> {
     let batch = mod_api::AttachmentQueries::capture(
-        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
         key,
     )
     .unwrap();

@@ -13,7 +13,12 @@ impl ServerGame<'_> {
     /// The point orb `i` homes on this tick (`ExperienceOrb.followNearbyPlayer`):
     /// the nearest of `followed` within 8 blocks, unless the mods choose
     /// another player or none.
-    pub fn orb_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, followed: &[OrbCandidate]) -> Option<[f64; 3]> {
+    pub fn orb_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+        followed: &[OrbCandidate],
+    ) -> Option<[f64; 3]> {
         let o = &lp.common.lv.entities.orbs[i];
         let (id, at, join) = (o.core.id, o.core.position, o.core.join);
         let distance = |feet: &[f64; 3]| -> f64 {
@@ -39,7 +44,9 @@ impl ServerGame<'_> {
             return nearest.map(|c| c.1);
         };
         let orb = mod_api::EntityRef::new(epoch, id);
-        let found = nearest.and_then(|c| c.2).and_then(|uuid| self.player(lp, uuid));
+        let found = nearest
+            .and_then(|c| c.2)
+            .and_then(|uuid| self.player(lp, uuid));
         let mut following = found;
         self.native_xp_orb_targeting(lp, orb, SCAN_DISTANCE, &mut following);
         let i = lp.common.lv.entities.orbs.locate(join)?;

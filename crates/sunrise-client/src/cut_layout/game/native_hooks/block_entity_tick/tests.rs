@@ -170,7 +170,10 @@ fn retaking_the_view_checks_the_instance_and_state() {
                 .world
                 .set(pos[0], pos[1], pos[2], glass)
                 .unwrap();
-            assert_eq!(access.at.g.block_entity(access.at.lp, level, pos), Some(subject));
+            assert_eq!(
+                access.at.g.block_entity(access.at.lp, level, pos),
+                Some(subject)
+            );
             assert_eq!(BlockEntityScope::new(&mut access).with_view(|_| ()), None);
             access
                 .at

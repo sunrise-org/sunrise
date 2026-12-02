@@ -4,7 +4,8 @@ use sunrise_gameplay_common::game::Dim;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn resume_raw_inbox(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hub: &mut Hub,
         entities: &[sunrise_sim::lan::entity::EntityState],
         spawn: [f64; 3],
@@ -13,7 +14,9 @@ impl crate::game::ServerGame<'_> {
         // now; no callback captures a TickCtx or an as_guest world swap.
         let clock_rate = self.network_clock_rate();
         let mut ctx = TickCtx {
-            sea_level: lp.common.lv
+            sea_level: lp
+                .common
+                .lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
@@ -41,7 +44,8 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn drain_raw_turns(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut host: LanHost,
         mut events: Vec<HostEvent>,
         entities: &[sunrise_sim::lan::entity::EntityState],

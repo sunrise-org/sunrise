@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
     /// packet's type, loads the tag (`loadWithComponents`). An empty compound
     /// leaves stored fields unchanged; update packets still send a notice.
     pub fn remote_block_entity_data(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         kind: i32,
         source: BlockEntityDataSource,
@@ -104,12 +105,23 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game) fn remote_block_entity_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: sunrise_protocol::packets::play::BlockEntityData,
     ) {
-        self.remote_block_entity_data(lp, p.pos, p.kind, BlockEntityDataSource::UpdatePacket, &p.tag);
+        self.remote_block_entity_data(
+            lp,
+            p.pos,
+            p.kind,
+            BlockEntityDataSource::UpdatePacket,
+            &p.tag,
+        );
     }
-    pub(in crate::game) fn remote_open_command_block(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
+    pub(in crate::game) fn remote_open_command_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) {
         assert!(
             !self.is_logical_server(),
             "remote_open_command_block called on Server role"
@@ -128,7 +140,8 @@ impl crate::game::ClientGame<'_> {
     /// none, and keeps its block entities' synced attachments: the server does not send
     /// them again (`remote_chunk` drops those of block entities the column lost).
     pub fn sync_block_entity(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: (i32, i32, i32),
         previous: Option<BlockStateId>,
         state: BlockStateId,
@@ -157,7 +170,9 @@ impl crate::game::ClientGame<'_> {
                 if let BlockEntity::PotentSulfur(sulfur) = &mut entity {
                     sulfur.eruption_tick = lp.common.lv.world.game_time;
                 }
-                let same = lp.common.lv
+                let same = lp
+                    .common
+                    .lv
                     .world
                     .block_entities
                     .get(&pos)

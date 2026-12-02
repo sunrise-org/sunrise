@@ -62,7 +62,8 @@ fn a_clients_frames_tick_its_declared_copies_until_they_go() {
                 sunrise_protocol::registry::Ids::from_names(types.map(str::to_owned).to_vec()),
             );
             for (x, z) in [CHUNK, (101, 100)] {
-                let (_, client) = sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
+                let (_, client) =
+                    sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                 client
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));

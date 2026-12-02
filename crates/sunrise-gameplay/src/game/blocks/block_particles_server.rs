@@ -1,7 +1,13 @@
 impl crate::game::ServerGame<'_> {
     /// `BlockTransformer.TransformParticle.send`: its level event.
-    pub(in crate::game) fn transform_particle(&mut self, lp: &mut crate::game::server_side::ServerTurn, particle: &str, pos: [i32; 3]) {
-        let source = lp.pl
+    pub(in crate::game) fn transform_particle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        particle: &str,
+        pos: [i32; 3],
+    ) {
+        let source = lp
+            .pl
             .lan_acting_uuid
             .map(sunrise_world::level::LevelEventPlayer);
         match particle {

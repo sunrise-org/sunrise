@@ -5,7 +5,11 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// Remove entities with the chunks in `keys`, except for a family's
     /// normal exceptions (such as a boat the player is riding).
-    pub(super) fn unload_removed_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, keys: &HashSet<(i32, i32)>) {
+    pub(super) fn unload_removed_entities(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        keys: &HashSet<(i32, i32)>,
+    ) {
         let gone = |p: Vec3| keys.contains(&chunk_of(p));
         // Clear just the opt-out for rows that don't use `forget_entity` here.
         let keep_row = |id, at, transient: &mut HashSet<u32>| {
@@ -34,14 +38,16 @@ impl crate::game::ServerGame<'_> {
             let Some(root) = mount.and_then(|vehicle| self.riding_root(lp, vehicle)) else {
                 return !ridden_roots.contains(&id) && gone(at);
             };
-            !ridden_roots.contains(&root) && gone(self.saved_vehicle_position(lp, root).unwrap_or(at))
+            !ridden_roots.contains(&root)
+                && gone(self.saved_vehicle_position(lp, root).unwrap_or(at))
         };
         let leaving: HashSet<u32> = self
             .mob_objects(lp)
             .filter(|m| leaves(m.core.id, m.core.position, m.extra.mount))
             .map(|m| m.core.id)
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .general
                     .rows
@@ -78,7 +84,8 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .crystals
             .retain(|c| keep_row(c.id, c.position, &mut lp.common.lv.persist.transient));
@@ -95,7 +102,9 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -398,7 +407,8 @@ impl crate::game::ServerGame<'_> {
             }
             keep
         });
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .anon
             .retain(|_, (at, _)| !keys.contains(&chunk_of(*at)));
@@ -409,7 +419,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn evict_refused_admission_objects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         leaving: &HashSet<u32>,
         ridden_roots: &HashSet<u32>,
         removed: &mut Vec<u32>,
@@ -427,7 +438,8 @@ impl crate::game::ServerGame<'_> {
                 .mob_objects(lp)
                 .filter_map(|m| m.extra.mount)
                 .chain(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .general
                         .rows
@@ -437,7 +449,8 @@ impl crate::game::ServerGame<'_> {
                 )
                 .chain(ridden_roots.iter().copied())
                 .collect();
-            lp.common.lv
+            lp.common
+                .lv
                 .persist
                 .retain_off_level_payloads(|id, object| {
                     let keep = object.as_mob().is_some() || ridden.contains(id);

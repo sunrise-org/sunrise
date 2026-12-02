@@ -21,7 +21,11 @@ use sunrise_world::{
 
 impl crate::game::ServerGame<'_> {
     /// Server arm of [`Game::side_push_piston_entities`].
-    pub(in crate::game) fn server_push_piston_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, pushes: Vec<Push>) {
+    pub(in crate::game) fn server_push_piston_entities(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pushes: Vec<Push>,
+    ) {
         let mut pricked = Vec::new();
         let index = self.common.build_piston_index(&lp.common);
         let steps = self.push_step_heights(lp);
@@ -29,7 +33,8 @@ impl crate::game::ServerGame<'_> {
         for push in pushes {
             let pos = push.0;
             self.push_for_piston(lp, push, &targets, &steps, &mut pricked);
-            self.common.advance_piston_collision(&mut lp.common, pos, &index);
+            self.common
+                .advance_piston_collision(&mut lp.common, pos, &index);
         }
         self.hurt_cactus_pricked_vehicles(lp, pricked);
     }
@@ -40,7 +45,8 @@ impl crate::game::ServerGame<'_> {
     /// over the box less 1e-5), even when the push moved it nowhere. The hurt
     /// waits for the end of the tick's pushes, whose targets are found first.
     pub(in crate::game) fn piston_cactus_contact(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: MoveWho,
         start: Aabb,
         end: Aabb,
@@ -70,16 +76,24 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.hurt(cactus, 1)` for the vehicles `piston_cactus_contact`
     /// found, in the order of their pushes.
-    pub(in crate::game) fn hurt_cactus_pricked_vehicles(&mut self, lp: &mut crate::game::server_side::ServerTurn, pricked: Vec<u32>) {
+    pub(in crate::game) fn hurt_cactus_pricked_vehicles(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pricked: Vec<u32>,
+    ) {
         for id in pricked {
-            if let Some(i) = lp.common.lv
+            if let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .position(|b| b.core.id == id)
             {
                 self.hurt_boat(lp, i, 1.0, false);
-            } else if let Some(i) = lp.common.lv
+            } else if let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -92,7 +106,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The bodies any of this tick's moving blocks can reach, in `push_targets` order.
     pub(in crate::game) fn piston_push_targets(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pushes: &[Push],
         steps: &StepHeights,
     ) -> Vec<PushTarget> {
@@ -120,7 +135,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `moveEntityByPiston`'s `applyEffectsFromBlocks(previousPos, position)` for projectile `i`.
-    pub(in crate::game) fn projectile_piston_block_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, from: Vec3) {
+    pub(in crate::game) fn projectile_piston_block_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+        from: Vec3,
+    ) {
         let p = &lp.common.lv.entities.projectiles[i];
         let end = p.aabb();
         let offset = from.subtract(p.core.position);
@@ -154,7 +174,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let Some(stuck) = stuck {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .projectiles
                 .update(i, |p| p.stuck_speed = stuck);
@@ -191,7 +212,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `moveEntityByPiston`'s `applyEffectsFromBlocks` for entity-sensing blocks.
-    pub(in crate::game) fn piston_block_triggers(&mut self, lp: &mut crate::game::server_side::ServerTurn, start: Aabb, end: Aabb) {
+    pub(in crate::game) fn piston_block_triggers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        start: Aabb,
+        end: Aabb,
+    ) {
         let eps = 1.0e-5;
         let (a, b) = (start.min_position(), end.min_position());
         let lo = Vec3::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
@@ -219,7 +245,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// An opening lid's push on the server (`ShulkerBoxBlockEntity` / `Shulker`).
-    pub fn lid_push(&mut self, lp: &mut crate::game::server_side::ServerTurn, lid: Lid, area: Aabb, movement: Vec3) {
+    pub fn lid_push(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        lid: Lid,
+        area: Aabb,
+        movement: Vec3,
+    ) {
         let steps = self.push_step_heights(lp);
         let root = self.lid_root(lp, lid);
         // The armor stands' obstacles, built at the first stand the lid meets.
@@ -246,7 +278,8 @@ impl crate::game::ServerGame<'_> {
             if self.lid_spares(lp, lid, root, target, no_physics) {
                 return;
             }
-            self.move_pushed_body(lp, 
+            self.move_pushed_body(
+                lp,
                 lid.mover(),
                 target,
                 body,
@@ -259,26 +292,42 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The root vehicle of a shulker whose lid pushes; none for a box.
-    pub(in crate::game) fn lid_root(&self, lp: &crate::game::server_side::ServerTurn, lid: Lid) -> Option<u32> {
+    pub(in crate::game) fn lid_root(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        lid: Lid,
+    ) -> Option<u32> {
         let id = lid.shulker()?;
         self.native_root_vehicle_id(lp, id, super::commands::Target::Mob(id))
     }
 
     /// Whether a shulker's lid spares a body it meets.
     pub(in crate::game) fn lid_spares(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         lid: Lid,
         root: Option<u32>,
         target: MoveWho,
         no_physics: bool,
     ) -> bool {
-        self.common
-            .lid_spares_with_root(&lp.common, lid, root, target, self.push_root(lp, target), no_physics)
+        self.common.lid_spares_with_root(
+            &lp.common,
+            lid,
+            root,
+            target,
+            self.push_root(lp, target),
+            no_physics,
+        )
     }
 
     /// `BlockAttachedEntity.move`: a lid that moves a painting, an item frame
     /// (`ItemFrame.move`: not a fixed one) or a cushion breaks it on the server.
-    pub(in crate::game) fn lid_breaks_attached(&mut self, lp: &mut crate::game::server_side::ServerTurn, area: Aabb, root: Option<u32>) {
+    pub(in crate::game) fn lid_breaks_attached(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        area: Aabb,
+        root: Option<u32>,
+    ) {
         let meets = |(lo, hi): ([f64; 3], [f64; 3])| {
             Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
@@ -311,15 +360,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The id of the lowest vehicle under a pushed body on the server.
-    pub(in crate::game) fn push_root(&self, lp: &crate::game::server_side::ServerTurn, target: MoveWho) -> Option<u32> {
+    pub(in crate::game) fn push_root(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        target: MoveWho,
+    ) -> Option<u32> {
         use super::commands::Target as Named;
         let vehicle_root = |v: u32| self.native_root_vehicle_id(lp, v, Named::Mob(v));
         match target {
             MoveWho::Player => lp.common.pl.riding.and_then(vehicle_root),
             MoveWho::Guest(conn) => self.command_guest(conn)?.vehicle.and_then(vehicle_root),
             MoveWho::Entity(handle) => {
-                let (id, named) =
-                    with_entity!(lp.common, handle, entity => (entity.id(), entity.selector_target()));
+                let (id, named) = with_entity!(lp.common, handle, entity => (entity.id(), entity.selector_target()));
                 match named {
                     Some(named) => self.native_root_vehicle_id(lp, id, named),
                     None => Some(id),
@@ -330,7 +382,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.move(mover, movement)` for a lid's push, collider carry/shove, or mod `move_by`.
     pub(in crate::game) fn move_pushed_body(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mover: MoverType,
         target: MoveWho,
         body: Body,
@@ -373,10 +426,13 @@ impl crate::game::ServerGame<'_> {
                     entity_collision_bounds(movement, body.bounds, body.step_height).inflate(
                         Vec3::new(COLLISION_EPSILON, COLLISION_EPSILON, COLLISION_EPSILON),
                     );
-                self.entity_collisions(lp, Mover::Boat {
-                    id: lp.common.lv.entities.boats[i].core.id,
-                    area,
-                })
+                self.entity_collisions(
+                    lp,
+                    Mover::Boat {
+                        id: lp.common.lv.entities.boats[i].core.id,
+                        area,
+                    },
+                )
             }
             _ => self.pushed_entity_colliders(lp, target),
         };
@@ -404,10 +460,14 @@ impl crate::game::ServerGame<'_> {
         if placed {
             if lid_move && let MoveWho::Entity(EntityHandle::Boat(i)) = target {
                 let boat = &lp.common.lv.entities.boats[i];
-                let fall = self
-                    .common
-                    .vehicle_fall_reset(&lp.common, boat.fall_distance, body.position, moved);
-                lp.common.lv
+                let fall = self.common.vehicle_fall_reset(
+                    &lp.common,
+                    boat.fall_distance,
+                    body.position,
+                    moved,
+                );
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .update(i, |boat| boat.fall_distance = fall);
@@ -429,7 +489,8 @@ impl crate::game::ServerGame<'_> {
             let boat = &lp.common.lv.entities.boats[i];
             if self.boat_can_simulate_movement(lp, boat.core.id) {
                 let fall = self.common.boat_fall(&lp.common, boat, moved.y);
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .update(i, |boat| boat.fall_distance = fall);
@@ -444,13 +505,16 @@ impl crate::game::ServerGame<'_> {
 
     /// A mod's `Entity.move(cause, movement)` for the listed entity `handle`.
     pub fn move_listed_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         handle: EntityHandle,
         cause: MoverType,
         movement: Vec3,
     ) -> Vec3 {
         let target = MoveWho::Entity(handle);
-        let selected = self.stable_push_target(lp, target).expect("listed move target");
+        let selected = self
+            .stable_push_target(lp, target)
+            .expect("listed move target");
         let from = with_entity!(lp.common, handle, entity => entity.position());
         let body = self.common.listed_body(&lp.common, handle, None);
         if self.common.pushed_no_physics(&lp.common, target) {
@@ -465,7 +529,8 @@ impl crate::game::ServerGame<'_> {
             .flatten()
         {
             let mut pricked = Vec::new();
-            self.move_pushed(lp, 
+            self.move_pushed(
+                lp,
                 target,
                 body.bounds,
                 [body.position.x, body.position.z],
@@ -499,7 +564,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn push_for_piston(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         (pos, piston, new_progress): Push,
         targets: &[PushTarget],
         steps: &StepHeights,
@@ -582,7 +648,8 @@ impl crate::game::ServerGame<'_> {
             if amount > 0.0 {
                 let step = piston_push::step_vector(movement);
                 let before = body.bounds;
-                self.move_pushed(lp, 
+                self.move_pushed(
+                    lp,
                     target,
                     before,
                     [body.position.x, body.position.z],
@@ -604,7 +671,8 @@ impl crate::game::ServerGame<'_> {
                     )
                 {
                     let back = piston_push::step_vector(movement.opposite());
-                    self.move_pushed(lp, 
+                    self.move_pushed(
+                        lp,
                         target,
                         after.bounds,
                         [after.position.x, after.position.z],
@@ -635,7 +703,8 @@ impl crate::game::ServerGame<'_> {
                     body.supported,
                     body.position,
                 ) {
-                    self.move_pushed(lp, 
+                    self.move_pushed(
+                        lp,
                         target,
                         body.bounds,
                         [body.position.x, body.position.z],
@@ -650,7 +719,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn stable_push_target(&self, lp: &crate::game::server_side::ServerTurn, hint: MoveWho) -> Option<PushTarget> {
+    pub(in crate::game) fn stable_push_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        hint: MoveWho,
+    ) -> Option<PushTarget> {
         let (id, join) = match hint {
             MoveWho::Player => (lp.common.pl.player.as_ref()?.entity_id as u32, None),
             MoveWho::Guest(conn) => (
@@ -665,11 +738,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn resolve_push_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         PushTarget { hint, id, join }: PushTarget,
     ) -> Option<MoveWho> {
         match hint {
-            MoveWho::Player => lp.common.pl
+            MoveWho::Player => lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| p.entity_id as u32 == id)
@@ -692,8 +768,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Entity.getStepHeight` for each body, read once.
-    pub(in crate::game) fn push_step_heights(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> StepHeights {
-        let player = lp.common.pl
+    pub(in crate::game) fn push_step_heights(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> StepHeights {
+        let player = lp
+            .common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:step_height").ok())
@@ -713,7 +794,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The entities a moving block can run into: the local player, LAN guests, then listed entities.
-    pub(in crate::game) fn push_targets(&self, lp: &crate::game::server_side::ServerTurn) -> impl Iterator<Item = MoveWho> + use<> {
+    pub(in crate::game) fn push_targets(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> impl Iterator<Item = MoveWho> + use<> {
         let player = lp.common.pl.player.is_some().then_some(MoveWho::Player);
         let guests: Vec<MoveWho> = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
             host.hub
@@ -731,7 +815,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Pistons and shulker boxes skip bodies that ignore piston reactions.
     pub(in crate::game) fn piston_body(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: MoveWho,
         pos: Option<BlockPos>,
         steps: &StepHeights,
@@ -749,7 +834,8 @@ impl crate::game::ServerGame<'_> {
 
     /// What the push needs from a live, non-spectating body.
     pub(in crate::game) fn push_body(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: MoveWho,
         pos: Option<BlockPos>,
         steps: &StepHeights,
@@ -795,7 +881,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.move(MoverType.PISTON, movement)` for one pushed entity.
     pub fn move_pushed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: MoveWho,
         before: Aabb,
         at: [f64; 2],
@@ -810,10 +897,7 @@ impl crate::game::ServerGame<'_> {
             with_piston_noclip(piston_direction, || {
                 let _ = self.server_move_local_player(lp, cause, movement, false);
             });
-            let after = lp.common.pl
-                .player
-                .as_ref()
-                .map_or(before, |p| p.bounds());
+            let after = lp.common.pl.player.as_ref().map_or(before, |p| p.bounds());
             self.piston_block_triggers(lp, before, after);
             self.piston_cactus_contact(lp, target, before, after, pricked);
             return;
@@ -914,7 +998,13 @@ impl crate::game::ServerGame<'_> {
                 self.piston_block_triggers(lp, before, after);
                 return;
             };
-            self.set_pushed_on_ground(lp, target, limited, resolved, tnt.map(|(_, _, s, c)| (s, c)));
+            self.set_pushed_on_ground(
+                lp,
+                target,
+                limited,
+                resolved,
+                tnt.map(|(_, _, s, c)| (s, c)),
+            );
             if let Some(target) =
                 self.finish_pushed_restitution(lp, selected, target, from, limited, resolved)
             {
@@ -939,7 +1029,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.limitPistonMovement`: each axis may travel at most 0.51 blocks per game tick.
     pub(in crate::game) fn limit_piston(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: MoveWho,
         movement: Vec3,
     ) -> Option<Vec3> {
@@ -954,13 +1045,17 @@ impl crate::game::ServerGame<'_> {
                     .limit(movement, || Ok::<i64, ()>(time))
                     .ok()
             }
-            MoveWho::Entity(handle) => self.common.limit_listed_piston(&mut lp.common, handle, movement),
+            MoveWho::Entity(handle) => {
+                self.common
+                    .limit_listed_piston(&mut lp.common, handle, movement)
+            }
             MoveWho::Player => unreachable!("local player limits its own move"),
         }
     }
 
     pub(in crate::game) fn apply_push(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gate: &mut MoveGate,
         target: MoveWho,
         movement: Vec3,
@@ -1001,7 +1096,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `causeBounce`: a slime block sets the velocity along the movement axis.
-    pub(in crate::game) fn bounce(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: MoveWho, movement: Direction) {
+    pub(in crate::game) fn bounce(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: MoveWho,
+        movement: Direction,
+    ) {
         match target {
             MoveWho::Player => {
                 if let Some(p) = lp.common.pl.player.as_mut() {
@@ -1024,7 +1124,8 @@ impl crate::game::ServerGame<'_> {
     /// Finish the collided base move shared by pistons, shulker lids and native moves.
     /// A piston's direct slime launch is not a collided move.
     pub(in crate::game) fn finish_pushed_restitution(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         selected: PushTarget,
         target: MoveWho,
         from: Vec3,
@@ -1067,13 +1168,17 @@ impl crate::game::ServerGame<'_> {
             };
             if authoritative || wanted.y.abs() > 0.0 {
                 let mut paused_hurt = None;
-                let result = self.with_lifted_mobs(lp, 
+                let result = self.with_lifted_mobs(
+                    lp,
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
                     |game, lp, mobs| {
                         let mut lent =
                             sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
                         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                            let mob_at = crate::game::server_side::ServerAtRef {
+                                g: &*game,
+                                lp: &*lp,
+                            };
                             let world = mob_at.mob_world_base(&[]);
                             let mut level = sunrise_sim::health::DamageLevel::lent(
                                 &lp.common.lv.world,
@@ -1152,7 +1257,8 @@ impl crate::game::ServerGame<'_> {
                 EntityHandle::Cart(i) => {
                     let (distance, landing) =
                         self.cart_move_fall(lp, &lp.common.lv.entities.carts[i], from, moved);
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .carts
                         .update(i, |c| c.fall_distance = distance);
@@ -1215,7 +1321,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Reset fall distance before placement so the fall check only adds the rest of the move.
-    fn reset_general_fall(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: MoveWho, from: Vec3, moved: Vec3) {
+    fn reset_general_fall(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: MoveWho,
+        from: Vec3,
+        moved: Vec3,
+    ) {
         let MoveWho::Entity(EntityHandle::General(i)) = target else {
             return;
         };
@@ -1245,7 +1357,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn finish_general_move(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         selected: PushTarget,
         target: MoveWho,
         i: usize,
@@ -1310,7 +1423,8 @@ impl crate::game::ServerGame<'_> {
     /// Server arm of [`Game::side_move_local_player`]: `Entity.move(mover, …)`
     /// with acting-guest landing handoff (`trample_farmland`, `finish_guest_damage_before_resume`).
     pub(in crate::game) fn server_move_local_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mover: MoverType,
         movement: Vec3,
         auto_jump: bool,
@@ -1387,7 +1501,9 @@ impl crate::game::ServerGame<'_> {
                 motion_phase!(world, pause.movement.finish(&mut world))?;
             }
         }
-        Ok(lp.common.pl
+        Ok(lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.position.subtract(before)))
@@ -1395,7 +1511,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Block.pushEntitiesUp(old, new, level, pos)` before the block at `pos` changes.
     pub(in crate::game) fn push_entities_up(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         old: sunrise_world::registry::BlockStateId,
         new: sunrise_world::registry::BlockStateId,
@@ -1528,11 +1645,14 @@ impl crate::game::ServerGame<'_> {
             let Some((from, _, motion_y)) = moved else {
                 continue;
             };
-            let Some(target) = self.resolve_push_target(lp, PushTarget {
-                hint: target,
-                id,
-                join,
-            }) else {
+            let Some(target) = self.resolve_push_target(
+                lp,
+                PushTarget {
+                    hint: target,
+                    id,
+                    join,
+                },
+            ) else {
                 continue;
             };
             match target {
@@ -1560,7 +1680,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ShulkerBoxBlockEntity.moveCollidedEntities` for the server's bodies.
-    pub(in crate::game) fn push_shulker_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, pushes: Vec<ShulkerPush>) {
+    pub(in crate::game) fn push_shulker_entities(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pushes: Vec<ShulkerPush>,
+    ) {
         for (_, facing, lid) in pushes {
             let (movement, area) = shulker_lid(facing, lid);
             self.lid_push(lp, Lid::Box, area, movement);
@@ -1569,7 +1693,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The ground recorded after placing the body during `Entity.move`.
     pub(in crate::game) fn set_pushed_on_ground(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: MoveWho,
         wanted: Vec3,
         moved: Vec3,

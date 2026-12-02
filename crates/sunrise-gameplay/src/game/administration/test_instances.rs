@@ -108,7 +108,11 @@ impl crate::game::ServerGame<'_> {
             .ids = env_ids;
     }
 
-    pub(in crate::game) fn test_instance_at<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, pos: Pos) -> Option<&'a TestInstanceBlock> {
+    pub(in crate::game) fn test_instance_at<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<&'a TestInstanceBlock> {
         match lp.common.lv.world.block_entities.get(&pos)? {
             BlockEntity::TestInstanceBlock(b) => Some(b),
             _ => None,
@@ -116,7 +120,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn test_instance_mut<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         pos: Pos,
     ) -> Option<&'a mut TestInstanceBlock> {
         match lp.common.lv.world.block_entities.get_mut(&pos)? {
@@ -126,22 +131,38 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `getTestHolder`.
-    pub(in crate::game::server_side) fn test_holder(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<TestDef> {
+    pub(in crate::game::server_side) fn test_holder(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<TestDef> {
         let key = self.test_instance_at(lp, pos)?.data.test.clone()?;
         self.test_def(&key)
     }
 
     /// The padding of the block's test, 0 without one.
-    pub(in crate::game) fn test_holder_padding(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> i32 {
+    pub(in crate::game) fn test_holder_padding(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> i32 {
         self.test_holder(lp, pos).map_or(0, |t| t.padding)
     }
 
-    pub(in crate::game) fn server_test_holder_padding(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> i32 {
+    pub(in crate::game) fn server_test_holder_padding(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> i32 {
         self.test_holder_padding(lp, pos)
     }
 
     /// `getRotation`: the test's rotation turned by the block's.
-    pub(in crate::game) fn test_rotation(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Rotation {
+    pub(in crate::game) fn test_rotation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Rotation {
         let own = self
             .test_instance_at(lp, pos)
             .map_or(Rotation::None, |b| b.data.rotation);
@@ -150,13 +171,24 @@ impl crate::game::ServerGame<'_> {
             .get_rotated(own)
     }
 
-    pub(in crate::game) fn server_test_rotation(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Rotation {
+    pub(in crate::game) fn server_test_rotation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Rotation {
         self.test_rotation(lp, pos)
     }
 
     /// `getTestName`.
-    pub(in crate::game) fn test_name(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Text {
-        match self.test_instance_at(lp, pos).and_then(|b| b.data.test.clone()) {
+    pub(in crate::game) fn test_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Text {
+        match self
+            .test_instance_at(lp, pos)
+            .and_then(|b| b.data.test.clone())
+        {
             Some(key) => Text::literal(key),
             None => Text::translate("test_instance_block.invalid_test", &[]),
         }
@@ -166,7 +198,8 @@ impl crate::game::ServerGame<'_> {
     /// guest: only a creative player with game master commands. A query or
     /// the screen's first look answers with a status packet.
     pub(in crate::game::server_side) fn lan_test_instance_action(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::TestInstanceBlockAction,
     ) {
@@ -200,7 +233,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn apply_test_instance_action(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: &play::TestInstanceBlockAction,
     ) -> Option<(Text, Option<[i32; 3]>)> {
         let pos = (p.pos[0], p.pos[1], p.pos[2]);
@@ -253,18 +287,27 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `getStructureBoundingBox`.
-    pub(in crate::game) fn test_structure_box(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<BoundingBox> {
+    pub(in crate::game) fn test_structure_box(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<BoundingBox> {
         let padding = self.test_holder(lp, pos).map_or(0, |t| t.padding);
         let rotation = self.test_rotation(lp, pos);
-        Some(
-            self.test_instance_at(lp, pos)?
-                .structure_box([pos.0, pos.1, pos.2], padding, rotation),
-        )
+        Some(self.test_instance_at(lp, pos)?.structure_box(
+            [pos.0, pos.1, pos.2],
+            padding,
+            rotation,
+        ))
     }
 
     /// `processStructureBoundary`: the floor and walls (and the ceiling,
     /// unless the test has sky access) of the box around the structure.
-    pub(in crate::game::server_side) fn structure_boundary(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Vec<Pos> {
+    pub(in crate::game::server_side) fn structure_boundary(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Vec<Pos> {
         let Some(bounds) = self.test_structure_box(lp, pos) else {
             return Vec::new();
         };
@@ -288,16 +331,28 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `setBlockAndUpdate(pos, state)`.
-    pub(in crate::game) fn set_test_block_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Pos, name: &str, flags: i32) {
+    pub(in crate::game) fn set_test_block_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: Pos,
+        name: &str,
+        flags: i32,
+    ) {
         let Some(id) = self.common.pack.assets.registry.default_state(name) else {
             return;
         };
         let pos = BlockPos::new(at.0, at.1, at.2);
-        self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, pos, id, flags));
+        self.with_level(lp, |b, level, ticks| {
+            b.set_block(level, ticks, pos, id, flags)
+        });
     }
 
     /// `removeBarriers`.
-    pub(in crate::game) fn remove_test_barriers(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game) fn remove_test_barriers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let barrier = self
             .common
             .pack
@@ -313,7 +368,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `clearErrorMarkers`.
-    pub(in crate::game::server_side) fn clear_error_markers(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn clear_error_markers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         if let Some(b) = self.test_instance_mut(lp, pos)
             && !b.error_markers.is_empty()
         {
@@ -322,12 +381,17 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `resetTest`.
-    pub(in crate::game) fn reset_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game) fn reset_test(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         self.remove_test_barriers(lp, pos);
         self.clear_error_markers(lp, pos);
         if self.place_test_structure(lp, pos) {
             let name = self.test_name(lp, pos);
-            self.server_system_message(lp, 
+            self.server_system_message(
+                lp,
                 Text::translate("test_instance_block.reset_success", &[name])
                     .with_color(text::GREEN),
             );
@@ -340,7 +404,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `placeStructure()`: the test's structure, cleared space first.
-    pub(in crate::game::server_side) fn place_test_structure(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub(in crate::game::server_side) fn place_test_structure(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         let Some(def) = self.test_holder(lp, pos) else {
             return false;
         };
@@ -376,7 +444,8 @@ impl crate::game::ServerGame<'_> {
             seed: create_seed(0),
             flags: 818,
         };
-        self.place_template_entry(lp, 
+        self.place_template_entry(
+            lp,
             &entry,
             BlockPos::new(corner[0], corner[1], corner[2]),
             settings,
@@ -388,7 +457,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `StructureUtils.clearSpaceForStructure`'s blocks: air in the box (stone
     /// below the ground height, which no row of the box is).
-    pub(in crate::game) fn clear_test_space(&mut self, lp: &mut crate::game::server_side::ServerTurn, area: &BoundingBox) {
+    pub(in crate::game) fn clear_test_space(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        area: &BoundingBox,
+    ) {
         let ground = area.min[1] - 1;
         for y in area.min[1]..=area.max[1] {
             for z in area.min[2]..=area.max[2] {
@@ -409,7 +482,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `getBlockTicks().clearArea(bounds)` and `clearBlockEvents(bounds)`.
-    pub(in crate::game::server_side) fn clear_test_ticks(&mut self, lp: &mut crate::game::server_side::ServerTurn, bounds: &BoundingBox) {
+    pub(in crate::game::server_side) fn clear_test_ticks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        bounds: &BoundingBox,
+    ) {
         let area = TickArea::new(
             BlockPos::new(bounds.min[0], bounds.min[1], bounds.min[2]),
             BlockPos::new(bounds.max[0], bounds.max[1], bounds.max[2]),
@@ -423,16 +500,23 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `saveTest`: the test's structure id, saved from the world.
-    pub(in crate::game::server_side) fn save_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> Option<String> {
-        let id = self
-            .test_holder(lp, pos)
-            .map(|t| t.structure)
-            .or_else(|| self.test_instance_at(lp, pos).and_then(|b| b.data.test.clone()));
+    pub(in crate::game::server_side) fn save_test(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<String> {
+        let id = self.test_holder(lp, pos).map(|t| t.structure).or_else(|| {
+            self.test_instance_at(lp, pos)
+                .and_then(|b| b.data.test.clone())
+        });
         let Some(id) = id else {
-            self.server_system_message(lp, red(
-                "test_instance_block.error.unable_to_save",
-                &[pos.0, pos.1, pos.2].map(|v| Text::literal(v.to_string())),
-            ));
+            self.server_system_message(
+                lp,
+                red(
+                    "test_instance_block.error.unable_to_save",
+                    &[pos.0, pos.1, pos.2].map(|v| Text::literal(v.to_string())),
+                ),
+            );
             return None;
         };
         let block = self.test_instance_at(lp, pos)?.clone();
@@ -440,7 +524,8 @@ impl crate::game::ServerGame<'_> {
         let corner = TestInstanceBlock::structure_pos_of(
             [0, 1, 2].map(|i| [pos.0, pos.1, pos.2][i] + padding),
         );
-        self.save_structure_area(lp, 
+        self.save_structure_area(
+            lp,
             &id,
             corner,
             block.data.size,
@@ -454,26 +539,35 @@ impl crate::game::ServerGame<'_> {
 
     /// `exportTest`: saves, then writes to the test template folder, which
     /// only a development build has.
-    pub(in crate::game::server_side) fn export_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn export_test(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         if self.save_test(lp, pos).is_some() {
-            self.server_system_message(lp, 
+            self.server_system_message(
+                lp,
                 Text::literal("Test structure exporting is disabled").with_color(text::RED),
             );
         }
     }
 
     /// `runTest`: the checks, the structure's placement and the test.
-    pub(in crate::game::server_side) fn run_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn run_test(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let coordinates = [pos.0, pos.1, pos.2].map(|v| Text::literal(v.to_string()));
         let Some(def) = self.test_holder(lp, pos) else {
             self.server_system_message(lp, red("test_instance_block.error.no_test", &coordinates));
             return;
         };
         if !self.place_test_structure(lp, pos) {
-            self.server_system_message(lp, red(
-                "test_instance_block.error.no_test_structure",
-                &coordinates,
-            ));
+            self.server_system_message(
+                lp,
+                red("test_instance_block.error.no_test_structure", &coordinates),
+            );
             return;
         }
         self.clear_error_markers(lp, pos);
@@ -490,10 +584,13 @@ impl crate::game::ServerGame<'_> {
         } else {
             format!("minecraft:{key}")
         };
-        self.server_system_message(lp, Text::translate(
-            "test_instance_block.starting",
-            &[Text::literal(key.clone())],
-        ));
+        self.server_system_message(
+            lp,
+            Text::translate(
+                "test_instance_block.starting",
+                &[Text::literal(key.clone())],
+            ),
+        );
         let id = self.server.game_tests.0.next_id();
         let info = Info::new(id, key, def, Some(pos), lp.common.lv.dim, rotation);
         self.track_and_start_runner(lp, vec![info], false, None, false);

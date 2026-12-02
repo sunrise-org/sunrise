@@ -33,7 +33,10 @@ impl ClientGame<'_> {
 
     /// What follows the frame's render: the cursor icon, any deferred client command
     /// submissions, then a mod's `disconnect` (below).
-    pub(in crate::game::client_side) fn native_frame_end(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn native_frame_end(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         sunrise_level::spans::time("pr_cursor", || self.apply_cursor_icon());
         self.drain_pending_client_commands(lp);
         self.native_leave_if_asked(lp)
@@ -42,7 +45,10 @@ impl ClientGame<'_> {
     /// The end of the frame: a mod's `disconnect` leaves now, outside every hook. With a
     /// reason, the disconnect screen shows it; with none, the pause menu's Disconnect runs. A
     /// request from a world that has closed since is dropped.
-    pub(in crate::game::client_side) fn native_leave_if_asked(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn native_leave_if_asked(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         let Some(request) = self.client.native_leave.take() else {
             return Ok(());
         };

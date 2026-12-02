@@ -19,7 +19,11 @@ use sunrise_sim::{
 impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.closeContainer` of a guest's menu: queue the client's close before
     /// running normal server teardown.
-    pub(in crate::game) fn menu_close_container(&mut self, lp: &mut crate::game::server_side::ServerTurn, menu: MenuRef) -> bool {
+    pub(in crate::game) fn menu_close_container(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> bool {
         let window = menu.fields().window;
         if !self.common.is_logical_server() || window == 0 {
             return false;
@@ -36,7 +40,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `DataSlot.set` of an owning mod's blockless menu, journaled by window generation.
     pub(in crate::game) fn menu_set_data_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: MenuRef,
         index: usize,
         value: i32,
@@ -70,7 +75,11 @@ impl crate::game::ServerGame<'_> {
         Ok(true)
     }
 
-    pub fn native_menu_guest<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<&'a Guest> {
+    pub fn native_menu_guest<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<&'a Guest> {
         let guest = self.native_menu_player(lp, menu.fields().player)?;
         let host = self.server.lan.as_ref()?;
         (host
@@ -104,7 +113,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_player_container_menu(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<MenuRef> {
         self.player_read_both(lp, player)?;
@@ -118,14 +128,22 @@ impl crate::game::ServerGame<'_> {
         Some(menu)
     }
 
-    pub(in crate::game) fn menu_opening(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<mod_api::MenuOpening> {
+    pub(in crate::game) fn menu_opening(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<mod_api::MenuOpening> {
         let guest = self.native_menu_guest(lp, menu)?;
         let open = guest.menu.as_ref().filter(|open| !open.removed)?;
         (guest.sender.menu_extra_rev >= sunrise_protocol::menu_extra::OPENING_REVISION)
             .then(|| mod_api::__private::game::menu_opening(open.window, guest.menu_generation))
     }
 
-    pub(in crate::game) fn menu_still_valid(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<bool> {
+    pub(in crate::game) fn menu_still_valid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<bool> {
         let guest = self.native_menu_guest(lp, menu)?;
         if guest.dimension != lp.common.lv.dim.id()
             || guest.menu.as_ref().is_some_and(|open| open.removed)
@@ -136,12 +154,20 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Container id (0 for the player's inventory menu).
-    pub(in crate::game) fn menu_container_id(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<i32> {
+    pub(in crate::game) fn menu_container_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<i32> {
         self.native_menu_guest(lp, menu)?;
         Some(menu.fields().window)
     }
 
-    pub(in crate::game) fn server_menu_kind(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<Option<String>> {
+    pub(in crate::game) fn server_menu_kind(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<Option<String>> {
         let guest = self.native_menu_guest(lp, menu)?;
         match &guest.menu {
             Some(m) => Some(Some(
@@ -156,7 +182,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_menu_slot_count(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<usize> {
+    pub(in crate::game) fn server_menu_slot_count(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<usize> {
         let guest = self.native_menu_guest(lp, menu)?;
         Some(
             guest
@@ -167,7 +197,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `AbstractContainerMenu.getStateId` on the server.
-    pub(in crate::game) fn menu_state_id(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<i32> {
+    pub(in crate::game) fn menu_state_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<i32> {
         let guest = self.native_menu_guest(lp, menu)?;
         Some(
             guest
@@ -178,7 +212,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Carried (cursor) stack; outer None means unavailable.
-    pub(in crate::game) fn server_menu_carried(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<Option<ItemStack>> {
+    pub(in crate::game) fn server_menu_carried(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+    ) -> Option<Option<ItemStack>> {
         let guest = self.native_menu_guest(lp, menu)?;
         if Self::menu_cursor_retired(guest) {
             return Some(None);
@@ -199,7 +237,8 @@ impl crate::game::ServerGame<'_> {
     /// Full stack at a menu index. Outer None means unavailable or out of
     /// range; Some(None) means an empty slot.
     pub(in crate::game) fn server_menu_slot(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
     ) -> Option<Option<ItemStack>> {
@@ -256,13 +295,19 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The storage menu slot `slot` shows (`Slot.container` and `getContainerSlot`).
-    pub fn menu_slot_backing(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef, slot: usize) -> Option<MenuSlotBacking> {
+    pub fn menu_slot_backing(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+        slot: usize,
+    ) -> Option<MenuSlotBacking> {
         let guest = self.native_menu_guest(lp, menu)?;
         self.menu_slot_backing_for(lp, guest, slot)
     }
 
     pub(in crate::game) fn menu_slot_backing_for(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         guest: &Guest,
         slot: usize,
     ) -> Option<MenuSlotBacking> {
@@ -345,7 +390,12 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    fn is_unbound_linked_slot(&self, lp: &crate::game::server_side::ServerTurn, guest: &Guest, slot: usize) -> bool {
+    fn is_unbound_linked_slot(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        guest: &Guest,
+        slot: usize,
+    ) -> bool {
         let Some(open) = &guest.menu else {
             return false;
         };
@@ -367,7 +417,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn menu_slot_holds(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
         stack: &ItemStack,
@@ -393,7 +444,12 @@ impl crate::game::ServerGame<'_> {
         })?
     }
 
-    pub(in crate::game) fn menu_slot_gives(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef, slot: usize) -> Option<bool> {
+    pub(in crate::game) fn menu_slot_gives(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+        slot: usize,
+    ) -> Option<bool> {
         let guest = self.native_menu_guest(lp, menu)?;
         if self.is_unbound_linked_slot(lp, guest, slot) {
             return Some(false);
@@ -420,7 +476,8 @@ impl crate::game::ServerGame<'_> {
     /// `ResourceHandlerSlot.getMaxStackSize`) and delegates every other slot to the shared
     /// read-only evaluator.
     pub(in crate::game) fn menu_probe_slot_holds(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
         stack: &mod_api::ItemStack,
@@ -436,13 +493,34 @@ impl crate::game::ServerGame<'_> {
             if !self.backed_menu_slot_enabled(guest, slot) {
                 return Ok(Some(0));
             }
-            let Some((handler, index)) = menu_slot_place_handler(place, &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, menu.fields().player)
-            else {
+            let Some((handler, index)) = menu_slot_place_handler(
+                place,
+                &mut crate::game::server_side::ServerAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                menu.fields().player,
+            ) else {
                 return Ok(None);
             };
             let resource = ItemResource::of(stack);
-            let handler_holds = if handler.is_valid(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, index, &resource) {
-                u32::try_from(handler.capacity_int(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, index, Some(&resource))).unwrap_or(0)
+            let handler_holds = if handler.is_valid(
+                &mut crate::game::server_side::ServerAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                index,
+                &resource,
+            ) {
+                u32::try_from(handler.capacity_int(
+                    &mut crate::game::server_side::ServerAt {
+                        g: &mut *self,
+                        lp: &mut *lp,
+                    },
+                    index,
+                    Some(&resource),
+                ))
+                .unwrap_or(0)
             } else {
                 0
             };
@@ -464,7 +542,8 @@ impl crate::game::ServerGame<'_> {
     /// `ResourceHandlerSlot.mayPickup`) and delegates every other slot to the shared read-only
     /// evaluator.
     pub(in crate::game) fn menu_probe_slot_gives(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
     ) -> Result<Option<bool>, LevelReadError> {
@@ -479,21 +558,41 @@ impl crate::game::ServerGame<'_> {
             if !self.backed_menu_slot_enabled(guest, slot) {
                 return Ok(Some(false));
             }
-            let Some((handler, index)) = menu_slot_place_handler(place, &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, menu.fields().player)
-            else {
+            let Some((handler, index)) = menu_slot_place_handler(
+                place,
+                &mut crate::game::server_side::ServerAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                menu.fields().player,
+            ) else {
                 return Ok(None);
             };
-            let Some(resource) = handler.resource(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, index) else {
+            let Some(resource) = handler.resource(
+                &mut crate::game::server_side::ServerAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                index,
+            ) else {
                 return Ok(Some(false));
             };
             // NeoForge ResourceHandlerSlot.mayPickup: simulate extracting one, without
             // publishing any writes or change notices from the handler.
-            let mut at = crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp };
-            let result: Result<(), mod_api::TransactionError<bool>> =
-                at.transaction(|game, tx| {
-                    Err(handler.extract_at(game, tx, index, &resource, 1) == Ok(1))
-                });
-            let amount = handler.amount(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, index);
+            let mut at = crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            };
+            let result: Result<(), mod_api::TransactionError<bool>> = at.transaction(|game, tx| {
+                Err(handler.extract_at(game, tx, index, &resource, 1) == Ok(1))
+            });
+            let amount = handler.amount(
+                &mut crate::game::server_side::ServerAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                index,
+            );
             let rules = self.backed_slot_rules(lp, conn, slot, &resource, amount);
             return Ok(match result {
                 Err(mod_api::TransactionError::Aborted(ok)) => {
@@ -508,7 +607,8 @@ impl crate::game::ServerGame<'_> {
     /// The menu's own rules for backed slot `slot` ([`Self::place_menu_rules`]), the same answer a
     /// click on it is admitted by. None when the menu is no longer backed.
     fn backed_slot_rules(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         slot: usize,
         resource: &ItemResource,
@@ -528,7 +628,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn menu_slot_gives_with_stack(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
         stack: &ItemStack,
@@ -541,7 +642,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn menu_slot_holds_with_stack(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
         stack: &ItemStack,
@@ -553,29 +655,37 @@ impl crate::game::ServerGame<'_> {
         })?
     }
 
-    pub(in crate::game) fn menu_owned_slot_limit(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef, slot: usize) -> Option<u32> {
+    pub(in crate::game) fn menu_owned_slot_limit(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        menu: MenuRef,
+        slot: usize,
+    ) -> Option<u32> {
         let open = self.native_menu_guest(lp, menu)?.menu.as_ref()?;
         let limit = *open.owned_slots()?.get(slot)?;
         Some(u32::from(limit))
     }
 
     pub(in crate::game) fn replace_crafted_menu_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
         stack: ItemStack,
     ) -> bool {
         let player = menu.fields().player;
         match self.menu_slot_backing(lp, menu, slot) {
-            Some(MenuSlotBacking::Player(index)) => self.native_as_player_handle(lp, player, |game, lp| {
-                game.journal_player(lp, player.uuid());
-                let held = match index {
-                    0..36 => &mut lp.common.pl.inventory[index],
-                    36..40 => &mut lp.common.pl.armor[39 - index],
-                    _ => &mut lp.common.pl.offhand,
-                };
-                *held = Some(stack);
-            }),
+            Some(MenuSlotBacking::Player(index)) => {
+                self.native_as_player_handle(lp, player, |game, lp| {
+                    game.journal_player(lp, player.uuid());
+                    let held = match index {
+                        0..36 => &mut lp.common.pl.inventory[index],
+                        36..40 => &mut lp.common.pl.armor[39 - index],
+                        _ => &mut lp.common.pl.offhand,
+                    };
+                    *held = Some(stack);
+                })
+            }
             Some(MenuSlotBacking::BlockEntity { .. } | MenuSlotBacking::Entity { .. }) => {
                 let Some((pos, index)) = self.native_menu_guest(lp, menu).and_then(|guest| {
                     guest
@@ -600,7 +710,9 @@ impl crate::game::ServerGame<'_> {
                         .unwrap_or(false);
                 }
                 self.journal_block_entity_slot(lp, pos, index);
-                let Some(held) = lp.common.lv
+                let Some(held) = lp
+                    .common
+                    .lv
                     .world
                     .block_entities
                     .get_mut(&pos)
@@ -609,9 +721,10 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 *held = Some(stack);
-                self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::Changed(
-                    pos,
-                ));
+                self.after_commit(
+                    lp,
+                    sunrise_gameplay_common::game::transactions::After::Changed(pos),
+                );
                 true
             }
             Some(
@@ -633,20 +746,22 @@ impl crate::game::ServerGame<'_> {
     /// Resolve the menu's owner through the shared player boundary. The menu metadata,
     /// crafting grid and native slots stay on the guest during a turn; inventory,
     /// equipment, cursor and ender contents are swapped into Game.
-    pub(in crate::game) fn native_menu_player<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Guest> {
+    pub(in crate::game) fn native_menu_player<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<&'a Guest> {
         match self.player_handle_read(lp, player)? {
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(guest) => Some(guest),
-            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => self
-                .server
-                .lan
-                .as_ref()?
-                .hub
-                .guest(lp.pl.lan_acting?),
+            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
+                self.server.lan.as_ref()?.hub.guest(lp.pl.lan_acting?)
+            }
         }
     }
     /// Lend the player's live slots and crafting result, expanding sparse container storage if needed.
     pub(in crate::game) fn with_live_slot_rules<R>(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         guest: &Guest,
         backing: MenuSlotBacking,
         slot: usize,
@@ -709,11 +824,9 @@ impl crate::game::ServerGame<'_> {
                     None if open.size == 9 => Kind::Dispenser,
                     None => Kind::Chest(open.size / 9),
                 };
-                (main_slots, second_slots) = open.slots.shown_slices(
-                    world,
-                    guest,
-                    acting.then_some(&lp.pl.ender_items[..]),
-                );
+                (main_slots, second_slots) =
+                    open.slots
+                        .shown_slices(world, guest, acting.then_some(&lp.pl.ender_items[..]));
                 let mut main = main_slots.as_ref();
                 if let Kind::Mod(layout) = kind {
                     main = &main[..main.len().min(layout.slots)];
@@ -783,7 +896,8 @@ impl crate::game::ServerGame<'_> {
     /// The game's own storage menu slot `slot` shows, for a write: the ender chest's, the
     /// crafting grid's or a mod's chest menu's slot, kept on the guest. None for any other.
     pub fn native_menu_storage<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         menu: MenuRef,
         slot: usize,
     ) -> Option<&'a mut Option<ItemStack>> {

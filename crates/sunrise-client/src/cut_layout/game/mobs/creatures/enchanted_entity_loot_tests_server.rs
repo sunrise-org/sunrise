@@ -86,7 +86,7 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest(5));
                 // The mobs' ids, clear of the guest's.
                 game.server.next_entity = 1000;
-                game.as_guest(lp, 5, |g, lp| {
+                game.as_guest(lp, 5, |_g, lp| {
                     let mut sword = sunrise_items::items::ItemStack::new("minecraft:iron_sword", 1);
                     sword.enchant("minecraft:looting", 2);
                     lp.common.pl.inventory[lp.common.pl.selected] = Some(sword);
@@ -135,7 +135,8 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                 game.server
                     .last_hurt_by_player
                     .insert(victim.core.id, PlayerCredit(127));
-                game.as_guest(lp, 5, |g, lp| g.mob_die(lp, &victim)).unwrap();
+                game.as_guest(lp, 5, |g, lp| g.mob_die(lp, &victim))
+                    .unwrap();
                 assert_eq!(*seen.lock().unwrap(), [looted(2), looted(2)]);
 
                 // Another mob's blow: no player, so its rare drops read no

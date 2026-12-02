@@ -1358,12 +1358,12 @@ fn section_host_and_game_read_the_same_entity_type_defaults() {
                     attribute,
                 );
                 let live = mod_api::prelude::ItemsHost::entity_type_default_attribute(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                     entity_type,
                     attribute,
                 );
                 let reload = mod_api::ReloadContext::entity_type_default_attribute(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                     entity_type,
                     attribute,
                 );
@@ -1511,7 +1511,7 @@ fn ticked_live_preserves_order_removals_and_reindexed_rows() {
                 mob_a_id.store(mob_a, Ordering::Relaxed);
                 mob_b_id.store(mob_b, Ordering::Relaxed);
 
-                let join_of = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let join_of = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                id: u32| {
                     lp.common

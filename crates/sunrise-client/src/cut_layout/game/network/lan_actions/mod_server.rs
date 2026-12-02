@@ -1063,7 +1063,7 @@ pub(crate) mod respawn_world_point_tests {
             }
             assert_eq!(sequence, [84, 99, 99]);
             assert_eq!(points, vec![("minecraft:overworld".into(), world, 0, 0); 2]);
-            drop(game);
+            let _ = game;
             std::fs::remove_dir_all(scratch).unwrap();
         });
     }

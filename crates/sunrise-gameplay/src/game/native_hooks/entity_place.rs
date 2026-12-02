@@ -11,7 +11,8 @@ impl crate::game::ServerGame<'_> {
     /// `placement` is `Multi` when the placement writes more blocks (bed, door,
     /// tall plant). Cancel stops the whole placement. Server-side.
     pub(in crate::game) fn native_entity_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         placer: Option<EntityRef>,
         pos: BlockPos,
         state: BlockStateId,

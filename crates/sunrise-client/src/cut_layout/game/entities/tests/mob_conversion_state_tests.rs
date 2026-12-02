@@ -15,7 +15,7 @@ fn game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -50,7 +50,7 @@ fn game<'a>(
 fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // Easy: `Pig.thunderHit` converts outside peaceful, and the strike itself
     // only starts fires on normal and hard.
     game.with_turn(|game, lp| {
@@ -136,7 +136,7 @@ fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
 fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(
             lp,
@@ -188,7 +188,7 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
 fn a_struck_villager_leaves_a_witch_that_keeps_its_state() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.ui.difficulty = 1;
         assert!(game.run_command(
@@ -224,7 +224,7 @@ fn a_struck_villager_leaves_a_witch_that_keeps_its_state() {
 fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "summon minecraft:piglin 2.5 64 2.5 {}"));
         let index = lp

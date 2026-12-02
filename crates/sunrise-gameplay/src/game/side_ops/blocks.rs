@@ -2,7 +2,8 @@
 impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
-    fn side_encode_live_block_entity(lp: &crate::game::server_side::ServerTurn, 
+    fn side_encode_live_block_entity(
+        lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
         key: (i32, i32, i32),
         entity: &BlockEntity,
@@ -10,10 +11,14 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Tag {
         game.server_encode_live_block_entity(lp, key, entity, block)
     }
-    fn side_station_changed(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
+    fn side_station_changed(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+    ) {
         game.server_station_changed(lp)
     }
-    fn side_combiner_take_effects(lp: &mut crate::game::server_side::ServerTurn, 
+    fn side_combiner_take_effects(
+        lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,
         kind: stations_common::Kind,
         pos: [i32; 3],
@@ -21,7 +26,8 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> bool {
         game.server_combiner_take_effects(lp, kind, pos, level_change)
     }
-    fn side_move_local_player(lp: &mut crate::game::server_side::ServerTurn, 
+    fn side_move_local_player(
+        lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,
         mover: MoverType,
         movement: Vec3,
@@ -29,10 +35,18 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Result<Option<Vec3>> {
         game.server_move_local_player(lp, mover, movement, auto_jump)
     }
-    fn side_push_piston_entities(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, pushes: Vec<piston_push::Push>) {
+    fn side_push_piston_entities(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+        pushes: Vec<piston_push::Push>,
+    ) {
         game.server_push_piston_entities(lp, pushes)
     }
-    fn side_carry_pass(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, start: &Prepared) {
+    fn side_carry_pass(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+        start: &Prepared,
+    ) {
         game.server_carry_pass(lp, start)
     }
 }

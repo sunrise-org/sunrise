@@ -11,9 +11,9 @@ mod tests {
     use sunrise_items::items::ItemStack;
     use sunrise_level::chunk::Chunk;
 
-    fn sensor<'a>(
-        lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
-    ) -> Option<&'a mut sunrise_level::sculk::SculkEntity> {
+    fn sensor(
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> Option<&mut sunrise_level::sculk::SculkEntity> {
         match lp.common.lv.world.block_entities.get_mut(&(1, 64, 1)) {
             Some(sunrise_level::containers::BlockEntity::Sculk(entity)) => Some(entity),
             _ => None,
@@ -143,12 +143,7 @@ mod tests {
                     }
                 ));
                 assert!(
-                    sensor(lp)
-                        .unwrap()
-                        .vibration
-                        .selector
-                        .current
-                        .is_none(),
+                    sensor(lp).unwrap().vibration.selector.current.is_none(),
                     "affected wool must dampen the vibration"
                 );
                 let stale = EntityRef::new(
@@ -165,14 +160,7 @@ mod tests {
                         affected_state: None
                     }
                 ));
-                assert!(
-                    sensor(lp)
-                        .unwrap()
-                        .vibration
-                        .selector
-                        .current
-                        .is_none()
-                );
+                assert!(sensor(lp).unwrap().vibration.selector.current.is_none());
                 assert!(game.level_game_event(
                     lp,
                     level,

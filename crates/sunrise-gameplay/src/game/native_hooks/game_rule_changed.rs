@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// caused the change. `level.visit_game_rules(host, &mut visit)` on any server level
     /// visits the available rules, including the new value. Server-side.
     pub(in crate::game) fn native_game_rule_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         rule: &str,
         value: GameRuleValue,
         actor: Option<PlayerRef>,

@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPlayerNetworkEvent.LoggingOut`). The player and game mode are
     /// absent on no-player disconnect transitions. Client-side.
     pub(in crate::game) fn native_client_player_logging_out(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         player: Option<PlayerRef>,
         game_mode: Option<GameMode>,
     ) {

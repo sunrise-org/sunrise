@@ -7,7 +7,11 @@ use sunrise_sim::motion::MotionEvent;
 impl crate::game::ServerGame<'_> {
     /// `ServerLevel.EntityCallbacks.onTrackingStart`: register from the loaded
     /// attributes. Saved equipment contributes modifiers on the first living tick.
-    pub fn lan_register_player_waypoint(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub fn lan_register_player_waypoint(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         self.as_guest(lp, conn, |game, lp| {
             game.update_waypoint_transmitter(lp, Target::Guest(conn));
         });
@@ -15,7 +19,10 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.onAttributeUpdated` runs both at a player tick and on
     /// effect updates/removals. Dispatch its transmit requests where it runs.
-    pub(in crate::game) fn apply_player_waypoint_updates(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn apply_player_waypoint_updates(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(player) = lp.common.pl.player.as_mut() else {
             return;
         };
@@ -39,7 +46,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn waypoint_player(&self, lp: &crate::game::server_side::ServerTurn, g: &sunrise_sim::lan::guest::Guest) -> waypoints::Player {
+    fn waypoint_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        g: &sunrise_sim::lan::guest::Guest,
+    ) -> waypoints::Player {
         let body = if lp.pl.lan_acting == Some(g.conn) {
             lp.common.pl.player.as_deref()
         } else {
@@ -83,7 +94,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn lan_set_waypoint_transmitting(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         enabled: bool,
     ) {

@@ -208,7 +208,7 @@ pub(crate) mod tests {
                     })
                     .unwrap()
                 };
-                let at = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                let at = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common.lv.world.block(pos[0], pos[1], pos[2])
                 };
                 // A drain takes whole levels: 1500 mB asked takes one level, 999 none, and the

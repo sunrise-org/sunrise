@@ -7,10 +7,8 @@ use sunrise_gameplay_common::game::{
 };
 
 #[cfg(feature = "test-support")]
-pub type ClientHandoff<'a> = dyn FnMut(
-        &mut crate::game::ServerGame<'_>,
-        &mut crate::game::server_side::ServerTurn,
-    ) + 'a;
+pub type ClientHandoff<'a> =
+    dyn FnMut(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn) + 'a;
 
 #[cfg(feature = "test-support")]
 type TestTask = Box<
@@ -24,11 +22,11 @@ type TestTask = Box<
 #[cfg(feature = "test-support")]
 pub fn test_owner_request(
     task: impl FnOnce(
-            &mut crate::game::ServerGame<'_>,
-            &mut crate::game::server_side::ServerTurn,
-            &mut ClientHandoff<'_>,
-        ) + Send
-        + 'static,
+        &mut crate::game::ServerGame<'_>,
+        &mut crate::game::server_side::ServerTurn,
+        &mut ClientHandoff<'_>,
+    ) + Send
+    + 'static,
 ) -> OwnerRequest {
     let task: TestTask = Box::new(task);
     OwnerRequest::TestTask(Box::new(task))
@@ -36,8 +34,13 @@ pub fn test_owner_request(
 
 impl crate::game::ServerGame<'_> {
     /// Answers one request of the window, on the server thread.
-    pub fn serve_owner_request(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: OwnerRequest) {
-        self.dispatch_owner_request(lp, 
+    pub fn serve_owner_request(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        request: OwnerRequest,
+    ) {
+        self.dispatch_owner_request(
+            lp,
             request,
             #[cfg(feature = "test-support")]
             &mut |_, _| panic!("no client handoff on the server thread"),
@@ -46,7 +49,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn dispatch_owner_request(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         request: OwnerRequest,
         #[cfg(feature = "test-support")] handoff: &mut ClientHandoff<'_>,
     ) {
@@ -102,10 +106,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Answers one agent-control ask, on the server thread.
-    fn serve_control_request(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: ControlRequest) {
+    fn serve_control_request(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        request: ControlRequest,
+    ) {
         match request {
             ControlRequest::Blocks { lo, hi, reply } => {
-                let _ = reply.send(self.in_owner_level(lp, |g, lp| g.blocks_json(&lp.common, lo, hi)));
+                let _ =
+                    reply.send(self.in_owner_level(lp, |g, lp| g.blocks_json(&lp.common, lo, hi)));
             }
             ControlRequest::Simulation(reply) => {
                 let _ = reply.send(self.in_owner_level(lp, |g, lp| {
@@ -140,7 +149,9 @@ impl crate::game::ServerGame<'_> {
                 center,
                 reply,
             } => {
-                let _ = reply.send(self.in_owner_level(lp, |g, lp| g.control_mobs_at(&lp.common, radius, center)));
+                let _ = reply.send(
+                    self.in_owner_level(lp, |g, lp| g.control_mobs_at(&lp.common, radius, center)),
+                );
             }
             ControlRequest::HurtLog(reply) => {
                 let _ = reply.send(self.control_hurt_log(lp));
@@ -150,8 +161,9 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::BlockCommand { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                let out = self
-                    .in_owner_level(lp, |g, lp| g.block_command_local(lp, &words).map_err(|e| e.to_string()));
+                let out = self.in_owner_level(lp, |g, lp| {
+                    g.block_command_local(lp, &words).map_err(|e| e.to_string())
+                });
                 let _ = reply.send(out);
             }
             ControlRequest::ServerSide(reply) => {
@@ -175,13 +187,16 @@ impl crate::game::ServerGame<'_> {
             ControlRequest::Sculk { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let out = self
-                    .in_owner_guest_turn(lp, |g, lp| g.sculk_command(lp, &words).map_err(|e| e.to_string()))
+                    .in_owner_guest_turn(lp, |g, lp| {
+                        g.sculk_command(lp, &words).map_err(|e| e.to_string())
+                    })
                     .and_then(|res| res);
                 let _ = reply.send(out);
             }
             ControlRequest::DragonHurt { amount, reply } => {
                 let out = self.in_owner_guest_turn(lp, |g, lp| {
-                    let _ = g.hit_special(lp, 
+                    let _ = g.hit_special(
+                        lp,
                         sunrise_gameplay_common::game::dragon_common::SPECIAL,
                         amount,
                         true,
@@ -192,7 +207,9 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(out);
             }
             ControlRequest::StatusExtras(reply) => {
-                let out = self.in_owner_guest_turn(lp, |g, lp| (g.hook_status(&lp.common), g.dragon_status(lp)));
+                let out = self.in_owner_guest_turn(lp, |g, lp| {
+                    (g.hook_status(&lp.common), g.dragon_status(lp))
+                });
                 let _ = reply.send(out);
             }
             ControlRequest::GiveLevels { levels, reply } => {
@@ -222,7 +239,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The command tree shows the pregen commands only while they are on.
-    fn set_pregen_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn, enabled: bool) {
+    fn set_pregen_commands(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        enabled: bool,
+    ) {
         use sunrise_command::vanilla;
         if self.common.ui.dispatcher.0.find("pregen").is_some() != enabled {
             vanilla::set_sunrise_commands(enabled);
@@ -237,7 +258,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn apply_world_options_server(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         before: &Snapshot,
         wanted: &Snapshot,
     ) -> (bool, Option<u16>) {
@@ -264,11 +286,14 @@ impl crate::game::ServerGame<'_> {
         if wanted.lan != before.lan || (wanted.lan && wanted.port != before.port) {
             closed = self.unpublish(lp);
             if wanted.lan {
-                let _ = self.publish(lp, LanSettings {
-                    port: wanted.port,
-                    guest_commands: wanted.guest_commands,
-                    force_game_mode: wanted.force,
-                });
+                let _ = self.publish(
+                    lp,
+                    LanSettings {
+                        port: wanted.port,
+                        guest_commands: wanted.guest_commands,
+                        force_game_mode: wanted.force,
+                    },
+                );
             }
         } else if settings_changed {
             self.lan_apply_settings(lp, wanted.guest_commands, wanted.force);

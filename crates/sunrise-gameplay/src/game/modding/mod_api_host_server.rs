@@ -31,13 +31,17 @@ fn saved_binding_target(target: super::commands::Target) -> bool {
 impl ServerGame<'_> {
     /// Attachment membership uses physical presence (except removed mobs), not the
     /// command resolver's pending-removal masks. Limit resolution to this level.
-    pub fn attachment_entity_exists(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    pub fn attachment_entity_exists(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
         use sunrise_sim::join_seq::residency::table::EntityLookup;
         matches!(
-            self.resident_entities
-                .table
-                .borrow_mut()
-                .entity_lookup(&lp.common.lv.dim.key(), id, |at| {
+            self.resident_entities.table.borrow_mut().entity_lookup(
+                &lp.common.lv.dim.key(),
+                id,
+                |at| {
                     use sunrise_sim::join_seq::residency::Kind;
                     match at.owner.kind {
                         Kind::Hook | Kind::Player => self
@@ -50,7 +54,8 @@ impl ServerGame<'_> {
                             }),
                         _ => self.locate_resident_attachment_owner(lp, at),
                     }
-                }),
+                }
+            ),
             EntityLookup::Found {
                 value: (_, true),
                 ..
@@ -60,7 +65,8 @@ impl ServerGame<'_> {
 
     /// Object ownership for persistence cleanup, never a level-query membership set.
     pub(in crate::game::server_side) fn retained_entity_ids(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> std::collections::HashSet<u32> {
         let mut retained = self.live_entity_ids(lp);
         retained.extend(lp.common.lv.persist.off_level.keys().copied());
@@ -72,7 +78,9 @@ impl ServerGame<'_> {
     /// nothing else of the entities' memory changes.
     pub fn prune_entity_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let alive = self.retained_entity_ids(lp);
-        let gone: Vec<u32> = lp.common.lv
+        let gone: Vec<u32> = lp
+            .common
+            .lv
             .persist
             .uuids
             .keys()
@@ -95,7 +103,8 @@ impl ServerGame<'_> {
     /// its server synced.
     #[allow(dead_code)]
     pub(in crate::game::server_side) fn attachment_map<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
@@ -103,7 +112,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn attachment_map_read<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
     ) -> Result<Option<&'a mod_api::Attachments>, mod_api::AttachmentError> {
         if !self.native_authoritative() {
@@ -134,7 +144,8 @@ impl ServerGame<'_> {
     /// `attachment_map` without recording the holder for the sync. Inside a transaction, the
     /// map is kept as it was on its first access, so an abort puts it back.
     pub fn attachment_map_quiet<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
@@ -148,7 +159,8 @@ impl ServerGame<'_> {
     /// Bind first-store contents to their real owner, including writes made before
     /// insertion by EntityConstructing listeners. Never invent a temporary owner.
     pub fn bind_resident_entity_attachments(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Result<(), mod_api::AttachmentError> {
         use mod_api::AttachmentError;
@@ -200,7 +212,11 @@ impl ServerGame<'_> {
 
     /// The exact parked player addressed by a holder, including before placement. Shared
     /// with the journal so rollback restores the map used by the attachment operation.
-    pub(in crate::game) fn attachment_player_connection(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Option<u32> {
+    pub(in crate::game) fn attachment_player_connection(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: u128,
+    ) -> Option<u32> {
         let conn = self
             .common
             .entity_initialization
@@ -225,7 +241,8 @@ impl crate::game::ServerGame<'_> {
     /// Where `holder`'s attachment map lives now: an entity's by its object ID, a player's where
     /// their state is (swapped in for a guest's turn, or kept beside), the world's others.
     pub fn attachment_slot<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
@@ -233,7 +250,9 @@ impl crate::game::ServerGame<'_> {
         match self.resolve_attachment_slot(lp, holder)? {
             LocalAttachmentSlot::Entity(id) => {
                 if access == AttachmentAccess::Store {
-                    if lp.common.lv
+                    if lp
+                        .common
+                        .lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Painting(id))
@@ -271,7 +290,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn resolve_attachment_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
     ) -> Result<LocalAttachmentSlot, mod_api::AttachmentError> {
         use mod_api::AttachmentError;
@@ -324,7 +344,8 @@ impl crate::game::ServerGame<'_> {
             }
             self.initialize_entity_on_access(lp, holder);
             attachment_compound(
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .raw
                     .get(&id)

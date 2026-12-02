@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// that check and `Deny` stops the attempt. `phantoms` starts with a randomly drawn
     /// group size; set it to override the count. Without mods the original draw order is kept.
     pub(in crate::game) fn native_player_spawn_phantoms(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         pos: [i32; 3],

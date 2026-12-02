@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Server half of `resolve_primary_items`: install support and `IsPrimaryItemFor` answers.
     pub(in crate::game) fn server_resolve_primary_items_server(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         support: sunrise_world::enchantment_answers::Answers,
     ) {
         if let Some(loot) = self.server.server_loot.0.get() {

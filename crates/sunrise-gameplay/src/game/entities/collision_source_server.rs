@@ -11,7 +11,12 @@ impl crate::game::ServerGame<'_> {
     /// allows (a boat, a living shulker, a happy ghast), as candidates the hub asks its rule of
     /// for each reported move. Built once per tick into the hub's own buffer, and left empty when
     /// no player is connected (`guests`): one test per mob and boat, no allocation once the buffer has grown.
-    pub(in crate::game) fn fill_move_solids(&self, lp: &crate::game::server_side::ServerTurn, out: &mut Vec<Candidate>, guests: bool) {
+    pub(in crate::game) fn fill_move_solids(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        out: &mut Vec<Candidate>,
+        guests: bool,
+    ) {
         out.clear();
         if !guests {
             return;
@@ -25,7 +30,8 @@ impl crate::game::ServerGame<'_> {
             None,
         );
         out.extend(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -33,7 +39,8 @@ impl crate::game::ServerGame<'_> {
                 .map(|m| m.solid_candidate()),
         );
         out.extend(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -44,7 +51,10 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::entity_collisions`] for an armor stand, which mobs can ride (`/ride`): each mob's
     /// box comes with the vehicle at the bottom of what it rides, so the stand leaves its own
     /// riders out (`isPassengerOfSameVehicle`, through the grid's `near_except`).
-    pub(in crate::game) fn stand_entity_collisions(&self, lp: &crate::game::server_side::ServerTurn) -> sunrise_sim::entities::ObstacleGrid {
+    pub(in crate::game) fn stand_entity_collisions(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> sunrise_sim::entities::ObstacleGrid {
         let mut boxes = Vec::new();
         let mut roots = Vec::new();
         self.each_solid(lp, Mover::Passive, |c, mob| {
@@ -55,7 +65,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_boat_collision_root(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
         target: Target,
     ) -> Option<u32> {
@@ -63,7 +74,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_vehicle_solids(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mover: Mover<'_>,
         solids: &Solids,
         each: &mut dyn FnMut(&Candidate, Option<usize>),
@@ -71,17 +83,16 @@ impl crate::game::ServerGame<'_> {
         match mover {
             Mover::Cart(c) => {
                 for o in
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .carts
                         .iter()
                         .filter(|o| o.core.id != c.core.id)
                         .map(|c| cart(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), c))
-                        .chain(
-                            lp.common.lv.entities.boats.iter().map(|b| {
-                                boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)
-                            }),
-                        )
+                        .chain(lp.common.lv.entities.boats.iter().map(|b| {
+                            boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)
+                        }))
                 {
                     if solids.accepts(&o, || None) {
                         each(&o, None);
@@ -121,13 +132,16 @@ impl crate::game::ServerGame<'_> {
                 self.mobs_meeting(lp, area, |j, m, _| {
                     let c = m.solid_candidate();
                     let target = Target::Mob(m.core.id);
-                    if solids.accepts(&c, || self.server_boat_collision_root(lp, m.core.id, target))
-                        && !self.target_removed(lp, &target)
+                    if solids.accepts(&c, || {
+                        self.server_boat_collision_root(lp, m.core.id, target)
+                    }) && !self.target_removed(lp, &target)
                     {
                         each(&c, Some(j));
                     }
                 });
-                for (c, target) in lp.common.lv
+                for (c, target) in lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()

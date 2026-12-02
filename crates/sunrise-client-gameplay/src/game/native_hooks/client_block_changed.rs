@@ -8,7 +8,8 @@ impl crate::game::ClientGame<'_> {
     /// The block at `pos` of `dimension` went from `old` to `new` in this client's level, from the
     /// server, a prediction (`predicted`) or its reconciliation. Client-side.
     pub(in crate::game) fn native_client_block_changed(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         dimension: &str,
         pos: BlockPos,
         old: BlockStateId,

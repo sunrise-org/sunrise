@@ -1,6 +1,7 @@
 use super::*;
 
-pub(in crate::game) fn tick(lp: &mut crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn tick(
+    lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
     id: u32,
     i: usize,
@@ -25,7 +26,8 @@ pub(in crate::game) fn tick(lp: &mut crate::game::server_side::ServerTurn,
     (due, stored.then_some((from, to)))
 }
 
-pub(in crate::game) fn tick_riding(lp: &mut crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn tick_riding(
+    lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
     id: u32,
     i: usize,
@@ -48,7 +50,9 @@ pub(in crate::game) fn tick_riding(lp: &mut crate::game::server_side::ServerTurn
         player.fall_distance = 0.0;
         player_step = Some((player_from, player.position));
     }
-    let Some(i) = lp.common.lv
+    let Some(i) = lp
+        .common
+        .lv
         .entities
         .carts
         .iter()
@@ -70,7 +74,8 @@ pub(in crate::game) fn tick_riding(lp: &mut crate::game::server_side::ServerTurn
     Some((i, true, stored.then_some((from, to)), player_step))
 }
 
-pub(in crate::game) fn tell(lp: &mut crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn tell(
+    lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
     id: u32,
     step: Option<(Vec3, Vec3)>,
@@ -80,7 +85,8 @@ pub(in crate::game) fn tell(lp: &mut crate::game::server_side::ServerTurn,
     }
 }
 
-pub(in crate::game) fn tell_player(lp: &mut crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn tell_player(
+    lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
     step: Option<(Vec3, Vec3)>,
 ) {

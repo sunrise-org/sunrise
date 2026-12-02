@@ -37,7 +37,8 @@ impl PickAccumulator {
     }
 
     pub fn consider_candidate<'g, G: SideGame<'g>>(
-        &mut self, lp: &crate::game::Turn<G::TurnSide>,
+        &mut self,
+        lp: &crate::game::Turn<G::TurnSide>,
         game: &G,
         candidate: PickCandidate,
     ) -> bool {
@@ -53,7 +54,8 @@ impl PickAccumulator {
     }
 
     pub fn consider_box<'g, G: SideGame<'g>>(
-        &mut self, lp: &crate::game::Turn<G::TurnSide>,
+        &mut self,
+        lp: &crate::game::Turn<G::TurnSide>,
         game: &G,
         id: u32,
         from: Vec3,
@@ -90,7 +92,11 @@ impl PickAccumulator {
 
 impl crate::game::CommonGame<'_> {
     /// `Entity.canBePickedFromInside`, false only for a sulfur cube holding a body item.
-    pub(in crate::game) fn pickable_from_inside(&self, lp: &crate::game::CommonTurn, id: u32) -> bool {
+    pub(in crate::game) fn pickable_from_inside(
+        &self,
+        lp: &crate::game::CommonTurn,
+        id: u32,
+    ) -> bool {
         !lp.lv.entities.mobs.iter().any(|m| {
             m.core.id == id
                 && m.species() == sunrise_sim::mobs::Species::SulfurCube
@@ -101,7 +107,14 @@ impl crate::game::CommonGame<'_> {
 
 pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Vanilla `ProjectileUtil.getEntityHitResult` per-box test (`AABB.contains` and `AABB.clip`).
-    fn test_pick_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32, from: Vec3, to: Vec3, bb: Aabb) -> Option<PickCandidate> {
+    fn test_pick_box(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        id: u32,
+        from: Vec3,
+        to: Vec3,
+        bb: Aabb,
+    ) -> Option<PickCandidate> {
         if self.side_is_pick_camera(lp, id) {
             return None;
         }
@@ -140,7 +153,10 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_pick_unfiltered(lp)
     }
 
-    fn mob_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+    fn mob_hit(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Option<(usize, f64, [f64; 3])> {
         self.side_mob_hit(lp)
     }
 
@@ -164,7 +180,10 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The armor stand under the crosshair, its distance and the hit point.
-    fn armor_stand_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+    fn armor_stand_hit(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Option<(usize, f64, [f64; 3])> {
         self.side_armor_stand_hit(lp)
     }
 

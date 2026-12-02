@@ -7,14 +7,15 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
     /// for a finished use). After the use is cleared. Both sides.
     #[inline(never)]
     fn native_on_stop_using(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         entity: Option<i32>,
         hand: Hand,
         time_left: i32,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_on_stop_using(
-            self,lp,  stack, entity, hand, time_left,
+            self, lp, stack, entity, hand, time_left,
         );
     }
 }

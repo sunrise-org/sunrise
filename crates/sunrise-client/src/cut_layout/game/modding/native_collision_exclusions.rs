@@ -185,7 +185,7 @@ mod tests {
                 };
                 game.handle_packet(lp, position(1)).unwrap();
                 let held =
-                    |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                    |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
                      lp: &sunrise_client_gameplay::game::ClientTurn| {
                         let player = lp.common.pl.player.as_ref().unwrap();
                         player.collision_exclusions.boxes().len()

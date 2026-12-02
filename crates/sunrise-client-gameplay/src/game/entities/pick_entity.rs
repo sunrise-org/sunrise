@@ -14,29 +14,37 @@ pub(in crate::game) use sunrise_gameplay_common::game::pick_entity_common::{
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn client_has_pick_result(&self, lp: &crate::game::ClientTurn, id: i32) -> bool {
+    pub(in crate::game::client_side) fn client_has_pick_result(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: i32,
+    ) -> bool {
         let uid = id as u32;
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
             .any(|p| p.core.id == uid)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == uid)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .rockets
                 .iter()
                 .any(|r| r.core.id == uid)
-            || lp.common.lv
-                .entities
-                .tnts
-                .iter()
-                .any(|t| t.core.id == uid)
-            || lp.common.lv
+            || lp.common.lv.entities.tnts.iter().any(|t| t.core.id == uid)
+            || lp
+                .common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -47,7 +55,9 @@ impl ClientGame<'_> {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.general.rows.contains_key(&id))
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .general
                 .rows
@@ -67,7 +77,10 @@ impl ClientGame<'_> {
         false
     }
 
-    pub(in crate::game) fn crosshair_entity_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<CrosshairEntityHit> {
+    pub(in crate::game) fn crosshair_entity_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<CrosshairEntityHit> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, point) = hit?;
             return Some(CrosshairEntityHit {
@@ -86,7 +99,8 @@ impl ClientGame<'_> {
         let pickable = !self.client.interactions.contains_key(&id)
             && !is_synthetic_dragon_part
             && self.client_has_pick_result(lp, id);
-        let suggest_uuid = !is_synthetic_dragon_part && self.resident_dragon_part(lp, hit.id).is_none();
+        let suggest_uuid =
+            !is_synthetic_dragon_part && self.resident_dragon_part(lp, hit.id).is_none();
         Some(CrosshairEntityHit {
             id,
             distance: hit.distance_sq.sqrt(),
@@ -96,11 +110,17 @@ impl ClientGame<'_> {
         })
     }
 
-    pub fn crosshair_block_target(&self, lp: &crate::game::ClientTurn, hit: super::Hit) -> Option<CrosshairTarget> {
+    pub fn crosshair_block_target(
+        &self,
+        lp: &crate::game::ClientTurn,
+        hit: super::Hit,
+    ) -> Option<CrosshairTarget> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         Some(CrosshairTarget::Block {
             pos: BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
-            state: lp.common.lv
+            state: lp
+                .common
+                .lv
                 .world
                 .block(hit.pos[0], hit.pos[1], hit.pos[2])
                 .try_into_api()
@@ -129,7 +149,8 @@ impl ClientGame<'_> {
     }
 
     pub fn pick_entity_candidate_within(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         max_distance: f64,
         max_distance_sq: f64,
     ) -> Option<CrosshairTarget> {
@@ -157,7 +178,10 @@ impl ClientGame<'_> {
     }
 
     /// Runs the unified `LocalPlayer.raycastHitResult` entity result for unstored consumers.
-    pub(in crate::game::client_side) fn pick_entity_hit_unified(&self, lp: &mut crate::game::ClientTurn) -> Option<PickCandidate> {
+    pub(in crate::game::client_side) fn pick_entity_hit_unified(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<PickCandidate> {
         match self.compute_crosshair_decision(lp) {
             CrosshairDecision::Entity(hit) => Some(hit),
             _ => None,
@@ -167,7 +191,10 @@ impl ClientGame<'_> {
     /// Full unstored `LocalPlayer.raycastHitResult`: active `AttackRange` (keeping both entity and
     /// in-range block results), then `LocalPlayer.pick` with nominal miss search bound and strict
     /// `<` reach filters so an out-of-reach entity occluding a block resolves to `Miss`.
-    pub(in crate::game) fn compute_crosshair_decision(&self, lp: &crate::game::ClientTurn) -> CrosshairDecision {
+    pub(in crate::game) fn compute_crosshair_decision(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> CrosshairDecision {
         if let Some(range) = self.common.active_attack_range(&lp.common) {
             match self.attack_range_pick_result(lp, &range) {
                 AttackRangePickResult::Entity(hit) => return CrosshairDecision::Entity(hit),
@@ -227,7 +254,8 @@ impl ClientGame<'_> {
     /// sweeps the camera entity's current bounding box, visits accessible sections in
     /// `EntitySectionStorage` order (filtering by raw box), then appends dragon parts.
     pub(in crate::game::client_side) fn collect_pick_candidates_within(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         max_distance: f64,
         pick: &mut PickAccumulator,
     ) {
@@ -255,7 +283,10 @@ impl ClientGame<'_> {
     }
 
     /// Entity under the crosshair before any block (`Some(None)` when `getPickResult` is empty).
-    pub(in crate::game::client_side) fn pick_entity_hit_at(&self, lp: &mut crate::game::ClientTurn) -> Option<(f64, Option<i32>)> {
+    pub(in crate::game::client_side) fn pick_entity_hit_at(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(f64, Option<i32>)> {
         self.crosshair_entity_hit(lp)
             .map(|hit| (hit.distance, hit.pickable.then_some(hit.id)))
     }
@@ -269,7 +300,10 @@ impl ClientGame<'_> {
     }
 
     /// `ClientSuggestionProvider.getSelectedEntities`: UUID of the crosshair entity hit.
-    pub(in crate::game::client_side) fn crosshair_entity_uuid(&self, lp: &mut crate::game::ClientTurn) -> Option<String> {
+    pub(in crate::game::client_side) fn crosshair_entity_uuid(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<String> {
         self.crosshair_entity_hit(lp)
             .filter(|hit| hit.suggest_uuid)
             .and_then(|hit| lp.common.lv.persist.uuids.get(&(hit.id as u32)).copied())

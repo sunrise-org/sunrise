@@ -55,7 +55,8 @@ impl crate::game::ServerGame<'_> {
     /// spectator or riding, an input that is not a number, and when the movement code fails.
     /// API @API:player_bots@.
     pub(in crate::game) fn player_simulate_move(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: mod_api::PlayerRef,
         input: PlayerInput,
     ) -> Option<SimulatedMove> {
@@ -117,7 +118,11 @@ impl crate::game::ServerGame<'_> {
 
     /// A copy of server player `uuid`'s body in the level in place, and the connection to lend
     /// equipment from if the guest's state has not been swapped into Game.
-    fn native_bot_body(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Option<(PlayerMotion, Option<u32>)> {
+    fn native_bot_body(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: u128,
+    ) -> Option<(PlayerMotion, Option<u32>)> {
         if lp.pl.lan_acting_uuid == Some(uuid) {
             lp.pl.lan_acting?;
             let p = lp.common.pl.player.as_ref()?;
@@ -126,7 +131,9 @@ impl crate::game::ServerGame<'_> {
                     .then(|| p.clone())?;
             body.glider = self.common.glider_worn(&lp.common);
             body.leather_boots = worn_boots::leather_boots(&lp.common.pl.armor);
-            let using = lp.common.pl
+            let using = lp
+                .common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot));
             self.set_bot_item_use(&mut body, using);
@@ -186,7 +193,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_collision_scan_world<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
     ) -> Option<(&'a World, bool)> {
         self.level_in_place(lp, level)
@@ -288,14 +296,15 @@ mod tests {
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                 let player = game.player(lp, uuid).unwrap();
 
-                let run = |game: &mut crate::game::ServerGame<'_>,
-                           lp: &mut crate::game::server_side::ServerTurn| {
-                    let mut forward = input(1.0, 0.0);
-                    forward.sprint = true;
-                    game.player_simulate_move(lp, player, forward).unwrap()
-                };
+                let run =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        let mut forward = input(1.0, 0.0);
+                        forward.sprint = true;
+                        game.player_simulate_move(lp, player, forward).unwrap()
+                    };
                 let free = run(game, lp);
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_guest(lp, 1, |_game, lp| {
                     lp.common.pl.using = Some((shield::OFFHAND_SLOT, 0))
                 })
                 .unwrap();
@@ -303,7 +312,7 @@ mod tests {
                 assert!(free.sprinting && !using.sprinting);
                 assert!(using.position[2] > 1.5 && using.position[2] < free.position[2]);
 
-                game.as_guest(lp, 1, |game, lp| lp.common.pl.using = None)
+                game.as_guest(lp, 1, |_game, lp| lp.common.pl.using = None)
                     .unwrap();
                 game.server
                     .lan
@@ -315,13 +324,14 @@ mod tests {
                         guest.on_ground = false;
                     })
                     .unwrap();
-                let jump = |game: &mut crate::game::ServerGame<'_>,
-                            lp: &mut crate::game::server_side::ServerTurn| {
-                    let mut jump = input(0.0, 0.0);
-                    jump.jump = true;
-                    jump.velocity = Some([0.0, -0.4, 0.0]);
-                    game.player_simulate_move(lp, player, jump).unwrap()
-                };
+                let jump =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        let mut jump = input(0.0, 0.0);
+                        jump.jump = true;
+                        jump.velocity = Some([0.0, -0.4, 0.0]);
+                        game.player_simulate_move(lp, player, jump).unwrap()
+                    };
                 let fall = jump(game, lp);
                 game.server
                     .lan

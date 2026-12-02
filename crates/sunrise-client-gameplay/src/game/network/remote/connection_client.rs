@@ -32,12 +32,20 @@ impl crate::game::ClientGame<'_> {
 
     /// `ConnectScreen`'s Cancel: a server's (single player's server isn't
     /// joined through `ConnectScreen`), until the login is done.
-    pub fn connect_cancel(&self, lp: &crate::game::ClientTurn, (w, h): (f32, f32)) -> Option<(f32, f32)> {
+    pub fn connect_cancel(
+        &self,
+        lp: &crate::game::ClientTurn,
+        (w, h): (f32, f32),
+    ) -> Option<(f32, f32)> {
         let r = self.client.remote.as_ref()?;
         (lp.common.pl.player.is_none() && !r.joined && self.client.integrated.is_none())
             .then(|| sunrise_client::level_loading::connect_cancel(w, h))
     }
-    pub(in crate::game) fn connect_screen_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn connect_screen_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> Result<bool> {
         if let Some(since) = self.client.remote.as_ref().and_then(|r| r.reconfiguring) {
             if tag == 0 && self.common.ticks.saturating_sub(since) >= 600 {
                 self.play_audio_button_click(lp);
@@ -82,12 +90,18 @@ impl crate::game::ClientGame<'_> {
         Ok(false)
     }
     /// Leave the title for a server (ConnectScreen): an empty world fed by the connection.
-    pub(in crate::game) fn connect_server(&mut self, lp: &mut crate::game::ClientTurn, address: &str, name: &str) -> Result<()> {
+    pub(in crate::game) fn connect_server(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        address: &str,
+        name: &str,
+    ) -> Result<()> {
         self.connect_server_with_options(lp, address, name, None, false, false, None)
     }
     /// `ConnectScreen.startConnecting`: keep LAN discovery's server kind through loading.
     pub fn connect_server_with_options(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         address: &str,
         name: &str,
         cookies: Option<sunrise_client_lib::net::Cookies>,
@@ -96,19 +110,24 @@ impl crate::game::ClientGame<'_> {
         list_name: Option<&str>,
     ) -> Result<()> {
         sunrise_gameplay_common::game::world_preload::world_data_used();
-        if self.defer_world_entry(lp, crate::game::PendingWorldEntry::Server {
-            address: address.to_owned(),
-            name: name.to_owned(),
-            list_name: list_name.map(str::to_owned),
-            cookies: cookies.clone(),
-            lan,
-            realm,
-        })? {
+        if self.defer_world_entry(
+            lp,
+            crate::game::PendingWorldEntry::Server {
+                address: address.to_owned(),
+                name: name.to_owned(),
+                list_name: list_name.map(str::to_owned),
+                cookies: cookies.clone(),
+                lan,
+                realm,
+            },
+        )? {
             return Ok(());
         }
         self.common.join_world_rest()?;
         self.client_logging_out(lp);
-        if let Err(error) = self.join_server(lp, address, name, None, cookies, lan, realm, list_name) {
+        if let Err(error) =
+            self.join_server(lp, address, name, None, cookies, lan, realm, list_name)
+        {
             log::warn!("Sunrise: could not join server: {error}");
             let skip = self.client.settings.file.bool("skipMultiplayerWarning");
             match &mut self.client.title.0 {
@@ -181,7 +200,10 @@ impl crate::game::ClientGame<'_> {
     /// any more). Cancelled or left, the offer and its due connection go. An online-mode server
     /// gets the signed-in account again: `connect_server` takes it from `auth::current()`, held
     /// in memory for the whole run (the launcher's session file is gone after the first read).
-    pub(in crate::game::client_side) fn follow_retry(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn follow_retry(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         if retry_slot(&mut self.client.title.0).is_none_or(|slot| slot.is_none()) {
             self.client.retry_due = None;
             return Ok(());
@@ -208,7 +230,8 @@ impl crate::game::ClientGame<'_> {
         *slot = None;
         let realm =
             self.client.realm_session && self.server_address() == Some(server.address.as_str());
-        self.connect_server_with_options(lp, 
+        self.connect_server_with_options(
+            lp,
             &server.address,
             &server.name,
             None,
@@ -350,7 +373,11 @@ impl crate::game::ClientGame<'_> {
             .map(|table| table.map(Arc::new))
     }
 
-    pub fn set_registries(&mut self, lp: &mut crate::game::ClientTurn, registries: Arc<Dynamic>) -> Result<()> {
+    pub fn set_registries(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        registries: Arc<Dynamic>,
+    ) -> Result<()> {
         let builtin = self.client.remote.as_ref().map(|r| r.builtin.as_ref());
         let enchantments = self.bind_remote_enchantments(&registries, builtin)?;
         let world_biomes = if self.client.integrated.is_none() {

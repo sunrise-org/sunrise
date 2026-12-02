@@ -69,7 +69,10 @@ mod refused_entity_unload {
     pub(super) fn pump_until(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-        done: impl Fn(&sunrise_gameplay::game::ServerGame<'_>, &sunrise_gameplay::game::server_side::ServerTurn) -> bool,
+        done: impl Fn(
+            &sunrise_gameplay::game::ServerGame<'_>,
+            &sunrise_gameplay::game::server_side::ServerTurn,
+        ) -> bool,
     ) {
         let deadline = Instant::now() + Duration::from_secs(120);
         while !done(game, lp) || lp.lv.streaming.busy() {
@@ -684,7 +687,9 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
         }
     }
 
-    super::super::native_entity_refs::tests::with_resident_game(|game| game.with_turn(|game, lp| check(game, lp, None)));
+    super::super::native_entity_refs::tests::with_resident_game(|game| {
+        game.with_turn(|game, lp| check(game, lp, None))
+    });
     let observed = Arc::new(Mutex::new(Vec::new()));
     let mods = vec![mod_api::ModEntry::new(
         "observe",
@@ -923,7 +928,9 @@ pub(crate) fn run_comparator_and_hopper_live_state_survives_chunk_reload() {
         );
         assert_eq!(cooldown(game, lp), 22);
         // A real circuit update and transfer change both values since load.
-        game.with_level(lp, |b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+        game.with_level(lp, |b, level, ticks| {
+            b.scheduled_block_tick(level, ticks, comparator)
+        });
         assert_eq!(lp.common.lv.block_ticks.comparator_outputs[&comparator], 15);
         game.build_registries();
         game.set_allow_commands(true);
@@ -1522,7 +1529,7 @@ fn a_lingering_cloud_leaves_with_its_chunk() {
         ),
     ]);
     game.with_turn(|game, lp| {
-        let clouds = |game: &sunrise_gameplay::game::ServerGame<'_>,
+        let clouds = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                       lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             lp.common
                 .lv

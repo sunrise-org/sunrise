@@ -13,7 +13,11 @@ pub(in crate::game) use sunrise_gameplay_common::game::storage_common::{
 impl ClientGame<'_> {
     /// The custom name of the open container, or its default title
     /// (a double chest is named by whichever half has a name).
-    pub(in crate::game) fn container_title(&self, lp: &crate::game::ClientTurn, default: String) -> String {
+    pub(in crate::game) fn container_title(
+        &self,
+        lp: &crate::game::ClientTurn,
+        default: String,
+    ) -> String {
         self.common
             .container_parts(&lp.common)
             .iter()
@@ -21,7 +25,12 @@ impl ClientGame<'_> {
             .unwrap_or(default)
     }
     /// ShulkerBoxSlot.mayPlace: no shulker box inside a shulker box.
-    pub(in crate::game::client_side) fn refuses(&self, lp: &crate::game::ClientTurn, slot: usize, stack: &ItemStack) -> bool {
+    pub(in crate::game::client_side) fn refuses(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: usize,
+        stack: &ItemStack,
+    ) -> bool {
         (300..400).contains(&slot)
             && is_shulker_box(&stack.item)
             && lp.common.pl.container.is_some_and(|k| {
@@ -41,10 +50,16 @@ impl ClientGame<'_> {
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn container_slot<'a>(&'a self, lp: &'a crate::game::ClientTurn, mut n: usize) -> &'a Option<ItemStack> {
+    pub(in crate::game::client_side) fn container_slot<'a>(
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
+        mut n: usize,
+    ) -> &'a Option<ItemStack> {
         for (pos, size) in self.common.container_parts(&lp.common) {
             if n < size {
-                return lp.common.lv
+                return lp
+                    .common
+                    .lv
                     .world
                     .block_entities
                     .get(&pos)
@@ -57,7 +72,8 @@ impl ClientGame<'_> {
     }
     /// Container slot `n` (menu slot `300 + n`).
     pub(in crate::game::client_side) fn container_slot_mut<'a>(
-        &'a mut self, lp: &'a mut crate::game::ClientTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::ClientTurn,
         mut n: usize,
     ) -> &'a mut Option<ItemStack> {
         let mut target = None;
@@ -69,7 +85,8 @@ impl ClientGame<'_> {
             n -= size;
         }
         match target.and_then(|(pos, i)| {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .get_mut(&pos)
@@ -84,7 +101,10 @@ impl ClientGame<'_> {
             .as_deref()
             .is_some_and(is_shulker_box)
     }
-    pub(in crate::game::client_side) fn container_block(&self, lp: &crate::game::ClientTurn) -> Option<std::sync::Arc<str>> {
+    pub(in crate::game::client_side) fn container_block(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<std::sync::Arc<str>> {
         let k = lp.common.pl.container?;
         Some(
             self.common
@@ -112,7 +132,11 @@ impl ClientGame<'_> {
         generic.then(|| self.common.open_container_size(&lp.common) / 9)
     }
     /// The title of the open chest-like menu.
-    pub(in crate::game::client_side) fn chest_title(&self, lp: &crate::game::ClientTurn, rows: usize) -> Text {
+    pub(in crate::game::client_side) fn chest_title(
+        &self,
+        lp: &crate::game::ClientTurn,
+        rows: usize,
+    ) -> Text {
         if let Some((_, title)) = self.remote_chest_menu() {
             return title;
         }
@@ -131,7 +155,8 @@ impl ClientGame<'_> {
     /// `ContainerScreen` / `ShulkerBoxScreen`: the background with its
     /// container rows, the title and the inventory label.
     pub(in crate::game::client_side) fn draw_chest_screen(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut sunrise_client::hud::HudBatch,
         ox: f32,
         oy: f32,
@@ -151,11 +176,16 @@ impl ClientGame<'_> {
                 256.0,
                 256.0,
             );
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
             // ShulkerBoxScreen draws the menu's title: the box's custom name
             // (BaseContainerBlockEntity.getDisplayName) or its default name.
             let title = self.remote_menu_title().unwrap_or_else(|| {
-                Text::literal(self.container_title(lp, 
+                Text::literal(self.container_title(
+                    lp,
                     self.translate_with_fallback("container.shulkerBox", "Shulker Box"),
                 ))
                 .resolve_legacy()
@@ -183,7 +213,11 @@ impl ClientGame<'_> {
             r.u1 = r.u0 + 176.0 * du;
             batch.rect_uv(ox, oy + top, 176.0, 96.0, r, u32::MAX);
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let title = self.chest_title(lp, rows);
         super::screen_info::name_container(|| title.plain());
         batch.text_styled(atlas, &title, ox + 8.0, oy + 6.0, grey, false);
@@ -205,7 +239,11 @@ impl ClientGame<'_> {
     /// menu for a shift-click on `slot`, run by the verified menu engine
     /// (`sunrise_client::menu`); false when the menu has none.
     #[allow(dead_code)]
-    pub(in crate::game) fn container_quick_move(&mut self, lp: &mut crate::game::ClientTurn, slot: usize) -> bool {
+    pub(in crate::game) fn container_quick_move(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        slot: usize,
+    ) -> bool {
         self.click_open_inventory(lp, Some(slot), 0, sunrise_sim::menu::Input::QuickMove)
     }
 }

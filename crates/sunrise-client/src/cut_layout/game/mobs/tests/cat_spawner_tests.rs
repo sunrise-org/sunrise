@@ -10,7 +10,7 @@ use sunrise_sim::mobs::Species;
 fn a_cat_spawner_cat_faces_south_without_a_level_draw() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // Day zero is a full moon (brightness 1.0): all_black plus the ten
     // unconditional coats. There is no black-cat structure in this fixture.
     game.with_turn(|game, lp| {

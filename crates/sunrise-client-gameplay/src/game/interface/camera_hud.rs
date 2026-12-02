@@ -17,7 +17,8 @@ const MAX_AIR: i32 = 300;
 impl ClientGame<'_> {
     /// `Hud.extractItemHotbar`'s inputs and where its stacks come from; None draws nothing.
     pub(in crate::game::client_side) fn camera_hotbar(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: CameraPlayer,
     ) -> Option<(HotbarInputs, HotbarSource)> {
         match camera {
@@ -68,7 +69,11 @@ impl ClientGame<'_> {
     }
 
     /// `Hud.getPlayerVehicleWithHealth`: the camera player's vehicle as its max health and health.
-    pub fn camera_vehicle(&mut self, lp: &mut crate::game::ClientTurn, camera: CameraPlayer) -> Option<(f32, f32)> {
+    pub fn camera_vehicle(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        camera: CameraPlayer,
+    ) -> Option<(f32, f32)> {
         let id = match camera {
             CameraPlayer::Absent | CameraPlayer::Detached => return None,
             CameraPlayer::Own => lp.common.pl.riding?,
@@ -93,26 +98,24 @@ impl ClientGame<'_> {
             let max_health = p.attribute("minecraft:max_health").ok()? as f32;
             return Some((max_health, p.health.health()));
         }
-        let (default_max, health) = if let Some(dragon) = lp.common.lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| d.id == id)
-        {
-            (
-                sunrise_gameplay_common::game::dragon_common::MAX_HEALTH,
-                dragon.health,
-            )
-        } else if let Some(m) = self.common.mob_index.get(&lp.common.lv.entities.mobs, id) {
-            (m.attrs.max_health, m.health)
-        } else {
-            let stand = lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|s| s.core.id == id)?;
-            (20.0, stand.health)
-        };
+        let (default_max, health) =
+            if let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id == id) {
+                (
+                    sunrise_gameplay_common::game::dragon_common::MAX_HEALTH,
+                    dragon.health,
+                )
+            } else if let Some(m) = self.common.mob_index.get(&lp.common.lv.entities.mobs, id) {
+                (m.attrs.max_health, m.health)
+            } else {
+                let stand = lp
+                    .common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|s| s.core.id == id)?;
+                (20.0, stand.health)
+            };
         let max_health = self
             .common
             .motion
@@ -124,7 +127,11 @@ impl ClientGame<'_> {
     }
 
     /// `Hud.extractVehicleHealth`: `(max_hearts, health)` of `camera_vehicle`, when positive.
-    pub fn camera_vehicle_health(&mut self, lp: &mut crate::game::ClientTurn, camera: CameraPlayer) -> Option<(i32, f32)> {
+    pub fn camera_vehicle_health(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        camera: CameraPlayer,
+    ) -> Option<(i32, f32)> {
         let (max_health, health) = self.camera_vehicle(lp, camera)?;
         let hearts = sunrise_client::hud_layout::vehicle_max_hearts(max_health);
         (hearts > 0).then_some((hearts, health))
@@ -132,7 +139,8 @@ impl ClientGame<'_> {
 
     /// `Hud.extractPlayerHealth` inputs for `VanillaGuiLayer::PlayerHealth`; None draws nothing.
     pub(in crate::game::client_side) fn camera_health_inputs(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: CameraPlayer,
     ) -> Option<(HealthInputs, HeartKind)> {
         let (tick, millis) = (self.visual_ticks(lp) as i32, self.visual_millis(lp));
@@ -266,7 +274,8 @@ impl ClientGame<'_> {
 
     /// `Hud.extractArmor` value for `VanillaGuiLayer::ArmorLevel`; None draws nothing.
     pub(in crate::game::client_side) fn camera_armor(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: CameraPlayer,
     ) -> Option<i32> {
         match camera {
@@ -299,7 +308,8 @@ impl ClientGame<'_> {
 
     /// `Hud.extractFood` inputs for `VanillaGuiLayer::FoodLevel`; None draws nothing.
     pub(in crate::game::client_side) fn camera_food_inputs(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: CameraPlayer,
     ) -> Option<FoodInputs> {
         let tick = self.visual_ticks(lp) as i32;
@@ -335,7 +345,8 @@ impl ClientGame<'_> {
 
     /// `Hud.extractAirBubbles` inputs for `VanillaGuiLayer::AirLevel`; only the local player plays pop sounds.
     pub(in crate::game::client_side) fn camera_air_inputs(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: CameraPlayer,
     ) -> Option<(AirInputs, Option<[f64; 3]>)> {
         let tick = self.visual_ticks(lp) as i32;

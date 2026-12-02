@@ -147,7 +147,11 @@ impl ServerGame<'_> {
 
     /// The key a holder has on the board, for a read: a player's name, a non-player entity's
     /// UUID if it has one yet (no score can exist before), or the name as given.
-    pub(in crate::game) fn score_holder_key(&self, lp: &crate::game::server_side::ServerTurn, holder: &ScoreHolder) -> Option<String> {
+    pub(in crate::game) fn score_holder_key(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        holder: &ScoreHolder,
+    ) -> Option<String> {
         match holder {
             ScoreHolder::Name(name) => Some(name.clone()),
             ScoreHolder::Player(player) => self.player_name(lp, *player).map(str::to_owned),
@@ -160,7 +164,8 @@ impl ServerGame<'_> {
     /// The key and the display name of a holder, for a write; a non-player entity that has no
     /// UUID yet gets one, as its name is asked for.
     pub(in crate::game) fn score_holder_for_write(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         holder: &ScoreHolder,
     ) -> Option<(String, Option<Comp>)> {
         let target = match holder {
@@ -178,7 +183,8 @@ impl ServerGame<'_> {
     /// The objective, the holder's key and display for a score write: refused for a stale
     /// objective, a read-only criteria, or a holder that does not resolve.
     fn score_write(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: &ScoreHolder,
     ) -> Result<(String, String, Option<Comp>), ObjectiveError> {
@@ -359,7 +365,8 @@ impl ServerGame<'_> {
 
     /// `Scoreboard.getPlayerScoreInfo`'s value.
     pub(in crate::game) fn objective_score(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
     ) -> Option<i32> {
@@ -386,7 +393,8 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.locked`.
     pub(in crate::game) fn objective_score_locked(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
     ) -> Option<bool> {
@@ -454,7 +462,8 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.set`.
     pub(in crate::game) fn objective_set_score(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
         value: i32,
@@ -469,7 +478,8 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.add`.
     pub(in crate::game) fn objective_add_score(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
         delta: i32,
@@ -483,7 +493,8 @@ impl ServerGame<'_> {
 
     /// `Scoreboard.resetSinglePlayerScore`.
     pub(in crate::game) fn objective_reset_score(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
     ) -> bool {
@@ -502,7 +513,8 @@ impl ServerGame<'_> {
 
     /// `ScoreAccess.lock` and `unlock`.
     pub(in crate::game) fn objective_set_score_locked(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         objective: ObjectiveRef,
         holder: ScoreHolder,
         locked: bool,

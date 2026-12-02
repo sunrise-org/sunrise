@@ -40,7 +40,8 @@ impl crate::game::ServerGame<'_> {
     /// What `entity` names as a blast's source: None for a stale or foreign
     /// handle, or a player in another level than the one in place.
     pub(in crate::game::server_side) fn native_explosion_source(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<(u32, Target)> {
         let target = self.native_entity_target(lp, entity)?;
@@ -62,7 +63,8 @@ impl crate::game::ServerGame<'_> {
     /// or settings `native_blast_settings` refuses. A blast inside
     /// `native_explosion_detonate` starts that hook again.
     pub fn native_explode(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: Option<(u32, Target)>,
         center: [f64; 3],
         radius: f32,
@@ -94,8 +96,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // Only the source's `isSilent` keeps the blast quiet.
-        let mut blast =
-            ExplosionSource::default().with_silence(id.is_some_and(|id| self.entity_silent(lp, id)));
+        let mut blast = ExplosionSource::default()
+            .with_silence(id.is_some_and(|id| self.entity_silent(lp, id)));
         if let Some((id, target)) = source {
             blast = blast.with_damage_direct(
                 id,
@@ -111,16 +113,25 @@ impl crate::game::ServerGame<'_> {
     /// The entity type of a mod blast's source entity, for a death's loot
     /// (`DamageSource.getDirectEntity`): primed TNT, a TNT minecart, a projectile or
     /// an End crystal. None for a mob or a player, which deal the blast themselves.
-    fn blast_target_kind(&self, lp: &crate::game::server_side::ServerTurn, id: u32, target: Target) -> Option<&'static str> {
+    fn blast_target_kind(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+        target: Target,
+    ) -> Option<&'static str> {
         match target {
             Target::Tnt(_) => Some("minecraft:tnt"),
-            Target::Cart(_) => lp.common.lv
+            Target::Cart(_) => lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
                 .any(|c| c.core.id == id && c.kind == CartKind::Tnt)
                 .then_some("minecraft:tnt_minecart"),
-            Target::Projectile(_) => lp.common.lv
+            Target::Projectile(_) => lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -233,7 +244,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.explode`'s `ExplosionInteraction` to the blast's, for a
     /// blast whose source is `id`.
     pub(in crate::game::server_side) fn native_blast_interaction(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         interaction: ExplosionInteraction,
         id: Option<u32>,
     ) -> BlockInteraction {
@@ -257,7 +269,12 @@ impl crate::game::ServerGame<'_> {
     /// living (one in the projectile list, a thrown trident, a firework
     /// rocket, a fishing bobber); anything else causes none. The damage
     /// source and kill credit follow the cause.
-    pub(in crate::game::server_side) fn attribute_native_blast(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, target: Target) {
+    pub(in crate::game::server_side) fn attribute_native_blast(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        target: Target,
+    ) {
         lp.pl.combat.0.explosion_source = Some(id);
         // `getEntities(this.source, ...)`: the source is no victim of its own blast.
         lp.pl.combat.0.explosion_source_named = true;
@@ -270,24 +287,29 @@ impl crate::game::ServerGame<'_> {
                     Target::Dragon(_) => "minecraft:ender_dragon",
                     _ => "minecraft:armor_stand",
                 };
-                lp.pl.combat.0.blast_owner =
-                    Some((id, self.explosion_entity_name(lp, id, kind)));
+                lp.pl.combat.0.blast_owner = Some((id, self.explosion_entity_name(lp, id, kind)));
                 return;
             }
-            Target::Projectile(_) => lp.common.lv
+            Target::Projectile(_) => lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .find(|p| p.core.id == id)
                 .and_then(|p| Some((p.owner?, p.guest))),
-            Target::Rocket(_) => lp.common.lv
+            Target::Rocket(_) => lp
+                .common
+                .lv
                 .entities
                 .rockets
                 .iter()
                 .find(|r| r.core.id == id)
                 .and_then(|r| Some((r.owner?, r.guest))),
             // A thrown trident's owner is a player: a guest, or the player in place.
-            Target::Trident(_) => lp.common.lv
+            Target::Trident(_) => lp
+                .common
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -297,10 +319,12 @@ impl crate::game::ServerGame<'_> {
                     (t.guest.is_some() || in_place == Some(t.owner))
                         .then_some((Who::Player, t.guest))
                 }),
-            Target::Hook(_) => self.fishing_hook_by_id(lp, id).map(|(_, caster)| match caster {
-                Target::Guest(conn) => (Who::Player, Some(conn)),
-                _ => (Who::Player, lp.pl.lan_acting),
-            }),
+            Target::Hook(_) => self
+                .fishing_hook_by_id(lp, id)
+                .map(|(_, caster)| match caster {
+                    Target::Guest(conn) => (Who::Player, Some(conn)),
+                    _ => (Who::Player, lp.pl.lan_acting),
+                }),
             _ => None,
         };
         match owner {
@@ -320,7 +344,8 @@ impl crate::game::ServerGame<'_> {
     /// take it from the blast state (`blast_calculator_step`,
     /// `blast_damages_entities`, `blast_knockback`).
     pub(in crate::game::server_side) fn native_blast_calculator(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         target: Target,
     ) {
@@ -336,7 +361,9 @@ impl crate::game::ServerGame<'_> {
             }
             // MinecartTNT.isPrimed (fuse > -1).
             Target::Cart(_)
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -349,7 +376,9 @@ impl crate::game::ServerGame<'_> {
         }
         let calculator = match target {
             Target::Tnt(_)
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .tnts
                     .iter()
@@ -358,7 +387,9 @@ impl crate::game::ServerGame<'_> {
                 SourceCalculator::PortalProof
             }
             Target::Projectile(_) => {
-                let charge = lp.common.lv
+                let charge = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -385,7 +416,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The blast going off now, cleared to a sourceless one.
-    pub(in crate::game::server_side) fn take_blast_state(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> BlastState {
+    pub(in crate::game::server_side) fn take_blast_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> BlastState {
         let c = &mut lp.pl.combat.0;
         BlastState {
             explicit_cause: c.explicit_explosion_cause.take(),
@@ -407,7 +441,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Puts back what `take_blast_state` cleared.
-    pub(in crate::game::server_side) fn restore_blast_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: BlastState) {
+    pub(in crate::game::server_side) fn restore_blast_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: BlastState,
+    ) {
         let c = &mut lp.pl.combat.0;
         c.explicit_explosion_cause = s.explicit_cause;
         c.blast_owner = s.blast_owner;

@@ -250,7 +250,7 @@ fn cache_follows_update_flags_and_direct_block_entity_notifications() {
             lp.common.lv.world.enable_path_type_cache();
             let calls = Cell::new(0);
             let read =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common.lv.world.cached_path_type(packed_pos, || {
                         calls.set(calls.get() + 1);

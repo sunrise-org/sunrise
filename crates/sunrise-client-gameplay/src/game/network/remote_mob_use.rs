@@ -25,17 +25,33 @@ fn important_interaction(m: &Mob, stack: Option<&ItemStack>) -> bool {
 impl ClientGame<'_> {
     /// Whether mob `i` takes a right click with `hand`'s item on this
     /// client (`Mob.interact`'s result consumes the action).
-    pub fn remote_mob_takes(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand) -> bool {
+    pub fn remote_mob_takes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+        hand: Hand,
+    ) -> bool {
         self.remote_mob_answers(lp, i, hand, true)
     }
 
     /// The same answer, changing nothing: an allay's and a dyed sheep's answer is the
     /// interaction itself, and the controller's guide asks every frame.
-    pub fn remote_mob_would_take(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand) -> bool {
+    pub fn remote_mob_would_take(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+        hand: Hand,
+    ) -> bool {
         self.remote_mob_answers(lp, i, hand, false)
     }
 
-    fn remote_mob_answers(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand, act: bool) -> bool {
+    fn remote_mob_answers(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+        hand: Hand,
+        act: bool,
+    ) -> bool {
         let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
             return false;
         };
@@ -104,7 +120,9 @@ impl ClientGame<'_> {
                 m.extra.saddled()
                     && !sneaking
                     && lp.common.pl.riding != Some(m.core.id)
-                    && !lp.common.lv
+                    && !lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -185,7 +203,12 @@ impl ClientGame<'_> {
             Species::Armadillo => {
                 !baby
                     && stack.is_some_and(|s| {
-                        self.stack_can_perform(lp, s, ability::BRUSH_BRUSH, item == "minecraft:brush")
+                        self.stack_can_perform(
+                            lp,
+                            s,
+                            ability::BRUSH_BRUSH,
+                            item == "minecraft:brush",
+                        )
                     })
             }
             // ZombieVillager.mobInteract: CONSUME for a golden apple.
@@ -213,7 +236,12 @@ impl ClientGame<'_> {
     /// sheep's shears (the server alone checks `readyForShearing`) answer
     /// CONSUME on a client, and a horse's or panda's food SUCCESS_SERVER
     /// (#9437). A tame wolf, cat or parrot sitting down is SUCCESS.
-    pub(in crate::game::client_side) fn remote_mob_swings(&self, lp: &crate::game::ClientTurn, i: usize, hand: Hand) -> bool {
+    pub(in crate::game::client_side) fn remote_mob_swings(
+        &self,
+        lp: &crate::game::ClientTurn,
+        i: usize,
+        hand: Hand,
+    ) -> bool {
         let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
             return false;
         };
@@ -249,7 +277,12 @@ impl ClientGame<'_> {
     /// client's copy: a baby fed something that ages it draws one happy
     /// villager particle. The server draws it on its own level only, so no
     /// packet brings it.
-    pub(in crate::game::client_side) fn remote_feed_particles(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand) {
+    pub(in crate::game::client_side) fn remote_feed_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        i: usize,
+        hand: Hand,
+    ) {
         let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
             return;
         };

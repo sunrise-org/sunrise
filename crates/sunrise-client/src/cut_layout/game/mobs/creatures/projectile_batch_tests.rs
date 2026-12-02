@@ -321,7 +321,7 @@ fn canceled_impacts_keep_projectile_batch_joins_and_survivor_order() {
         return;
     }
     with_batch(false, |game, ids, joins, spawned, buffered| {
-        game.with_turn(|game, lp| {
+        game.with_turn(|_game, lp| {
             let list = &mut lp.common.lv.entities.projectiles;
             // The replayed snowball is appended; the arrow keeps its original slot.
             assert_eq!(
@@ -971,7 +971,7 @@ pub(crate) fn wind_continuation_boat_witness_26_3(
 
 pub(crate) fn assert_boat_matches_witness(
     witness: &str,
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     tick: usize,
     tag: &str,

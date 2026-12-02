@@ -223,7 +223,10 @@ impl crate::game::ClientGame<'_> {
     }
     pub fn close_advancements(&mut self, lp: &mut crate::game::ClientTurn) {
         // AdvancementsScreen.removed: the server hears the screen closed.
-        self.send(lp, sunrise_protocol::packets::play::Serverbound::SeenAdvancements(closed_screen()));
+        self.send(
+            lp,
+            sunrise_protocol::packets::play::Serverbound::SeenAdvancements(closed_screen()),
+        );
         if self.client.adv_ui.0.from_pause {
             self.set_screen(lp, Screen::Paused);
         } else {
@@ -234,12 +237,19 @@ impl crate::game::ClientGame<'_> {
     /// `ClientAdvancements.setSelectedTab` with `tellServer` enabled.
     pub fn select_advancement_tab(&mut self, lp: &mut crate::game::ClientTurn, tab: usize) {
         let id = &self.common.adv.tree.list[tab].id;
-        self.send(lp, sunrise_protocol::packets::play::Serverbound::SeenAdvancements(opened_tab(id)));
+        self.send(
+            lp,
+            sunrise_protocol::packets::play::Serverbound::SeenAdvancements(opened_tab(id)),
+        );
         self.client.adv_ui.0.tab = Some(id.clone());
         self.common.adv.selected_tab = Some(id.clone());
     }
     /// Only the open screen listens to `onAdvancementsCleared` / `onAdvancementsUpdated`.
-    pub(in crate::game) fn remote_advancement_tabs_updated(&mut self, lp: &mut crate::game::ClientTurn, reset: bool) {
+    pub(in crate::game) fn remote_advancement_tabs_updated(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        reset: bool,
+    ) {
         if self.client.screen != Screen::Advancements {
             return;
         }
@@ -362,9 +372,11 @@ impl crate::game::ClientGame<'_> {
     }
     pub fn adv_done(&self, lp: &crate::game::ClientTurn, i: usize) -> bool {
         if self.common.adv.remote_tree.is_some() {
-            self.adv_counts(lp, i).is_some_and(|(got, total)| got == total)
+            self.adv_counts(lp, i)
+                .is_some_and(|(got, total)| got == total)
         } else {
-            lp.common.pl
+            lp.common
+                .pl
                 .adv_progress
                 .done(&self.common.adv.tree.list[i])
         }
@@ -382,8 +394,7 @@ impl crate::game::ClientGame<'_> {
         let (tabs, visible) = if let Some(remote) = &c.remote {
             (remote.tabs.clone(), None)
         } else {
-            let visible =
-                tree.visible(&c.kids, |i| lp.common.pl.adv_progress.done(&tree.list[i]));
+            let visible = tree.visible(&c.kids, |i| lp.common.pl.adv_progress.done(&tree.list[i]));
             let mut tabs: Vec<_> = displayed_roots(tree).filter(|&i| visible[i]).collect();
             tabs.sort_by_key(|&i| {
                 let id = &tree.list[i].id;
@@ -594,7 +605,11 @@ impl crate::game::ClientGame<'_> {
             256.0,
             256.0,
         );
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let title = Text::translate("gui.advancements", &[]);
         let tw = atlas.font.width_text(&title);
         batch.text_styled(
@@ -706,7 +721,8 @@ impl crate::game::ClientGame<'_> {
                         26.0,
                         u32::MAX,
                     );
-                    self.draw_item(lp, 
+                    self.draw_item(
+                        lp,
                         batch,
                         &d.icon,
                         ix + x.wrapping_add(8) as f32,
@@ -768,7 +784,11 @@ impl crate::game::ClientGame<'_> {
                 hover,
             );
         });
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         // Tooltips.
         if let Some(state) = self.client.adv_ui.0.tab_state() {
             let alpha = (state.fade * 255.0).floor() as u32;
@@ -808,7 +828,11 @@ impl crate::game::ClientGame<'_> {
         self.tick_advancements_for_size(lp, size);
     }
     /// Runs `AdvancementsScreen.tick` for an explicit GUI viewport size.
-    pub fn tick_advancements_for_size(&mut self, lp: &mut crate::game::ClientTurn, (w, h): (f32, f32)) {
+    pub fn tick_advancements_for_size(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        (w, h): (f32, f32),
+    ) {
         if self.client.screen != Screen::Advancements {
             return;
         }
@@ -821,7 +845,15 @@ impl crate::game::ClientGame<'_> {
         self.adv_tick_hover(lp, &view, sx, sy, left, top);
     }
     /// `AdvancementTab.tick` (`AdvancementTab.java:86-109`).
-    pub fn adv_tick_hover(&mut self, lp: &mut crate::game::ClientTurn, view: &View, sx: i32, sy: i32, left: f32, top: f32) {
+    pub fn adv_tick_hover(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        view: &View,
+        sx: i32,
+        sy: i32,
+        left: f32,
+        top: f32,
+    ) {
         let now = Instant::now();
         let ticks = self
             .client
@@ -875,7 +907,8 @@ impl crate::game::ClientGame<'_> {
     /// `AdvancementWidget.extractHover`, in GUI pixels.
     #[allow(clippy::too_many_arguments)]
     fn adv_draw_hover(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         i: usize,
         ix: f32,
@@ -1050,14 +1083,19 @@ impl crate::game::ClientGame<'_> {
             title_bottom
         };
         lines(batch, &desc, desc_left, desc_y, 0xFF00_FF00);
-        self.draw_item(lp, 
+        self.draw_item(
+            lp,
             batch,
             &d.icon,
             ix + f(x.wrapping_add(8)),
             iy + f(y.wrapping_add(5)),
         );
     }
-    pub(in crate::game) fn advancements_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
+    pub(in crate::game) fn advancements_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> bool {
         if tag != 0 {
             return false;
         }
@@ -1069,7 +1107,8 @@ impl crate::game::ClientGame<'_> {
     /// handled the click (`AdvancementsScreen.mouseClicked` / `mouseReleased`:
     /// tabs and Done return `true`, blank space and releases return `false`).
     pub(in crate::game::client_side) fn advancements_mouse(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pressed: bool,
         size: [u32; 2],
     ) -> bool {
@@ -1111,7 +1150,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `mouseDragged` with the left button: the first step starts
     /// scrolling, later ones move the tree.
-    pub(in crate::game::client_side) fn advancements_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn advancements_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(last) = self.client.adv_ui.0.drag else {
             return false;
         };
@@ -1128,7 +1170,12 @@ impl crate::game::ClientGame<'_> {
     /// `AdvancementsScreen.mouseScrolled`: returns `true` only when a tab is
     /// selected; with no selected tab vanilla returns `false` so NeoForge
     /// fires `MouseScrolled.Post`.
-    pub fn advancements_scroll(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32) -> bool {
+    pub fn advancements_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: f32,
+        y: f32,
+    ) -> bool {
         if self.adv_view(lp).tab.is_none() {
             return false;
         }

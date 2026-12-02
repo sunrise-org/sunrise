@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// `edits`. Set `cancel` for no result.
     /// Server-side.
     pub(in crate::game) fn native_grindstone_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         pos: [i32; 3],

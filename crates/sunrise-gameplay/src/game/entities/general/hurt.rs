@@ -20,7 +20,8 @@ use sunrise_sim::health::{BodyImmunity, HurtSource};
 impl ServerGame<'_> {
     /// `Entity.hurtServer` for a general row: the engine's guards, then its type's part.
     pub(in crate::game) fn hurt_general_row_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         amount: f32,
         source: HurtSource<'_>,

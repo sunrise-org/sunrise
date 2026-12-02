@@ -110,7 +110,11 @@ impl ClientGame<'_> {
         }
     }
     /// A hotbar key as a spectator (`SpectatorGui.onHotbarSelected`).
-    pub(in crate::game::client_side) fn spectator_hotbar_key(&mut self, lp: &mut crate::game::ClientTurn, slot: i32) {
+    pub(in crate::game::client_side) fn spectator_hotbar_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        slot: i32,
+    ) {
         let now = self.spectator_now();
         let menu = self.spectator_menu_if_needed(lp);
         let mut gui = std::mem::take(&mut self.client.spectator_gui);
@@ -119,7 +123,10 @@ impl ClientGame<'_> {
         self.spectator_outcome(lp, outcome);
     }
     /// `key.spectatorHotbar`: opens the menu, or uses the selected item.
-    pub(in crate::game::client_side) fn spectator_action_key(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn spectator_action_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let now = self.spectator_now();
         let menu = self.spectator_menu_if_needed(lp);
         let mut gui = std::mem::take(&mut self.client.spectator_gui);
@@ -128,7 +135,10 @@ impl ClientGame<'_> {
         self.spectator_outcome(lp, outcome);
     }
     /// The menu a press would open, built only when none is up.
-    fn spectator_menu_if_needed(&mut self, lp: &mut crate::game::ClientTurn) -> Option<SpectatorMenu> {
+    fn spectator_menu_if_needed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<SpectatorMenu> {
         (!self.client.spectator_gui.is_menu_active()).then(|| self.new_spectator_menu(lp))
     }
     /// `MouseHandler.onScroll` in spectator mode with the menu up.

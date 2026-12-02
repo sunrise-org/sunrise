@@ -10,7 +10,8 @@ impl crate::game::ClientGame<'_> {
     /// True when it succeeded (SUCCESS, swings and ends the click); false when
     /// placement is rejected (FAIL, no swing, ends the click).
     pub fn predict_fire_starter(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         hit: &super::super::Hit,
         hand: Hand,
@@ -22,7 +23,10 @@ impl crate::game::ClientGame<'_> {
         // Server priming sends TNT_PRIMED and can refuse priming; leave ignition
         // effects and item consumption to the server.
         let sneaking = self.remote_shift_down();
-        let hands_full = self.common.stack_in(&lp.common, lp.common.pl.selected).is_some()
+        let hands_full = self
+            .common
+            .stack_in(&lp.common, lp.common.pl.selected)
+            .is_some()
             || lp.common.pl.offhand.is_some();
         let starter = sunrise_gameplay_common::game::item_abilities::ability::FIRESTARTER_LIGHT;
         if !(sneaking && hands_full)
@@ -31,7 +35,8 @@ impl crate::game::ClientGame<'_> {
         {
             return true;
         }
-        if let Ok(Some(lit_state)) = self.with_hand(lp, hand, |g, lp| g.fire_starter_lit(lp, hit, stack, true))
+        if let Ok(Some(lit_state)) =
+            self.with_hand(lp, hand, |g, lp| g.fire_starter_lit(lp, hit, stack, true))
         {
             let pos = sunrise_core::position::BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]);
             self.predict_blocks(lp, &[(pos, lit_state)], seq);

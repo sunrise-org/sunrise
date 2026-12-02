@@ -48,7 +48,7 @@ fn a_block_state_component_does_not_update_neighbours() {
     const BESIDE: [i32; 3] = [2, 4, 1];
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.options.dedicated = None;
         game.set_mode(lp, GameMode::Creative);

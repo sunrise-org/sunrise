@@ -16,17 +16,27 @@ impl ServerGame<'_> {
     }
     /// Finish a hit before its caller can hurt the acting player again. Protection and
     /// `ServerPlayer.die` both run on the current body, not its between-turn projection.
-    pub(in crate::game) fn finish_guest_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn finish_guest_damage(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let _ = self.finish_guest_damage_before_resume(lp);
     }
     /// Broadcast the guest's activation before the hit's Post callback.
-    fn apply_totem(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: i32, protection: sunrise_sim::health::PlayerProtection) {
+    fn apply_totem(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: i32,
+        protection: sunrise_sim::health::PlayerProtection,
+    ) {
         let slot = protection.hand.map(|hand| match hand {
             mod_api::Hand::Main => lp.common.pl.selected,
             mod_api::Hand::Off => OFFHAND_SLOT,
         });
         let protector = protection.stack;
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == entity)
@@ -40,7 +50,9 @@ impl ServerGame<'_> {
         }
         self.award_stat(lp, "used", &protector.item, 1);
         self.trigger_item(lp, "minecraft:used_totem", &protector);
-        let Some(feet) = lp.common.pl
+        let Some(feet) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == entity)
@@ -51,7 +63,9 @@ impl ServerGame<'_> {
         // ItemStack.causeUseVibration: the totem's use effects make one.
         let ctx = self.player_context(lp, None);
         self.post_game_event(lp, "minecraft:item_interact_finish", feet, ctx);
-        let Some(p) = lp.common.pl
+        let Some(p) = lp
+            .common
+            .pl
             .player
             .as_mut()
             .filter(|p| p.entity_id == entity)
@@ -72,11 +86,10 @@ impl ServerGame<'_> {
     }
     /// Settle the hit, returning the remaining events instead of resuming if the acting body is gone.
     pub(in crate::game) fn finish_guest_damage_before_resume(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<(), Vec<MotionEvent>> {
-        let (Some(conn), Some(player)) =
-            (lp.pl.lan_acting, lp.common.pl.player.as_mut())
-        else {
+        let (Some(conn), Some(player)) = (lp.pl.lan_acting, lp.common.pl.player.as_mut()) else {
             return Err(Vec::new());
         };
         let Some(hit) = player.health.damage_completion.take() else {
@@ -121,7 +134,9 @@ impl ServerGame<'_> {
             self.finish_damage_post(lp, entity, "minecraft:player", post);
         }
         if lp.pl.lan_acting == Some(conn)
-            && let Some(player) = lp.common.pl
+            && let Some(player) = lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .filter(|p| p.entity_id == entity)

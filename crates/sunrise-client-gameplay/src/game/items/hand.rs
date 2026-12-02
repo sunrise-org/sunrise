@@ -98,7 +98,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Returns false when the interaction policy or item vetoes the swing and its packet.
     pub(in crate::game) fn client_swing_hand(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hand: Hand,
         animation: SwingAnimation,
     ) -> bool {
@@ -119,10 +120,7 @@ impl crate::game::ClientGame<'_> {
             .max(effects.amplifier("conduit_power"));
         let fatigue = effects.amplifier("mining_fatigue");
         let duration = swing_duration(animation, dig_speed, fatigue);
-        if lp.common.pl
-            .swing
-            .start_if_able(hand, animation, duration)
-        {
+        if lp.common.pl.swing.start_if_able(hand, animation, duration) {
             lp.common.pl.swings_started += 1;
             if let Some(r) = self.client.remote.as_ref()
                 && r.session.is_recording()
@@ -187,7 +185,10 @@ impl crate::game::ClientGame<'_> {
     /// (`keyHotbarSlots[i].consumeClick`), so the highest key clicked this tick wins and a
     /// key's further clicks wait for the next ticks. A creative player holding the load or
     /// save toolbar key loads or saves that toolbar instead (load first when both are held).
-    pub(in crate::game::client_side) fn select_queued_hotbar(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn select_queued_hotbar(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         const HOTBAR: [&str; 9] = [
             "key.hotbar.1",
             "key.hotbar.2",
@@ -208,15 +209,18 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             let load = lp.common.pl.creative && self.mapped_key_down("key.loadToolbarActivator");
-            if load || (lp.common.pl.creative && self.mapped_key_down("key.saveToolbarActivator"))
-            {
+            if load || (lp.common.pl.creative && self.mapped_key_down("key.saveToolbarActivator")) {
                 self.hotbar_load_or_save(lp, slot, load);
             } else {
                 lp.common.pl.selected = slot;
             }
         }
     }
-    pub fn client_pick_entity_reach(&self, lp: &crate::game::ClientTurn, direction: [f64; 3]) -> f64 {
+    pub fn client_pick_entity_reach(
+        &self,
+        lp: &crate::game::ClientTurn,
+        direction: [f64; 3],
+    ) -> f64 {
         self.common
             .active_attack_range(&lp.common)
             .map_or(lp.common.pl.entity_reach, |range| {
@@ -230,7 +234,8 @@ impl crate::game::ClientGame<'_> {
     /// preserves entity hits, in-range block hits, and misses separately so block hits
     /// do not fall back to the plain `LocalPlayer.pick` ray.
     pub fn attack_range_pick_result(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         range: &serde_json::Value,
     ) -> super::pick_entity::AttackRangePickResult {
         #[cfg(feature = "client")]
@@ -340,7 +345,8 @@ impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.isHandsBusy`: paddling a boat this player controls
     /// (`getControlledVehicle`: its first passenger, on a server's client).
     pub(in crate::game::client_side) fn hands_busy(&self, lp: &crate::game::ClientTurn) -> bool {
-        lp.common.pl
+        lp.common
+            .pl
             .riding
             .is_some_and(|id| self.controls_boat(lp, id))
             && [
@@ -411,7 +417,8 @@ impl crate::game::ClientGame<'_> {
     /// by value and `held` isn't empty: `same` (shown at once) is vanilla's
     /// answer, and the parts of the held item may turn it either way.
     pub(in crate::game::client_side) fn reequip_part(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         h: usize,
         held: &(usize, Option<ItemStack>),
         same: &mut bool,
@@ -432,7 +439,8 @@ impl crate::game::ClientGame<'_> {
         let hand = if h == 0 { Hand::Main } else { Hand::Off };
         let slot_changed = h == 0 && visible.0 != held.0;
         let mut reequip = !*same;
-        self.native_should_cause_reequip_animation(lp, 
+        self.native_should_cause_reequip_animation(
+            lp,
             stack,
             visible.1.as_ref(),
             hand,
@@ -447,12 +455,16 @@ impl crate::game::ClientGame<'_> {
     pub fn crosshair_living(&self, lp: &mut crate::game::ClientTurn) -> Option<bool> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            if !lp.common.lv
+            if !lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .any(|mob| mob.core.id == entity.id())
-                && !lp.common.lv
+                && !lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -460,14 +472,20 @@ impl crate::game::ClientGame<'_> {
             {
                 return None;
             }
-            if self.common.active_attack_range(&lp.common).is_some_and(|range| {
-                !attack_range_contains(&range, distance, self.own_player_is_creative(lp))
-            }) {
+            if self
+                .common
+                .active_attack_range(&lp.common)
+                .is_some_and(|range| {
+                    !attack_range_contains(&range, distance, self.own_player_is_creative(lp))
+                })
+            {
                 return None;
             }
             return Some(true);
         }
-        let active = lp.common.pl
+        let active = lp
+            .common
+            .pl
             .using
             .and_then(|(slot, _)| lp.common.pl.inventory.get(slot).and_then(Option::as_ref))
             .or_else(|| self.common.held(&lp.common));
@@ -493,12 +511,10 @@ impl crate::game::ClientGame<'_> {
             None => {
                 let hit = self.crosshair_entity_hit(lp)?;
                 let uid = u32::try_from(hit.id).ok()?;
-                if !lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == uid)
-                    && !lp.common.lv
+                if !lp.common.lv.entities.mobs.iter().any(|m| m.core.id == uid)
+                    && !lp
+                        .common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -523,7 +539,9 @@ impl crate::game::ClientGame<'_> {
         if let Some(hit) = self.crosshair_entity_hit(lp) {
             return lp.common.lv.entities.carts.iter().any(|c| {
                 c.core.id as i32 == hit.id && matches!(c.kind, CartKind::Chest | CartKind::Hopper)
-            }) || lp.common.lv
+            }) || lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -534,22 +552,23 @@ impl crate::game::ClientGame<'_> {
     }
     /// `BlockBehaviour.showAsInteractableInSpectatorMode`: a block with a menu, or a portal.
     pub(in crate::game::client_side) fn block_interactable_for_spectator(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         hit: &super::Hit,
     ) -> bool {
-        let block = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let block = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         matches!(
             &*self.res.facts().get(block).name,
             "minecraft:nether_portal" | "minecraft:end_portal" | "minecraft:end_gateway"
         ) || self.block_opens_menu(lp, hit)
     }
     /// A lectern with no book (`LecternBlock.useWithoutItem` consumes the click and does nothing).
-    pub(in crate::game::client_side) fn block_is_empty_lectern(&self, lp: &crate::game::ClientTurn, hit: &super::Hit) -> bool {
-        let state = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+    pub(in crate::game::client_side) fn block_is_empty_lectern(
+        &self,
+        lp: &crate::game::ClientTurn,
+        hit: &super::Hit,
+    ) -> bool {
+        let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         &*self.common.res.facts().get(state).name == "minecraft:lectern"
             && self
                 .common
@@ -561,7 +580,11 @@ impl crate::game::ClientGame<'_> {
                 .is_none_or(|v| v != "true")
     }
     /// `BlockState.getMenuProvider`: the block's use opens a screen.
-    pub(in crate::game::client_side) fn block_opens_menu(&self, lp: &crate::game::ClientTurn, hit: &super::Hit) -> bool {
+    pub(in crate::game::client_side) fn block_opens_menu(
+        &self,
+        lp: &crate::game::ClientTurn,
+        hit: &super::Hit,
+    ) -> bool {
         if self.block_is_empty_lectern(lp, hit) {
             return false;
         }
@@ -569,11 +592,7 @@ impl crate::game::ClientGame<'_> {
             .common
             .res
             .facts()
-            .get(
-                lp.common.lv
-                    .world
-                    .block(hit.pos[0], hit.pos[1], hit.pos[2]),
-            )
+            .get(lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
             .name;
         let name = id.trim_start_matches("minecraft:");
         match name {
@@ -603,14 +622,18 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `evaluateWhichHandsToRender`: which of the main and off hand show.
-    pub(in crate::game::client_side) fn hands_to_render(&self, lp: &crate::game::ClientTurn) -> [bool; 2] {
+    pub(in crate::game::client_side) fn hands_to_render(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> [bool; 2] {
         let held = |slot| {
             self.common
                 .stack_in(&lp.common, slot)
                 .map(|s: &ItemStack| (&*s.item, s.data().is_some_and(|d| !d.charged.is_empty())))
         };
         let using = self.common.used_hand(&lp.common).zip(
-            lp.common.pl
+            lp.common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
                 .map(|s| &*s.item),

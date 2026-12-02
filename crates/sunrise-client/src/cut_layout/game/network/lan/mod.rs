@@ -379,7 +379,7 @@ pub(crate) mod mob_pickup_sync_tests {
     fn a_mob_pickup_reaches_guests_as_a_take() {
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -497,7 +497,7 @@ pub(crate) mod mob_swing_sync_tests {
     fn an_off_hand_mob_swing_reaches_guests_as_the_off_hand() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);

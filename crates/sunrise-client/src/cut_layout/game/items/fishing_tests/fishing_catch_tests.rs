@@ -158,7 +158,7 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
                 let before_items = lp.common.lv.entities.dropped.len();
                 let before_orbs = lp.common.lv.entities.orbs.len();
                 let stat =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .pl

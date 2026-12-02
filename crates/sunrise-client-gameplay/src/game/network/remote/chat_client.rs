@@ -23,7 +23,12 @@ impl crate::game::ClientGame<'_> {
     /// A line in the connection's chat, with its styles, click and hover
     /// events (ChatComponent.addMessage). The lines the Chat option hides
     /// are dropped there (its `visibleMessageFilter`).
-    pub fn add_chat_line(&mut self, lp: &mut crate::game::ClientTurn, content: Text, source: ChatSource) -> bool {
+    pub fn add_chat_line(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        content: Text,
+        source: ChatSource,
+    ) -> bool {
         if !self.client.chat_ui.chat.shows(source) {
             return false;
         }
@@ -99,16 +104,20 @@ impl crate::game::ClientGame<'_> {
     /// `ChatListener.handleChatMessageError`: a validation failure queues a
     /// red italic error line and acknowledges the invalid signature on acceptance.
     pub(in crate::game::client_side) fn handle_chat_message_error(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         sender: u128,
         chat_type: play::ChatTypeBound,
         signature: Option<Signature>,
     ) {
-        self.enqueue_chat(lp, QueuedChat {
-            signature,
-            sender,
-            kind: QueuedChatKind::Error { chat_type },
-        });
+        self.enqueue_chat(
+            lp,
+            QueuedChat {
+                signature,
+                sender,
+                kind: QueuedChatKind::Error { chat_type },
+            },
+        );
     }
     /// `ClientPacketListener.handleDeleteChat`: the packed signature names a
     /// message; one still held back by Chat Delay never shows
@@ -116,7 +125,8 @@ impl crate::game::ClientGame<'_> {
     /// replaced (`ChatComponent.deleteMessage`). A signature the cache
     /// doesn't hold is an invalid packet.
     pub(in crate::game) fn handle_delete_chat(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         packed: &(i32, Option<Vec<u8>>),
     ) -> Result<()> {
         let Some(r) = self.client.remote.as_mut() else {
@@ -138,7 +148,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Record a visible line, keeping a player message's signature for deletion.
     pub(in crate::game::client_side) fn push_chat_line(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         content: Text,
         source: ChatSource,
         signature: Option<Signature>,
@@ -190,7 +201,8 @@ impl crate::game::ClientGame<'_> {
     /// session (game/network/remote_chat.rs). The Chat option's Hidden and System
     /// levels keep chat out and Hidden keeps the commands out (ChatAbilities).
     pub(in crate::game) fn send_signed_chat_input(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         message: &str,
     ) -> Option<sunrise_gameplay_common::game::native_server::ClientCommandOutcome> {
         if message.is_empty() || !self.chat_abilities().allows(message) {
@@ -208,7 +220,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ChatListener.showMessageToPlayer`, `handleDisguisedChatMessage` and
     /// `handleChatMessageError`: check the current restrictions before presentation.
-    pub(in crate::game) fn show_queued_chat(&mut self, lp: &mut crate::game::ClientTurn, chat: QueuedChat) -> bool {
+    pub(in crate::game) fn show_queued_chat(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        chat: QueuedChat,
+    ) -> bool {
         let QueuedChat {
             signature,
             sender,
@@ -313,7 +329,8 @@ impl crate::game::ClientGame<'_> {
                 return true;
             }
         };
-        if !self.chat_received(lp, 
+        if !self.chat_received(
+            lp,
             false,
             false,
             sender,

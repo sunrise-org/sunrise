@@ -56,7 +56,7 @@ pub(crate) mod tests {
         let pushed = [0, 12].map(|crowd: u32| {
             let mut resources = None;
             let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             game.with_turn(|game, lp| {
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 for (i, (x, z)) in [(0.5, 0.5), (20.5, 0.5), (0.5, 20.5), (20.5, 20.5)]
@@ -116,7 +116,7 @@ pub(crate) mod tests {
     fn a_vehicles_box_query_matches_a_walk_over_every_mob() {
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             // A small LCG keeps the scene the same on every run.
@@ -192,7 +192,7 @@ pub(crate) mod tests {
     fn a_vehicle_knows_its_mob_riders_as_soon_as_they_board() {
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for id in 1..=4 {

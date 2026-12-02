@@ -2003,7 +2003,10 @@ impl crate::game::CommonGame<'_> {
 pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Publish the initial generation's captured settings to its loop readers.
     /// An integrated server has a distinct origin and captures its own inputs.
-    fn refresh_loop_context(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> sunrise_game_data::Result<()> {
+    fn refresh_loop_context(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> sunrise_game_data::Result<()> {
         let role = self.options.execution_role;
         let load = self.res.core.item_data.context();
         let context = if load.origin() == role.data_load_origin() {
@@ -2015,7 +2018,11 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Ok(())
     }
 
-    fn install_loop_context(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, context: PreparedLoopContext) {
+    fn install_loop_context(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        context: PreparedLoopContext,
+    ) {
         self.protect_condition_root();
         self.loop_context = context.game;
         self.refresh_recipe_property_context();

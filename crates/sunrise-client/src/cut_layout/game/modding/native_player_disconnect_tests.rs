@@ -1,10 +1,10 @@
 //! `player_disconnect` against real LAN guests: the reason reaches the right one only.
 
 use mod_api::{Text, prelude::*};
-use sunrise_gameplay_common::game::SideGame as _;
 use std::sync::{Arc, mpsc::Receiver};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_protocol::text::translatable;
 use sunrise_sim::lan::{Out, PlayerSender};
 
@@ -36,35 +36,35 @@ fn disconnects(rx: &Receiver<Out>) -> Vec<Tag> {
 fn disconnect_sends_the_reason_to_that_guest_only() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-        let players = game.at(lp).players().server_players();
-        let (a, b) = (players[0], players[1]);
-        let (to_a, to_b) = (listen(game, 12), listen(game, 13));
-        assert!(
-            a.disconnect(&mut game.at(lp), Text::literal("Server restarting"))
+            let players = game.at(lp).players().server_players();
+            let (a, b) = (players[0], players[1]);
+            let (to_a, to_b) = (listen(game, 12), listen(game, 13));
+            assert!(
+                a.disconnect(&mut game.at(lp), Text::literal("Server restarting"))
+                    .unwrap()
+            );
+            assert_eq!(left_reason(game, 12), "Server restarting");
+            assert_eq!(disconnects(&to_a).len(), 1);
+            assert_eq!(left_reason(game, 13), "");
+            assert!(disconnects(&to_b).is_empty());
+            assert!(
+                b.disconnect(
+                    &mut game.at(lp),
+                    Text::translate("multiplayer.disconnect.server_shutdown", vec![])
+                )
                 .unwrap()
-        );
-        assert_eq!(left_reason(game, 12), "Server restarting");
-        assert_eq!(disconnects(&to_a).len(), 1);
-        assert_eq!(left_reason(game, 13), "");
-        assert!(disconnects(&to_b).is_empty());
-        assert!(
-            b.disconnect(
-                &mut game.at(lp),
-                Text::translate("multiplayer.disconnect.server_shutdown", vec![])
-            )
-            .unwrap()
-        );
-        // The client is sent the key to translate; with no server language the log gives it.
-        assert_eq!(
-            disconnects(&to_b),
-            [translatable("multiplayer.disconnect.server_shutdown", &[])]
-        );
-        assert_eq!(
-            left_reason(game, 13),
-            "multiplayer.disconnect.server_shutdown"
-        );
-        assert_eq!(left_reason(game, 12), "Server restarting");
-        assert!(disconnects(&to_a).is_empty());
+            );
+            // The client is sent the key to translate; with no server language the log gives it.
+            assert_eq!(
+                disconnects(&to_b),
+                [translatable("multiplayer.disconnect.server_shutdown", &[])]
+            );
+            assert_eq!(
+                left_reason(game, 13),
+                "multiplayer.disconnect.server_shutdown"
+            );
+            assert_eq!(left_reason(game, 12), "Server restarting");
+            assert!(disconnects(&to_a).is_empty());
         });
     });
 }
@@ -112,11 +112,18 @@ fn a_second_disconnect_while_pending_is_refused() {
         game.with_turn(|game, lp| {
             let a = game.at(lp).players().server_players()[0];
             let to_a = listen(game, 12);
-            assert!(a.disconnect(&mut game.at(lp), Text::literal("First reason")).unwrap());
-            assert!(!a.disconnect(&mut game.at(lp), Text::literal("Second reason")).unwrap());
+            assert!(
+                a.disconnect(&mut game.at(lp), Text::literal("First reason"))
+                    .unwrap()
+            );
+            assert!(
+                !a.disconnect(&mut game.at(lp), Text::literal("Second reason"))
+                    .unwrap()
+            );
             let refused = game
                 .as_guest(lp, 12, |game, lp| {
-                    a.disconnect(&mut game.at(lp), Text::literal("Third reason")).unwrap()
+                    a.disconnect(&mut game.at(lp), Text::literal("Third reason"))
+                        .unwrap()
                 })
                 .unwrap();
             assert!(!refused);
@@ -142,7 +149,10 @@ fn disconnect_refuses_the_owner_stale_and_offline_players() {
             let players = game.at(lp).players().server_players();
             let (a, b) = (players[0], players[1]);
             game.server.lan.as_mut().unwrap().hub.singleplayer_owner = Some(12);
-            assert!(!a.disconnect(&mut game.at(lp), Text::literal("owner")).unwrap());
+            assert!(
+                !a.disconnect(&mut game.at(lp), Text::literal("owner"))
+                    .unwrap()
+            );
             game.server.lan.as_mut().unwrap().hub.singleplayer_owner = None;
 
             let stale = mod_api::__private::game::player_ref(
@@ -177,7 +187,10 @@ fn disconnect_refuses_the_owner_stale_and_offline_players() {
             assert_eq!(left_reason(game, 13), "");
 
             game.server.lan.as_mut().unwrap().hub.guests.clear();
-            assert!(!a.disconnect(&mut game.at(lp), Text::literal("offline")).unwrap());
+            assert!(
+                !a.disconnect(&mut game.at(lp), Text::literal("offline"))
+                    .unwrap()
+            );
         });
     });
 }

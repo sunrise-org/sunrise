@@ -504,10 +504,11 @@ pub(crate) mod tests {
                                 let old_parse =
                                     game.ui.dispatcher.0.parse("retained", &game.ui.registries);
                                 let old_context = old_parse.executable().unwrap().0;
-                                let (result, outcome) = game.recording_command_outcome(lp, |game, lp| {
-                                    let source = game.server_source(lp);
-                                    game.execute_line(lp, "retained", source)
-                                });
+                                let (result, outcome) =
+                                    game.recording_command_outcome(lp, |game, lp| {
+                                        let source = game.server_source(lp);
+                                        game.execute_line(lp, "retained", source)
+                                    });
                                 assert_eq!(result, Ok(0));
                                 assert_eq!(outcome, Some((true, 0)));
                                 assert_eq!(*calls.lock().unwrap(), [Some("refresh")]);
@@ -1183,7 +1184,7 @@ pub(crate) mod fake_action_tests {
                 let shulker = [1, 64, 0];
                 place(game, lp, shulker, "minecraft:shulker_box");
                 let count =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.lv.anims.shulkers.get(&shulker).map(|s| s.open_count)
                     };

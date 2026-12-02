@@ -12,7 +12,11 @@ use sunrise_sim::item_models::stack_view;
 impl ClientGame<'_> {
     /// `ItemParticleOption(ITEM, stack)`: the layer particle sprites of the
     /// stack's model resolved for the ground, with seed 0.
-    pub fn item_particle(&self, lp: &crate::game::ClientTurn, stack: &ItemStack) -> ParticleOptions {
+    pub fn item_particle(
+        &self,
+        lp: &crate::game::ClientTurn,
+        stack: &ItemStack,
+    ) -> ParticleOptions {
         let state = self.resolve_item(lp, stack, DisplayContext::Ground, None, 0);
         ParticleOptions::item(
             state
@@ -25,7 +29,12 @@ impl ClientGame<'_> {
     }
     /// `LivingEntity.spawnItemParticles(stack, count)` for the local player,
     /// drawing from the world random as its eating sounds do.
-    pub(in crate::game) fn eat_particles(&mut self, lp: &mut crate::game::ClientTurn, stack: &ItemStack, count: u32) {
+    pub(in crate::game) fn eat_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        stack: &ItemStack,
+        count: u32,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
@@ -33,7 +42,9 @@ impl ClientGame<'_> {
         let options = self.item_particle(lp, stack);
         let mut spawned = Vec::new();
         sunrise_level::particle_options::item_use_particles(
-            &mut lp.common.pl
+            &mut lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .expect("spawning player")
@@ -53,7 +64,8 @@ impl ClientGame<'_> {
     /// the entity's item in `slot` broke, so `breakItem` the stack this
     /// client still has there (the slot is emptied by a later update).
     pub(in crate::game::client_side) fn remote_equipment_break(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         slot: EquipmentSlot,
     ) {
@@ -83,7 +95,9 @@ impl ClientGame<'_> {
             // for effects, not an authoritative pre-break stack for the hook.
             return;
         }
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -118,7 +132,12 @@ impl ClientGame<'_> {
     /// the component is removed), heard by this client only
     /// (`playLocalSound`) at the entity's feet, at 0.8 volume and a pitch of
     /// 0.8 to 1.2.
-    pub(in crate::game::client_side) fn break_sound_at(&mut self, lp: &mut crate::game::ClientTurn, stack: &ItemStack, at: [f64; 3]) {
+    pub(in crate::game::client_side) fn break_sound_at(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        stack: &ItemStack,
+        at: [f64; 3],
+    ) {
         let models = &self.common.pack.item_models;
         let sound = match models
             .components(&stack_view(stack))
@@ -136,7 +155,10 @@ impl ClientGame<'_> {
     }
     /// The slime ball, snowball and cobweb models behind `item_slime`,
     /// `item_snowball` and `item_cobweb`, resolved on first use.
-    pub(in crate::game::client_side) fn ensure_item_particle_sprites(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn ensure_item_particle_sprites(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if !self.client.particles.0.item_sprites.is_empty() {
             return;
         }

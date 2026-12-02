@@ -3,7 +3,8 @@ use mod_api::{PayloadAccepted, PayloadBytes, PayloadId, PayloadSendError};
 
 impl ClientGame<'_> {
     pub(in crate::game) fn send_payload_to_server(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: &PayloadId,
         bytes: PayloadBytes,
     ) -> Result<PayloadAccepted, PayloadSendError> {

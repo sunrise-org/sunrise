@@ -63,7 +63,7 @@ mod tests {
                     let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
                     case(game, conn);
                     // The unload save takes the pig away with its chunk; every other case keeps it.
-                    let mount = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    let mount = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.lv
                             .entities
                             .mobs

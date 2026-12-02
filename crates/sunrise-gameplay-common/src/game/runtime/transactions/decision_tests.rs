@@ -11,7 +11,13 @@ fn run(
     decide: impl FnOnce(&MenuState) -> Plan,
     fire: impl FnOnce(&mut Harness) -> Reply,
 ) -> Result<Outcome, Admission> {
-    super::run(&mut (), host, menu, |_, state| decide(state), |host, _| fire(host))
+    super::run(
+        &mut (),
+        host,
+        menu,
+        |_, state| decide(state),
+        |host, _| fire(host),
+    )
 }
 
 // Observable root-publication labels, independent of the plan representation.
@@ -424,7 +430,10 @@ fn single_apply_writes_once_publishes_once() {
     let (mut host, menu) = fixture();
     let decision = token(&mut host, &menu, menu.read(placement));
     let epoch = menu.inner.borrow().epoch;
-    assert_eq!(apply(&mut (), &mut host, decision, Reply::Allow), Outcome::Applied);
+    assert_eq!(
+        apply(&mut (), &mut host, decision, Reply::Allow),
+        Outcome::Applied
+    );
     // Placement is two writes (cursor, slot), each advancing the epoch once.
     assert_eq!(menu.inner.borrow().epoch.0, epoch.0 + 2);
     assert_eq!(host.applies, 1);

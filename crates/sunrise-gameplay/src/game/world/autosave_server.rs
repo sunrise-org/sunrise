@@ -6,7 +6,11 @@ pub fn autosave_interval(rate: f32) -> i64 {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn finish_player_autosaves(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<bool> {
+    pub(in crate::game) fn finish_player_autosaves(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) -> Result<bool> {
         let saved = self.server.player_autosaves.0.completed(wait);
         if !saved.is_empty() {
             let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
@@ -30,7 +34,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerTickRateManager.setTickRate`: set the rate, run the hook and autosave
     /// adjustment, then send the current ticking state to clients.
-    pub(in crate::game) fn set_tick_rate(&mut self, lp: &mut crate::game::server_side::ServerTurn, rate: f32) -> bool {
+    pub(in crate::game) fn set_tick_rate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rate: f32,
+    ) -> bool {
         if !self.is_logical_server() || !rate.is_finite() {
             let mod_id = mod_api::content::crash::current_native_mod().unwrap_or("unknown");
             log::warn!(
@@ -50,7 +58,10 @@ impl crate::game::ServerGame<'_> {
 
     /// `MinecraftServer.onTickRateChanged`: mods hear of it, then a rate that
     /// asks for a shorter wait than the one already running shortens it.
-    pub(in crate::game) fn on_tick_rate_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn on_tick_rate_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if self.is_logical_server() {
             self.native_server_tick_rate_changed(lp);
         }
@@ -59,12 +70,18 @@ impl crate::game::ServerGame<'_> {
             self.server.ticks_until_autosave = interval;
         }
     }
-    pub fn save_game_metadata(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub fn save_game_metadata(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         let owner_saved = self.save_placed_players(lp);
         self.save_world_metadata(lp, owner_saved)
     }
 
-    pub(in crate::game) fn save_placed_players(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game) fn save_placed_players(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         let mut owner_saved = false;
         if self
             .common
@@ -151,7 +168,11 @@ impl crate::game::ServerGame<'_> {
         owner_saved
     }
 
-    pub(in crate::game) fn save_world_metadata(&mut self, lp: &mut crate::game::server_side::ServerTurn, owner_saved: bool) -> Result<()> {
+    pub(in crate::game) fn save_world_metadata(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner_saved: bool,
+    ) -> Result<()> {
         self.save_maps();
         self.save_random_sequences();
         self.save_fight();

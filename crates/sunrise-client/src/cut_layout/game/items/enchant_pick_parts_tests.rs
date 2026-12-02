@@ -516,7 +516,8 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
                     ] {
                         lp.common.pl.inventory[0] = Some(ItemStack::new(item, 1));
                         assert_eq!(
-                            game.as_console(lp, |g, lp| g.run_command(lp, "enchant @s minecraft:sharpness 1")),
+                            game.as_console(lp, |g, lp| g
+                                .run_command(lp, "enchant @s minecraft:sharpness 1")),
                             allowed,
                             "/enchant: {item}"
                         );
@@ -548,7 +549,9 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
             answers.support.lock().unwrap().last_mut().unwrap().1 = true;
             game.resolve_parts(lp).unwrap();
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:enchanted_book", 1));
-            assert!(game.as_console(lp, |g, lp| g.run_command(lp, "enchant @s minecraft:sharpness 1")));
+            assert!(game.as_console(lp, |g, lp| {
+                g.run_command(lp, "enchant @s minecraft:sharpness 1")
+            }));
             assert_eq!(
                 lp.common.pl.inventory[0]
                     .as_ref()

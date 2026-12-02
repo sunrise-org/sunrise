@@ -20,12 +20,14 @@ impl ServerGame<'_> {
     /// `AbstractArrow.onHitEntity` on the player: a piercing arrow passes item blocking, whoever
     /// shot it, because `applyItemBlocking` reads the direct entity's pierce level.
     pub(in crate::game::server_side) fn arrow_hits_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         amount: f32,
         p: &sunrise_sim::projectiles::Projectile,
     ) -> bool {
         lp.pl.combat.0.piercing_hit = p.arrow.as_ref().is_some_and(|a| a.pierce > 0);
-        self.mob_hits_player(lp, 
+        self.mob_hits_player(
+            lp,
             amount,
             [p.previous.x, p.previous.y, p.previous.z],
             "minecraft:arrow",
@@ -33,7 +35,11 @@ impl ServerGame<'_> {
     }
     /// `ShieldItem.use` (ItemUtils.startUsingInstantly) for the hand at `slot`;
     /// false when that hand holds no blocking item or it is on cooldown.
-    pub fn raise_shield(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: usize) -> bool {
+    pub fn raise_shield(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: usize,
+    ) -> bool {
         let Some(stack) = self.common.stack_in(&lp.common, slot) else {
             return false;
         };
@@ -49,7 +55,8 @@ impl ServerGame<'_> {
     /// `LivingEntity.getItemBlockingWith`: the blocking component of the active
     /// item after its use delay, shared by damage and the player's body turn.
     pub(in crate::game) fn player_blocking_component(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> Option<std::borrow::Cow<'_, sunrise_items::items::BlocksAttacks>> {
         let (slot, ticks) = lp.common.pl.using?;
         let component = self.blocks_attacks(lp, self.common.stack_in(&lp.common, slot)?)?;
@@ -58,7 +65,8 @@ impl ServerGame<'_> {
     /// `LivingEntity.getItemBlockingWith` and the inputs of `applyItemBlocking`
     /// for an attack from `from` (`DamageSource.getSourcePosition`).
     pub fn player_blocking(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         from: Option<[f64; 3]>,
         damage_type: &str,
         pierce: bool,
@@ -109,7 +117,8 @@ impl ServerGame<'_> {
     /// After a hurt with the shield raised: `hurtBlockingItem`, `onBlocked`
     /// and, for melee from a mob, `blockUsingItem`. `source` is the hit's.
     pub fn after_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         outcome: BlockOutcome,
         (attacker, projectile): (Option<u32>, bool),
         source: HurtSource<'_>,
@@ -127,7 +136,9 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -164,7 +175,11 @@ impl ServerGame<'_> {
                         sunrise_core::equipment_slot::EquipmentSlot::MainHand
                     };
                     self.player_equipment_broke(lp, hand, &broken);
-                    self.player_item_destroyed(lp, &stack, self.common.item_slot_hand(&lp.common, slot));
+                    self.player_item_destroyed(
+                        lp,
+                        &stack,
+                        self.common.item_slot_hand(&lp.common, slot),
+                    );
                     self.award_stat(lp, "broken", &broken.item, 1);
                     return;
                 }
@@ -179,7 +194,8 @@ impl ServerGame<'_> {
             if let Some((from, disable)) = lp.pl.combat.0.player_attacker {
                 let fully = outcome.fully_blocked;
                 let attacker = ([from[0], from[2]], disable);
-                self.blocked_by_attacker(lp, 
+                self.blocked_by_attacker(
+                    lp,
                     &component,
                     attacker,
                     fully,
@@ -192,12 +208,7 @@ impl ServerGame<'_> {
             return;
         };
         let fully = outcome.fully_blocked;
-        let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return;
         };
         let (mx, mz) = (m.core.position.x, m.core.position.z);
@@ -216,7 +227,9 @@ impl ServerGame<'_> {
         if m.species() == sunrise_sim::mobs::Species::Ravager {
             let mut events = Vec::new();
             let roaring = m.extra.anim_ticks != 0;
-            let stunned = lp.common.lv
+            let stunned = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -238,7 +251,8 @@ impl ServerGame<'_> {
             let _ = self.handle_mob_events(lp, events);
             return;
         }
-        self.blocked_by_attacker(lp, 
+        self.blocked_by_attacker(
+            lp,
             &component,
             ([mx, mz], disable),
             fully,
@@ -254,7 +268,8 @@ impl ServerGame<'_> {
     /// blocked, then `Player.blockUsingItem` disables the shield. `attacker`
     /// is where the attacker stands (x, z) and its seconds of disabling.
     fn blocked_by_attacker(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         component: &sunrise_items::items::BlocksAttacks,
         ([mx, mz], disable): ([f64; 2], f32),
         fully: bool,
@@ -277,24 +292,30 @@ impl ServerGame<'_> {
             0
         };
         if ticks > 0 {
-            if let (Some(player), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            ) {
+            if let (Some(player), Some(name)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            {
                 self.native_player_shield_disable(lp, player, &name, ticks);
             }
-            let used = lp.common.pl
+            let used = lp
+                .common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
                 .cloned();
             let item = used.as_ref().map(|stack| stack.item.clone());
             let mut cancel = false;
-            if let (Some(player), Some(name), Some(item)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-                item,
-            ) {
-                self.native_player_item_cooldown(lp, player, &name, &item, ticks as i32, &mut cancel);
+            if let (Some(player), Some(name), Some(item)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone(), item)
+            {
+                self.native_player_item_cooldown(
+                    lp,
+                    player,
+                    &name,
+                    &item,
+                    ticks as i32,
+                    &mut cancel,
+                );
             }
             if !cancel {
                 lp.pl.shield_cooldown = ticks;

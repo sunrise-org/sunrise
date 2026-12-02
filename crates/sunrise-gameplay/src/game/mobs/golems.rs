@@ -11,14 +11,22 @@ use sunrise_sim::block_pattern::{
 };
 
 impl ServerGame<'_> {
-    pub(in crate::game) fn golem_block(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> &str {
+    pub(in crate::game) fn golem_block(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> &str {
         let state = lp.common.lv.world.block(p[0], p[1], p[2]);
         &self.common.res.facts().get(state).name
     }
     /// `CarvedPumpkinBlock.PUMPKINS_PREDICATE`: a carved pumpkin or jack o'lantern, or a block of
     /// `sunrise:golem_heads`, which adds to the two and leaves them hard-coded; an empty tag is
     /// vanilla. The snow, iron and copper patterns, `can_spawn_golem` and the dispenser all ask it.
-    pub(in crate::game::server_side) fn is_golem_head(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn is_golem_head(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> bool {
         let name = self.golem_block(lp, p);
         matches!(
             name,
@@ -37,7 +45,8 @@ impl ServerGame<'_> {
     /// With `base`, `SNOW_GOLEM_BASE` and `IRON_GOLEM_BASE` take any block
     /// where the head will go, as `canSpawnGolem` checks before it is there.
     pub(in crate::game::server_side) fn find_golem(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         head: [i32; 3],
         base: bool,
     ) -> Option<(&'static str, Vec<[i32; 3]>, [i32; 3])> {
@@ -69,11 +78,19 @@ impl ServerGame<'_> {
     }
     /// `CarvedPumpkinBlock.canSpawnGolem`: a snow or iron golem base, or a
     /// copper block (`#minecraft:copper`) below.
-    pub(in crate::game::server_side) fn can_spawn_golem(&self, lp: &crate::game::server_side::ServerTurn, head: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn can_spawn_golem(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> bool {
         self.find_golem(lp, head, true).is_some() || self.copper_golem_base(lp, head)
     }
     /// The copper golem pattern ("^", "#"): a block of `#minecraft:copper` under the head.
-    pub(in crate::game) fn copper_golem_base(&self, lp: &crate::game::server_side::ServerTurn, head: [i32; 3]) -> bool {
+    pub(in crate::game) fn copper_golem_base(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> bool {
         let below = [head[0], head[1] - 1, head[2]];
         let name = self.golem_block(lp, below);
         self.common
@@ -84,7 +101,11 @@ impl ServerGame<'_> {
             .is_some_and(|t| t.contains(name))
     }
     /// `CarvedPumpkinBlock.trySpawnGolem`, after a pumpkin was placed.
-    pub(in crate::game::server_side) fn check_golem_spawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, head: [i32; 3]) -> Result<()> {
+    pub(in crate::game::server_side) fn check_golem_spawn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> Result<()> {
         if !self.is_golem_head(lp, head) {
             return Ok(());
         }
@@ -102,7 +123,8 @@ impl ServerGame<'_> {
         // CarvedPumpkinBlock.trySpawnGolem: setPlayerCreated(true) on the iron golem.
         if kind == "minecraft:iron_golem"
             && let Some(m) = id.and_then(|id| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -119,7 +141,11 @@ impl ServerGame<'_> {
     /// pumpkin was, the copper block becomes the matching copper chest facing
     /// the pumpkin's way (`replaceCopperBlockWithChest`, flags 2) and the
     /// golem takes the block's weathering (`CopperGolem.spawn`).
-    pub(in crate::game) fn try_spawn_copper_golem(&mut self, lp: &mut crate::game::server_side::ServerTurn, head: [i32; 3]) -> Result<()> {
+    pub(in crate::game) fn try_spawn_copper_golem(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> Result<()> {
         if !self.copper_golem_base(lp, head) {
             return Ok(());
         }
@@ -160,18 +186,22 @@ impl ServerGame<'_> {
             b.copper_chest_from_block(level, ticks, copper, direction, pos)
         });
         if let Some(chest) = chest {
-            self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, pos, chest, 2));
+            self.with_level(lp, |b, level, ticks| {
+                b.set_block(level, ticks, pos, chest, 2)
+            });
             if let Some(entity) = sunrise_level::containers::BlockEntity::for_block(
                 &self.common.res.facts().get(chest).name,
             ) {
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .block_entities
                     .insert((below[0], below[1], below[2]), entity);
             }
         }
         if let Some(m) = id.and_then(|id| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -187,15 +217,14 @@ impl ServerGame<'_> {
     /// the built mob's box (the local player here): 5 for golems
     /// (`CarvedPumpkinBlock.spawnGolemInWorld`), 50 for the wither
     /// (`WitherSkullBlock.checkSpawn`).
-    pub(in crate::game) fn trigger_summoned(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: Option<u32>, reach: f64) {
+    pub(in crate::game) fn trigger_summoned(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: Option<u32>,
+        reach: f64,
+    ) {
         let Some(built) = id
-            .and_then(|id| {
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-            })
+            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
             .cloned()
         else {
             return;
@@ -218,7 +247,11 @@ impl ServerGame<'_> {
         }
     }
     /// Whether placing a golem head at `head` completes a golem.
-    pub(in crate::game::server_side) fn completes_golem(&self, lp: &crate::game::server_side::ServerTurn, head: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn completes_golem(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> bool {
         self.find_golem(lp, head, true).is_some() || self.copper_golem_base(lp, head)
     }
     /// `Level.setBlock` of the golem head `state` at `head`, then
@@ -226,13 +259,16 @@ impl ServerGame<'_> {
     /// builds it inside setBlock and the spot is air again by the time
     /// setBlock would update neighbours, so it skips them.
     pub(in crate::game::server_side) fn set_golem_head(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         head: [i32; 3],
         state: sunrise_world::registry::BlockStateId,
     ) -> Result<()> {
         if self.completes_golem(lp, head) {
             let at = sunrise_core::position::BlockPos::new(head[0], head[1], head[2]);
-            self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, state, 2 | 16));
+            self.with_level(lp, |b, level, ticks| {
+                b.set_block(level, ticks, at, state, 2 | 16)
+            });
             self.server_process_level_events(lp)?;
         } else {
             self.level_set(lp, head, state)?;
@@ -242,7 +278,8 @@ impl ServerGame<'_> {
     /// `EntityType.create(level, TRIGGERED)` and `snapTo`: a built golem or
     /// wither has no spawn finalization and draws nothing from the level.
     pub(in crate::game) fn create_triggered(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         at: [f64; 3],
         yaw: f32,
@@ -267,7 +304,11 @@ impl ServerGame<'_> {
     }
     /// `CarvedPumpkinBlock.clearPatternBlocks`: every cell of the match
     /// becomes air (flags 2) with its destroy event (2001).
-    pub(in crate::game) fn clear_pattern_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn, cells: &[[i32; 3]]) -> Result<()> {
+    pub(in crate::game) fn clear_pattern_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cells: &[[i32; 3]],
+    ) -> Result<()> {
         let air = lp.common.lv.world.air;
         let capture = self
             .captures_placement(lp)
@@ -288,9 +329,10 @@ impl ServerGame<'_> {
                 if let Some(mut writer) = JournalLevelWrite::new(lp, self, level) {
                     writer.write_block(p, air, 2);
                 }
-                self.after_commit(lp, After::PlacementEffect(Box::new(
-                    PlacementEffect::LevelEvent(event),
-                )));
+                self.after_commit(
+                    lp,
+                    After::PlacementEffect(Box::new(PlacementEffect::LevelEvent(event))),
+                );
             } else {
                 self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, pos, air, 2));
                 lp.common.lv.level_events.push(event);
@@ -304,7 +346,11 @@ impl ServerGame<'_> {
     }
     /// `CarvedPumpkinBlock.updatePatternBlocks`: neighbours of every cell
     /// hear that air arrived.
-    pub(in crate::game) fn update_pattern_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn, cells: &[[i32; 3]]) -> Result<()> {
+    pub(in crate::game) fn update_pattern_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cells: &[[i32; 3]],
+    ) -> Result<()> {
         let air = lp.common.lv.world.air;
         for &p in cells {
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
@@ -466,7 +512,11 @@ mod golem_heads_tests {
 
     const HEAD: &str = "minecraft:gold_block";
 
-    fn set_tag(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, members: &[&str]) {
+    fn set_tag(
+        game: &mut ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        members: &[&str],
+    ) {
         Arc::make_mut(game.server_items.as_mut().unwrap())
             .block_tags
             .insert(
@@ -477,7 +527,10 @@ mod golem_heads_tests {
     }
 
     /// A game with one empty chunk and `members` as the tag.
-    fn with_heads(members: &[&str], test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn)) {
+    fn with_heads(
+        members: &[&str],
+        test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
+    ) {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 lp.common
@@ -492,7 +545,12 @@ mod golem_heads_tests {
         });
     }
 
-    fn put(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, at: [i32; 3], name: &str) {
+    fn put(
+        game: &mut ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [i32; 3],
+        name: &str,
+    ) {
         let state = game.pack.assets.registry.default_state(name).unwrap();
         game.level_set(lp, at, state).unwrap();
     }
@@ -506,7 +564,11 @@ mod golem_heads_tests {
             .any(|m| m.kind.id == kind && !m.removed)
     }
 
-    fn head_stands(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, at: [i32; 3]) -> bool {
+    fn head_stands(
+        game: &ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+        at: [i32; 3],
+    ) -> bool {
         game.golem_block(lp, at) == HEAD
     }
 

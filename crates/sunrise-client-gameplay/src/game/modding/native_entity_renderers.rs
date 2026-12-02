@@ -367,7 +367,8 @@ impl crate::game::ClientGame<'_> {
     /// returns an `Err` (which does not disable it for later draws) or panics (which disables only
     /// this renderer for the rest of the session through its [`CallbackOwner`]).
     pub(in crate::game) fn mod_entity_renderer_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -380,7 +381,8 @@ impl crate::game::ClientGame<'_> {
         let camera = world_origin
             .map(|origin| origin - at)
             .unwrap_or_else(|| DVec3::from_array(entity.position) - at);
-        self.mod_entity_renderer_geometry_with_view(lp,
+        self.mod_entity_renderer_geometry_with_view(
+            lp,
             resolved,
             entity,
             entity_type,
@@ -398,7 +400,8 @@ impl crate::game::ClientGame<'_> {
     /// (for screen scenes, GUI entity previews, and secondary views).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_entity_renderer_geometry_with_view(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -412,7 +415,8 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let entity_id = (world_origin.is_some() && entity.id != 0).then_some(entity.id);
         let entity = self.project_render_state(lp, entity_type, None, entity_id, entity);
-        self.mod_entity_renderer_geometry_prepared(lp,
+        self.mod_entity_renderer_geometry_prepared(
+            lp,
             resolved,
             &entity,
             entity_type,
@@ -431,7 +435,8 @@ impl crate::game::ClientGame<'_> {
     /// state across its replacement renderer and entity layers.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_entity_renderer_geometry_prepared(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -444,7 +449,8 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) -> bool {
         let pose = Mat4::from_translation(at.as_vec3());
-        self.guarded_entity_draw(lp,
+        self.guarded_entity_draw(
+            lp,
             resolved.owner.as_ref(),
             "entity renderer",
             "EntityRenderer::submit",
@@ -469,7 +475,8 @@ impl crate::game::ClientGame<'_> {
     /// session.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn guarded_entity_draw(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         owner: Option<&CallbackOwner>,
         kind: &'static str,
         operation: &'static str,
@@ -588,54 +595,56 @@ mod tests {
             }
         }
 
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            let mut chunk = Chunk::empty(0, 1);
-            let mut cells = Box::new([0u8; 4096]);
-            cells[index(11, 64, 4)] = 0x37;
-            let section = chunk.section_index(64).unwrap();
-            Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(cells);
-            lp.common.lv.world.chunks.insert((0, 1), Arc::new(chunk));
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let mut chunk = Chunk::empty(0, 1);
+                let mut cells = Box::new([0u8; 4096]);
+                cells[index(11, 64, 4)] = 0x37;
+                let section = chunk.section_index(64).unwrap();
+                Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(cells);
+                lp.common.lv.world.chunks.insert((0, 1), Arc::new(chunk));
 
-            let renderer = RegisteredEntityRenderer::new(Arc::new(LitQuad), None);
-            let at = DVec3::new(10.875, 64.25, 20.375);
-            let camera = DVec3::new(6.5, 63.0, 25.5);
-            let entity = mod_api::__private::built::EntityRenderState {
-                id: 1,
-                partial: 0.5,
-                age: 1.5,
-                yaw: 0.0,
-                pitch: 0.0,
-                position: at.to_array(),
-                size: [0.5, 1.0],
-                eye_height: 0.85,
-                distance_to_camera_sq: (at - camera).length_squared(),
-                living: None,
-                tnt_fuse: None,
-                orb_value: None,
-                painting: None,
-                item_frame: None,
-                attachments: None,
-                equipment: None,
-            }
-            .into();
-            for (world_origin, expected) in [(Some(at), 0x7030), (None, 0x50A0)] {
-                let mut out = Vec::new();
-                assert!(game.mod_entity_renderer_geometry(
-                    lp,
-                    &renderer,
-                    &entity,
-                    "test:lit_quad",
-                    at - camera,
-                    world_origin,
-                    [10, 64, 20],
-                    0x50A0,
-                    &mut out,
-                ));
-                assert_eq!(
-                    out.iter().map(|v| v.light).collect::<Vec<_>>(),
-                    [expected; 4]
-                );
-            }
-        }));
+                let renderer = RegisteredEntityRenderer::new(Arc::new(LitQuad), None);
+                let at = DVec3::new(10.875, 64.25, 20.375);
+                let camera = DVec3::new(6.5, 63.0, 25.5);
+                let entity = mod_api::__private::built::EntityRenderState {
+                    id: 1,
+                    partial: 0.5,
+                    age: 1.5,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    position: at.to_array(),
+                    size: [0.5, 1.0],
+                    eye_height: 0.85,
+                    distance_to_camera_sq: (at - camera).length_squared(),
+                    living: None,
+                    tnt_fuse: None,
+                    orb_value: None,
+                    painting: None,
+                    item_frame: None,
+                    attachments: None,
+                    equipment: None,
+                }
+                .into();
+                for (world_origin, expected) in [(Some(at), 0x7030), (None, 0x50A0)] {
+                    let mut out = Vec::new();
+                    assert!(game.mod_entity_renderer_geometry(
+                        lp,
+                        &renderer,
+                        &entity,
+                        "test:lit_quad",
+                        at - camera,
+                        world_origin,
+                        [10, 64, 20],
+                        0x50A0,
+                        &mut out,
+                    ));
+                    assert_eq!(
+                        out.iter().map(|v| v.light).collect::<Vec<_>>(),
+                        [expected; 4]
+                    );
+                }
+            })
+        });
     }
 }

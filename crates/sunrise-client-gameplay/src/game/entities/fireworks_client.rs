@@ -8,7 +8,8 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl crate::game::ClientGame<'_> {
     /// `FireworkEntityRenderer.submit`: ground item facing camera, lit at the rocket's probe.
     pub fn rocket_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -16,10 +17,9 @@ impl crate::game::ClientGame<'_> {
     ) {
         let orientation = glam::Mat4::from_quat(self.camera_orientation(lp));
         // shouldRender: not while attached to an entity (`isAttachedToEntity`).
-        for r in lp.common.lv.entities.rockets[run]
-            .iter()
-            .filter(|r| !r.attached && r.attached_to.is_none() && !self.hides_as_camera(lp, r.core.id))
-        {
+        for r in lp.common.lv.entities.rockets[run].iter().filter(|r| {
+            !r.attached && r.attached_to.is_none() && !self.hides_as_camera(lp, r.core.id)
+        }) {
             // FireworkRocketEntity.shouldRenderAtSqrDistance: 0.25 box within 64 blocks.
             if !self.standing_entity_in_view(
                 camera,
@@ -38,20 +38,25 @@ impl crate::game::ClientGame<'_> {
                 r.previous.y + (r.core.position.y - r.previous.y) * alpha,
                 r.previous.z + (r.core.position.z - r.previous.z) * alpha,
             );
-            self.run_stock_render_state_modifiers(lp, "minecraft:firework_rocket", r.core.id, || {
-                let partial = alpha as f32;
-                super::native_render_state_modifiers::basic_entity_render_state(
-                    r.core.id,
-                    partial,
-                    r.life as f32 + partial,
-                    0.0,
-                    0.0,
-                    p.to_array(),
-                    [0.25, 0.25],
-                    0.25 * 0.85,
-                    camera,
-                )
-            });
+            self.run_stock_render_state_modifiers(
+                lp,
+                "minecraft:firework_rocket",
+                r.core.id,
+                || {
+                    let partial = alpha as f32;
+                    super::native_render_state_modifiers::basic_entity_render_state(
+                        r.core.id,
+                        partial,
+                        r.life as f32 + partial,
+                        0.0,
+                        0.0,
+                        p.to_array(),
+                        [0.25, 0.25],
+                        0.25 * 0.85,
+                        camera,
+                    )
+                },
+            );
             // `updateForNonLiving`: GROUND, owned by the rocket.
             let mut owner = owner_at(p.to_array(), 0.0, "minecraft:firework_rocket");
             owner.entity_id = Some(r.core.id);
@@ -81,9 +86,15 @@ impl crate::game::ClientGame<'_> {
         self.mark_motion(out.len(), 0);
     }
     /// FireworkRocketEntity.handleEntityEvent: use the synchronized item data.
-    pub(in crate::game::client_side) fn remote_firework_explosion(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+    pub(in crate::game::client_side) fn remote_firework_explosion(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+    ) {
         let camera = self.common.eye_position(&lp.common);
-        if let Some(r) = lp.common.lv
+        if let Some(r) = lp
+            .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -102,7 +113,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The trail (`FireworkRocketEntity.tick` on a client): a spark each tick
     /// at the rocket, drifting against its motion.
-    pub(in crate::game::client_side) fn rocket_spark(&mut self, lp: &mut crate::game::ClientTurn, r: &Rocket) {
+    pub(in crate::game::client_side) fn rocket_spark(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        r: &Rocket,
+    ) {
         let g = |g: &mut sunrise_core::random::LegacyRandom| g.next_gaussian() * 0.05;
         let v = [
             g(&mut lp.common.lv.world.random),

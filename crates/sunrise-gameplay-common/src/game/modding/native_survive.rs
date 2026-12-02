@@ -181,7 +181,8 @@ impl<'g, G: crate::game::SideGame<'g>> FireOddsBase for SurvivalReadLevel<'_, 'g
         at: mod_api::BlockSide,
         entity_removed: bool,
     ) -> Option<mod_api::BlockCapabilitySite> {
-        self.read.game.side_read_level_capability_site(&*self.lp, 
+        self.read.game.side_read_level_capability_site(
+            self.lp,
             self.read.world(),
             self.read.level,
             at,
@@ -219,10 +220,11 @@ impl<'g, G: crate::game::SideGame<'g>> sunrise_world::level::BlockEntityNeighbor
 
 impl<'g, G: crate::game::SideGame<'g>> LevelAccess for SurvivalReadLevel<'_, 'g, G> {
     fn within_world_border(&self, pos: BlockPos) -> bool {
-        self.read
-            .border(&*self.lp)
-            .geometry()
-            .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
+        self.read.border(self.lp).geometry().is_within_bounds(
+            f64::from(pos.x),
+            f64::from(pos.z),
+            0.0,
+        )
     }
     fn block_state(&self, pos: BlockPos) -> BlockStateId {
         self.read.world().block(pos.x, pos.y, pos.z)
@@ -438,7 +440,11 @@ impl<'g, G: crate::game::SideGame<'g>> LevelAccess for SurvivalReadLevel<'_, 'g,
 }
 
 pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
-    fn native_level_read_ticks<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'a Ticks>
+    fn native_level_read_ticks<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        level: LevelRef,
+    ) -> Option<&'a Ticks>
     where
         'g: 'a,
     {
@@ -454,7 +460,8 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
     /// The open level, its signal ticks and the position a read-only block query at `[x, y, z]`
     /// for `state` reads: a loaded, in-bounds position of a current level and a known state.
     fn native_level_block_query<'a>(
-        &'a self, lp: &'a crate::game::Turn<Self::TurnSide>,
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         [x, y, z]: [i32; 3],
         state: BlockStateId,
@@ -485,7 +492,8 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     fn native_level_can_survive(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -494,11 +502,12 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let _query =
             super::super::native_hooks::enter_survival_query(world as *const _, pos, state)
                 .ok_or(LevelReadError::Unavailable)?;
-        let read = ReadLevel::new(&*lp, self, level, world);
+        let read = ReadLevel::new(lp, self, level, world);
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: LegacyRandom::new(0), lp: &*lp
+            random: LegacyRandom::new(0),
+            lp,
         };
         Ok(self
             .res
@@ -508,7 +517,8 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
 
     /// `Block.getStateForPlacement(BlockPlaceContext)` without placing anything, on either side.
     fn native_level_state_for_placement(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         block: mod_api::BlockKey,
         context: &mod_api::PlacementContext,
@@ -552,11 +562,12 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
             }
             None => "",
         };
-        let read = ReadLevel::new(&*lp, self, level, world);
+        let read = ReadLevel::new(lp, self, level, world);
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: (*world.random).clone(), lp: &*lp
+            random: (*world.random).clone(),
+            lp,
         };
         self.res
             .behaviours()
@@ -585,7 +596,8 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
     /// `FireBlock.getIgniteOdds` and `getBurnOdds` of `state` at `pos` from its side `face`, as
     /// fire reads them, the mods' `fire_odds` answers included.
     fn native_level_fire_odds(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -595,11 +607,12 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let _query =
             super::super::native_hooks::enter_survival_query(world as *const _, pos, state)
                 .ok_or(LevelReadError::Unavailable)?;
-        let read = ReadLevel::new(&*lp, self, level, world);
+        let read = ReadLevel::new(lp, self, level, world);
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: LegacyRandom::new(0), lp: &*lp
+            random: LegacyRandom::new(0),
+            lp,
         };
         Ok(self
             .res

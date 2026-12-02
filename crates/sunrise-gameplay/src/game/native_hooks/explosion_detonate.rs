@@ -17,7 +17,8 @@ impl crate::game::ServerGame<'_> {
     /// Its order controls ordinary storage targets only: crystals/dragon and
     /// players run earlier, and decorations run last in storage order. Server-side.
     pub(in crate::game) fn native_explosion_detonate(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         center: [f64; 3],
         blocks: &mut Vec<[i32; 3]>,

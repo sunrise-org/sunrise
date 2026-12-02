@@ -5,7 +5,7 @@ use sunrise_sim::motion::PlayerMotion;
 
 /// The game events the stung player's client was sent, as `(event, parameter)`.
 pub(crate) fn stings(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<(u8, f32)> {
     lp.pl

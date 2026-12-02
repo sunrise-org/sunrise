@@ -100,7 +100,8 @@ impl crate::game::ServerGame<'_> {
     /// otherwise: the world reads every player, the teams and the weather, and
     /// most heart ticks need none of it).
     pub fn with_heart(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         heart: &mut CreakingHeart,
         others: bool,
@@ -112,7 +113,8 @@ impl crate::game::ServerGame<'_> {
             &mut Vec<HeartEvent>,
         ),
     ) -> Result<()> {
-        let (uuids, next_entity, random, events, _snapshot) = self.with_lifted_mobs(lp, 
+        let (uuids, next_entity, random, events, _snapshot) = self.with_lifted_mobs(
+            lp,
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
@@ -138,7 +140,10 @@ impl crate::game::ServerGame<'_> {
                 let mut events = Vec::new();
                 let index = std::cell::RefCell::new(std::mem::take(&mut game.common.mob_index));
                 let (added, index) = {
-                    let view = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                    let view = crate::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    };
                     let w = others.then(|| view.mob_world_base(&snapshot));
                     let mut host = Host {
                         mobs,
@@ -173,7 +178,8 @@ impl crate::game::ServerGame<'_> {
                     target,
                     color,
                     duration,
-                } => self.server_particle_at(lp, 
+                } => self.server_particle_at(
+                    lp,
                     sunrise_sim::lan::server_effects::ServerParticle::trail(
                         target, color, duration,
                     ),
@@ -193,7 +199,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// After `Creaking.hurtServer` posts ENTITY_ACTION, check the live protector, let
     /// a player-credited hit reach the heart, then play the mob's hurt sound.
-    pub fn creaking_hurt(&mut self, lp: &mut crate::game::server_side::ServerTurn, home: [i32; 3], id: u32, by_player: bool) {
+    pub fn creaking_hurt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        home: [i32; 3],
+        id: u32,
+        by_player: bool,
+    ) {
         let Some(join) = self.common.mob_object(&lp.common, id).map(|m| m.core.join) else {
             return;
         };
@@ -202,7 +214,8 @@ impl crate::game::ServerGame<'_> {
         // Hearts can keep a row for their removal tick. The replaced block
         // no longer supplies a protector to Creaking.hurtServer.
         let live_heart = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
-            &*game.res.facts().get(lp.common.lv.world.block(x, y, z)).name == "minecraft:creaking_heart"
+            &*game.res.facts().get(lp.common.lv.world.block(x, y, z)).name
+                == "minecraft:creaking_heart"
         };
         if !live_heart(self, lp) {
             return;
@@ -222,14 +235,18 @@ impl crate::game::ServerGame<'_> {
                 creaking_heart::creaking_hurt(h, home, w, lr, host, out);
             }
         });
-        let restored = lp.common.lv
+        let restored = lp
+            .common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::CreakingHeart(heart));
         if protects
             && restored
             && live_heart(self, lp)
-            && let Some(mob) = lp.common.lv
+            && let Some(mob) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -245,7 +262,8 @@ impl crate::game::ServerGame<'_> {
     /// same for the creaking, and awards the experience only when its
     /// blast's indirect source is a player (`creaking_heart_broken_by`).
     pub(in crate::game::server_side) fn creaking_heart_broken(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         by_player: bool,
     ) {
@@ -256,7 +274,8 @@ impl crate::game::ServerGame<'_> {
     /// `tryAwardExperience`'s player check (a player who neither builds
     /// instantly, `preventsBlockDrops`, nor spectates).
     pub(in crate::game::server_side) fn creaking_heart_broken_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         award: bool,
     ) {
@@ -294,7 +313,8 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
             {
-                self.spawn_orbs(lp, 
+                self.spawn_orbs(
+                    lp,
                     [
                         f64::from(pos[0]) + 0.5,
                         f64::from(pos[1]) + 0.5,
@@ -304,7 +324,8 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::CreakingHeart(heart));
@@ -312,7 +333,11 @@ impl crate::game::ServerGame<'_> {
     /// `CreakingHeartBlockEntity.serverTick` of the heart at `key`. Its slot
     /// stays while uprooted, so that a heart whose block went away is still
     /// found here and lets go of its protector.
-    pub fn tick_creaking_heart(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) -> Result<()> {
+    pub fn tick_creaking_heart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: Pos,
+    ) -> Result<()> {
         let Some((lease, BlockEntity::CreakingHeart(mut heart))) =
             lp.common.lv.world.block_entities.take(&key)
         else {
@@ -343,7 +368,8 @@ impl crate::game::ServerGame<'_> {
                 }
             })?;
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::CreakingHeart(heart));
@@ -367,7 +393,10 @@ impl crate::game::ServerGame<'_> {
     /// entity (`newBlockEntity`) the first time their chunk is seen lit.
     /// Only the chunks that arrived since are looked at: a server holds tens
     /// of thousands, and reading each one every tick cost milliseconds.
-    pub(in crate::game) fn scan_for_hearts(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn scan_for_hearts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if self
             .common
             .pack
@@ -378,10 +407,9 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        lp.lv
-            .creaking
-            .follow_chunks(&lp.common.lv.world.chunks);
-        let mut keys: Vec<(i32, i32)> = lp.lv
+        lp.lv.creaking.follow_chunks(&lp.common.lv.world.chunks);
+        let mut keys: Vec<(i32, i32)> = lp
+            .lv
             .creaking
             .unscanned
             .iter()
@@ -424,7 +452,8 @@ impl crate::game::ServerGame<'_> {
                         lp.common.lv.world.bottom_y() + si as i32 * 16 + ly,
                         key.1 * 16 + lz,
                     );
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .world
                         .block_entities
                         .get_or_insert_with(pos, || BlockEntity::CreakingHeart(Box::default()));
@@ -497,7 +526,12 @@ impl CreakingLevelState {
 
 impl crate::game::ServerGame<'_> {
     /// `Creaking.tearDown`: the crumble particles.
-    pub(in crate::game) fn creaking_tear_down(&mut self, lp: &mut crate::game::server_side::ServerTurn, center: [f64; 3], spread: [f64; 3]) {
+    pub(in crate::game) fn creaking_tear_down(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        center: [f64; 3],
+        spread: [f64; 3],
+    ) {
         let registry = self.common.pack.assets.registry;
         let mut crumble = |this: &mut Self, name: &str, props: &[(&str, &str)], count: i32| {
             let Some(mut state) = registry
@@ -519,7 +553,8 @@ impl crate::game::ServerGame<'_> {
                     center[1] + r.next_gaussian() * spread[1],
                     center[2] + r.next_gaussian() * spread[2],
                 ];
-                this.server_particle_at(lp, 
+                this.server_particle_at(
+                    lp,
                     sunrise_sim::lan::server_effects::ServerParticle::block(
                         ParticleType::BlockCrumble,
                         id,

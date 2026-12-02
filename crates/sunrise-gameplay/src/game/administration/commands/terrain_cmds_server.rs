@@ -10,7 +10,12 @@ use sunrise_sim::scoreboard_cmd::Tracker;
 impl crate::game::ServerGame<'_> {
     /// `LootCommand.dropBlockLoot`: copy the actual block entity's components
     /// into the mine result without removing the source block or its contents.
-    pub(in crate::game::server_side) fn cmd_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         let keep_empty = ctx.literals.iter().any(|literal| literal == "replace");
         // The drops.
         let (drops, table): (Vec<ItemStack>, Option<String>) = match id {
@@ -108,9 +113,11 @@ impl crate::game::ServerGame<'_> {
                 // A connected player is the last damage player, and its own
                 // stack counts; it is in place only to read that stack.
                 let guest = match self.server.command_source.as_ref().map(|s| s.entity) {
-                    Some(Some(Target::Guest(conn))) => self.for_player(lp, Target::Guest(conn), |g, lp| {
-                        g.slot_get(lp, &super::items::Slot::Inv(lp.common.pl.selected))
-                    }),
+                    Some(Some(Target::Guest(conn))) => {
+                        self.for_player(lp, Target::Guest(conn), |g, lp| {
+                            g.slot_get(lp, &super::items::Slot::Inv(lp.common.pl.selected))
+                        })
+                    }
                     _ => None,
                 };
                 let (by_player, held) = match guest {
@@ -123,20 +130,23 @@ impl crate::game::ServerGame<'_> {
                         self.slot_get(lp, &super::items::Slot::Inv(lp.common.pl.selected)),
                     ),
                 };
-                let drops = self.roll_kill_loot(lp, crate::game::loot_rolls::KillRoll {
-                    kind: &ty,
-                    table: &table,
-                    target: t,
-                    killer: self
-                        .server
-                        .command_source
-                        .as_ref()
-                        .map(|s| s.entity)
-                        .unwrap_or(Some(Target::Player)),
-                    by_player,
-                    held: held.as_ref(),
-                    keep_empty,
-                });
+                let drops = self.roll_kill_loot(
+                    lp,
+                    crate::game::loot_rolls::KillRoll {
+                        kind: &ty,
+                        table: &table,
+                        target: t,
+                        killer: self
+                            .server
+                            .command_source
+                            .as_ref()
+                            .map(|s| s.entity)
+                            .unwrap_or(Some(Target::Player)),
+                        by_player,
+                        held: held.as_ref(),
+                        keep_empty,
+                    },
+                );
                 (drops, Some(table))
             }
             _ => {
@@ -366,7 +376,8 @@ impl crate::game::ServerGame<'_> {
         Ok(total)
     }
     pub(in crate::game::server_side) fn tool_stack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<Option<ItemStack>> {
         if let Some(Arg::Item(p)) = ctx.get("tool") {

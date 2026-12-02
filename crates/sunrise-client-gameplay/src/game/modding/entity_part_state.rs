@@ -4,7 +4,11 @@ use crate::game::ClientGame;
 use mod_api::{EntityRef, EntityResidency};
 
 impl ClientGame<'_> {
-    pub(in crate::game) fn client_entity_residency(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> EntityResidency {
+    pub(in crate::game) fn client_entity_residency(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> EntityResidency {
         if self.common.native_lifecycle.epoch() != Some(entity.epoch()) {
             return EntityResidency::Gone;
         }

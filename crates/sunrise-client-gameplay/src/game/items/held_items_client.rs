@@ -4,7 +4,11 @@ use sunrise_items::items::ItemStack;
 
 impl ClientGame<'_> {
     /// `MultiPlayerGameMode.sameDestroyTarget`'s item half for `began`.
-    pub fn same_destroying_item(&self, lp: &crate::game::ClientTurn, began: &Option<ItemStack>) -> bool {
+    pub fn same_destroying_item(
+        &self,
+        lp: &crate::game::ClientTurn,
+        began: &Option<ItemStack>,
+    ) -> bool {
         let held = self.common.held(&lp.common);
         let same = match (began, held) {
             (None, None) => true,

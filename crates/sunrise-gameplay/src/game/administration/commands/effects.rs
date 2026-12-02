@@ -44,7 +44,11 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// The executing entity for argument-less forms (the player).
-    pub(in crate::game::server_side) fn living_targets(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<Vec<Target>> {
+    pub(in crate::game::server_side) fn living_targets(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<Vec<Target>> {
         if ctx.get("targets").is_some() {
             self.entities(lp, ctx, "targets", false)
         } else {
@@ -52,7 +56,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `EffectCommands.clearEffects` / `clearEffect`.
-    pub(in crate::game::server_side) fn cmd_effect_clear(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_effect_clear(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let effect = if ctx.get("effect").is_some() {
             Some(Self::effect_arg(ctx)?)
         } else {
@@ -68,7 +76,9 @@ impl crate::game::ServerGame<'_> {
                     .for_player(lp, t, |g, lp| g.remove_player_effects(lp, Some(e.index)))
                     .unwrap_or(false),
                 (Target::Mob(id), e) => {
-                    match lp.common.lv
+                    match lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -108,7 +118,11 @@ impl crate::game::ServerGame<'_> {
         Ok(tracker.total)
     }
     /// `EnchantCommand.enchant`: enchant each living target's main-hand stack.
-    pub(in crate::game::server_side) fn cmd_enchant(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_enchant(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let Some(Arg::Resource(id)) = ctx.get("enchantment") else {
             return Ok(0);
         };
@@ -133,7 +147,9 @@ impl crate::game::ServerGame<'_> {
                     g.enchant_main_hand(lp, Target::Player, id, level, single)
                 }),
                 Target::Mob(_) | Target::Stand(_) | Target::Dragon(_) => {
-                    self.in_target_level(lp, t, |g, lp| g.enchant_main_hand(lp, t, id, level, single))
+                    self.in_target_level(lp, t, |g, lp| {
+                        g.enchant_main_hand(lp, t, id, level, single)
+                    })
                 }
                 _ if single => {
                     let name = self
@@ -174,7 +190,8 @@ impl crate::game::ServerGame<'_> {
     /// Change components in the hand itself, without an equip event. The next
     /// inventory and equipment syncs publish the updated stack as usual.
     pub(in crate::game::server_side) fn enchant_main_hand(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         id: &str,
         level: u32,
@@ -182,7 +199,9 @@ impl crate::game::ServerGame<'_> {
     ) -> R<bool> {
         let stack = match t {
             // Include enchantments kept in the mob's gear as well as in the stack.
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -222,7 +241,9 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Player => lp.common.pl.inventory[lp.common.pl.selected] = Some(stack),
             Target::Mob(id) => {
-                let Some(mob) = lp.common.lv
+                let Some(mob) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -233,7 +254,9 @@ impl crate::game::ServerGame<'_> {
                 mob.set_equipment_stack(MAINHAND, Some(stack));
             }
             Target::Stand(id) => {
-                let Some(stand) = lp.common.lv
+                let Some(stand) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -244,11 +267,7 @@ impl crate::game::ServerGame<'_> {
                 stand.equipment[MAINHAND] = Some(stack);
             }
             Target::Dragon(id) => {
-                let Some(dragon) = lp.common.lv
-                    .entities
-                    .dragon
-                    .as_mut()
-                    .filter(|d| d.id == id)
+                let Some(dragon) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id)
                 else {
                     return Ok(false);
                 };
@@ -260,7 +279,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `EffectCommands.giveEffect`.
-    pub(in crate::game::server_side) fn cmd_effect_give(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_effect_give(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let effect = Self::effect_arg(ctx)?;
         let seconds = if ctx.has("infinite") {
             Some(-1)
@@ -291,8 +314,10 @@ impl crate::game::ServerGame<'_> {
                     // `new MobEffectInstance(effect, duration, amplifier, false, particles)`.
                     let instance = EffectInstance::new(effect.id, duration, amplifier)
                         .with_flags(false, particles);
-                    self.for_player(lp, t, |g, lp| g.add_player_effect_from(lp, instance, source))
-                        .unwrap_or(false)
+                    self.for_player(lp, t, |g, lp| {
+                        g.add_player_effect_from(lp, instance, source)
+                    })
+                    .unwrap_or(false)
                 }
                 Target::Mob(id) => {
                     // `new MobEffectInstance(effect, duration, amplifier, false, particles)`.

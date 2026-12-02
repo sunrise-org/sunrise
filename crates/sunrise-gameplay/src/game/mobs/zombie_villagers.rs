@@ -38,8 +38,15 @@ fn infects(difficulty: Difficulty, coin: impl FnOnce() -> bool) -> bool {
 impl crate::game::ServerGame<'_> {
     /// `Zombie.killedEntity`: a villager killed by a zombie may rise as a
     /// zombie villager keeping its profession, trades and gossip.
-    pub(in crate::game) fn zombie_killed(&mut self, lp: &mut crate::game::server_side::ServerTurn, killer: u32, victim: u32) {
-        let Some(k) = lp.common.lv
+    pub(in crate::game) fn zombie_killed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        killer: u32,
+        victim: u32,
+    ) {
+        let Some(k) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -47,7 +54,9 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let Some(v) = lp.common.lv
+        let Some(v) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -76,7 +85,8 @@ impl crate::game::ServerGame<'_> {
             old.core.position.y,
             old.core.position.z,
         ];
-        let Some(id) = self.spawn_mob(lp, 
+        let Some(id) = self.spawn_mob(
+            lp,
             "minecraft:zombie_villager",
             at,
             old.persistent,
@@ -86,7 +96,9 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return;
         };
-        let ensure = lp.common.lv
+        let ensure = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -95,7 +107,9 @@ impl crate::game::ServerGame<'_> {
             self.ensure_offers(lp, i);
         }
         let old = ensure.map_or(old, |i| lp.common.lv.entities.mobs[i].clone());
-        let Some(z) = lp.common.lv
+        let Some(z) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -114,7 +128,8 @@ impl crate::game::ServerGame<'_> {
         }
         if !lp.common.lv.entities.mobs[k].silent {
             let at = lp.common.lv.entities.mobs[k].core.position;
-            self.server_level_event_at(lp, 
+            self.server_level_event_at(
+                lp,
                 1026,
                 [
                     at.x.floor() as i32,
@@ -129,7 +144,12 @@ impl crate::game::ServerGame<'_> {
     /// `ZombieVillager.mobInteract`: a golden apple on a weakened zombie
     /// villager starts the cure and is eaten; without weakness it does
     /// nothing. Returns whether the click was used.
-    pub(in crate::game) fn interact_zombie_villager(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub(in crate::game) fn interact_zombie_villager(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let m = &lp.common.lv.entities.mobs[index];
         if m.species() != Species::ZombieVillager || item != "minecraft:golden_apple" {
             return false;
@@ -157,11 +177,14 @@ impl crate::game::ServerGame<'_> {
             self.remove_mob_effect_by_index(lp, id, def.index);
         }
         self.add_mob_effect(lp, id, EffectInstance::new("strength", time, 0), None);
-        let _ = self.handle_mob_events(lp, vec![MobEvent::EntityEvent {
-            mob: id,
-            event: 16,
-            at,
-        }]);
+        let _ = self.handle_mob_events(
+            lp,
+            vec![MobEvent::EntityEvent {
+                mob: id,
+                event: 16,
+                at,
+            }],
+        );
         self.swing_arm(lp);
         true
     }
@@ -169,8 +192,14 @@ impl crate::game::ServerGame<'_> {
     /// `ZombieVillager.finishConversion`: the villager returns with its
     /// data, trades, experience and gossip, and the curing player earns the
     /// village's trust.
-    pub(in crate::game) fn cure_zombie_villager(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(i) = lp.common.lv
+    pub(in crate::game) fn cure_zombie_villager(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
+        let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -190,7 +219,8 @@ impl crate::game::ServerGame<'_> {
             old.core.position.y,
             old.core.position.z,
         ];
-        let Some(vid) = self.spawn_mob(lp, 
+        let Some(vid) = self.spawn_mob(
+            lp,
             "minecraft:villager",
             at,
             old.persistent,
@@ -202,9 +232,15 @@ impl crate::game::ServerGame<'_> {
         };
         // The villager's `addEffect(CONFUSION, 200)` asks `canBeAffected`
         // first, as in vanilla, on the fresh villager.
-        let nausea =
-            self.can_be_affected(lp, Some(vid as i32), "minecraft:villager", "minecraft:nausea");
-        let Some(v) = lp.common.lv
+        let nausea = self.can_be_affected(
+            lp,
+            Some(vid as i32),
+            "minecraft:villager",
+            "minecraft:nausea",
+        );
+        let Some(v) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -222,7 +258,8 @@ impl crate::game::ServerGame<'_> {
             self.position_riders(lp);
         }
         for stack in drops {
-            self.spawn_item(lp, 
+            self.spawn_item(
+                lp,
                 stack,
                 [
                     old.core.position.x,
@@ -238,7 +275,9 @@ impl crate::game::ServerGame<'_> {
         let starter = zombie_villager::cure(&old).and_then(|c| c.starter);
         let curer = starter.and_then(|uuid| Some((uuid, self.player_here(lp, uuid)?)));
         // `Villager.onReputationEventFrom(ZOMBIE_VILLAGER_CURED)`.
-        let Some(v) = lp.common.lv
+        let Some(v) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -262,7 +301,8 @@ impl crate::game::ServerGame<'_> {
         // The nausea comes after the advancement criterion (finishConversion).
         self.add_mob_effect(lp, vid, EffectInstance::new("nausea", 200, 0), None);
         if !old.silent {
-            self.server_level_event_at(lp, 
+            self.server_level_event_at(
+                lp,
                 1027,
                 [
                     old.core.position.x.floor() as i32,
@@ -275,7 +315,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ServerLevel.getPlayerByUUID`: the player with `uuid` in this level.
-    fn player_here(&self, lp: &crate::game::server_side::ServerTurn, uuid: [i32; 4]) -> Option<Target> {
+    fn player_here(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: [i32; 4],
+    ) -> Option<Target> {
         match self.target_by_uuid(lp, playerdata::ints_uuid(uuid))? {
             Target::Player => Some(Target::Player),
             Target::Guest(conn) => {
@@ -288,7 +332,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `CuredZombieVillagerTrigger`.
     fn trigger_cured_zombie_villager(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         zombie: &adv::EntityView,
         villager: &adv::EntityView,
     ) {

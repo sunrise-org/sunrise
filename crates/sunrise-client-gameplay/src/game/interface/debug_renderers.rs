@@ -58,7 +58,11 @@ fn cube(center: [i32; 3], radius: i32) -> impl Iterator<Item = [i32; 3]> {
 impl ClientGame<'_> {
     /// `CollisionBoxRenderer`: the block collisions within 6 of the camera
     /// entity's box, white.
-    pub(in crate::game::client_side) fn debug_renderer_gizmos(&self, lp: &crate::game::ClientTurn, g: &mut Gizmos) {
+    pub(in crate::game::client_side) fn debug_renderer_gizmos(
+        &self,
+        lp: &crate::game::ClientTurn,
+        g: &mut Gizmos,
+    ) {
         if !self.debug_entry("visualize_collision_boxes") {
             return;
         }
@@ -100,7 +104,8 @@ impl ClientGame<'_> {
 
     /// The fill and text renderers' geometry for this frame.
     pub(in crate::game::client_side) fn debug_renderer_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         out: &mut Vec<Vertex>,
     ) {
@@ -160,7 +165,8 @@ impl ClientGame<'_> {
         // `Gizmos.billboardText`: centred, without a background.
         let mut patches = Vec::new();
         for (at, text, color) in texts {
-            patches.extend(self.name_tag_quads(lp, 
+            patches.extend(self.name_tag_quads(
+                lp,
                 glam::DVec3::from_array(at) - camera,
                 &[(Text::literal(text).with_color(color & 0xFF_FFFF), 0.0)],
                 color >> 24,
@@ -177,7 +183,8 @@ impl ClientGame<'_> {
     /// `WaterDebugRenderer`: each water block within 10 of the feet filled
     /// to its height, with its amount over it.
     fn water_level_shapes(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         feet: [i32; 3],
         fills: &mut Vec<([[f64; 3]; 4], u32)>,
         texts: &mut Vec<([f64; 3], String, u32)>,
@@ -192,7 +199,9 @@ impl ClientGame<'_> {
             if f.fluid != Fluid::Water {
                 continue;
             }
-            let Some((height, _)) = self.common.fluid_height_of(&lp.common, pos[0], pos[1], pos[2], None)
+            let Some((height, _)) = self
+                .common
+                .fluid_height_of(&lp.common, pos[0], pos[1], pos[2], None)
             else {
                 continue;
             };
@@ -214,15 +223,16 @@ impl ClientGame<'_> {
 
     /// `HeightMapRenderer`: the client chunk's heightmaps of the 5x5 chunks
     /// around the camera, a small box per column, stacked by type.
-    fn heightmap_shapes(&self, lp: &crate::game::ClientTurn, eye: [i32; 3], fills: &mut Vec<([[f64; 3]; 4], u32)>) {
+    fn heightmap_shapes(
+        &self,
+        lp: &crate::game::ClientTurn,
+        eye: [i32; 3],
+        fills: &mut Vec<([[f64; 3]; 4], u32)>,
+    ) {
         let (cx, cz) = (eye[0] >> 4, eye[2] >> 4);
         for chunk_x in cx - 2..=cx + 2 {
             for chunk_z in cz - 2..=cz + 2 {
-                if !lp.common.lv
-                    .world
-                    .chunks
-                    .contains_key(&(chunk_x, chunk_z))
-                {
+                if !lp.common.lv.world.chunks.contains_key(&(chunk_x, chunk_z)) {
                     continue;
                 }
                 for kind in HeightmapType::ALL
@@ -232,8 +242,9 @@ impl ClientGame<'_> {
                     let color = heightmap_color(kind);
                     for x in chunk_x * 16..chunk_x * 16 + 16 {
                         for z in chunk_z * 16..chunk_z * 16 + 16 {
-                            let height = f64::from(self.common.column_height(&lp.common, kind, x, z))
-                                + f64::from(kind as u8) * BOX_HEIGHT;
+                            let height =
+                                f64::from(self.common.column_height(&lp.common, kind, x, z))
+                                    + f64::from(kind as u8) * BOX_HEIGHT;
                             let (x, z) = (f64::from(x), f64::from(z));
                             fills.extend(
                                 g::cuboid_fill_quads(
@@ -251,7 +262,12 @@ impl ClientGame<'_> {
 
     /// `SolidFaceRenderer`: each outline box of the blocks within 6 of the
     /// camera, grown by 0.002, with its sides that are sturdy filled.
-    fn solid_face_shapes(&self, lp: &crate::game::ClientTurn, eye: [i32; 3], fills: &mut Vec<([[f64; 3]; 4], u32)>) {
+    fn solid_face_shapes(
+        &self,
+        lp: &crate::game::ClientTurn,
+        eye: [i32; 3],
+        fills: &mut Vec<([[f64; 3]; 4], u32)>,
+    ) {
         // In SolidFaceRenderer's order (WEST, SOUTH, EAST, NORTH, DOWN, UP):
         // the Direction ordinal and the side's quad in `cuboid_fill_quads`.
         const SIDES: [(u8, usize); 6] = [(4, 1), (3, 3), (5, 0), (2, 2), (0, 5), (1, 4)];
@@ -279,8 +295,9 @@ impl ClientGame<'_> {
 /// `LightDebugRenderer`: within 10 of the camera, the sky light where it
 /// isn't full and the block light where there is some (the light engine's
 /// section data, drawn with them in vanilla, Sunrise doesn't keep).
-fn light_level_texts(lp: &crate::game::ClientTurn, 
-    game: &crate::game::ClientGame<'_>,
+fn light_level_texts(
+    lp: &crate::game::ClientTurn,
+    _game: &crate::game::ClientGame<'_>,
     eye: [i32; 3],
     block: bool,
     sky: bool,

@@ -226,7 +226,10 @@ pub(in crate::game::server_side) fn load<'a>(
 impl ServerGame<'_> {
     /// Generation workers pin one world-owned snapshot per finalization, not
     /// a process-global last-loaded world. In-flight work retains its snapshot.
-    pub(in crate::game::server_side) fn share_mob_maps(&self, lp: &crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn share_mob_maps(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
         if !self.common.options.execution_role.is_logical_server() {
             return;
         }
@@ -236,7 +239,9 @@ impl ServerGame<'_> {
             .behaviours()
             .monster_room_mobs()
             .publish(snapshot.monster_room_mobs());
-        for terrain in lp.common.lv
+        for terrain in lp
+            .common
+            .lv
             .end
             .locator()
             .into_iter()

@@ -174,7 +174,8 @@ impl crate::game::CommonGame<'_> {
     /// `PistonMovingBlockEntity.saveAdditional` for a chunk save, with the
     /// block entity the piston carries under [`CARRIED_KEY`].
     pub fn saved_moving_piston(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         pos: BlockPos,
         piston: &MovingPiston,
         encode_context: sunrise_mod_runtime::attachments::CodecContext<'_>,
@@ -225,7 +226,8 @@ impl crate::game::CommonGame<'_> {
     /// `saved` carries. One that can't be read is logged and left out: the
     /// block lands without it.
     pub fn restore_moving_piston(
-        &mut self, lp: &mut crate::game::CommonTurn,
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
         pos: BlockPos,
         piston: MovingPiston,
         saved: Option<&ChunkExtras>,

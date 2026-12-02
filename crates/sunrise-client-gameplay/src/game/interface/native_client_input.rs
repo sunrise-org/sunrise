@@ -83,7 +83,13 @@ impl ClientGame<'_> {
     }
 
     /// `ClientInputClientHost::inject_key` (`KeyboardHandler.keyPress`).
-    pub fn inject_key(&mut self, lp: &mut crate::game::ClientTurn, key: &str, action: KeyAction, modifiers: ClientModifiers) -> bool {
+    pub fn inject_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: &str,
+        action: KeyAction,
+        modifiers: ClientModifiers,
+    ) -> bool {
         if !self.common.options.execution_role.is_client() {
             return false;
         }
@@ -108,7 +114,8 @@ impl ClientGame<'_> {
     pub fn inject_char(&mut self, lp: &mut crate::game::ClientTurn, ch: char) -> bool {
         if !self.common.options.execution_role.is_client()
             || ch == '\0'
-            || (self.observed_screen_view(lp).is_none() && self.headless_screen_snapshot(lp).is_none())
+            || (self.observed_screen_view(lp).is_none()
+                && self.headless_screen_snapshot(lp).is_none())
         {
             return false;
         }
@@ -119,19 +126,27 @@ impl ClientGame<'_> {
     }
 
     /// `ClientInputClientHost::inject_pointer_move` (`MouseHandler.onMove`).
-    pub fn inject_pointer_move(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32) -> bool {
+    pub fn inject_pointer_move(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: f32,
+        y: f32,
+    ) -> bool {
         if !self.common.options.execution_role.is_client() || !(x.is_finite() && y.is_finite()) {
             return false;
         }
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, event_loop| game.inject_pointer_move_with_loop(lp, event_loop, (x, y)))
+            game.with_deferred_loop(|game, event_loop| {
+                game.inject_pointer_move_with_loop(lp, event_loop, (x, y))
+            })
         });
         true
     }
 
     /// `ClientInputClientHost::inject_pointer_button` (`MouseHandler.onButton`).
     pub fn inject_pointer_button(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: i32,
         pressed: bool,
         modifiers: ClientModifiers,
@@ -152,14 +167,23 @@ impl ClientGame<'_> {
     }
 
     /// `ClientInputClientHost::inject_scroll` (`MouseHandler.onScroll`).
-    pub fn inject_scroll(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+    pub fn inject_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    ) -> bool {
         if !self.common.options.execution_role.is_client()
             || !(x.is_finite() && y.is_finite() && dx.is_finite() && dy.is_finite())
         {
             return false;
         }
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, event_loop| game.inject_scroll_with_loop(lp, event_loop, (x, y), dx, dy))
+            game.with_deferred_loop(|game, event_loop| {
+                game.inject_scroll_with_loop(lp, event_loop, (x, y), dx, dy)
+            })
         });
         true
     }
@@ -338,32 +362,34 @@ mod tests {
             }),
         )];
         mod_platform::testing::with_mods(mods.into(), || {
-            with_client_game(|game| game.with_here(|game, lp| {
-                // Synthetic key & wheel injection must bypass all device-input hooks.
-                assert!(game.inject_key(
-                    lp,
-                    "key.keyboard.e",
-                    KeyAction::Press,
-                    ClientModifiers::new(0)
-                ));
-                assert!(game.inject_scroll(lp, 0.0, 0.0, 0.0, 1.0));
-                assert_eq!(input_keys.load(Ordering::Relaxed), 0);
-                assert_eq!(screen_keys.load(Ordering::Relaxed), 0);
-                assert_eq!(scrolls.load(Ordering::Relaxed), 0);
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    // Synthetic key & wheel injection must bypass all device-input hooks.
+                    assert!(game.inject_key(
+                        lp,
+                        "key.keyboard.e",
+                        KeyAction::Press,
+                        ClientModifiers::new(0)
+                    ));
+                    assert!(game.inject_scroll(lp, 0.0, 0.0, 0.0, 1.0));
+                    assert_eq!(input_keys.load(Ordering::Relaxed), 0);
+                    assert_eq!(screen_keys.load(Ordering::Relaxed), 0);
+                    assert_eq!(scrolls.load(Ordering::Relaxed), 0);
 
-                // Direct non-synthetic device dispatch still fires the hooks.
-                game.key_input(
-                    lp,
-                    Some("key.keyboard.e"),
-                    Some("key.keyboard.e"),
-                    0,
-                    KeyAction::Press,
-                    0,
-                );
-                let _ = game.hotbar_scroll_canceled(lp, [0.0, 1.0], [0, 1]);
-                assert_eq!(input_keys.load(Ordering::Relaxed), 1);
-                assert_eq!(scrolls.load(Ordering::Relaxed), 1);
-            }));
+                    // Direct non-synthetic device dispatch still fires the hooks.
+                    game.key_input(
+                        lp,
+                        Some("key.keyboard.e"),
+                        Some("key.keyboard.e"),
+                        0,
+                        KeyAction::Press,
+                        0,
+                    );
+                    let _ = game.hotbar_scroll_canceled(lp, [0.0, 1.0], [0, 1]);
+                    assert_eq!(input_keys.load(Ordering::Relaxed), 1);
+                    assert_eq!(scrolls.load(Ordering::Relaxed), 1);
+                })
+            });
         });
     }
 }

@@ -11,7 +11,11 @@ use sunrise_world::worldgen::structure::Rotation;
 
 impl crate::game::ServerGame<'_> {
     /// `TestCommand.locate`.
-    pub(in crate::game) fn test_locate(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game) fn test_locate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let selected: Vec<String> = match ctx.get("tests") {
             Some(Arg::Str(pattern)) => sunrise_command::args::select_resources(
                 self.common.ui.registries.ids("minecraft:test_instance"),
@@ -32,7 +36,9 @@ impl crate::game::ServerGame<'_> {
             for dim in self.loaded_level_order(lp) {
                 let back = self.enter_command_level(lp, dim);
                 for pos in self.find_test_instance_blocks(lp, center, 250) {
-                    let key = self.test_instance_at(lp, pos).and_then(|b| b.data.test.clone());
+                    let key = self
+                        .test_instance_at(lp, pos)
+                        .and_then(|b| b.data.test.clone());
                     let key = key.map(|k| {
                         if k.contains(':') {
                             k
@@ -68,31 +74,43 @@ impl crate::game::ServerGame<'_> {
             } else {
                 "N/A".to_owned()
             };
-            self.feedback_unbroadcast(lp, Text::translate(
-                "commands.test.locate.found",
-                &[coordinates, Text::literal(distance)],
-            ));
+            self.feedback_unbroadcast(
+                lp,
+                Text::translate(
+                    "commands.test.locate.found",
+                    &[coordinates, Text::literal(distance)],
+                ),
+            );
         }
         let count = found.len() as i32;
         if count == 0 {
             return Err(err("commands.test.error.no_test_instances", &[]));
         }
         self.output_player_coordinates(lp, &dimensions);
-        self.feedback(lp, Text::translate(
-            "commands.test.locate.done",
-            &[Text::literal(count.to_string())],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.test.locate.done",
+                &[Text::literal(count.to_string())],
+            ),
+        );
         Ok(count)
     }
     /// `TestCommand.showPos`, but for the highlight the client draws
     /// (`ClientboundGameTestHighlightPosPacket`).
-    pub(in crate::game) fn test_show_pos(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game) fn test_show_pos(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         // `source.getPlayerOrException().pick(10, 1, false)`: the source
         // player's own eyes and view. A connected player's are in place only
         // for the pick; the test is looked up, and the issuer told, here.
         let target = match self.server.command_source.as_ref().map(|s| s.entity) {
             Some(Some(super::Target::Guest(conn))) => self
-                .for_player(lp, super::Target::Guest(conn), |g, lp| g.test_pick_block(lp))
+                .for_player(lp, super::Target::Guest(conn), |g, lp| {
+                    g.test_pick_block(lp)
+                })
                 .ok_or_else(|| err("permissions.requires.player", &[]))?,
             _ => {
                 self.source_player()?;
@@ -148,18 +166,21 @@ impl crate::game::ServerGame<'_> {
             ..Style::color(text::GREEN)
         });
         let name = self.test_name(lp, block).plain();
-        self.feedback_unbroadcast(lp, Text::translate(
-            "commands.test.relative_position",
-            &[Text::literal(name), coords],
-        ));
+        self.feedback_unbroadcast(
+            lp,
+            Text::translate(
+                "commands.test.relative_position",
+                &[Text::literal(name), coords],
+            ),
+        );
         // `player.connection.send(new ClientboundGameTestHighlightPosPacket(..))`.
         if lp.pl.lan_acting.is_some() {
-            lp.pl.guest_packets.push(C::GameTestHighlightPos(
-                play::GameTestHighlightPos {
+            lp.pl
+                .guest_packets
+                .push(C::GameTestHighlightPos(play::GameTestHighlightPos {
                     absolute: [target.0, target.1, target.2],
                     relative,
-                },
-            ));
+                }));
         }
         Ok(1)
     }

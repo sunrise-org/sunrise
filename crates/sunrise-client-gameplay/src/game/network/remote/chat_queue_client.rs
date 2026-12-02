@@ -19,7 +19,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `ChatListener.handleMessage`: hold the packet's receipt context or
     /// accept it immediately when there is no delay.
-    pub(in crate::game) fn enqueue_chat(&mut self, lp: &mut crate::game::ClientTurn, chat: QueuedChat) {
+    pub(in crate::game) fn enqueue_chat(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        chat: QueuedChat,
+    ) {
         if self.chat_delay_ms() > 0 {
             if let Some(r) = self.client.remote.as_mut() {
                 r.chat_queue.push_back(chat);
@@ -32,7 +36,11 @@ impl crate::game::ClientGame<'_> {
     /// `ChatListener.Message.accept`: acknowledge a player message after
     /// deciding if it was shown. A validation error always acknowledges its
     /// invalid signature as not shown, even if its error line is visible.
-    pub(in crate::game) fn accept_chat(&mut self, lp: &mut crate::game::ClientTurn, chat: QueuedChat) -> bool {
+    pub(in crate::game) fn accept_chat(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        chat: QueuedChat,
+    ) -> bool {
         let signature = chat.signature;
         let error = matches!(chat.kind, QueuedChatKind::Error { .. });
         if error && let Some(signature) = &signature {

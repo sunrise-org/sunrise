@@ -1,6 +1,6 @@
 //! Scoped persistent-data reads and key edits against real LAN guests, through player handles.
 
-use mod_api::{Compound, JavaString, PlayerPersistentDataError, PlayerRef, Players, Tag, prelude::*};
+use mod_api::{Compound, JavaString, PlayerPersistentDataError, PlayerRef, Players, Tag};
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
 
@@ -62,12 +62,8 @@ fn persistent_data_is_kept_in_the_players_record() {
                         .get(&other),
                     Some(&Tag::Int(9))
                 );
-                a.set_persistent_data_key(
-                    &mut ServerAt { g: game, lp },
-                    &key,
-                    Some(&Tag::Int(3)),
-                )
-                .unwrap();
+                a.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&Tag::Int(3)))
+                    .unwrap();
                 b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, None)
                     .unwrap();
                 let Some(Tag::Compound(resident)) = game
@@ -125,11 +121,7 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
             b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&Tag::Byte(1)))
                 .unwrap();
             assert_eq!(
-                b.set_persistent_data_key(
-                    &mut ServerAt { g: game, lp },
-                    &key,
-                    Some(&nested(511))
-                ),
+                b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&nested(511))),
                 Err(TooDeep)
             );
             // NUL costs two modified UTF-8 bytes per UTF-16 unit: 65,536 bytes do not fit.

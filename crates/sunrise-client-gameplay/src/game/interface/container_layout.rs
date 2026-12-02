@@ -26,7 +26,10 @@ pub(in crate::game) struct SlotInputs {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    fn native_slot_inputs(&self, lp: &crate::game::ClientTurn) -> Option<(u64, u32, Option<f32>, Option<f32>)> {
+    fn native_slot_inputs(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<(u64, u32, Option<f32>, Option<f32>)> {
         self.shown_native_screen(lp).map(|s| {
             (
                 s.layout_revision,
@@ -37,12 +40,17 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub fn container_layout(&self, lp: &crate::game::ClientTurn, batch: &sunrise_client::hud::HudBatch) -> ContainerLayout {
+    pub fn container_layout(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &sunrise_client::hud::HudBatch,
+    ) -> ContainerLayout {
         self.build_container_layout(lp, batch, self.container_layout_inputs(lp, batch))
     }
 
     pub(in crate::game::client_side) fn build_container_layout(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &sunrise_client::hud::HudBatch,
         mut inputs: ContainerLayout,
     ) -> ContainerLayout {
@@ -65,7 +73,8 @@ impl crate::game::ClientGame<'_> {
         inputs.effects = inputs
             .shows_effects
             .then(|| {
-                self.inventory_effects_rect(lp, 
+                self.inventory_effects_rect(
+                    lp,
                     batch,
                     [inputs.origin.0, inputs.origin.1],
                     inputs.image[2],
@@ -82,14 +91,17 @@ impl crate::game::ClientGame<'_> {
     /// every slot's hover box. The build calls it when it makes the layout;
     /// nothing else does.
     pub(in crate::game::client_side) fn container_layout_inputs(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &sunrise_client::hud::HudBatch,
     ) -> ContainerLayout {
         let image = self.container_image_parts(lp, batch);
         let origin = self.inventory_origin_unbuilt(lp, batch);
         // A title over the inventory draws no book or effects of its own.
         let covered = self.client.screen == Screen::Inventory && self.client.title.0.is_some();
-        let book = (!covered).then(|| self.recipe_book_rect(lp, batch)).flatten();
+        let book = (!covered)
+            .then(|| self.recipe_book_rect(lp, batch))
+            .flatten();
         let shows_effects = !covered
             && match self.client.screen {
                 Screen::Creative => true,
@@ -128,11 +140,16 @@ impl crate::game::ClientGame<'_> {
                 craft_size: lp.common.pl.craft_size,
                 creative_inventory: self.creative_inventory_open(),
                 creative_tab: self.creative_tab_open(),
-                station: lp.common.pl
+                station: lp
+                    .common
+                    .pl
                     .station
                     .as_ref()
                     .map(|s| (std::mem::discriminant(&s.kind), s.inputs.len())),
-                container: self.common.container_kind(&lp.common).map(std::mem::discriminant),
+                container: self
+                    .common
+                    .container_kind(&lp.common)
+                    .map(std::mem::discriminant),
                 machine: self.machine_layout_selector(lp),
                 crafter: self.common.crafter_open(&lp.common),
                 mount: self.mount_layout_inputs(),

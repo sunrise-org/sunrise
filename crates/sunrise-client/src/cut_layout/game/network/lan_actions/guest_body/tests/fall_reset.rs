@@ -85,7 +85,7 @@ fn fall_distance_handle_reads_the_guests_fall_and_landing() {
             let mut resources = None;
             let scratch = tempfile::tempdir().unwrap();
             let mut fixture = scene(&mut resources, scratch.path());
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             game.with_turn(|game, lp| {
                 let entity = game.player(lp, 1).unwrap().entity();
                 drain_moves(game, lp, [(109.0, 0)]);
@@ -131,7 +131,7 @@ fn a_guest_move_that_goes_up_ends_its_fall() {
             let mut resources = None;
             let scratch = tempfile::tempdir().unwrap();
             let mut fixture = scene(&mut resources, scratch.path());
-            let mut g = fixture.game_mut();
+            let g = fixture.game_mut();
             // One block down: a fall of 1, tracked from where the tick left the guest.
             g.with_turn(|g, lp| {
                 tick_with_moves(g, lp, &[109.0], (1.0, None, [false; 3]));
@@ -198,7 +198,7 @@ fn entering_water_ends_a_tracked_fall_before_the_next_move() {
             let mut resources = None;
             let scratch = tempfile::tempdir().unwrap();
             let mut fixture = scene(&mut resources, scratch.path());
-            let mut g = fixture.game_mut();
+            let g = fixture.game_mut();
             g.with_turn(|g, lp| {
                 assert!(g.run_command(lp, "setblock 12 104 12 minecraft:water"));
                 tick_with_moves(g, lp, &[105.0], (5.0, None, [false; 3]));
@@ -220,10 +220,10 @@ pub(crate) fn lethal_landing(totem: bool) {
     let mut resources = None;
     let scratch = tempfile::tempdir().unwrap();
     let mut fixture = scene(&mut resources, scratch.path());
-    let mut g = fixture.game_mut();
+    let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         tick_with_moves(g, lp, &[105.0], (5.0, None, [false; 3]));
-        g.as_guest(lp, 1, |game, lp| {
+        g.as_guest(lp, 1, |_game, lp| {
             lp.common
                 .pl
                 .player
@@ -323,11 +323,11 @@ fn a_mods_protector_from_outside_the_hands_saves_the_guest() {
                 let mut resources = None;
                 let scratch = tempfile::tempdir().unwrap();
                 let mut fixture = scene(&mut resources, scratch.path());
-                let mut g = fixture.game_mut();
+                let g = fixture.game_mut();
                 g.with_turn(|g, lp| {
                     tick_with_moves(g, lp, &[105.0], (5.0, None, [false; 3]));
                     let stick = ItemStack::new("minecraft:stick", 2);
-                    g.as_guest(lp, 1, |game, lp| {
+                    g.as_guest(lp, 1, |_game, lp| {
                         lp.common
                             .pl
                             .player
@@ -361,7 +361,7 @@ fn lethal_landing_consumes_one_item_with_death_protection_from_the_selected_slot
             let mut resources = None;
             let scratch = tempfile::tempdir().unwrap();
             let mut fixture = scene(&mut resources, scratch.path());
-            let mut g = fixture.game_mut();
+            let g = fixture.game_mut();
             g.with_turn(|g, lp| {
                 tick_with_moves(g, lp, &[105.0], (5.0, None, [false; 3]));
 
@@ -370,7 +370,7 @@ fn lethal_landing_consumes_one_item_with_death_protection_from_the_selected_slot
                     "minecraft:death_protection",
                     Some(sunrise_core::nbt::Tag::Compound(Default::default())),
                 );
-                g.as_guest(lp, 1, |game, lp| {
+                g.as_guest(lp, 1, |_game, lp| {
                     lp.common
                         .pl
                         .player

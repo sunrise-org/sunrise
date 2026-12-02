@@ -12,13 +12,22 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_command_guest_tick_count(&self, conn: u32) -> Option<i32> {
         None
     }
-    fn side_other_entity_kind<'__side_g>(&self, lp: &'__side_g crate::game::ClientTurn, id: u32) -> Option<&'__side_g str> {
+    fn side_other_entity_kind<'__side_g>(
+        &self,
+        lp: &'__side_g crate::game::ClientTurn,
+        id: u32,
+    ) -> Option<&'__side_g str> {
         None
     }
-    fn side_other_entity_rotation(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<[f32; 2]> {
+    fn side_other_entity_rotation(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> Option<[f32; 2]> {
         None
     }
-    fn side_filtered_command_player_target(lp: &crate::game::ClientTurn,
+    fn side_filtered_command_player_target(
+        lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         uuid: [i32; 4],
     ) -> Option<Target> {
@@ -32,7 +41,11 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_wear_glider(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, points: u32) {
         game.client_wear_glider(points)
     }
-    fn side_on_inventory_item_added(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_on_inventory_item_added(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    ) {
         game.client_on_inventory_item_added(lp, stack)
     }
     fn side_reset_attack_strength(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
@@ -53,10 +66,17 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_instabuild(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
         game.client_instabuild()
     }
-    fn side_player_info_game_mode(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<GameMode> {
+    fn side_player_info_game_mode(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<GameMode> {
         game.client_player_info_game_mode()
     }
-    fn side_player_abilities(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, player: PlayerRef) -> Option<PlayerAbilities> {
+    fn side_player_abilities(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        player: PlayerRef,
+    ) -> Option<PlayerAbilities> {
         game.client_player_abilities(lp, player)
     }
     fn side_own_entity_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> i32 {
@@ -74,10 +94,16 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_remove_local_player_body(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_remove_local_player_body(lp)
     }
-    fn side_bind_local_player_residency(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
+    fn side_bind_local_player_residency(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+    ) {
         game.client_bind_local_player_residency(lp)
     }
-    fn side_aim(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<([f64; 3], [f64; 3])> {
+    fn side_aim(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<([f64; 3], [f64; 3])> {
         game.client_aim(lp)
     }
     fn side_pick(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<Hit> {
@@ -86,37 +112,66 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_pick_unfiltered(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<Hit> {
         game.client_pick_unfiltered(lp)
     }
-    fn side_mob_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(usize, f64, [f64; 3])> {
+    fn side_mob_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64, [f64; 3])> {
         game.client_mob_hit(lp)
     }
     fn side_block_distance(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<f64> {
         game.client_block_distance(lp)
     }
-    fn side_frame_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(usize, f64)> {
+    fn side_frame_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)> {
         game.client_frame_hit(lp)
     }
-    fn side_boat_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(usize, f64)> {
+    fn side_boat_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)> {
         game.client_boat_hit(lp)
     }
-    fn side_cart_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(usize, f64)> {
+    fn side_cart_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)> {
         game.client_cart_hit(lp)
     }
-    fn side_armor_stand_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(usize, f64, [f64; 3])> {
+    fn side_armor_stand_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64, [f64; 3])> {
         game.client_armor_stand_hit(lp)
     }
-    fn side_painting_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(usize, f64)> {
+    fn side_painting_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)> {
         game.client_painting_hit(lp)
     }
-    fn side_dragon_hit(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<(u32, f64)> {
+    fn side_dragon_hit(
+        lp: &mut crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<(u32, f64)> {
         game.client_dragon_hit(lp)
     }
     fn side_uses_stored_pick(game: &Self::Game<'_>) -> bool {
         game.client_uses_stored_pick()
     }
-    fn side_pick_shares_vehicle(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> bool {
+    fn side_pick_shares_vehicle(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> bool {
         game.client_pick_shares_vehicle(lp, id)
     }
-    fn side_refresh_client_pick(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, partial: f32) {
+    fn side_refresh_client_pick(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        partial: f32,
+    ) {
         game.client_refresh_client_pick(lp, partial)
     }
     fn side_release_tick_targets(game: &mut Self::Game<'_>) {
@@ -135,19 +190,40 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_client_display_position(game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]> {
         game.client_client_display_position(entity)
     }
-    fn side_entity_position(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]> {
+    fn side_entity_position(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]> {
         game.client_entity_position(lp, entity)
     }
-    fn side_client_copy_box(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32, position: Vec3, vanilla: Aabb) -> Aabb {
+    fn side_client_copy_box(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+        position: Vec3,
+        vanilla: Aabb,
+    ) -> Aabb {
         game.client_client_copy_box(lp, id, position, vanilla)
     }
-    fn side_native_entity_read_target(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<Target> {
+    fn side_native_entity_read_target(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<Target> {
         game.client_native_entity_read_target(lp, entity)
     }
-    fn side_level(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, dimension: &str) -> Option<LevelRef> {
+    fn side_level(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        dimension: &str,
+    ) -> Option<LevelRef> {
         game.client_level(dimension)
     }
-    fn side_native_current_level(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<LevelRef> {
+    fn side_native_current_level(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<LevelRef> {
         game.client_native_current_level()
     }
     fn side_move_remote_interaction(

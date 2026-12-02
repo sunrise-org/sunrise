@@ -4,7 +4,10 @@ use sunrise_level::environment::Environment;
 
 pub trait EndGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// The environment attributes of the current dimension.
-    fn dim_environment<'__loan>(&'__loan self, lp: &crate::game::Turn<Self::TurnSide>) -> &'__loan Environment
+    fn dim_environment<'__loan>(
+        &'__loan self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> &'__loan Environment
     where
         '__sg: '__loan,
     {

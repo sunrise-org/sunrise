@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// `PumpkinBlock.useItemOn` with `held` in the hand that acts, the block
     /// at `pos` clicked on `face`: true when shears carved it (SUCCESS).
     pub fn use_pumpkin(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: [i32; 3],
         held: Option<&ItemStack>,
@@ -48,7 +49,8 @@ impl crate::game::ServerGame<'_> {
         let mut drops = self.interact_loot_at(lp, table, pos, state, Some(actor), Some(shears));
         let origin = pos.map(|c| f64::from(c) + 0.5);
         let player = Some(self.native_acting_id(lp));
-        self.native_use_drops(lp, 
+        self.native_use_drops(
+            lp,
             table,
             origin,
             Some((pos, state)),

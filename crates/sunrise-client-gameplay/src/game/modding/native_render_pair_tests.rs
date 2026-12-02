@@ -139,7 +139,10 @@ fn markers(out: &[Vertex]) -> usize {
 
 /// One frame of the level's mobs, begun as the entity pass begins it.
 #[cfg(test)]
-fn mob_frame(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) -> Vec<Vertex> {
+fn mob_frame(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+) -> Vec<Vertex> {
     game.prepare_entity_culling(lp);
     let mut out = Vec::new();
     game.mob_geometry(lp, CAMERA, 1.0, &mut out);
@@ -366,199 +369,210 @@ pub(in crate::game::client_side) fn run_entity_draw_order_after_client_packets()
         packets::play::{self, Clientbound as C},
     };
 
-    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-        let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(lp, pipe, "Steve").unwrap();
-        let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
-        let types = builtin.get("minecraft:entity_type").unwrap();
-        let stone = builtin
-            .get("minecraft:item")
-            .unwrap()
-            .id("minecraft:stone")
-            .unwrap();
-        let spawn = play::SpawnInfo {
-            dimension_type: 0,
-            dimension: "minecraft:overworld".into(),
-            seed: 1,
-            game_type: 0,
-            previous_game_type: None,
-            debug: false,
-            flat: false,
-            last_death: None,
-            portal_cooldown: 0,
-            sea_level: 63,
-        };
-        game.client.pack_ids = Some(super::shader_packs::PackIds::with_entity_ids([
-            ("minecraft:ender_dragon", 101),
-            ("minecraft:end_crystal", 102),
-        ]));
-        let mut snapshots = Vec::new();
-        let mut check_beams = false;
-        for line in include_str!("entity-draw-order.txt").lines() {
-            let words: Vec<_> = line.split_whitespace().collect();
-            let packet = match words.as_slice() {
-                ["login", id] => C::Login(play::Login {
-                    player_id: id.parse().unwrap(),
-                    hardcore: false,
-                    levels: vec![spawn.dimension.clone()],
-                    max_players: 20,
-                    chunk_radius: 8,
-                    simulation_distance: 8,
-                    reduced_debug_info: false,
-                    show_death_screen: true,
-                    limited_crafting: false,
-                    spawn: spawn.clone(),
-                    online_mode: false,
-                    enforces_secure_chat: false,
-                }),
-                ["respawn", dimension @ ..] => C::Respawn(play::Respawn {
-                    spawn: play::SpawnInfo {
-                        dimension: dimension
-                            .first()
-                            .map_or_else(|| spawn.dimension.clone(), |key| (*key).into()),
-                        ..spawn.clone()
-                    },
-                    keep: 0,
-                }),
-                ["beams", crystal] => {
-                    let id: u32 = crystal.parse().unwrap();
-                    let index = lp
-                        .common
-                        .lv
-                        .entities
-                        .crystals
-                        .iter()
-                        .position(|c| c.id == id)
-                        .unwrap();
-                    lp.common.lv.entities.dragon.as_mut().unwrap().nearest_crystal = Some(index);
-                    check_beams = true;
-                    C::SetEntityData(play::SetEntityData {
-                        id: id as i32,
-                        values: vec![(8, OPTIONAL_BLOCK_POS, Value::OptPos(Some([3, 325, 3])))],
-                    })
-                }
-                ["add", id, kind] => {
-                    let id: i32 = id.parse().unwrap();
-                    C::AddEntity(play::AddEntity {
-                        id,
-                        uuid: id as u128,
-                        kind: types.id(kind).unwrap(),
-                        position: [id as f64 % 5.0, 321.0, 0.5],
-                        velocity: [0.0; 3],
-                        pitch: 0,
-                        yaw: 0,
-                        head_yaw: 0,
-                        data: 0,
-                    })
-                }
-                ["item", id] => C::SetEntityData(play::SetEntityData {
-                    id: id.parse().unwrap(),
-                    values: vec![(
-                        ITEM_ENTITY_ITEM,
-                        ITEM_STACK,
-                        Value::Item(Some(Stack::new(stone, 1))),
-                    )],
-                }),
-                ["remove", ids @ ..] => C::RemoveEntities(play::RemoveEntities {
-                    ids: ids.iter().map(|id| id.parse().unwrap()).collect(),
-                }),
-                ["passengers", vehicle, passengers @ ..] => {
-                    let vehicle = vehicle.parse().unwrap();
-                    let passengers: Vec<i32> =
-                        passengers.iter().map(|id| id.parse().unwrap()).collect();
-                    game.handle_packet(lp, C::SetPassengers(play::SetPassengers {
-                        vehicle,
-                        passengers: passengers.clone(),
-                    }))
-                    .unwrap();
-                    let remote = game.client.remote.as_ref().unwrap();
-                    assert_eq!(
-                        remote.passenger_seats(vehicle as u32).count(),
-                        passengers.len()
-                    );
-                    for id in passengers {
-                        assert_eq!(remote.passenger_vehicle(id as u32), Some(vehicle as u32));
-                    }
-                    continue;
-                }
-                ["camera", camera_id] => C::SetCamera(play::SetCamera {
-                    camera_id: camera_id.parse().unwrap(),
-                }),
-                ["position"] => C::PlayerPosition(play::PlayerPosition {
-                    teleport: 1,
-                    position: [0.5, 321.0, 0.5],
-                    delta: [0.0; 3],
-                    yaw: 0.0,
-                    pitch: 0.0,
-                    relatives: 0,
-                }),
-                ["frame"] => {
-                    game.client.camera_type = CameraType::ThirdPersonBack;
-                    game.tick_player_model(lp);
-                    let ((vertices, ..), ids) = submitted_bodies(game, lp, |game, lp| {
-                        game.entity_geometry(
-                            lp,
-                            glam::DVec3::new(0.5, 321.0, -4.5),
-                            1.0,
-                            None,
-                            Vec::new(),
-                            &mut Vec::new(),
-                        )
-                    });
-                    if std::mem::take(&mut check_beams) {
-                        let spans = game.client.entity_spans.borrow();
-                        let entities = sunrise_shaders::render_stage("ENTITIES");
-                        let none = sunrise_shaders::render_stage("NONE");
-                        let beams: Vec<_> = spans
-                            .windows(3)
-                            .filter_map(|w| {
-                                let [body, beam, next] = w else {
-                                    unreachable!()
-                                };
-                                let mesh = &vertices[beam.start as usize..next.start as usize];
-                                (!mesh.is_empty() && mesh.iter().all(|v| v.layer & 0xffff == 6))
-                                    .then_some((body, beam))
-                            })
-                            .collect();
-                        assert_eq!(beams.len(), 2);
-                        for ((body, beam), pack_id) in beams.into_iter().zip([101, 102]) {
-                            assert_eq!((body.stage, body.id), (entities, pack_id));
-                            assert!(body.start < beam.start);
-                            assert_eq!(beam.stage, none);
-                        }
-                    }
-                    println!("entity-draw-order: {ids:?}");
-                    snapshots.push(ids);
-                    continue;
-                }
-                _ => panic!("unknown scene operation: {line}"),
+    super::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+            game.connect_local(lp, pipe, "Steve").unwrap();
+            let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+            let types = builtin.get("minecraft:entity_type").unwrap();
+            let stone = builtin
+                .get("minecraft:item")
+                .unwrap()
+                .id("minecraft:stone")
+                .unwrap();
+            let spawn = play::SpawnInfo {
+                dimension_type: 0,
+                dimension: "minecraft:overworld".into(),
+                seed: 1,
+                game_type: 0,
+                previous_game_type: None,
+                debug: false,
+                flat: false,
+                last_death: None,
+                portal_cooldown: 0,
+                sea_level: 63,
             };
-            game.handle_packet(lp, packet).unwrap();
-        }
-        assert_eq!(
-            snapshots,
-            [
-                vec![4321, 91],
-                vec![91, 40, 4321, 3],
-                vec![4321, 3],
-                vec![4321, 3, 40, 91],
-                vec![4321, 3, 91, 40],
-                vec![4321, 91, 40, 3],
-                vec![4321, 91, 40, 3],
-                vec![4321, 91, 40, 3],
-                vec![91, 40, 3],
-                vec![4321, 91, 40, 3],
-                vec![4321, 91, 40, 3, 7, 8, 9],
-                vec![4321, 91, 40, 3, 8, 9, 7],
-                vec![4321, 23, 82, 110, 20],
-                vec![4321, 23, 82, 110, 20],
-                vec![4321, 82, 110, 20, 23],
-                vec![4321, 82, 23, 110, 20],
-                vec![4321],
-                vec![4321, 110, 23],
-            ]
-        );
-    }));
+            game.client.pack_ids = Some(super::shader_packs::PackIds::with_entity_ids([
+                ("minecraft:ender_dragon", 101),
+                ("minecraft:end_crystal", 102),
+            ]));
+            let mut snapshots = Vec::new();
+            let mut check_beams = false;
+            for line in include_str!("entity-draw-order.txt").lines() {
+                let words: Vec<_> = line.split_whitespace().collect();
+                let packet = match words.as_slice() {
+                    ["login", id] => C::Login(play::Login {
+                        player_id: id.parse().unwrap(),
+                        hardcore: false,
+                        levels: vec![spawn.dimension.clone()],
+                        max_players: 20,
+                        chunk_radius: 8,
+                        simulation_distance: 8,
+                        reduced_debug_info: false,
+                        show_death_screen: true,
+                        limited_crafting: false,
+                        spawn: spawn.clone(),
+                        online_mode: false,
+                        enforces_secure_chat: false,
+                    }),
+                    ["respawn", dimension @ ..] => C::Respawn(play::Respawn {
+                        spawn: play::SpawnInfo {
+                            dimension: dimension
+                                .first()
+                                .map_or_else(|| spawn.dimension.clone(), |key| (*key).into()),
+                            ..spawn.clone()
+                        },
+                        keep: 0,
+                    }),
+                    ["beams", crystal] => {
+                        let id: u32 = crystal.parse().unwrap();
+                        let index = lp
+                            .common
+                            .lv
+                            .entities
+                            .crystals
+                            .iter()
+                            .position(|c| c.id == id)
+                            .unwrap();
+                        lp.common
+                            .lv
+                            .entities
+                            .dragon
+                            .as_mut()
+                            .unwrap()
+                            .nearest_crystal = Some(index);
+                        check_beams = true;
+                        C::SetEntityData(play::SetEntityData {
+                            id: id as i32,
+                            values: vec![(8, OPTIONAL_BLOCK_POS, Value::OptPos(Some([3, 325, 3])))],
+                        })
+                    }
+                    ["add", id, kind] => {
+                        let id: i32 = id.parse().unwrap();
+                        C::AddEntity(play::AddEntity {
+                            id,
+                            uuid: id as u128,
+                            kind: types.id(kind).unwrap(),
+                            position: [id as f64 % 5.0, 321.0, 0.5],
+                            velocity: [0.0; 3],
+                            pitch: 0,
+                            yaw: 0,
+                            head_yaw: 0,
+                            data: 0,
+                        })
+                    }
+                    ["item", id] => C::SetEntityData(play::SetEntityData {
+                        id: id.parse().unwrap(),
+                        values: vec![(
+                            ITEM_ENTITY_ITEM,
+                            ITEM_STACK,
+                            Value::Item(Some(Stack::new(stone, 1))),
+                        )],
+                    }),
+                    ["remove", ids @ ..] => C::RemoveEntities(play::RemoveEntities {
+                        ids: ids.iter().map(|id| id.parse().unwrap()).collect(),
+                    }),
+                    ["passengers", vehicle, passengers @ ..] => {
+                        let vehicle = vehicle.parse().unwrap();
+                        let passengers: Vec<i32> =
+                            passengers.iter().map(|id| id.parse().unwrap()).collect();
+                        game.handle_packet(
+                            lp,
+                            C::SetPassengers(play::SetPassengers {
+                                vehicle,
+                                passengers: passengers.clone(),
+                            }),
+                        )
+                        .unwrap();
+                        let remote = game.client.remote.as_ref().unwrap();
+                        assert_eq!(
+                            remote.passenger_seats(vehicle as u32).count(),
+                            passengers.len()
+                        );
+                        for id in passengers {
+                            assert_eq!(remote.passenger_vehicle(id as u32), Some(vehicle as u32));
+                        }
+                        continue;
+                    }
+                    ["camera", camera_id] => C::SetCamera(play::SetCamera {
+                        camera_id: camera_id.parse().unwrap(),
+                    }),
+                    ["position"] => C::PlayerPosition(play::PlayerPosition {
+                        teleport: 1,
+                        position: [0.5, 321.0, 0.5],
+                        delta: [0.0; 3],
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        relatives: 0,
+                    }),
+                    ["frame"] => {
+                        game.client.camera_type = CameraType::ThirdPersonBack;
+                        game.tick_player_model(lp);
+                        let ((vertices, ..), ids) = submitted_bodies(game, lp, |game, lp| {
+                            game.entity_geometry(
+                                lp,
+                                glam::DVec3::new(0.5, 321.0, -4.5),
+                                1.0,
+                                None,
+                                Vec::new(),
+                                &mut Vec::new(),
+                            )
+                        });
+                        if std::mem::take(&mut check_beams) {
+                            let spans = game.client.entity_spans.borrow();
+                            let entities = sunrise_shaders::render_stage("ENTITIES");
+                            let none = sunrise_shaders::render_stage("NONE");
+                            let beams: Vec<_> = spans
+                                .windows(3)
+                                .filter_map(|w| {
+                                    let [body, beam, next] = w else {
+                                        unreachable!()
+                                    };
+                                    let mesh = &vertices[beam.start as usize..next.start as usize];
+                                    (!mesh.is_empty() && mesh.iter().all(|v| v.layer & 0xffff == 6))
+                                        .then_some((body, beam))
+                                })
+                                .collect();
+                            assert_eq!(beams.len(), 2);
+                            for ((body, beam), pack_id) in beams.into_iter().zip([101, 102]) {
+                                assert_eq!((body.stage, body.id), (entities, pack_id));
+                                assert!(body.start < beam.start);
+                                assert_eq!(beam.stage, none);
+                            }
+                        }
+                        println!("entity-draw-order: {ids:?}");
+                        snapshots.push(ids);
+                        continue;
+                    }
+                    _ => panic!("unknown scene operation: {line}"),
+                };
+                game.handle_packet(lp, packet).unwrap();
+            }
+            assert_eq!(
+                snapshots,
+                [
+                    vec![4321, 91],
+                    vec![91, 40, 4321, 3],
+                    vec![4321, 3],
+                    vec![4321, 3, 40, 91],
+                    vec![4321, 3, 91, 40],
+                    vec![4321, 91, 40, 3],
+                    vec![4321, 91, 40, 3],
+                    vec![4321, 91, 40, 3],
+                    vec![91, 40, 3],
+                    vec![4321, 91, 40, 3],
+                    vec![4321, 91, 40, 3, 7, 8, 9],
+                    vec![4321, 91, 40, 3, 8, 9, 7],
+                    vec![4321, 23, 82, 110, 20],
+                    vec![4321, 23, 82, 110, 20],
+                    vec![4321, 82, 110, 20, 23],
+                    vec![4321, 82, 23, 110, 20],
+                    vec![4321],
+                    vec![4321, 110, 23],
+                ]
+            );
+        })
+    });
 }
 
 #[cfg(test)]

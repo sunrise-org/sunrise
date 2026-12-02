@@ -44,7 +44,7 @@ macro_rules! server_game_side {
         });
         let player_uuid = $lp.pl.lan_acting_uuid;
         let session_lock = $s.server.session_lock.0.is_some();
-        sunrise_gameplay_common::game_side!($lp.common; 
+        sunrise_gameplay_common::game_side!($lp.common;
             $s.common,
             (player_uuid, level, session_lock),
             $s.common.level.enabled_features.as_arc(),

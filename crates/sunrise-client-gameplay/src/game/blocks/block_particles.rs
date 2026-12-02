@@ -6,12 +6,14 @@ use sunrise_items::blocks::RenderShape;
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn particle_shape(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Vec<[f64; 6]> {
         let mut boxes = Vec::new();
-        let _ = self.visit_state_shape(lp, 
+        let _ = self.visit_state_shape(
+            lp,
             &lp.common.lv.world,
             &self.client.be_anims.shulkers,
             state,
@@ -28,7 +30,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientLevel.addBreakingBlockEffects`' particle step, called after the sound with a
     /// non-air state and the hit face. Only visible blocks have hit particles.
     pub(in crate::game) fn crack_particle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         face: [i32; 3],
         state: BlockStateId,
@@ -43,7 +46,10 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let spawn = facts.spawn_terrain_particles;
-        if !self.mod_add_hit_effects(lp, state, pos, face).unwrap_or(!spawn) {
+        if !self
+            .mod_add_hit_effects(lp, state, pos, face)
+            .unwrap_or(!spawn)
+        {
             self.add_breaking_particle(lp, pos, state, face);
         }
     }

@@ -1327,7 +1327,11 @@ impl<'g, S: crate::game::SideGame<'g>> StorageScope<'_, 'g, S> {
 
 impl<'a, 'g, S: crate::game::SideGame<'g>> StorageScope<'a, 'g, S> {
     #[inline(always)]
-    pub(in crate::game) fn new(game: &'a mut S, lp: &'a mut crate::game::Turn<S::TurnSide>, frame: Option<TransactionFrame>) -> Self {
+    pub(in crate::game) fn new(
+        game: &'a mut S,
+        lp: &'a mut crate::game::Turn<S::TurnSide>,
+        frame: Option<TransactionFrame>,
+    ) -> Self {
         Self {
             game,
             frame,
@@ -1377,7 +1381,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Opens a transaction and gives back its frame identity.
-    fn open_storage_transaction(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> TransactionFrame {
+    fn open_storage_transaction(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> TransactionFrame {
         mod_api::__private::game::CallbackOwner::call_host(|| {
             let frame = self.transactions.next_frame();
             if !lp.common.lv.world.block_entities.defers_retirement() {
@@ -1408,7 +1415,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Closes `frame`, first aborting every transaction opened inside it and left open, so a
     /// scope closing its own is never stranded behind an abandoned child.
     fn close_storage_frame(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         frame: TransactionFrame,
         commit: bool,
     ) -> Option<StorageSettlement> {
@@ -1427,7 +1435,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         })
     }
     /// An engine batch opens a frame only when it has a callback to journal.
-    fn storage_scope_guard<'a>(&'a mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>, open: bool) -> StorageScope<'a, 'g, Self> {
+    fn storage_scope_guard<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::Turn<Self::TurnSide>,
+        open: bool,
+    ) -> StorageScope<'a, 'g, Self> {
         let frame = open.then(|| self.open_storage_transaction(&mut *lp));
         StorageScope::new(self, lp, frame)
     }
@@ -1435,8 +1447,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// The trident tick opens a frame at contact, then closes it after applying the
     /// decision. The same guard aborts an open frame if dispatch or apply unwinds.
     fn with_late_storage_scope<R>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, &mut Option<TransactionFrame>) -> R,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl FnOnce(
+            &mut Self,
+            &mut crate::game::Turn<Self::TurnSide>,
+            &mut Option<TransactionFrame>,
+        ) -> R,
     ) -> R {
         let mut scope = self.storage_scope_guard(lp, false);
         f(&mut *scope.game, &mut *scope.lp, &mut scope.frame)
@@ -1444,13 +1461,18 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     /// Runs `f` inside a new (or nested) storage transaction, committing iff `f` returns
     /// `(out, true)` and aborting on `false` or unwind.
-    fn storage_scope<R>(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool)) -> R {
+    fn storage_scope<R>(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool),
+    ) -> R {
         self.run_storage_scope(lp, f).0
     }
 
     /// Also returns the frame's own detached scratch row when it commits.
     fn run_storage_scope<R>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool),
     ) -> (R, StorageSettlement) {
         let frame = self.open_storage_transaction(lp);
@@ -1466,8 +1488,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Runs `f` inside a new (or nested) storage transaction, lending a scoped
     /// [`TransactionContext`]; commits on `Ok` and aborts on `Err` or unwind.
     fn storage_transaction<T, E>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext) -> Result<T, E>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl for<'loan> FnOnce(
+            &'loan mut Self,
+            &'loan mut crate::game::Turn<Self::TurnSide>,
+            &'loan TransactionContext,
+        ) -> Result<T, E>,
     ) -> Result<T, E> {
         self.storage_scope(lp, |game, lp, frame| {
             let outcome = frame.lend(|tx| f(game, lp, tx));
@@ -1478,8 +1505,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Runs `f` inside a new (or nested) storage transaction and reports whether a requested
     /// commit was refused and rolled back.
     fn storage_transaction_settled<T, E>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext) -> Result<T, E>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl for<'loan> FnOnce(
+            &'loan mut Self,
+            &'loan mut crate::game::Turn<Self::TurnSide>,
+            &'loan TransactionContext,
+        ) -> Result<T, E>,
     ) -> Result<T, mod_api::TransactionError<E>> {
         let (outcome, settled) = self.run_storage_scope(lp, |game, lp, frame| {
             let outcome = frame.lend(|tx| f(game, lp, tx));
@@ -1496,8 +1528,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// Runs an API scope and reports actual settlement, not just the callback's intent.
     fn scoped_storage<T>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext) -> Option<T>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl for<'loan> FnOnce(
+            &'loan mut Self,
+            &'loan mut crate::game::Turn<Self::TurnSide>,
+            &'loan TransactionContext,
+        ) -> Option<T>,
     ) -> Result<Option<T>, TransactionScopeError> {
         let (outcome, settled) = self.run_storage_scope(lp, |game, lp, frame| {
             let outcome = frame.lend(|tx| f(game, lp, tx));
@@ -1542,7 +1579,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .any(|level| level.dimension == Some(lp.common.lv.dim))
     }
     /// Closes the innermost transaction, delegating to the active role's handler.
-    fn close_storage_transaction(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, commit: bool) -> Option<StorageSettlement> {
+    fn close_storage_transaction(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        commit: bool,
+    ) -> Option<StorageSettlement> {
         self.side_tx_close_storage_transaction(lp, commit)
     }
     /// Aborts abandoned frames before the next operation can join them. Call only when
@@ -1559,7 +1600,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     /// `ComposterWrapper.transactionalRandom`: snapshot only the position's private owner,
     /// including its initial state on a first access that later aborts.
-    fn take_composter_random(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> sunrise_core::random::LegacyRandom {
+    fn take_composter_random(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+    ) -> sunrise_core::random::LegacyRandom {
         let epoch = self.native_lifecycle.epoch();
         if self.transactions.composter_epoch != epoch {
             self.clear_composter_randoms();
@@ -1585,7 +1630,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         random
     }
 
-    fn put_composter_random(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], random: sunrise_core::random::LegacyRandom) {
+    fn put_composter_random(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        random: sunrise_core::random::LegacyRandom,
+    ) {
         let common = self.common_mut();
         common
             .transactions
@@ -1630,7 +1680,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         self.side_tx_journal_block_entity(lp, pos);
     }
     /// Puts back a removed block entity and its generation where none stands there now.
-    fn restore_removed_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos, entity: BlockEntity, generation: u64) {
+    fn restore_removed_block_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+        entity: BlockEntity,
+        generation: u64,
+    ) {
         let entities = &mut lp.common.lv.world.block_entities;
         if entities.get(&pos).is_none() {
             entities.insert(pos, entity);
@@ -1646,7 +1702,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Returns `true` if a transaction is open in the current dimension (effects deferred),
     /// or `false` if outside a transaction (caller runs effects immediately).
     fn journal_explicit_remove_block_entity(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: Pos,
         effects: RemovedBlockEntityEffects,
     ) -> bool {
@@ -1661,7 +1718,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// Hides the block entity from tentative reads. The first-write journal can undo all edits;
     /// the removed row itself still contains the edits that matter to removal at commit.
-    fn journal_remove_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
+    fn journal_remove_block_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+    ) {
         self.journal_block_entity(lp, pos);
         let common = self.common_mut();
         let Some(level) = entities::open_in(&mut common.transactions, lp.common.lv.dim) else {
@@ -1699,7 +1760,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// journal holds one stack however large the entity's saved data is. A slot past the end of
     /// the entity's slot list (a mod's list shorter than its container) is a write that grows
     /// the list: the entity is kept whole instead, length and all.
-    fn journal_block_entity_slot(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos, slot: usize) {
+    fn journal_block_entity_slot(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+        slot: usize,
+    ) {
         let common = self.common_mut();
         common.transactions.writes = common.transactions.writes.wrapping_add(1);
         let entity = lp.common.lv.world.block_entities.get(&pos);
@@ -1725,7 +1791,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         self.side_tx_journal_player(lp, uuid);
     }
     /// Keeps `player`'s menu storage as it is if a transaction is open.
-    fn journal_menus(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, player: mod_api::PlayerRef) {
+    fn journal_menus(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        player: mod_api::PlayerRef,
+    ) {
         self.side_tx_journal_menus(lp, player);
     }
 
@@ -1762,14 +1832,18 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         if level.equipment.contains_key(&(dim, id)) {
             return;
         }
-        if let Some(mob) = lp.common.lv
+        if let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .find(|m| m.core.id == id && !m.removed)
         {
             level.keep_equipment(dim, id, &mob.extra.equipment, Some(&mob.extra.gear));
-        } else if let Some(stand) = lp.common.lv
+        } else if let Some(stand) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1780,7 +1854,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// `drop_plain` by the player whose state is in `Game` now, `uuid`: at once, or at the root
     /// commit inside a transaction.
-    fn drop_after_commit(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, uuid: u128, stack: ItemStack) {
+    fn drop_after_commit(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        uuid: u128,
+        stack: ItemStack,
+    ) {
         match self.transactions.last_mut() {
             Some(level) => level.after.push(After::PlayerDrop(uuid, stack)),
             None => {
@@ -1792,17 +1871,26 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// storage quietly, records the prior cell so abort restores it silently, and defers
     /// remesh + client sync to root commit. Returns `false` if unloaded, out of height, or
     /// unchanged.
-    fn journal_edit_connection_cell(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], edit: CellEdit) -> bool {
+    fn journal_edit_connection_cell(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        edit: CellEdit,
+    ) -> bool {
         let common = self.common_mut();
         let dim = lp.common.lv.dim;
         let Some(level) = entities::open_in(&mut common.transactions, dim) else {
-            return lp.common.lv
+            return lp
+                .common
+                .lv
                 .world
                 .edit_connection_cell(pos[0], pos[1], pos[2], edit, true);
         };
         let key = (pos[0], pos[1], pos[2]);
         let old = lp.common.lv.world.connection_cell(pos[0], pos[1], pos[2]);
-        let changed = lp.common.lv
+        let changed = lp
+            .common
+            .lv
             .world
             .edit_connection_cell_stored(pos[0], pos[1], pos[2], edit);
         if changed {
@@ -1814,12 +1902,24 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Sets the block at `pos` to `state`. In a transaction, stored only, keeping the old
     /// state, and set with its updates at the root commit; otherwise at once
     /// (`Level.setBlock`).
-    fn journal_set_block(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], state: BlockStateId) -> bool {
-        self.journal_set_block_flags(lp, pos, state, sunrise_world::level::flags::UPDATE_ALL, false)
+    fn journal_set_block(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) -> bool {
+        self.journal_set_block_flags(
+            lp,
+            pos,
+            state,
+            sunrise_world::level::flags::UPDATE_ALL,
+            false,
+        )
     }
     /// The root commit replays one write per position with the combined update flags.
     fn journal_set_block_flags(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
@@ -1884,7 +1984,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// drops against the old entity before journalling the removal.
     fn journal_block_replacement(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
         let placement = self.captures_placement(lp)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .generation(&pos)
@@ -1911,11 +2013,19 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
 
-    fn journal_stage_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos, entity: Option<BlockEntity>) {
+    fn journal_stage_block_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+        entity: Option<BlockEntity>,
+    ) {
         if let Some(entity) = entity {
             self.journal_block_entity(lp, pos);
             lp.common.lv.world.block_names.remove(&pos);
-            lp.common.lv.world.forget_block_entity_source_unmodified(pos);
+            lp.common
+                .lv
+                .world
+                .forget_block_entity_source_unmodified(pos);
             lp.common.lv.world.block_entities.insert(pos, entity);
         }
         let common = self.common_mut();
@@ -1945,7 +2055,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Snapshot each cell in first-write order, with its state as the listener will see it.
-    fn placement_footprint(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Vec<(BlockPos, BlockStateId)> {
+    fn placement_footprint(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Vec<(BlockPos, BlockStateId)> {
         let common = self.common_mut();
         let level = entities::open_in(&mut common.transactions, lp.common.lv.dim).unwrap();
         level.capture_placement = false;
@@ -1966,12 +2079,18 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         writes
     }
 
-    fn is_placement_entity(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: Pos, generation: u64) -> bool {
+    fn is_placement_entity(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+        generation: u64,
+    ) -> bool {
         self.has_journaled_block_entity_creation(lp, pos, generation, true)
     }
 
     fn has_journaled_block_entity_creation(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         pos: Pos,
         generation: u64,
         placement_only: bool,
@@ -1996,7 +2115,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// A journaled creation is still unpublished until the enclosing transaction commits.
-    fn defer_unpublished_block_entity_update(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) -> bool {
+    fn defer_unpublished_block_entity_update(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+    ) -> bool {
         if let Some(generation) = lp.common.lv.world.block_entities.generation(&pos)
             && self.has_journaled_block_entity_creation(lp, pos, generation, false)
         {
@@ -2006,7 +2129,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         false
     }
 
-    fn journal_set_level_random(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, random: LegacyRandom) {
+    fn journal_set_level_random(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        random: LegacyRandom,
+    ) {
         self.journal_level_random(lp);
         *lp.common.lv.world.random = random;
     }
@@ -2015,7 +2142,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Keep an engine or restricted-writer draw from the stream currently in place.
-    fn journal_active_level_random(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, before: impl FnOnce(&LegacyRandom) -> LegacyRandom) {
+    fn journal_active_level_random(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        before: impl FnOnce(&LegacyRandom) -> LegacyRandom,
+    ) {
         let owner = match self.transactions.last() {
             None => return,
             Some(frame) if frame.dimension == Some(lp.common.lv.dim) => None,
@@ -2034,7 +2165,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             frame.keep_level_random(owner, || before(&lp.common.lv.world.random));
         }
     }
-    fn journal_orb_merge(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, join: sunrise_sim::join_seq::JoinSeq, fields: (i32, u32, i32)) {
+    fn journal_orb_merge(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        join: sunrise_sim::join_seq::JoinSeq,
+        fields: (i32, u32, i32),
+    ) {
         let dim = lp.common.lv.dim;
         if let Some(level) = self.transactions.last_mut() {
             level.orbs.entry((dim, join)).or_insert(fields);
@@ -2054,7 +2190,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
     /// Keep the original cell in the transaction for the level in place.
-    fn journal_biome(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], old: u16) {
+    fn journal_biome(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        old: u16,
+    ) {
         let dim = lp.common.lv.dim;
         if let Some(level) = entities::open_in(&mut self.transactions, dim) {
             level
@@ -2064,7 +2205,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
     /// Mark a written chunk unsaved at commit, without issuing any notice.
-    fn journal_chunk_save(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, chunk: (i32, i32), scope: SaveChunkScope) {
+    fn journal_chunk_save(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        chunk: (i32, i32),
+        scope: SaveChunkScope,
+    ) {
         let dim = lp.common.lv.dim;
         let level = match scope {
             SaveChunkScope::Level => entities::open_in(&mut self.transactions, dim),
@@ -2081,7 +2227,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Collect committed implicit `setChanged` notices while the callback runs without opening
     /// a transaction. Direct calls to `BlockEntityRef::set_changed` remain immediate.
     fn collect_quick_move_notices<R>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         dispatch: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>) -> R,
     ) -> (R, Vec<QuickMoveNotice>) {
         let outer = self.transactions.quick_move_notices.replace(Vec::new());
@@ -2097,9 +2244,16 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Journal a container notice already bound to the row that received the write.
-    fn after_holder_changed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, holder: BlockEntityIdentity) {
+    fn after_holder_changed(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        holder: BlockEntityIdentity,
+    ) {
         let [x, y, z] = holder.position;
-        self.after_commit(lp, self.side_tx_container_change_effect(lp, (x, y, z), Some(holder)));
+        self.after_commit(
+            lp,
+            self.side_tx_container_change_effect(lp, (x, y, z), Some(holder)),
+        );
     }
 
     /// Runs `after` at once, or at the root commit inside a transaction.

@@ -142,7 +142,7 @@ pub(crate) mod tests {
                         "minecraft:zombified_piglin",
                         sunrise_sim::mobs::conversion::Params::KEEP_ALL,
                         false,
-                        |_, lp, _| {},
+                        |_, _lp, _| {},
                     )
                     .unwrap();
                 assert!(game.entity(lp, old.core.id).is_none());
@@ -227,7 +227,7 @@ pub(crate) mod tests {
                         "minecraft:cow",
                         sunrise_sim::mobs::conversion::Params::KEEP_ALL,
                         false,
-                        |_, lp, _| {}
+                        |_, _lp, _| {}
                     )
                     .is_none()
                 );

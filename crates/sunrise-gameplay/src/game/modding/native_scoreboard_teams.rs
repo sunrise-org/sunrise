@@ -144,7 +144,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Scoreboard.getPlayersTeam`.
-    pub(in crate::game) fn holder_team(&self, lp: &crate::game::server_side::ServerTurn, holder: ScoreHolder) -> Option<TeamRef> {
+    pub(in crate::game) fn holder_team(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        holder: ScoreHolder,
+    ) -> Option<TeamRef> {
         let key = self.score_holder_key(lp, &holder)?;
         self.team_handle(self.common.score.board.players_team(&key)?)
     }
@@ -325,7 +329,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Scoreboard.addPlayerToTeam`.
     pub(in crate::game) fn team_join(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         team: TeamRef,
         holder: ScoreHolder,
     ) -> Result<bool, TeamError> {
@@ -339,7 +344,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Scoreboard.removePlayerFromTeam(holder, team)`.
-    pub(in crate::game) fn team_leave(&mut self, lp: &mut crate::game::server_side::ServerTurn, team: TeamRef, holder: ScoreHolder) -> bool {
+    pub(in crate::game) fn team_leave(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        team: TeamRef,
+        holder: ScoreHolder,
+    ) -> bool {
         let Ok(name) = self.team_for_write(team) else {
             return false;
         };

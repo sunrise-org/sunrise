@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// visible `entity` is to `looking`, which scales the range a targeting
     /// check sees it from. `visibility` comes in as vanilla's percent.
     pub(in crate::game) fn native_living_visibility(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: LivingRef,
         looking: Option<EntityRef>,
         visibility: &mut f64,
@@ -18,7 +19,8 @@ impl crate::game::ServerGame<'_> {
     /// `target` gives from the lifecycle's epoch, as mob `looking` sees it:
     /// `visibility` unchanged when no mod listens.
     pub fn scaled_visibility(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: impl FnOnce(mod_api::WorldEpoch) -> EntityRef,
         looking: u32,
         visibility: f64,
@@ -30,7 +32,8 @@ impl crate::game::ServerGame<'_> {
             return visibility;
         };
         let mut visibility = visibility;
-        self.native_living_visibility(lp, 
+        self.native_living_visibility(
+            lp,
             LivingRef::new(target(epoch)),
             Some(EntityRef::new(epoch, looking)),
             &mut visibility,

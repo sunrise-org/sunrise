@@ -117,7 +117,7 @@ fn wire_power(
 fn a_sitting_cat_silences_the_comparator_reading_a_chest() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         poke(game, lp, "glass");
         assert_eq!(wire_power(&*game, lp), 1, "a full chest reads 1");
@@ -141,7 +141,7 @@ fn a_sitting_cat_silences_the_comparator_reading_a_chest() {
 fn a_sitting_cat_leaves_the_hopper_and_the_menu_alone() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         summon_cat(game, lp, true);
         assert!(
@@ -164,7 +164,7 @@ fn a_sitting_cat_leaves_the_hopper_and_the_menu_alone() {
 fn a_conductor_above_a_chest_still_silences_the_comparator() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         poke(game, lp, "glass");
         assert_eq!(wire_power(&*game, lp), 1);

@@ -5,7 +5,8 @@ use mod_api::NameTagLine;
 impl ClientGame<'_> {
     /// Before one line of a name tag is drawn (NeoForge's `RenderNameTagEvent.DoRender`), with a.
     pub(in crate::game) fn native_render_name_tag_do_render(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         kind: &str,
         line: NameTagLine,
@@ -15,7 +16,8 @@ impl ClientGame<'_> {
         draw: &mut BlockEntityDraw<'_>,
         canceled: &mut bool,
     ) {
-        self.fire_render_name_tag_do_render(lp, 
+        self.fire_render_name_tag_do_render(
+            lp,
             entity_id,
             kind,
             line,

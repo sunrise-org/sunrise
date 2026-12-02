@@ -887,7 +887,7 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
                         mod_api::prelude::ClientViewClientHost::tick_rate(
                             &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                 g: game,
-                                lp: &*lp,
+                                lp,
                             },
                         )
                     };

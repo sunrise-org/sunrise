@@ -31,7 +31,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The connection of a player a client stands behind, in their turn or out of it.
     pub(in crate::game::server_side) fn player_connection(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<u32, Refusal> {
         if !self.common.is_logical_server() {
@@ -52,7 +53,8 @@ impl crate::game::ServerGame<'_> {
     /// `ackBlockChangesUpTo` for a connected player: the hub's pending ack, sent after the
     /// next tick's block changes.
     pub(in crate::game) fn player_ack_block_changes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         sequence: i32,
     ) -> Result<(), Refusal> {
@@ -66,7 +68,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.sendBlockChange`: one `BlockUpdate` to that player's client, now.
     pub fn player_show_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         state: BlockStateId,

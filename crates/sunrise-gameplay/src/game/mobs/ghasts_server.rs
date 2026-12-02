@@ -4,7 +4,12 @@ use sunrise_sim::mobs::happy_ghast;
 
 impl ServerGame<'_> {
     /// `HappyGhast.mobInteract`. Returns whether the click was used.
-    pub fn interact_happy_ghast(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub fn interact_happy_ghast(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let m = &lp.common.lv.entities.mobs[index];
         if !m.alive() || Some(m.core.id) == lp.common.pl.riding {
             return false;
@@ -24,9 +29,7 @@ impl ServerGame<'_> {
                     stack.count = 1;
                     stack
                 });
-            lp.common.lv.entities.mobs[index]
-                .extra
-                .set_body_stack(held);
+            lp.common.lv.entities.mobs[index].extra.set_body_stack(held);
             self.server_play_sound("minecraft:entity.happy_ghast.equip", at, 1.0, 1.0);
             self.consume_held(lp);
             let id = lp.common.lv.entities.mobs[index].core.id;

@@ -624,7 +624,8 @@ fn port_error(value: &str) -> Option<&'static str> {
 }
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn remote_world_options_permission(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         permission: bool,
     ) {
         if let Some(o) = self.client.world_options.0.as_mut() {
@@ -792,7 +793,10 @@ impl crate::game::ClientGame<'_> {
 
     /// Escape: the question and RestrictionsScreen return to the options
     /// (their onClose), which close; the game rules ask first.
-    pub(in crate::game::client_side) fn world_options_escape(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn world_options_escape(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         match self.client.world_options.0.as_mut() {
             Some(o) if o.view == View::GameRules => {
                 if o.rules.is_none() {
@@ -820,15 +824,18 @@ impl crate::game::ClientGame<'_> {
         };
         if self.client.remote.is_some() {
             if self.common.ui.registries.permission >= 2 && !changes.is_empty() {
-                self.send(lp, S::SetGameRule(play::SetGameRule {
-                    entries: changes
-                        .into_iter()
-                        .map(|(name, value)| play::GameRuleEntry {
-                            name,
-                            value: value.to_string(),
-                        })
-                        .collect(),
-                }));
+                self.send(
+                    lp,
+                    S::SetGameRule(play::SetGameRule {
+                        entries: changes
+                            .into_iter()
+                            .map(|(name, value)| play::GameRuleEntry {
+                                name,
+                                value: value.to_string(),
+                            })
+                            .collect(),
+                    }),
+                );
             }
             return;
         }
@@ -842,10 +849,22 @@ impl crate::game::ClientGame<'_> {
         self.common.sync_rules(&mut lp.common);
     }
 
-    pub(in crate::game::client_side) fn draw_world_options(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_world_options(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let Some(view) = self.client.world_options.0.as_ref().map(|o| o.view) else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         match view {
@@ -875,7 +894,8 @@ impl crate::game::ClientGame<'_> {
                         .as_ref()
                         .unwrap()
                         .draw_background(batch, &self.client.gui.atlas);
-                    self.draw_screen_phase(lp, 
+                    self.draw_screen_phase(
+                        lp,
                         batch,
                         sunrise_client::screen_draw::RenderPhase::Background,
                     );
@@ -889,7 +909,8 @@ impl crate::game::ClientGame<'_> {
                         .as_mut()
                         .unwrap()
                         .draw_contents(batch, &self.client.gui.atlas, self.client.cursor);
-                    self.draw_screen_phase(lp, 
+                    self.draw_screen_phase(
+                        lp,
                         batch,
                         sunrise_client::screen_draw::RenderPhase::Foreground,
                     );
@@ -906,11 +927,13 @@ impl crate::game::ClientGame<'_> {
                         batch.height,
                         true,
                     );
-                    self.draw_screen_phase(lp, 
+                    self.draw_screen_phase(
+                        lp,
                         batch,
                         sunrise_client::screen_draw::RenderPhase::Background,
                     );
-                    self.draw_screen_phase(lp, 
+                    self.draw_screen_phase(
+                        lp,
                         batch,
                         sunrise_client::screen_draw::RenderPhase::Foreground,
                     );
@@ -948,7 +971,11 @@ impl crate::game::ClientGame<'_> {
         let p = Popup::lock_question(&atlas.font, o.difficulty, (w, h));
         let (fx, fy, fw, fh) = p.frame;
         ui::nine_slice(batch, atlas, "popup/background", fx, fy, fw, fh, u32::MAX);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         for (line, x, y) in &p.lines {
             batch.text_styled(atlas, line, *x, *y, u32::MAX, true);
         }
@@ -970,7 +997,11 @@ impl crate::game::ClientGame<'_> {
                 );
             });
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
 
     fn draw_restrictions(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
@@ -983,7 +1014,11 @@ impl crate::game::ClientGame<'_> {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let title = Text::translate("restrictions_screen.title", &[]);
         let tw = atlas.font.width_text(&title);
         batch.text_styled(
@@ -1023,10 +1058,20 @@ impl crate::game::ClientGame<'_> {
         widgets::with_native_action((2u64 << 32) | 1, || {
             ui::button(batch, atlas, dx, dy, 200.0, 20.0, &label, true, hover);
         });
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
 
-    fn draw_options_view(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, cursor: (f32, f32), active_screen: bool) {
+    fn draw_options_view(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        cursor: (f32, f32),
+        active_screen: bool,
+    ) {
         sunrise_client::widgets::begin_screen(|| {
             sunrise_client::widgets::ScreenInfo::new(
                 "world_options",
@@ -1041,7 +1086,11 @@ impl crate::game::ClientGame<'_> {
         ui::list_background(batch, atlas, HEADER, h - FOOTER, true);
         ui::separators(batch, atlas, HEADER, h - FOOTER, true);
         if active_screen {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
         }
         let o = self.client.world_options.0.as_mut().unwrap();
         o.scroll = o.scroll.clamp(0.0, o.scroll_limit(h));
@@ -1236,7 +1285,11 @@ impl crate::game::ClientGame<'_> {
         }
         let tooltip = WorldOptions::port_tooltip(&o.port, cursor, o.remote);
         if active_screen {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
         }
         // The widgets are drawn; the port box's tooltip goes over them.
         if let Some(tip) = tooltip {
@@ -1246,7 +1299,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The mouse wheel over the screen (ScrollableLayout, 10 pixels a step).
-    pub(in crate::game::client_side) fn world_options_scroll(&mut self, lp: &mut crate::game::ClientTurn, delta: f32) -> bool {
+    pub(in crate::game::client_side) fn world_options_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        delta: f32,
+    ) -> bool {
         let (w, h) = self.gui_size();
         match self.client.world_options.0.as_mut() {
             Some(o) if o.view == View::Options => {
@@ -1337,7 +1394,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn world_options_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         mapped_cursor: (f32, f32),
     ) -> bool {
@@ -1450,7 +1508,12 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    fn apply_world_options_button(&mut self, lp: &mut crate::game::ClientTurn, mut o: WorldOptions, b: Button) {
+    fn apply_world_options_button(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mut o: WorldOptions,
+        b: Button,
+    ) {
         o.focused_button = Some(b);
         self.play_audio_button_click(lp);
         match b {
@@ -1498,7 +1561,10 @@ impl crate::game::ClientGame<'_> {
         self.client.world_options.0 = Some(o);
     }
 
-    pub(in crate::game::client_side) fn world_options_click(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn world_options_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(mut o) = self.client.world_options.0.take() else {
             return false;
         };
@@ -1604,7 +1670,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn world_options_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
     ) -> bool {
@@ -1943,16 +2010,20 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn apply_world_options_client(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         before: &Snapshot,
         wanted: &Snapshot,
     ) {
         if self.external_server() {
             if self.common.ui.registries.permission >= 2 {
                 if wanted.difficulty != before.difficulty {
-                    self.send(lp, S::ChangeDifficulty(play::ChangeDifficultyRequest {
-                        difficulty: i32::from(wanted.difficulty),
-                    }));
+                    self.send(
+                        lp,
+                        S::ChangeDifficulty(play::ChangeDifficultyRequest {
+                            difficulty: i32::from(wanted.difficulty),
+                        }),
+                    );
                 }
                 if wanted.locked && !before.locked {
                     self.send(lp, S::LockDifficulty(play::LockDifficulty { locked: true }));

@@ -25,7 +25,8 @@ pub fn trap_horse_scatter(random: &mut LegacyRandom) -> (f64, f64) {
 impl ServerGame<'_> {
     /// Keep the actual removed object only while a passenger still refers to it.
     pub(in crate::game::server_side) fn retain_removed_vehicle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         vehicle: sunrise_gameplay_common::game::entity_memory::RemovedVehicle,
     ) {
@@ -34,12 +35,17 @@ impl ServerGame<'_> {
             || self
                 .mob_objects(lp)
                 .any(|mob| !mob.removed && mob.extra.mount == Some(id))
-            || self.common.general_passengers(&lp.common, id).next().is_some()
+            || self
+                .common
+                .general_passengers(&lp.common, id)
+                .next()
+                .is_some()
         {
             vehicle.retire_attachment_registration();
             use sunrise_gameplay_common::game::entity_memory::{OffLevel, RemovedVehicle};
             let mob = if matches!(vehicle, RemovedVehicle::Mob { .. }) {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -64,14 +70,22 @@ impl ServerGame<'_> {
         }
     }
 
-    pub fn release_removed_vehicle(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub fn release_removed_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         if lp.common.lv.persist.removed_vehicles.contains_key(&id)
             && lp.common.pl.riding != Some(id)
             && !self.ridden_by_guest(lp, id)
             && !self
                 .mob_objects(lp)
                 .any(|mob| !mob.removed && mob.extra.mount == Some(id))
-            && self.common.general_passengers(&lp.common, id).next().is_none()
+            && self
+                .common
+                .general_passengers(&lp.common, id)
+                .next()
+                .is_none()
         {
             self.retire_unreferenced_vehicle(lp, id);
         }
@@ -79,7 +93,10 @@ impl ServerGame<'_> {
 
     /// Resident passengers below an object that never joined cannot be reached
     /// by ServerLevel's recursive passenger tick. Empty on the normal path.
-    pub fn mobs_below_off_level(&self, lp: &crate::game::server_side::ServerTurn) -> std::collections::HashSet<u32> {
+    pub fn mobs_below_off_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> std::collections::HashSet<u32> {
         if lp.common.lv.persist.off_level.is_empty() {
             return Default::default();
         }
@@ -88,7 +105,8 @@ impl ServerGame<'_> {
             .filter(|m| !m.removed)
             .map(|m| (m.core.id, m.extra.mount))
             .collect();
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -107,19 +125,33 @@ impl ServerGame<'_> {
     }
 
     /// `Entity.startRiding` for two mobs.
-    pub(in crate::game::server_side) fn mount_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, rider: u32, vehicle: u32) {
+    pub(in crate::game::server_side) fn mount_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rider: u32,
+        vehicle: u32,
+    ) {
         self.try_mount_mob(lp, rider, vehicle);
     }
     /// `Entity.startRiding` for two mobs: false when a mod canceled it.
-    pub fn try_mount_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, rider: u32, vehicle: u32) -> bool {
-        let vehicle = if lp.common.lv
+    pub fn try_mount_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rider: u32,
+        vehicle: u32,
+    ) -> bool {
+        let vehicle = if lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
             .any(|b| b.core.id == vehicle)
         {
             super::commands::Target::Boat(vehicle)
-        } else if lp.common.lv
+        } else if lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -140,7 +172,9 @@ impl ServerGame<'_> {
             self.sync_retained_riders(lp);
             self.position_riders(lp);
             if !lp.common.lv.persist.removed_vehicles.is_empty()
-                || lp.common.lv
+                || lp
+                    .common
+                    .lv
                     .persist
                     .off_level
                     .values()
@@ -158,32 +192,42 @@ impl ServerGame<'_> {
                 m.extra.boarding_cooldown -= 1;
             }
         }
-        let boats: std::collections::HashSet<u32> = lp.common.lv
+        let boats: std::collections::HashSet<u32> = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
             .map(|b| b.core.id)
             .collect();
-        let carts: std::collections::HashSet<u32> = lp.common.lv
+        let carts: std::collections::HashSet<u32> = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
             .map(|c| c.core.id)
             .collect();
-        let cushions: std::collections::HashSet<u32> = lp.common.lv
+        let cushions: std::collections::HashSet<u32> = lp
+            .common
+            .lv
             .entities
             .cushions
             .iter()
             .map(|c| c.id)
             .collect();
-        let tnts: std::collections::HashSet<u32> = lp.common.lv
+        let tnts: std::collections::HashSet<u32> = lp
+            .common
+            .lv
             .entities
             .tnts
             .iter()
             .map(|t| t.core.id)
             .filter(|&id| id != 0)
             .collect();
-        let index: HashMap<u32, usize> = lp.common.lv
+        let index: HashMap<u32, usize> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -227,7 +271,10 @@ impl ServerGame<'_> {
         }
         self.position_riders(lp);
     }
-    pub(in crate::game::server_side) fn sync_retained_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn sync_retained_riders(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let invalid: Vec<_> = self
             .mob_objects(lp)
             .filter_map(|m| {
@@ -240,11 +287,16 @@ impl ServerGame<'_> {
                 if lp.common.lv.persist.removed_vehicles.contains_key(&v) {
                     return None;
                 }
-                let valid = self.common.mob_object(&lp.common, v).is_some_and(|m| !m.removed)
+                let valid = self
+                    .common
+                    .mob_object(&lp.common, v)
+                    .is_some_and(|m| !m.removed)
                     || self.boat_object(lp, v).is_some()
                     || self.cart_object(lp, v).is_some()
                     || lp.common.lv.entities.cushions.iter().any(|c| c.id == v)
-                    || lp.common.lv
+                    || lp
+                        .common
+                        .lv
                         .entities
                         .tnts
                         .iter()
@@ -255,7 +307,12 @@ impl ServerGame<'_> {
             })
             .collect();
         for (id, vehicle) in invalid {
-            if self.common.mob_object(&lp.common, id).and_then(|m| m.extra.mount) != Some(vehicle) {
+            if self
+                .common
+                .mob_object(&lp.common, id)
+                .and_then(|m| m.extra.mount)
+                != Some(vehicle)
+            {
                 continue;
             }
             // Dismount supplies positioning, descendant snapping and the
@@ -285,7 +342,11 @@ impl ServerGame<'_> {
     }
 
     /// The passengers of `vehicle` in `getPassengers` order on the server.
-    pub(in crate::game::server_side) fn passenger_order(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
+    pub(in crate::game::server_side) fn passenger_order(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+    ) -> Vec<u32> {
         self.seated_passengers(lp, vehicle)
             .into_iter()
             .map(|(_, id, _)| id)
@@ -293,7 +354,12 @@ impl ServerGame<'_> {
     }
 
     /// `rider`'s seat index and the passenger count on `vehicle`.
-    pub(in crate::game) fn passenger_place(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32, rider: u32) -> (usize, usize) {
+    pub(in crate::game) fn passenger_place(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+        rider: u32,
+    ) -> (usize, usize) {
         let order = self.passenger_order(lp, vehicle);
         let index = order.iter().position(|&id| id == rider).unwrap_or(0);
         (index, order.len().max(1))
@@ -301,7 +367,8 @@ impl ServerGame<'_> {
 
     /// Server-side `Entity.positionRider` for a general passenger, whose own vehicle attachment is zero.
     pub(in crate::game) fn server_general_passenger_position(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         rider: u32,
     ) -> Option<Vec3> {
@@ -314,7 +381,9 @@ impl ServerGame<'_> {
                     .unwrap_or_else(|| seat.passenger_position(0.0)),
             );
         }
-        if let Some(b) = lp.common.lv
+        if let Some(b) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -323,7 +392,9 @@ impl ServerGame<'_> {
             let (index, count) = self.passenger_place(lp, vehicle, rider);
             return Some(b.seat(index, count, false, 0.0, false));
         }
-        if let Some(c) = lp.common.lv
+        if let Some(c) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -331,7 +402,9 @@ impl ServerGame<'_> {
         {
             return Some(super::minecarts::cart_general_seat(c.core.position));
         }
-        if let Some(t) = lp.common.lv
+        if let Some(t) = lp
+            .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -341,7 +414,9 @@ impl ServerGame<'_> {
                 t.core.position,
             ));
         }
-        if let Some(v) = lp.common.lv
+        if let Some(v) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -359,17 +434,26 @@ impl ServerGame<'_> {
 
     /// Server-side `Entity.getPassengerRidingPosition`.
     pub(in crate::game) fn server_passenger_riding_position(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
         index: &HashMap<u32, usize>,
     ) -> Option<glam::DVec3> {
-        self.server_passenger_riding_position_inner(lp, vehicle, me, own_seat, index, &mut Vec::new())
+        self.server_passenger_riding_position_inner(
+            lp,
+            vehicle,
+            me,
+            own_seat,
+            index,
+            &mut Vec::new(),
+        )
     }
 
     pub(in crate::game::server_side) fn server_passenger_riding_position_inner(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
@@ -388,7 +472,8 @@ impl ServerGame<'_> {
             .get(&vehicle)
             .map(|&j| &lp.common.lv.entities.mobs[j])
             .or_else(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -407,7 +492,9 @@ impl ServerGame<'_> {
             let at = riders::seat(attachment, 0.0, v.core.position, v.yaw);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(b) = lp.common.lv
+        if let Some(b) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -417,7 +504,9 @@ impl ServerGame<'_> {
             let at = b.seat(0, count, false, 0.0, false);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(c) = lp.common.lv
+        if let Some(c) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -426,7 +515,9 @@ impl ServerGame<'_> {
             let at = sunrise_gameplay_common::game::minecarts::player_cart_seat(c.core.position);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(a) = lp.common.lv
+        if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -454,7 +545,10 @@ impl ServerGame<'_> {
     }
 
     /// Server-side `Entity.positionRider` for every mob and stand passenger.
-    pub(in crate::game) fn server_position_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_position_riders(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let blocked = self.mobs_below_off_level(lp);
         let mut riders = Riders::default();
         for (j, m) in lp.common.lv.entities.mobs.iter().enumerate() {
@@ -482,7 +576,9 @@ impl ServerGame<'_> {
         self.common.seat_tnt_mobs(&mut lp.common, &riders);
         self.common.seat_cushion_mobs(&mut lp.common, &riders);
         self.seat_static_mobs(lp, &riders);
-        let index: HashMap<u32, usize> = lp.common.lv
+        let index: HashMap<u32, usize> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -498,7 +594,9 @@ impl ServerGame<'_> {
                     continue;
                 };
                 let Some(&j) = index.get(&v) else {
-                    if self.common.seats_own_riders(&lp.common, v) || self.general_seat(lp, v, false).is_some() {
+                    if self.common.seats_own_riders(&lp.common, v)
+                        || self.general_seat(lp, v, false).is_some()
+                    {
                         continue;
                     }
                     let _ = self.seat_player_passenger(lp, i, v);
@@ -586,7 +684,10 @@ impl ServerGame<'_> {
     /// `SkeletonHorse.customServerAiStep` and `SkeletonTrapGoal`: a trap
     /// horse is a trap for fifteen minutes; a player within ten blocks springs
     /// it.
-    pub(in crate::game::server_side) fn tick_skeleton_traps(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_skeleton_traps(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         // `Level.hasNearbyAlivePlayer`: alive, not a spectator, in the level.
         let players: Vec<_> = self
             .level_players(lp)
@@ -622,7 +723,9 @@ impl ServerGame<'_> {
         }
     }
     pub fn spring_skeleton_trap(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(horse) = lp.common.lv
+        let Some(horse) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -644,7 +747,8 @@ impl ServerGame<'_> {
         };
         self.mount_mob(lp, skeleton, id);
         for _ in 0..3 {
-            let Some(other) = self.spawn_mob(lp, 
+            let Some(other) = self.spawn_mob(
+                lp,
                 "minecraft:skeleton_horse",
                 at,
                 true,
@@ -654,7 +758,9 @@ impl ServerGame<'_> {
             ) else {
                 continue;
             };
-            if let Some(h) = lp.common.lv
+            if let Some(h) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -666,7 +772,9 @@ impl ServerGame<'_> {
             }
             if let Some(rider) = self.trap_skeleton(lp, at) {
                 self.mount_mob(lp, rider, other);
-                let Some(horse) = lp.common.lv
+                let Some(horse) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -675,7 +783,9 @@ impl ServerGame<'_> {
                     continue;
                 };
                 let (dx, dz) = trap_horse_scatter(&mut horse.random);
-                if let Some(h) = lp.common.lv
+                if let Some(h) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -692,8 +802,13 @@ impl ServerGame<'_> {
     }
     /// `SkeletonTrapGoal.createSkeleton`: an iron helmet unless it already
     /// has a helm.
-    pub(in crate::game::server_side) fn trap_skeleton(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) -> Option<u32> {
-        let id = self.spawn_mob(lp, 
+    pub(in crate::game::server_side) fn trap_skeleton(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+    ) -> Option<u32> {
+        let id = self.spawn_mob(
+            lp,
             "minecraft:skeleton",
             at,
             true,
@@ -701,7 +816,9 @@ impl ServerGame<'_> {
                 sunrise_sim::mobs::spawn_rules::Reason::Triggered,
             ),
         )?;
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -720,7 +837,9 @@ impl ServerGame<'_> {
             sunrise_sim::mobs::finalize::MAINHAND,
             sunrise_sim::mobs::finalize::HEAD,
         ] {
-            if let Some(m) = lp.common.lv
+            if let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -769,7 +888,8 @@ pub mod nested_vehicle_discard_tests {
         use sunrise_gameplay_common::game::SideGame as _;
         // The real store path binds the resident owner's registration. Rebinding
         // it manually would replace that lifetime before removal is exercised.
-        key.set(&mut game.at(lp), mod_api::Holder::Entity(71), 37).unwrap();
+        key.set(&mut game.at(lp), mod_api::Holder::Entity(71), 37)
+            .unwrap();
     }
 }
 

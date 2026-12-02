@@ -25,7 +25,12 @@ pub struct ReadLevel<'v, 'g, G: crate::game::SideGame<'g>> {
     at: G::AtRef<'v>,
 }
 impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
-    pub fn new(lp: &'v crate::game::Turn<G::TurnSide>, game: &'v G, level: mod_api::LevelRef, world: &'v World) -> Self {
+    pub fn new(
+        lp: &'v crate::game::Turn<G::TurnSide>,
+        game: &'v G,
+        level: mod_api::LevelRef,
+        world: &'v World,
+    ) -> Self {
         let dim = super::Dim::from_id(level.dimension_id());
         Self {
             game,
@@ -48,8 +53,11 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
         self.dimension
     }
 
-    pub fn border<'a>(&'a self, lp: &'a crate::game::Turn<G::TurnSide>) -> &'a sunrise_level::worldborder::WorldBorder {
-        if self.level.dimension() == self.game.native_level_key(&*self.lp) {
+    pub fn border<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<G::TurnSide>,
+    ) -> &'a sunrise_level::worldborder::WorldBorder {
+        if self.level.dimension() == self.game.native_level_key(self.lp) {
             &lp.common.lv.border
         } else {
             <G::State as crate::game::side_ops::world::SideOps>::side_parked_border(
@@ -63,9 +71,9 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
     fn lid_openers(&self) -> &HashMap<(i32, i32, i32), i32> {
         static EMPTY: std::sync::OnceLock<HashMap<(i32, i32, i32), i32>> =
             std::sync::OnceLock::new();
-        if self.level.dimension() == self.game.native_level_key(&*self.lp) {
+        if self.level.dimension() == self.game.native_level_key(self.lp) {
             self.game
-                .side_lid_openers(&*self.lp)
+                .side_lid_openers(self.lp)
                 .unwrap_or_else(|| EMPTY.get_or_init(HashMap::new))
         } else {
             <G::State as crate::game::side_ops::world::SideOps>::side_parked_lid_openers(
@@ -78,8 +86,8 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
 
     fn shulker_is_closed(&self, pos: BlockPos) -> Option<bool> {
         let key = [pos.x, pos.y, pos.z];
-        let shulkers = if self.level.dimension() == self.game.native_level_key(&*self.lp) {
-            <G::State as crate::game::Side>::shulkers(self.game.side_state(), &*self.lp)
+        let shulkers = if self.level.dimension() == self.game.native_level_key(self.lp) {
+            <G::State as crate::game::Side>::shulkers(self.game.side_state(), self.lp)
         } else {
             <G::State as crate::game::side_ops::world::SideOps>::side_parked_block_shapes(
                 self.game.side_state(),
@@ -284,7 +292,7 @@ impl<'g, G: crate::game::SideGame<'g>> ReadLevel<'_, 'g, G> {
         &self,
         at: mod_api::BlockSide,
     ) -> Option<mod_api::BlockCapabilitySite> {
-        self.game.side_signal_capability_site(&*self.lp, at)
+        self.game.side_signal_capability_site(self.lp, at)
     }
 }
 
@@ -301,7 +309,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
         support: mod_api::SupportType,
     ) -> Option<bool> {
         self.game
-            .side_level_block_face_sturdy(&*self.lp, self.level, pos, face, support)
+            .side_level_block_face_sturdy(self.lp, self.level, pos, face, support)
     }
     #[inline]
     fn can_see_sky(&self, pos: [i32; 3]) -> Option<bool> {
@@ -312,7 +320,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
     }
     #[inline]
     fn block_entity(&self, pos: [i32; 3]) -> Option<mod_api::BlockEntityRef> {
-        self.game.side_signal_block_entity(&*self.lp, self.level, pos)
+        self.game.side_signal_block_entity(self.lp, self.level, pos)
     }
     #[inline]
     fn has_item_capability(&self, pos: [i32; 3], side: Option<Direction>) -> Option<bool> {
@@ -346,7 +354,8 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
         if at.level != self.level || !self.world().is_loaded_at(at.pos[0], at.pos[1], at.pos[2]) {
             return None;
         }
-        self.game.side_signal_container_size(&*self.lp, self.world(), at)
+        self.game
+            .side_signal_container_size(self.lp, self.world(), at)
     }
     #[inline]
     fn lend_container_stack(
@@ -359,7 +368,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
             return;
         }
         self.game
-            .side_signal_lend_container_stack(&*self.lp, self.world(), at, slot, read);
+            .side_signal_lend_container_stack(self.lp, self.world(), at, slot, read);
     }
     #[inline]
     fn attachment_read_scope(&self) -> mod_api::AttachmentReadScope<'_> {
@@ -379,7 +388,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
             self.game.attachment_indexes.get(&self.dim),
             &self.game.transactions.attachment_query_scopes,
             crate::game::side_ops::modapi::ModapiSideGameExt::side_attachment_codec_context(
-                self.game, &*self.lp,
+                self.game, self.lp,
             ),
             entity,
             (namespace, name),
@@ -492,12 +501,12 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
 
     #[inline]
     fn is_raining(&self) -> Option<bool> {
-        self.game.level_read_is_raining(&*self.lp, self.level)
+        self.game.level_read_is_raining(self.lp, self.level)
     }
 
     #[inline]
     fn sky_darken(&self) -> Option<i32> {
-        self.game.level_get_sky_darken(&*self.lp, self.level)
+        self.game.level_get_sky_darken(self.lp, self.level)
     }
     #[inline]
     fn dimension(&self) -> Option<mod_api::DimensionKey> {

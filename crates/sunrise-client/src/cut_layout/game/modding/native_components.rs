@@ -291,7 +291,7 @@ pub(crate) mod item_resource_property_tests {
                         &ItemStack::new("minecraft:oak_planks", 1),
                     ));
                 assert!(wood.repairable(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     &plank
                 ));
                 assert!(sunrise_sim::stations::is_valid_repair_item(
@@ -658,8 +658,7 @@ pub(crate) mod item_resource_property_tests {
                     .and_then(|p| p.glint);
                 assert_eq!(glint, Some(false));
                 assert!(
-                    !enchanted
-                        .foil(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                    !enchanted.foil(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                 );
                 assert!(!engine(&enchanted, 1).has_foil(glint));
                 let inherited = enchanted.without_component(
@@ -667,8 +666,7 @@ pub(crate) mod item_resource_property_tests {
                     &ComponentId::new("minecraft:enchantment_glint_override").unwrap(),
                 );
                 assert!(
-                    inherited
-                        .foil(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                    inherited.foil(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                 );
                 assert!(engine(&inherited, 1).has_foil(glint));
 

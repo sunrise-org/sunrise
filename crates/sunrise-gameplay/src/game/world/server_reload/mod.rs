@@ -59,7 +59,8 @@ impl PackStackServerExt for PackStack {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn prepare_server_reload(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &PackStack,
     ) -> Result<PreparedServerReload, ReloadStageError> {
         sunrise_sim::mod_content::check_jars(
@@ -92,7 +93,8 @@ impl ServerGame<'_> {
         })
     }
     pub(in crate::game::server_side) fn apply_server_reload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         prepared: PreparedServerReload,
         enabled_features: &[String],
     ) {

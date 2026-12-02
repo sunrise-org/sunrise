@@ -48,7 +48,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn click_creative(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game) fn click_creative(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         if self.mod_browser_press(lp, right) {
             return true;
         }
@@ -121,7 +125,8 @@ impl crate::game::ClientGame<'_> {
                 self.client.inv_drag = None;
                 self.client.inv_clicks = Default::default();
                 return true;
-            } else if self.slot_at(lp, &batch, cx, cy).is_some() || self.clicked_outside(lp, &batch) {
+            } else if self.slot_at(lp, &batch, cx, cy).is_some() || self.clicked_outside(lp, &batch)
+            {
                 return self.inventory_press(lp, right);
             }
             return false;
@@ -274,7 +279,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `CreativeModeInventoryScreen.extractRenderState`: item slots share the
     /// container screen's hover target for their highlight and tooltip. False if no tab was drawn.
-    pub(in crate::game) fn draw_creative(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) -> bool {
+    pub(in crate::game) fn draw_creative(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> bool {
         // CreativeModeInventoryScreen: `CommonComponents.EMPTY` for a title.
         screen_info::begin_container("creative");
         let (ox, oy) = Self::creative_origin(batch);
@@ -330,7 +339,11 @@ impl crate::game::ClientGame<'_> {
             ox + tx,
             oy + ty,
         );
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         for t in tabs
             .iter()
             .filter(|t| self.client.creative_screen.0.on_page(t))
@@ -342,7 +355,8 @@ impl crate::game::ClientGame<'_> {
                 damage: 0,
                 extra: None,
             };
-            self.draw_item(lp, 
+            self.draw_item(
+                lp,
                 batch,
                 &stack,
                 ox + tx + 5.0,
@@ -403,7 +417,8 @@ impl crate::game::ClientGame<'_> {
         // highlights and tooltips remain visible between adjacent items.
         let hovered_slot = self.slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1);
         if tab.inventory {
-            self.draw_player_preview(lp, 
+            self.draw_player_preview(
+                lp,
                 batch,
                 ox + 73.0,
                 oy + 6.0,
@@ -473,21 +488,32 @@ impl crate::game::ClientGame<'_> {
         let effect_tip = self.draw_inventory_effects(lp, batch, (ox, oy), Creative::WIDTH as i32);
         self.draw_creative_pages(batch, ox, oy);
         let browser_tip = self.draw_mod_browser(lp, batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         self.draw_carried(lp, batch);
         if tab.inventory {
             if Self::creative_trash_hovered(batch, self.client.cursor) {
                 // `CreativeModeInventoryScreen`: the destroy slot's tooltip is
                 // `inventory.binSlot`, not an English literal.
                 let destroy = self.translate_with_fallback("inventory.binSlot", "Destroy Item");
-                self.tooltip(lp, batch, &destroy, self.client.cursor.0, self.client.cursor.1);
+                self.tooltip(
+                    lp,
+                    batch,
+                    &destroy,
+                    self.client.cursor.0,
+                    self.client.cursor.1,
+                );
             } else if let Some(slot) =
                 self.slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1)
                 && let Some(stack) = self.slot_view(lp, slot)
                 && self.tooltip_with_carried(lp, &stack)
             {
                 let tabs = self.creative_tooltip_tabs(&stack, false);
-                self.draw_stack_tooltip_with(lp, 
+                self.draw_stack_tooltip_with(
+                    lp,
                     batch,
                     &stack,
                     false,
@@ -501,7 +527,8 @@ impl crate::game::ClientGame<'_> {
         {
             let tabs = self.creative_tooltip_tabs(&item, grid);
             // A `CustomCreativeSlot`: TooltipFlag.asCreative.
-            self.draw_stack_tooltip_with(lp, 
+            self.draw_stack_tooltip_with(
+                lp,
                 batch,
                 &item,
                 grid,
@@ -511,7 +538,13 @@ impl crate::game::ClientGame<'_> {
             );
         }
         if let Some(lines) = effect_tip {
-            self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+            self.draw_tooltip_lines(
+                lp,
+                batch,
+                &lines,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
         // CreativeModeInventoryScreen.checkTabHovering: a tab says its name.
         if let Some(i) = self
@@ -522,7 +555,13 @@ impl crate::game::ClientGame<'_> {
             && let Some(t) = tabs.get(i)
         {
             let title = self.creative_tab_title(t);
-            self.tooltip(lp, batch, &title, self.client.cursor.0, self.client.cursor.1);
+            self.tooltip(
+                lp,
+                batch,
+                &title,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
         if let Some(tooltip) = browser_tip {
             self.draw_mod_browser_tooltip(lp, batch, tooltip);
@@ -563,8 +602,16 @@ impl crate::game::ClientGame<'_> {
     }
     /// Vanilla tooltip: dark box with a purple gradient border, laid out and
     /// drawn like an item tooltip (4 px of padding on every side).
-    pub(in crate::game) fn tooltip(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, text: &str, x: f32, y: f32) {
-        self.draw_tooltip_lines(lp, 
+    pub(in crate::game) fn tooltip(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        text: &str,
+        x: f32,
+        y: f32,
+    ) {
+        self.draw_tooltip_lines(
+            lp,
             batch,
             &[(sunrise_game_data::text::Text::literal(text), u32::MAX)],
             x,

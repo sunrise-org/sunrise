@@ -66,7 +66,7 @@ pub(crate) mod pickup_tests {
         let world = tempfile::tempdir().unwrap();
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.options.dedicated = None;
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
@@ -102,7 +102,7 @@ pub(crate) mod pickup_tests {
             assert!(game.run_command(lp, command), "{command}");
         }
         let id = game.mob_by_uuid(lp, [9, 9, 9, 9]).unwrap();
-        let holding = |g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+        let holding = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             lp.common.lv.entities
                 .mobs
                 .iter()

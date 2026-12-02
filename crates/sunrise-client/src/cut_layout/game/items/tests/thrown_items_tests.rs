@@ -21,7 +21,7 @@ pub(crate) fn standing_game<'a>(
     let mut fixture = server_game(resources);
     let feet = Vec3::new(8.5, 70.0, 8.5);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -64,7 +64,7 @@ pub(crate) use crate::game::client_side::item_entities_client::thrown_items_test
 fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         lp.common.pl.yaw = 0.0;
         lp.common.pl.pitch = 0.0;
@@ -107,7 +107,7 @@ fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
 fn a_death_scatter_takes_the_throwers_random_not_the_levels() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 2));
         let level = lp.common.lv.world.random.state();
@@ -167,7 +167,7 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
     }
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.spawn_item(
             lp,
@@ -200,7 +200,7 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
                     unreachable!();
                 };
                 game.build_registries();
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_guest(lp, 12, |_game, lp| {
                     lp.common.pl.player.as_mut().unwrap().random =
                         EntityRandom::own(LegacyRandom::new(0x5eed));
                 })
@@ -337,7 +337,7 @@ fn a_client_take_shrinks_an_item_and_removes_it_only_when_empty() {
 fn a_burning_items_sound_is_not_drawn_from_the_levels_random() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let lava = game
             .pack

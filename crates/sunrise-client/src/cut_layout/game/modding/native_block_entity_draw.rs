@@ -101,7 +101,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn crumbling_overlay_covers_quad_cube_block_model_and_terrain_model_only_while_on() {
         use glam::{Mat4, Vec3};
-        use mod_api::{ClientReloadHost as _, Identifier};
+        use mod_api::Identifier;
         use sunrise_client::{block_entity_render::diffuse_lights, mesher::Vertex};
         use sunrise_client_gameplay::game::client_side::native_block_entity_draw::{
             BlockEntityDraw,

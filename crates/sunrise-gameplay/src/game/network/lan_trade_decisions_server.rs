@@ -20,7 +20,8 @@ use sunrise_sim::{
 impl crate::game::ServerGame<'_> {
     /// Install only the writes calculated by the plan.
     pub(in crate::game::server_side) fn apply_merchant_take(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         reads: &TakeReads,
         mut plan: TakePlan,
     ) {
@@ -37,7 +38,8 @@ impl crate::game::ServerGame<'_> {
             });
         }
         self.register_exploration_maps(lp, plan.made);
-        let (session, _) = self.merchant_apply(lp, 
+        let (session, _) = self.merchant_apply(
+            lp,
             plan.menu.merchant.take().expect("planned merchant"),
             Some(mob),
             sunrise_sim::merchant::TradeFeedback::Current,
@@ -67,7 +69,11 @@ impl crate::game::ServerGame<'_> {
         gm.merchant.session = session;
         self.merchant_drops(lp, conn, std::mem::take(&mut plan.menu.dropped));
     }
-    pub(in crate::game) fn commit_merchant_effect(&mut self, lp: &mut crate::game::server_side::ServerTurn, effect: Effect) {
+    pub(in crate::game) fn commit_merchant_effect(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        effect: Effect,
+    ) {
         match effect {
             Effect::Orb(at, value) => self.add_orb(lp, at, value),
             Effect::Drops(conn, stacks) => {
@@ -81,7 +87,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Effect::Reward(uuid, advancement) => {
-                self.native_as_player(lp, uuid, |game, lp| game.commit_merchant_reward(lp, &advancement));
+                self.native_as_player(lp, uuid, |game, lp| {
+                    game.commit_merchant_reward(lp, &advancement)
+                });
             }
         }
     }
@@ -94,7 +102,12 @@ impl crate::game::ServerGame<'_> {
                 .get_or_insert_with(|| self.server.rand_sequences.clone());
         }
     }
-    pub fn lan_merchant_click(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, p: &play::ContainerClick) -> bool {
+    pub fn lan_merchant_click(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        p: &play::ContainerClick,
+    ) -> bool {
         let input = match (p.slot, p.input) {
             (2, 0) => Input::Pickup,
             (2, 1) => Input::QuickMove,
@@ -117,7 +130,9 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return self.lan_merchant_click_plain(lp, conn, p);
         };
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -184,7 +199,8 @@ impl crate::game::ServerGame<'_> {
         self.send_merchant_take(conn, window, true);
     }
     pub(in crate::game::server_side) fn run_merchant_take(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
         input: Input,
@@ -196,7 +212,8 @@ impl crate::game::ServerGame<'_> {
         let mut stacked = None::<StackedOutcome>;
         if input == Input::Pickup && sunrise_gameplay_common::game::stacked_listened() {
             let mut seen = None;
-            self.lan_merchant_op_with(lp, 
+            self.lan_merchant_op_with(
+                lp,
                 conn,
                 Some(p.container),
                 false,
@@ -211,7 +228,8 @@ impl crate::game::ServerGame<'_> {
                 let hub_generation = host.hub.guest(conn).expect("planned guest").menu_generation;
                 // The shared pickup decision checks its journal epoch as well as these stacks.
                 let (same, resolved_slot, primary) = (frozen.clone(), frozen.slot, frozen.primary);
-                if self.stacked_pickup(lp, 
+                if self.stacked_pickup(
+                    lp,
                     route,
                     frozen,
                     |game, _| {
@@ -229,7 +247,8 @@ impl crate::game::ServerGame<'_> {
                     },
                     |game, lp, carried, clicked| {
                         let mut took = false;
-                        let _ = game.lan_merchant_op_with(lp, 
+                        let _ = game.lan_merchant_op_with(
+                            lp,
                             conn,
                             Some(p.container),
                             false,
@@ -334,7 +353,8 @@ impl crate::game::ServerGame<'_> {
             };
             let plan = RefCell::new(Some(plan));
             let mut changed = false;
-            let accepted = self.decided_action_on(lp, 
+            let accepted = self.decided_action_on(
+                lp,
                 "trade_with_villager",
                 DecidedTarget { route, identity },
                 Epoch::Player,
@@ -350,7 +370,9 @@ impl crate::game::ServerGame<'_> {
                             }
                         });
                     }
-                    let kind = lp.common.lv
+                    let kind = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -384,7 +406,9 @@ impl crate::game::ServerGame<'_> {
                         Err(reason) => Reply::Invalid(reason),
                     }
                 },
-                |game, lp| game.apply_merchant_take(lp, &reads, plan.take().expect("one frozen take")),
+                |game, lp| {
+                    game.apply_merchant_take(lp, &reads, plan.take().expect("one frozen take"))
+                },
             );
             if !accepted {
                 return false;
@@ -428,7 +452,8 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-pub(in crate::game) fn rollback_trade_journal(lp: &mut crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn rollback_trade_journal(
+    lp: &mut crate::game::server_side::ServerTurn,
     journal: Journal,
     game: &mut crate::game::ServerGame<'_>,
 ) {
@@ -484,7 +509,14 @@ pub(in crate::game) fn rollback_trade_journal(lp: &mut crate::game::server_side:
             variant,
             villager,
         } = *kept;
-        if let Some(m) = lp.common.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+        if let Some(m) = lp
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter_mut()
+            .find(|m| m.core.id == id)
+        {
             m.random = random;
             m.ambient_timer = timer;
             m.extra.trade = trade;
@@ -501,7 +533,11 @@ pub(in crate::game) fn rollback_trade_journal(lp: &mut crate::game::server_side:
 }
 
 impl TakeReads {
-    pub(in crate::game) fn fresh(&self, lp: &crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>) -> bool {
+    pub(in crate::game) fn fresh(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        game: &crate::game::ServerGame<'_>,
+    ) -> bool {
         let Some(host) = game.server.lan.as_ref() else {
             return false;
         };
@@ -517,7 +553,9 @@ impl TakeReads {
                         .as_ref()
                         .is_some_and(|gm| gm.window == self.window && gm.merchant.mob == Some(mob))
             })
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()

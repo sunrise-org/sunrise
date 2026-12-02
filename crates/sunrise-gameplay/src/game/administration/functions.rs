@@ -203,7 +203,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub fn open_world_datapacks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         enabled_features: &[String],
         prepared: Option<&mut super::world_loading::PreparedWorld>,
     ) -> Result<(PackStack, Option<super::world_loading::PreparedTerrain>), ReloadStageError> {
@@ -214,7 +215,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn reload_datapacks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         run_load: bool,
         enabled_features: &[String],
     ) -> Result<PackStack, ReloadStageError> {
@@ -223,7 +225,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn load_datapacks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         run_load: bool,
         enabled_features: &[String],
         opening: Option<&mut super::world_loading::PreparedWorld>,
@@ -693,7 +696,10 @@ impl crate::game::ServerGame<'_> {
     /// `ServerFunctionManager.tick`: the `#minecraft:load` functions after a
     /// reload, then the `#minecraft:tick` ones, before the levels tick (and
     /// before the game time moves on).
-    pub(in crate::game::server_side) fn tick_functions(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_functions(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         // Load the lazy scoreboard and command storage before a load tag writes to them.
         self.load_scoreboard();
         self.server.exec.0 = ExecState::default();
@@ -741,7 +747,13 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    fn run_function_by_id(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, args: Option<&Tag>, source: Source) {
+    fn run_function_by_id(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        args: Option<&Tag>,
+        source: Source,
+    ) {
         self.server.exec.0.commands = 0;
         if let Some(f) = self.server.fns.0.store.functions.get(id).cloned() {
             // `ServerFunctionManager.execute` logs a function that failed to
@@ -757,7 +769,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The function branch of advancement rewards: resolve the optional function
     /// and execute it as the rewarded player, with suppressed output and GAMEMASTER permission.
-    pub(in crate::game::server_side) fn run_advancement_reward_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) {
+    pub(in crate::game::server_side) fn run_advancement_reward_function(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+    ) {
         self.ensure_datapacks(lp);
         let Some(function) = self.server.fns.0.store.functions.get(id).cloned() else {
             return;
@@ -795,7 +811,13 @@ impl crate::game::ServerGame<'_> {
     // ---- running -----------------------------------------------------------------
 
     /// Run one function with `source`: its commands in order, until a `return`.
-    pub fn run_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: &Function, args: Option<&Tag>, source: Source) -> R<Outcome> {
+    pub fn run_function(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: &Function,
+        args: Option<&Tag>,
+        source: Source,
+    ) -> R<Outcome> {
         let failure = |key: &str, a: &[String]| {
             let args: Vec<&dyn std::fmt::Display> =
                 a.iter().map(|s| s as &dyn std::fmt::Display).collect();
@@ -920,7 +942,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `if function`: what each function returns (None if it did not).
     pub(in crate::game::server_side) fn call_function_ref(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         args: Option<&Tag>,
     ) -> R<Vec<Option<i32>>> {
@@ -945,7 +968,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `FunctionCommand.decorateOutputIfNeeded`: consume only this invocation's
     /// prepared call before its body can invoke another function.
-    pub(in crate::game::server_side) fn cmd_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_function(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let source = self
             .server
             .command_source
@@ -972,7 +999,11 @@ impl crate::game::ServerGame<'_> {
         self.execute_function_call(lp, call)
     }
     /// `FunctionCommand.getArgumentTag`: retain the existing resolution and argument validation.
-    fn prepare_function_call(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<Option<FunctionCall>> {
+    fn prepare_function_call(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<Option<FunctionCall>> {
         let Some(Arg::Resource(name)) = ctx.get("name").cloned() else {
             return Ok(None);
         };
@@ -1016,7 +1047,11 @@ impl crate::game::ServerGame<'_> {
         Ok(Some(FunctionCall { functions, args }))
     }
     /// `FunctionCommand.FunctionCustomExecutor.runGuarded`: send the existing start reply.
-    fn start_function_call(&mut self, lp: &mut crate::game::server_side::ServerTurn, functions: &[Function]) {
+    fn start_function_call(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        functions: &[Function],
+    ) {
         let message = if functions.len() == 1 {
             Text::translate(
                 "commands.function.scheduled.single",
@@ -1036,7 +1071,11 @@ impl crate::game::ServerGame<'_> {
         self.feedback(lp, message);
     }
     /// `FunctionCommand.decorateOutputIfNeeded`: retain body, result and callback delivery.
-    fn execute_function_call(&mut self, lp: &mut crate::game::server_side::ServerTurn, call: FunctionCall) -> R<i32> {
+    fn execute_function_call(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        call: FunctionCall,
+    ) -> R<i32> {
         let FunctionCall { functions, args } = call;
         let source = self
             .server
@@ -1061,10 +1100,13 @@ impl crate::game::ServerGame<'_> {
                 Outcome::Fail => {
                     any = true;
                     failed = true;
-                    self.feedback(lp, Text::translate(
-                        "commands.function.result",
-                        &[Text::literal(f.id.clone()), Text::literal("0")],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate(
+                            "commands.function.result",
+                            &[Text::literal(f.id.clone()), Text::literal("0")],
+                        ),
+                    );
                 }
             }
         }
@@ -1080,7 +1122,8 @@ impl crate::game::ServerGame<'_> {
     /// `FunctionCommand.queueFunctionsNoReturn`: starts are emitted while the
     /// eligible direct plain-function calls are prepared, before their bodies.
     pub(in crate::game::server_side) fn prepare_function_batch(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         sources: &[Source],
     ) -> Option<Vec<PreparedFunctionCall>> {
@@ -1111,7 +1154,9 @@ impl crate::game::ServerGame<'_> {
         }
         // No start or slot is published until the existing validation succeeds.
         let call = self
-            .with_source(lp, sources[0].clone(), |g, lp| g.prepare_function_call(lp, ctx))
+            .with_source(lp, sources[0].clone(), |g, lp| {
+                g.prepare_function_call(lp, ctx)
+            })
             .ok()??;
         let call = std::sync::Arc::new(call);
         let tasks: Vec<_> = sources
@@ -1143,7 +1188,12 @@ impl crate::game::ServerGame<'_> {
         self.finish_return(Some(value));
         Ok(value)
     }
-    pub(in crate::game::server_side) fn cmd_schedule(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_schedule(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         if id == "schedule.clear" {
             let Some(Arg::Resource(name)) = ctx.get("function").cloned() else {
                 return Ok(0);
@@ -1154,10 +1204,13 @@ impl crate::game::ServerGame<'_> {
             if count == 0 {
                 return Err(err("commands.schedule.cleared.failure", &[&name]));
             }
-            self.feedback(lp, Text::translate(
-                "commands.schedule.cleared.success",
-                &[Text::literal(count.to_string()), Text::literal(name)],
-            ));
+            self.feedback(
+                lp,
+                Text::translate(
+                    "commands.schedule.cleared.success",
+                    &[Text::literal(count.to_string()), Text::literal(name)],
+                ),
+            );
             self.sync_schedule_registry();
             return Ok(count as i32);
         }
@@ -1210,14 +1263,17 @@ impl crate::game::ServerGame<'_> {
         } else {
             "commands.schedule.created.function"
         };
-        self.feedback(lp, Text::translate(
-            key,
-            &[
-                Text::literal(name.trim_start_matches('#').to_owned()),
-                Text::literal(time.to_string()),
-                Text::literal(tick_time.to_string()),
-            ],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                key,
+                &[
+                    Text::literal(name.trim_start_matches('#').to_owned()),
+                    Text::literal(time.to_string()),
+                    Text::literal(tick_time.to_string()),
+                ],
+            ),
+        );
         self.sync_schedule_registry();
         Ok((tick_time.rem_euclid(i64::from(i32::MAX))) as i32)
     }
@@ -1306,7 +1362,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `DataPackCommand.createPack`: a pack folder with its `data` folder and a
     /// `pack.mcmeta` in the world's datapacks folder.
-    fn create_pack(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    fn create_pack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let id = match ctx.get("id") {
             Some(Arg::Str(s)) => s.clone(),
             _ => String::new(),
@@ -1356,10 +1416,10 @@ impl crate::game::ServerGame<'_> {
         if written.is_err() {
             return Err(err("commands.datapack.create.io_failure", &[&id]));
         }
-        self.feedback(lp, Text::translate(
-            "commands.datapack.create.success",
-            &[Text::literal(id)],
-        ));
+        self.feedback(
+            lp,
+            Text::translate("commands.datapack.create.success", &[Text::literal(id)]),
+        );
         Ok(1)
     }
     fn missing_pack_features(&self, id: &str) -> Vec<String> {
@@ -1426,7 +1486,12 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(())
     }
-    pub(in crate::game::server_side) fn cmd_datapack(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_datapack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         let name = match ctx.get("name") {
             Some(Arg::Str(n)) => Some(n.clone()),
             _ => None,
@@ -1452,37 +1517,46 @@ impl crate::game::ServerGame<'_> {
                 let mut total = 0;
                 if want_enabled {
                     if selected.is_empty() {
-                        self.feedback(lp, Text::translate("commands.datapack.list.enabled.none", &[]));
+                        self.feedback(
+                            lp,
+                            Text::translate("commands.datapack.list.enabled.none", &[]),
+                        );
                     } else {
                         let links: Vec<Text> =
                             selected.iter().map(|p| self.pack_link(p, true)).collect();
                         total += links.len();
-                        self.feedback(lp, Text::translate(
-                            "commands.datapack.list.enabled.success",
-                            &[
-                                Text::literal(links.len().to_string()),
-                                sunrise_sim::scoreboard_cmd::format_list(links),
-                            ],
-                        ));
+                        self.feedback(
+                            lp,
+                            Text::translate(
+                                "commands.datapack.list.enabled.success",
+                                &[
+                                    Text::literal(links.len().to_string()),
+                                    sunrise_sim::scoreboard_cmd::format_list(links),
+                                ],
+                            ),
+                        );
                     }
                 }
                 if want_available {
                     if available.is_empty() {
-                        self.feedback(lp, Text::translate(
-                            "commands.datapack.list.available.none",
-                            &[],
-                        ));
+                        self.feedback(
+                            lp,
+                            Text::translate("commands.datapack.list.available.none", &[]),
+                        );
                     } else {
                         let links: Vec<Text> =
                             available.iter().map(|p| self.pack_link(p, false)).collect();
                         total += links.len();
-                        self.feedback(lp, Text::translate(
-                            "commands.datapack.list.available.success",
-                            &[
-                                Text::literal(links.len().to_string()),
-                                sunrise_sim::scoreboard_cmd::format_list(links),
-                            ],
-                        ));
+                        self.feedback(
+                            lp,
+                            Text::translate(
+                                "commands.datapack.list.available.success",
+                                &[
+                                    Text::literal(links.len().to_string()),
+                                    sunrise_sim::scoreboard_cmd::format_list(links),
+                                ],
+                            ),
+                        );
                     }
                 }
                 Ok(total as i32)
@@ -1531,10 +1605,13 @@ impl crate::game::ServerGame<'_> {
                         enabled.insert(position, name.clone());
                     }
                 }
-                self.feedback(lp, Text::translate(
-                    "commands.datapack.modify.enable",
-                    &[self.pack_link(&name, true)],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        "commands.datapack.modify.enable",
+                        &[self.pack_link(&name, true)],
+                    ),
+                );
                 self.apply_pack_change(lp, &enabled, vanilla_disabled)?;
                 Ok(self.selected_packs().len() as i32)
             }
@@ -1555,10 +1632,13 @@ impl crate::game::ServerGame<'_> {
                 }
                 let vanilla_disabled = name == "vanilla" || self.server.cmds.0.vanilla_disabled;
                 enabled.retain(|p| p != &name);
-                self.feedback(lp, Text::translate(
-                    "commands.datapack.modify.disable",
-                    &[self.pack_link(&name, true)],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        "commands.datapack.modify.disable",
+                        &[self.pack_link(&name, true)],
+                    ),
+                );
                 self.apply_pack_change(lp, &enabled, vanilla_disabled)?;
                 Ok(self.selected_packs().len() as i32)
             }
@@ -1567,7 +1647,12 @@ impl crate::game::ServerGame<'_> {
     /// `ReloadCommand.reloadPacks`: no message of its own. It reloads the
     /// server's data as `/reload` does (`reload_datapacks`), the content
     /// tables with the functions.
-    fn apply_pack_change(&mut self, lp: &mut crate::game::server_side::ServerTurn, enabled: &[String], vanilla_disabled: bool) -> R<()> {
+    fn apply_pack_change(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        enabled: &[String],
+        vanilla_disabled: bool,
+    ) -> R<()> {
         // One resolve for the store and the tables, as `/reload`'s is: the
         // timers already in memory stay, and none come back from disk
         // (`ServerFunctionManager` keeps its queue over a pack change).
@@ -1590,9 +1675,11 @@ impl crate::game::ServerGame<'_> {
         let context = self.common.prepare_loop_context(&root).map_err(|error| {
             Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
         })?;
-        let world = self.prepare_world_reload(lp, &stack, &root).map_err(|error| {
-            Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
-        })?;
+        let world = self
+            .prepare_world_reload(lp, &stack, &root)
+            .map_err(|error| {
+                Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+            })?;
         prepared.bind_loot(&world);
         // `MinecraftServer.reloadResources`: publish the selection only after preparation succeeds.
         self.install_loop_context(lp, context);
@@ -1621,7 +1708,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `ResourceOrIdArgument.getLootPredicate`: accept the inline or named
     /// predicate, then test it with the existing source entity and origin.
-    pub fn check_predicate(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> R<bool> {
+    pub fn check_predicate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+    ) -> R<bool> {
         self.ensure_datapacks(lp);
         // ResourceOrIdArgument retains either an inline value or a named id.
         // Both use the same evaluator and command-source context below.
@@ -1879,8 +1970,12 @@ mod tests {
                         .enabled
                         .contains(&"trade_rebalance".to_owned())
                 );
-                assert!(!game.run_command(lp, "datapack enable \"file/b\" after \"trade_rebalance\""));
-                assert!(!game.run_command(lp, "datapack enable \"file/b\" before \"trade_rebalance\""));
+                assert!(
+                    !game.run_command(lp, "datapack enable \"file/b\" after \"trade_rebalance\"")
+                );
+                assert!(
+                    !game.run_command(lp, "datapack enable \"file/b\" before \"trade_rebalance\"")
+                );
                 assert!(!game.server.fns.0.enabled.contains(&"file/b".to_owned()));
                 assert!(game.run_command(lp, "datapack enable \"file/b\" after \"file/a\""));
                 assert!(game.server.fns.0.enabled.contains(&"file/b".to_owned()));

@@ -5,8 +5,15 @@ use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
     /// Sets an item place's stack. A drained place discards the item on commit.
-    pub(in crate::game) fn journal_set_item_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, stack: ItemStack) -> bool {
-        let Some(index) = lp.common.lv
+    pub(in crate::game) fn journal_set_item_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        stack: ItemStack,
+    ) -> bool {
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -27,7 +34,8 @@ impl ServerGame<'_> {
     /// `ItemEntity.setItem`: set the validated resident slot without the item-place
     /// removal action. An empty stack is discarded by `ItemEntity.tick` instead.
     pub(in crate::game) fn journal_set_item_entity_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         stack: Option<ItemStack>,
     ) {
@@ -37,7 +45,12 @@ impl ServerGame<'_> {
         self.journal_replace_item_stack(lp, index, stack);
     }
 
-    fn journal_replace_item_stack(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, stack: ItemStack) {
+    fn journal_replace_item_stack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        stack: ItemStack,
+    ) {
         let (item, kept) = self.journal_item_fields(lp, index);
         if let Some(kept) = kept {
             kept.stack
@@ -49,7 +62,8 @@ impl ServerGame<'_> {
 
     /// Lend an item in the active level and the first-write journal of its innermost open frame.
     pub(in crate::game) fn journal_item_fields<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         index: usize,
     ) -> (
         &'a mut sunrise_sim::entities::ItemEntity,
@@ -64,7 +78,12 @@ impl ServerGame<'_> {
         (item, kept)
     }
 
-    pub(in crate::game) fn journal_set_item_pickup_delay(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, ticks: i32) {
+    pub(in crate::game) fn journal_set_item_pickup_delay(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        ticks: i32,
+    ) {
         let (item, kept) = self.journal_item_fields(lp, index);
         if let Some(kept) = kept {
             kept.pickup_delay.get_or_insert(item.pickup_delay);
@@ -73,7 +92,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn journal_set_item_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         target: Option<[i32; 4]>,
     ) {

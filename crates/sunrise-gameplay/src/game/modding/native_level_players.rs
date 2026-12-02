@@ -8,7 +8,8 @@ use mod_api::{ChunkRef, EntityReadError, EntityRef, LevelReadError, LevelRef, Pl
 impl ServerGame<'_> {
     /// `ServerLevel.players`: the online players of an open server level, each once.
     pub(in crate::game) fn level_visit_online_players(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
@@ -22,7 +23,8 @@ impl ServerGame<'_> {
     /// `ChunkMap.TrackedEntity.seenBy`: the players of the level in place whose tracker holds
     /// the entity, other than the entity itself.
     pub fn entity_visit_trackers(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
@@ -44,7 +46,8 @@ impl ServerGame<'_> {
     /// `ChunkMap.getPlayers(pos, false)`: the players the chunk was sent to and is
     /// inside the view of.
     pub(in crate::game) fn chunk_visit_watchers(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         chunk: ChunkRef,
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {

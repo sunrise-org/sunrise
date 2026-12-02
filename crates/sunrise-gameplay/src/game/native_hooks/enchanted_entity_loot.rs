@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// in as the living attacker's level, 0 without one, and what is left in
     /// it is what the table uses.
     pub(in crate::game) fn native_enchanted_entity_loot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: LivingRef,
         source: &HurtSource<'_>,
         attacker: Option<EntityRef>,

@@ -5,7 +5,8 @@ impl crate::game::ServerGame<'_> {
     /// The End's dragon fight is about to tick. Set `canceled` and it does
     /// nothing this tick. Server-side.
     pub(in crate::game) fn native_dragon_fight_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         canceled: &mut bool,
     ) {
@@ -13,7 +14,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The End's dragon respawn reached `stage`. Server-side.
     pub(in crate::game) fn native_dragon_respawn_stage(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         stage: DragonRespawnStage,
     ) {
@@ -22,7 +24,8 @@ impl crate::game::ServerGame<'_> {
     /// An End crystal of the fight was destroyed, after the fight answered it.
     /// Server-side.
     pub(in crate::game) fn native_end_crystal_destroyed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: BlockPos,
         respawn_crystal: bool,
@@ -32,7 +35,8 @@ impl crate::game::ServerGame<'_> {
     /// The End's dragon fight was won: whether to place an egg at `egg_pos`.
     /// Server-side, read-only.
     pub(in crate::game) fn native_dragon_fight_won(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         egg_pos: BlockPos,
         previously_won: bool,

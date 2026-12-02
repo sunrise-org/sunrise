@@ -14,7 +14,8 @@ impl ServerGame<'_> {
     /// `Player.getAttackStrengthScale(partial)` for `player`.
     /// Returns `None` for a non-finite partial tick; finite partials are not restricted.
     pub(in crate::game) fn player_attack_strength_scale(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         partial: f32,
     ) -> Option<f32> {
@@ -33,7 +34,8 @@ impl ServerGame<'_> {
 
     /// `Player.getCurrentItemAttackStrengthDelay()` for `player` on the server (#5691).
     pub(in crate::game) fn player_current_item_attack_strength_delay(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<f32> {
         Some(delay(match self.player_handle_read(lp, player)? {
@@ -44,7 +46,11 @@ impl ServerGame<'_> {
 
     /// `LivingEntity.attackStrengthTicker` of a server's player: the one in place, or a guest's
     /// between its turns.
-    pub(in crate::game) fn player_attack_strength_ticker(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<i32> {
+    pub(in crate::game) fn player_attack_strength_ticker(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<i32> {
         if !self.common.is_logical_server() {
             return None;
         }
@@ -56,7 +62,8 @@ impl ServerGame<'_> {
 
     /// Sets a server's player's `LivingEntity.attackStrengthTicker`, dead or alive, as given.
     pub(in crate::game) fn player_set_attack_strength_ticker(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
@@ -67,7 +74,8 @@ impl ServerGame<'_> {
     /// packet's checks or swing ([`ServerGame::guest_player_attack`]). True once it ran past
     /// `cannotAttack`.
     pub(in crate::game) fn player_attack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         target: EntityRef,
     ) -> Result<bool, AttackRefused> {
@@ -100,7 +108,8 @@ impl ServerGame<'_> {
         {
             return Err(AttackRefused::Busy);
         }
-        let (Some(from), Some(to)) = (self.entity_level(lp, me), self.entity_level(lp, target)) else {
+        let (Some(from), Some(to)) = (self.entity_level(lp, me), self.entity_level(lp, target))
+        else {
             return Err(AttackRefused::Stale);
         };
         if from != to || !self.guest_in_place(gi) {
@@ -185,7 +194,12 @@ pub(in crate::game) mod tests {
     use sunrise_items::items::ItemStack;
 
     /// A zombie `id` standing at `at`, and its handle.
-    pub(in crate::game) fn zombie(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, at: [f64; 3]) -> EntityRef {
+    pub(in crate::game) fn zombie(
+        game: &mut ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        at: [f64; 3],
+    ) -> EntityRef {
         let kind = game
             .common
             .res
@@ -194,20 +208,16 @@ pub(in crate::game) mod tests {
             .unwrap()
             .clone();
         let [x, y, z] = at;
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(sunrise_sim::mobs::Mob::new(
-                id,
-                kind,
-                sunrise_core::geometry::Vec3::new(x, y, z),
-                0.0,
-            ));
+        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            id,
+            kind,
+            sunrise_core::geometry::Vec3::new(x, y, z),
+            0.0,
+        ));
         EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), id)
     }
 
-    fn mob<'a>(lp: &'a crate::game::server_side::ServerTurn, id: u32) -> &'a sunrise_sim::mobs::Mob {
+    fn mob(lp: &crate::game::server_side::ServerTurn, id: u32) -> &sunrise_sim::mobs::Mob {
         lp.common
             .lv
             .entities
@@ -312,10 +322,7 @@ pub(in crate::game) mod tests {
                 let damage = 7.0 * (0.2 + charge * charge * 0.8);
                 let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
                 let hurt = 20.0 - damage * (1.0 - armor / 25.0);
-                assert_eq!(
-                    (mob(lp, 5000).health, mob(lp, 5001).health),
-                    (hurt, hurt)
-                );
+                assert_eq!((mob(lp, 5000).health, mob(lp, 5001).health), (hurt, hurt));
             });
         });
     }

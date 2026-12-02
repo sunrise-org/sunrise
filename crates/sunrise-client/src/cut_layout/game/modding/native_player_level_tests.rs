@@ -60,7 +60,7 @@ pub(crate) fn some_diamonds(
     count: u32,
 ) -> mod_api::ItemStack {
     let host: &dyn mod_api::Host =
-        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     host.item_from_snbt(&format!(r#"{{id:"minecraft:diamond",count:{count}}}"#))
         .unwrap()
 }
@@ -114,7 +114,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             ) else {
                 unreachable!()
             };
-            game.as_guest(lp, 13, |g, lp| {
+            game.as_guest(lp, 13, |_g, lp| {
                 lp.common.pl.player.as_mut().unwrap().random =
                     EntityRandom::own(LegacyRandom::new(0x5eed));
             })
@@ -151,7 +151,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             assert!(pickups(overworld).is_empty());
             // Java Random(0x5eed): four nextFloat draws for the fake item, two for pitch.
             assert_eq!(pickups(nether), [([24, 512, 40], 7, 0.2, 0x3fdcbf84)]);
-            game.as_guest(lp, 13, |g, lp| {
+            game.as_guest(lp, 13, |_g, lp| {
                 assert_eq!(
                     lp.common.pl.player.as_mut().unwrap().random.next_int(),
                     -786623561

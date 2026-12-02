@@ -40,7 +40,7 @@ fn chats(receiver: &mpsc::Receiver<sunrise_sim::lan::Out>) -> Vec<sunrise_core::
 fn added_issuer_actor_missing_guest_and_restoration_controls() {
     let mut resources = None;
     let mut fixture = tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     game.level.health = 20.0;

@@ -19,7 +19,8 @@ fn trim_placement_stacks(drops: &mut [ItemStack], items: &sunrise_items::items::
 
 pub trait ContainerLootFilledGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn container_fill_hook(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         table: &str,
         target: LootTarget,
         origin: [f64; 3],

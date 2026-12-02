@@ -25,7 +25,8 @@ impl crate::game::ServerGame<'_> {
     /// Why a `give_stack` action is refused before it starts: a client, a handle
     /// with no online player, or a dead player.
     pub(in crate::game) fn player_write_gate(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<(), PlayerWriteRefusal> {
         if !self.common.is_logical_server() {
@@ -40,7 +41,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Inventory.setItem`, in the player's turn: the tick's inventory sync tells the client.
     pub(in crate::game) fn player_set_inventory_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         slot: u32,
         stack: Option<ItemStack>,
@@ -53,7 +55,8 @@ impl crate::game::ServerGame<'_> {
         let set = turn.run(lp, self, |game, lp| {
             let set = game.slot_set(lp, &target, stack.filter(|s| s.count > 0));
             if set && lp.common.pl.player.is_some() {
-                game.after_commit(lp, 
+                game.after_commit(
+                    lp,
                     sunrise_gameplay_common::game::transactions::After::InventoryTrigger(
                         player.uuid(),
                     ),

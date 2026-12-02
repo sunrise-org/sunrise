@@ -7,7 +7,8 @@ use sunrise_gameplay_common::game::mods::ModsReload;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn begin_condition_reload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         resources: &std::path::Path,
     ) -> Result<
@@ -29,7 +30,8 @@ impl ServerGame<'_> {
     }
 
     pub fn prepare_pack_condition_reload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
     ) -> Result<
         crate::game::server_side::server_reload::PreparedServerReload,
@@ -53,7 +55,11 @@ impl ServerGame<'_> {
     }
 
     /// The server's side of a live switch: the data packs reload from the new root.
-    pub(in crate::game) fn apply_mods_reload(&mut self, lp: &mut crate::game::server_side::ServerTurn, reload: ModsReload) {
+    pub(in crate::game) fn apply_mods_reload(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        reload: ModsReload,
+    ) {
         let at = std::time::Instant::now();
         self.common.options.resources = reload.root;
         self.common.pack.data_source = reload.data_source;
@@ -67,7 +73,8 @@ impl ServerGame<'_> {
         if self.server.world_root.as_os_str().is_empty() {
             return;
         }
-        if let Err(error) = self.reload_datapacks(lp, true, &self.common.level.enabled_features.clone())
+        if let Err(error) =
+            self.reload_datapacks(lp, true, &self.common.level.enabled_features.clone())
         {
             log::warn!(
                 "Sunrise: content mods data reload failed: {}",
@@ -101,17 +108,20 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn test_update_tickets(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn, sources: Option<sunrise_sim::ticket_levels::Sources>,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        sources: Option<sunrise_sim::ticket_levels::Sources>,
     ) {
         lp.lv.chunk_ticking.tickets.update(sources);
     }
 
-    pub fn test_block_ticking(&self, lp: &crate::game::server_side::ServerTurn, cx: i32, cz: i32) -> bool {
-        lp.lv
-            .chunk_ticking
-            .tickets
-            .levels()
-            .block_ticking(cx, cz)
+    pub fn test_block_ticking(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cx: i32,
+        cz: i32,
+    ) -> bool {
+        lp.lv.chunk_ticking.tickets.levels().block_ticking(cx, cz)
     }
 
     pub fn test_last_other_id(&self, lp: &crate::game::server_side::ServerTurn) -> u32 {

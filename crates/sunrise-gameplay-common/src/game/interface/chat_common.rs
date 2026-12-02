@@ -312,9 +312,16 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `Heightmap.getFirstAvailable`: one above the highest block the heightmap counts.
-    pub fn column_height(&self, lp: &crate::game::CommonTurn, kind: HeightmapType, x: i32, z: i32) -> i32 {
+    pub fn column_height(
+        &self,
+        lp: &crate::game::CommonTurn,
+        kind: HeightmapType,
+        x: i32,
+        z: i32,
+    ) -> i32 {
         let properties = &self.pack.assets.properties;
-        let surface = lp.lv
+        let surface = lp
+            .lv
             .world
             .world_surface(x, z, |s| properties.heightmap_state(s).is_air());
         if kind == HeightmapType::WorldSurface {
@@ -559,7 +566,10 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> ChatCommonGameExt1<'__sg> for G {}
 
 impl crate::game::CommonGame<'_> {
     /// Every world clock's total ticks by id, for the loot conditions that read one.
-    pub fn loot_clock_ticks(&self, lp: &crate::game::CommonTurn) -> std::collections::BTreeMap<String, i64> {
+    pub fn loot_clock_ticks(
+        &self,
+        lp: &crate::game::CommonTurn,
+    ) -> std::collections::BTreeMap<String, i64> {
         let mut clocks: std::collections::BTreeMap<String, i64> = self
             .ui
             .command_clocks

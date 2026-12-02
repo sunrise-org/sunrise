@@ -231,7 +231,11 @@ impl crate::game::ClientGame<'_> {
 
     /// The sprite layers a shader pack draws in the translucent pass: every section is meshed
     /// again when they change.
-    pub(in crate::game::client_side) fn set_translucent_layers(&mut self, lp: &mut crate::game::ClientTurn, layers: Vec<bool>) {
+    pub(in crate::game::client_side) fn set_translucent_layers(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        layers: Vec<bool>,
+    ) {
         if *layers != *self.client.streaming.translucent_layers {
             self.client.streaming.translucent_layers = layers.into();
             self.all_sections_changed(lp);
@@ -260,13 +264,22 @@ impl crate::game::ClientGame<'_> {
     /// A renderer made again from the resources loaded takes over: what named the old one's
     /// atlas slots is forgotten, the world is meshed again, and the shader pack and the
     /// settings are applied again.
-    pub(in crate::game::client_side) fn adopt_renderer(&mut self, lp: &mut crate::game::ClientTurn, renderer: Box<Renderer>) {
+    pub(in crate::game::client_side) fn adopt_renderer(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        renderer: Box<Renderer>,
+    ) {
         self.adopt(lp, renderer, false);
     }
 
     /// `adopt_renderer`; with `world_kept`, a renderer that took the old one's sections and far
     /// tiles (`Renderer::take_world`): they and the meshes on their way stay.
-    fn adopt(&mut self, lp: &mut crate::game::ClientTurn, mut renderer: Box<Renderer>, world_kept: bool) {
+    fn adopt(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mut renderer: Box<Renderer>,
+        world_kept: bool,
+    ) {
         if !world_kept {
             // A new renderer starts with the vanilla column.
             renderer.clear_sections(lp.common.lv.world.layout());
@@ -290,7 +303,10 @@ impl crate::game::ClientGame<'_> {
 
     /// `LevelExtractor.allChanged`: displayed sections and mesh work are
     /// discarded, then every loaded section is rebuilt.
-    pub(in crate::game::client_side) fn all_sections_changed(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn all_sections_changed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.client.pending_uploads.0.clear();
         if let Some(renderer) = self.client.renderer.0.as_mut() {
             renderer.clear_sections(lp.common.lv.world.layout());

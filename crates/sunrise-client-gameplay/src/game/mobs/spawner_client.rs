@@ -25,7 +25,11 @@ impl ClientGame<'_> {
     /// The client ticks of these spawners, then the shown mobs of spawners
     /// that are gone go.
     #[allow(dead_code)]
-    pub(in crate::game) fn client_tick_spawners(&mut self, lp: &mut crate::game::ClientTurn, keys: &[Pos]) {
+    pub(in crate::game) fn client_tick_spawners(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        keys: &[Pos],
+    ) {
         for &key in keys {
             self.client_tick_spawner(lp, key);
         }
@@ -44,12 +48,7 @@ impl ClientGame<'_> {
     /// `Mob.handleEntityEvent` 20 (`spawnAnim` on a client): the poof about
     /// mob `id`.
     pub(in crate::game) fn poof_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return;
         };
         let (at, w, h) = (m.core.position, f64::from(m.width()), f64::from(m.height()));
@@ -84,10 +83,13 @@ impl ClientGame<'_> {
         }
     }
     /// The client copy's tick: particles and the spin while a player is near.
-    pub(in crate::game) fn client_tick_spawner(&mut self, lp: &mut crate::game::ClientTurn, key: Pos) {
+    pub(in crate::game) fn client_tick_spawner(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: Pos,
+    ) {
         let near = {
-            let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get(&key)
-            else {
+            let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get(&key) else {
                 return;
             };
             let range = f64::from(s.required_player_range);
@@ -105,7 +107,8 @@ impl ClientGame<'_> {
                     && (range < 0.0 || d < range * range)
             })
         };
-        let near = self.spawner_active(lp, 
+        let near = self.spawner_active(
+            lp,
             || mod_api::Spawner::Block {
                 pos: mod_api::BlockPos::new(key.0, key.1, key.2),
             },
@@ -114,8 +117,7 @@ impl ClientGame<'_> {
         let display = self.update_spawner_display(lp, key);
         let pos = [key.0, key.1, key.2];
         let random = self.client.particles.0.level_random();
-        let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get_mut(&key)
-        else {
+        let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get_mut(&key) else {
             return;
         };
         if let Some(p) = s.client_tick(near, display, random, pos) {
@@ -131,7 +133,11 @@ impl ClientGame<'_> {
     }
     /// `getOrCreateDisplayEntity`: the mob shown in the spawner, made again
     /// when its type changes. False when there is none.
-    pub(in crate::game) fn update_spawner_display(&mut self, lp: &mut crate::game::ClientTurn, key: Pos) -> bool {
+    pub(in crate::game) fn update_spawner_display(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: Pos,
+    ) -> bool {
         let Some(kind) = self.spawner_display_kind(lp, key) else {
             self.client.spawners.0.displays.remove(&key);
             return false;
@@ -152,13 +158,21 @@ impl ClientGame<'_> {
         }
         true
     }
-    pub(in crate::game) fn client_update_spawner_display(&mut self, lp: &mut crate::game::ClientTurn, key: Pos) -> bool {
+    pub(in crate::game) fn client_update_spawner_display(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: Pos,
+    ) -> bool {
         self.update_spawner_display(lp, key)
     }
     /// The type of the mob a spawner shows: its next data's id, when the game
     /// knows the mob.
     /// A trial spawner shows one only in the states with a spinning mob.
-    pub(in crate::game::client_side) fn spawner_display_kind(&self, lp: &crate::game::ClientTurn, key: Pos) -> Option<String> {
+    pub(in crate::game::client_side) fn spawner_display_kind(
+        &self,
+        lp: &crate::game::ClientTurn,
+        key: Pos,
+    ) -> Option<String> {
         let id = match lp.common.lv.world.block_entities.get(&key)? {
             BlockEntity::Spawner(s) => s.next_data()?.id()?,
             BlockEntity::TrialSpawner(s) => {
@@ -188,7 +202,8 @@ impl ClientGame<'_> {
     /// `SpawnerRenderer` and `TrialSpawnerRenderer`: the next mob of every
     /// spawner near the camera, small and turning.
     pub(in crate::game) fn spawner_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,

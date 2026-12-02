@@ -119,7 +119,7 @@ pub(crate) mod tests {
             let seen = game.for_player(
                 lp,
                 sunrise_gameplay_common::game::commands_common::Target::Guest(2),
-                |g, lp| {
+                |_g, lp| {
                     assert_eq!(lp.common.lv.dim, Dim::Nether);
                     // for_player already switched the level before entering the guest.
                     // The host's body must not become a phantom blocker in the Nether.
@@ -140,7 +140,7 @@ pub(crate) mod tests {
                 lp.common.pl.player.as_ref().unwrap().position,
                 Vec3::new(10.5, 64.0, 0.5)
             );
-            drop(game);
+            let _ = game;
             assert!(scratch.starts_with(std::env::temp_dir()));
             std::fs::remove_dir_all(scratch).unwrap();
         });

@@ -4,7 +4,8 @@ use sunrise_items::items::ItemStack;
 impl crate::game::ClientGame<'_> {
     /// Client-side `Consumable.startConsuming`: instant consumables await server sync.
     pub(in crate::game::client_side) fn client_start_eating(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         info: &sunrise_items::items::ItemInfo,
     ) -> bool {
         let Some(stack) = self.common.held(&lp.common).cloned() else {
@@ -15,7 +16,8 @@ impl crate::game::ClientGame<'_> {
         };
         if sunrise_sim::item_sync::food(&stack, info.food).is_some()
             && (lp.common.pl.player.is_none()
-                || !self.can_eat(lp, 
+                || !self.can_eat(
+                    lp,
                     Some(&stack),
                     sunrise_sim::item_sync::can_always_eat(&stack, info.can_always_eat),
                 ))
@@ -33,7 +35,10 @@ impl crate::game::ClientGame<'_> {
         let (origin, direction) = self.aim(lp)?;
         self.clip_ray(lp, origin, direction, lp.common.pl.block_reach)
     }
-    pub(in crate::game) fn client_bucket_liquid_user_entity_id(&self, lp: &crate::game::ClientTurn) -> Option<u32> {
+    pub(in crate::game) fn client_bucket_liquid_user_entity_id(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<u32> {
         (self.client.remote.is_some() || lp.common.pl.player.is_some())
             .then(|| self.own_entity_id(lp) as u32)
     }
@@ -50,7 +55,8 @@ impl crate::game::ClientGame<'_> {
     /// sides: `ItemStack.isSameItem(held, began)`, then the parts of `began`'s
     /// item (`IItemExtension.canContinueUsing`) may answer either way.
     pub(in crate::game) fn can_continue_using(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         began: &ItemStack,
         held: &ItemStack,
         entity: Option<i32>,
@@ -66,7 +72,8 @@ impl crate::game::ClientGame<'_> {
     /// id or a mob's) in `hand` cleared `time_left` ticks before its end (0 for a
     /// finished use): only the parts of its item hear it.
     pub(in crate::game) fn stopped_using(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         entity: Option<i32>,
         hand: sunrise_sim::first_person_sim::Hand,

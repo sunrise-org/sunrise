@@ -95,7 +95,7 @@ fn extinguish_fire_preserves_player_guest_stand_and_item_sound_routes() {
             game.for_player(
                 lp,
                 sunrise_gameplay_common::game::commands_common::Target::Guest(12),
-                |_, lp| {},
+                |_, _lp| {},
             )
             .unwrap();
             lp.common

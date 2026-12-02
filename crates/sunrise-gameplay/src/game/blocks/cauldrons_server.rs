@@ -2,7 +2,11 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     /// `CauldronInteractions` for the held item aimed at a cauldron.
-    pub fn use_on_cauldron(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<sunrise_sim::cauldron::Outcome> {
+    pub fn use_on_cauldron(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Result<sunrise_sim::cauldron::Outcome> {
         use sunrise_sim::cauldron::{self, Outcome};
         let registry = self.common.pack.assets.registry;
         let Some((state, under_water)) = self.common.cauldron_at(&lp.common, pos) else {
@@ -32,7 +36,8 @@ impl crate::game::ServerGame<'_> {
                 game: self,
                 slot,
                 dropper: None,
-                resource_lifetime: std::marker::PhantomData, lp: &mut *lp
+                resource_lifetime: std::marker::PhantomData,
+                lp: &mut *lp,
             };
             let result =
                 cauldron::interact_selected(&state, under_water, entry.as_ref(), &mut hand);
@@ -40,21 +45,27 @@ impl crate::game::ServerGame<'_> {
                 return Ok(Outcome::Pass);
             }
             if let Some(stat) = result.stat {
-                self.defer_effect(lp, DeferredEffect::CustomStat {
-                    player,
-                    key: stat,
-                    amount: 1,
-                });
+                self.defer_effect(
+                    lp,
+                    DeferredEffect::CustomStat {
+                        player,
+                        key: stat,
+                        amount: 1,
+                    },
+                );
             }
             // The bottle and bucket interactions award `ITEM_USED` right after
             // their cauldron statistic.
             if result.item_used {
-                self.defer_effect(lp, DeferredEffect::ItemStat {
-                    player,
-                    stat: "used",
-                    item: used_item,
-                    amount: 1,
-                });
+                self.defer_effect(
+                    lp,
+                    DeferredEffect::ItemStat {
+                        player,
+                        stat: "used",
+                        item: used_item,
+                        amount: 1,
+                    },
+                );
             }
             if let Some(block) = result.block
                 && let Ok(new) = registry.resolve(&block)
@@ -65,12 +76,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if let Some(sound) = result.sound {
-                self.defer_effect(lp, DeferredEffect::Sound {
-                    sound,
-                    at: pos.map(|v| f64::from(v) + 0.5),
-                    volume: 1.0,
-                    pitch: 1.0,
-                });
+                self.defer_effect(
+                    lp,
+                    DeferredEffect::Sound {
+                        sound,
+                        at: pos.map(|v| f64::from(v) + 0.5),
+                        volume: 1.0,
+                        pitch: 1.0,
+                    },
+                );
             }
             if let Some(event) = result.fluid_event {
                 self.post_block_game_event(lp, event, pos, None, None);
@@ -84,7 +98,8 @@ impl crate::game::ServerGame<'_> {
                 game,
                 slot,
                 dropper: Some(player),
-                resource_lifetime: std::marker::PhantomData, lp: &mut *lp
+                resource_lifetime: std::marker::PhantomData,
+                lp: &mut *lp,
             };
             let result =
                 cauldron::interact_selected(&state, under_water, entry.as_ref(), &mut hand);
@@ -92,21 +107,27 @@ impl crate::game::ServerGame<'_> {
                 return Err(());
             }
             if let Some(stat) = result.stat {
-                game.defer_effect(lp, DeferredEffect::CustomStat {
-                    player,
-                    key: stat,
-                    amount: 1,
-                });
+                game.defer_effect(
+                    lp,
+                    DeferredEffect::CustomStat {
+                        player,
+                        key: stat,
+                        amount: 1,
+                    },
+                );
             }
             // The bottle and bucket interactions award `ITEM_USED` right after
             // their cauldron statistic.
             if result.item_used {
-                game.defer_effect(lp, DeferredEffect::ItemStat {
-                    player,
-                    stat: "used",
-                    item: used_item.clone(),
-                    amount: 1,
-                });
+                game.defer_effect(
+                    lp,
+                    DeferredEffect::ItemStat {
+                        player,
+                        stat: "used",
+                        item: used_item.clone(),
+                        amount: 1,
+                    },
+                );
             }
             if let Some(block) = result.block {
                 let new = registry.resolve(&block).map_err(|_| ())?;
@@ -118,12 +139,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if let Some(sound) = result.sound {
-                game.defer_effect(lp, DeferredEffect::Sound {
-                    sound,
-                    at: pos.map(|v| f64::from(v) + 0.5),
-                    volume: 1.0,
-                    pitch: 1.0,
-                });
+                game.defer_effect(
+                    lp,
+                    DeferredEffect::Sound {
+                        sound,
+                        at: pos.map(|v| f64::from(v) + 0.5),
+                        volume: 1.0,
+                        pitch: 1.0,
+                    },
+                );
             }
             if let Some(event) = result.fluid_event {
                 game.post_block_game_event(lp, event, pos, None, None);

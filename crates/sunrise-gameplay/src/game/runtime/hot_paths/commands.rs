@@ -4,7 +4,11 @@ use super::Recorder;
 use sunrise_game_data::Result;
 
 impl crate::game::ServerGame<'_> {
-    pub(super) fn hot_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn, recorder: &mut Recorder) -> Result<()> {
+    pub(super) fn hot_commands(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        recorder: &mut Recorder,
+    ) -> Result<()> {
         for (name, command) in [
             (
                 "command.selector_type_128",

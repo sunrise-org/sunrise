@@ -534,12 +534,6 @@ impl crate::game::CommonGame<'_> {
             .mobs
             .iter()
             .find(|mob| mob.core.id == id)
-            .or_else(|| {
-                lp.lv
-                    .persist
-                    .off_level
-                    .get(&id)
-                    .and_then(OffLevel::as_mob)
-            })
+            .or_else(|| lp.lv.persist.off_level.get(&id).and_then(OffLevel::as_mob))
     }
 }

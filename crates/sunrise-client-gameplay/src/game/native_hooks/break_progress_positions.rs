@@ -1,7 +1,8 @@
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn with_break_progress_positions(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         progress: u8,
         publish: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, Vec<[i32; 3]>),
@@ -58,7 +59,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn native_break_progress_positions(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         call: super::fire::BreakProgressPositionsCall<'_>,
     ) {
         self.fire_break_progress_positions(lp, call);

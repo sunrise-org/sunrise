@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// tracked. Set `cancel` and the crossing is refused (`Vetoed`); the player goes back
     /// to `from`. Server-side.
     pub(in crate::game) fn native_player_passage_cross(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         passage: mod_api::PassageId,
         from: mod_api::Vec3,

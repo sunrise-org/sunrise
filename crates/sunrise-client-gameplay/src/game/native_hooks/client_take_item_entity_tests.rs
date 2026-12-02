@@ -38,26 +38,38 @@ fn add(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: i32, kin
         .unwrap()
         .id(kind)
         .unwrap();
-    game.handle_packet(lp, C::AddEntity(play::AddEntity {
-        id,
-        uuid: 0x5595_0000 + u128::from(id as u32),
-        kind,
-        position: [1.5, 64.0, 1.5],
-        velocity: [0.0; 3],
-        pitch: 0,
-        yaw: 0,
-        head_yaw: 0,
-        data: 0,
-    }))
+    game.handle_packet(
+        lp,
+        C::AddEntity(play::AddEntity {
+            id,
+            uuid: 0x5595_0000 + u128::from(id as u32),
+            kind,
+            position: [1.5, 64.0, 1.5],
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }),
+    )
     .unwrap();
 }
 
-fn take(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, item: i32, player: i32, amount: i32) {
-    game.handle_packet(lp, C::TakeItemEntity(play::TakeItemEntity {
-        item,
-        player,
-        amount,
-    }))
+fn take(
+    game: &mut ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    item: i32,
+    player: i32,
+    amount: i32,
+) {
+    game.handle_packet(
+        lp,
+        C::TakeItemEntity(play::TakeItemEntity {
+            item,
+            player,
+            amount,
+        }),
+    )
     .unwrap();
 }
 
@@ -77,36 +89,41 @@ fn a_client_hears_pickups_of_entities_it_tracks() {
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let _server = logged_client(game, lp);
-            // The local player's body, which a logged-in client has by its first tick.
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.common.motion,
-                sunrise_core::geometry::Vec3::ZERO,
-            )));
-            let local = game.client.remote.as_ref().unwrap().entity_id;
-            let high_bit_item = i32::MIN + 5;
-            let high_bit_zombie = i32::MIN + 6;
-            add(game, lp, 50, "minecraft:experience_orb");
-            add(game, lp, 51, "minecraft:arrow");
-            add(game, lp, 52, "minecraft:zombie");
-            add(game, lp, high_bit_item, "minecraft:item");
-            add(game, lp, high_bit_zombie, "minecraft:zombie");
-            take(game, lp, 50, local, 1);
-            take(game, lp, 51, 52, 1);
-            take(game, lp, 50, 99, 1);
-            take(game, lp, 98, local, 3);
-            take(game, lp, high_bit_item, high_bit_zombie, 2);
-            assert_eq!(
-                *heard.lock().unwrap(),
-                [
-                    (50, true, Some(local as u32), 1),
-                    (51, true, Some(52), 1),
-                    (50, true, None, 1),
-                    (high_bit_item as u32, true, Some(high_bit_zombie as u32), 2),
-                ]
-            );
-            assert!(game.entity(lp, 51).is_none(), "the arrow goes after it is told");
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                // The local player's body, which a logged-in client has by its first tick.
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    sunrise_core::geometry::Vec3::ZERO,
+                )));
+                let local = game.client.remote.as_ref().unwrap().entity_id;
+                let high_bit_item = i32::MIN + 5;
+                let high_bit_zombie = i32::MIN + 6;
+                add(game, lp, 50, "minecraft:experience_orb");
+                add(game, lp, 51, "minecraft:arrow");
+                add(game, lp, 52, "minecraft:zombie");
+                add(game, lp, high_bit_item, "minecraft:item");
+                add(game, lp, high_bit_zombie, "minecraft:zombie");
+                take(game, lp, 50, local, 1);
+                take(game, lp, 51, 52, 1);
+                take(game, lp, 50, 99, 1);
+                take(game, lp, 98, local, 3);
+                take(game, lp, high_bit_item, high_bit_zombie, 2);
+                assert_eq!(
+                    *heard.lock().unwrap(),
+                    [
+                        (50, true, Some(local as u32), 1),
+                        (51, true, Some(52), 1),
+                        (50, true, None, 1),
+                        (high_bit_item as u32, true, Some(high_bit_zombie as u32), 2),
+                    ]
+                );
+                assert!(
+                    game.entity(lp, 51).is_none(),
+                    "the arrow goes after it is told"
+                );
+            })
+        });
     });
 }

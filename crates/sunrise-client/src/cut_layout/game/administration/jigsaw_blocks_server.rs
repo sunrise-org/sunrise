@@ -10,7 +10,7 @@ pub(crate) mod tests {
     fn a_local_jigsaw_edit_applies_and_marks_the_chunk() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let pos = (2, 4, 3);
         game.with_turn(|game, lp| {
             let state = game

@@ -158,7 +158,10 @@ fn registered_book_tab_bounds(calls: &[Drawn], first_category_arrow: usize) -> O
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    fn mod_book_panel(&self, lp: &crate::game::ClientTurn) -> Option<sunrise_sim::recipe_book::ModBookPanel<'_>> {
+    fn mod_book_panel(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<sunrise_sim::recipe_book::ModBookPanel<'_>> {
         let key = self.native_screen_book(lp)?;
         let menu = self.native_screen_menu(lp)?;
         if mod_api::RecipeBookLayout::declaring_mod(menu).is_some() {
@@ -176,11 +179,19 @@ impl crate::game::ClientGame<'_> {
             .ok()?
             .panel(menu, key)
     }
-    fn mod_book_layout(&self, lp: &crate::game::ClientTurn, width: f32, open: bool) -> Option<layout::BookLayout> {
+    fn mod_book_layout(
+        &self,
+        lp: &crate::game::ClientTurn,
+        width: f32,
+        open: bool,
+    ) -> Option<layout::BookLayout> {
         let batch = self.batch_for_size()?;
         layout::layout(
             [width, batch.height],
-            [self.native_screen_width(lp)?, self.native_screen_height(lp)?],
+            [
+                self.native_screen_width(lp)?,
+                self.native_screen_height(lp)?,
+            ],
             self.native_screen_toggle(lp),
             open,
         )
@@ -189,11 +200,18 @@ impl crate::game::ClientGame<'_> {
         self.mod_book_layout(lp, width, true)
             .map_or(0.0, |layout| layout.shift)
     }
-    pub(in crate::game) fn mod_book_overlay(&self, lp: &crate::game::ClientTurn, width: f32) -> bool {
+    pub(in crate::game) fn mod_book_overlay(
+        &self,
+        lp: &crate::game::ClientTurn,
+        width: f32,
+    ) -> bool {
         self.mod_book_layout(lp, width, false)
             .is_some_and(|layout| layout.overlay)
     }
-    pub(in crate::game) fn mod_book_flags(&self, lp: &crate::game::ClientTurn) -> Option<(bool, bool)> {
+    pub(in crate::game) fn mod_book_flags(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<(bool, bool)> {
         self.mod_book_panel(lp)?;
         let batch = self.batch_for_size()?;
         self.mod_book_layout(lp, batch.width, false)?;
@@ -320,7 +338,11 @@ impl crate::game::ClientGame<'_> {
         ui.presentation = Some(presentation);
     }
     /// A mod menu's book toggle edges before the window moves to make room.
-    pub(in crate::game) fn mod_book_toggle_span(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> Option<[f32; 2]> {
+    pub(in crate::game) fn mod_book_toggle_span(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> Option<[f32; 2]> {
         let (open, _) = self.mod_book_flags(lp)?;
         Some(self.mod_book_layout(lp, batch.width, open)?.toggle_span())
     }
@@ -331,7 +353,8 @@ impl crate::game::ClientGame<'_> {
             })
     }
     pub(in crate::game) fn draw_mod_book(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
     ) -> Option<Vec<(Text, u32)>> {
         self.refresh_mod_book(lp);
@@ -411,7 +434,8 @@ impl crate::game::ClientGame<'_> {
         self.paint_book_grouped(lp, batch, &drawn)
     }
     pub(in crate::game) fn mod_book_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         action: crate::game::client_side::screen_widgets::RecipeBookAction,
         right: bool,
         mapped_cursor: (f32, f32),
@@ -425,7 +449,8 @@ impl crate::game::ClientGame<'_> {
         let Some(batch) = self.batch_for_size() else {
             return false;
         };
-        self.apply_mod_book_action(lp, 
+        self.apply_mod_book_action(
+            lp,
             &batch,
             open,
             filtering,
@@ -440,7 +465,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn apply_mod_book_action(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &HudBatch,
         open: bool,
         filtering: bool,
@@ -472,7 +498,8 @@ impl crate::game::ClientGame<'_> {
                 return false;
             }
             if let Some(book) = self.native_screen_book(lp).cloned() {
-                self.request_custom_book_settings(lp, 
+                self.request_custom_book_settings(
+                    lp,
                     &book,
                     mod_api::RecipeBookSettings {
                         open: !open,
@@ -511,7 +538,8 @@ impl crate::game::ClientGame<'_> {
             }
             RecipeBookAction::Filter => {
                 if let Some(book) = self.native_screen_book(lp).cloned() {
-                    self.request_custom_book_settings(lp, 
+                    self.request_custom_book_settings(
+                        lp,
                         &book,
                         mod_api::RecipeBookSettings {
                             open,
@@ -594,7 +622,11 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
-    pub(in crate::game) fn mod_book_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game) fn mod_book_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         self.refresh_mod_book(lp);
         let Some((open, filtering)) = self.mod_book_flags(lp) else {
             return false;
@@ -614,7 +646,8 @@ impl crate::game::ClientGame<'_> {
         consumed
     }
     fn mod_book_click_panel(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &HudBatch,
         open: bool,
         filtering: bool,
@@ -630,7 +663,8 @@ impl crate::game::ClientGame<'_> {
             physical: true,
         };
         if inside(cursor, bx, by, 20.0, 18.0) {
-            return self.apply_mod_book_action(lp, 
+            return self.apply_mod_book_action(
+                lp,
                 batch,
                 open,
                 filtering,
@@ -650,7 +684,8 @@ impl crate::game::ClientGame<'_> {
             return true;
         }
         if inside(cursor, xo + 110.0, yo + 12.0, 26.0, 16.0) {
-            return self.apply_mod_book_action(lp, 
+            return self.apply_mod_book_action(
+                lp,
                 batch,
                 open,
                 filtering,
@@ -663,7 +698,8 @@ impl crate::game::ClientGame<'_> {
             search.y = yo + 13.0;
             let rect = [search.x, search.y, search.width, search.height];
             if inside(cursor, xo + 8.0, yo + 13.0, 98.0, 14.0) {
-                return self.apply_mod_book_action(lp, 
+                return self.apply_mod_book_action(
+                    lp,
                     batch,
                     open,
                     filtering,
@@ -697,7 +733,8 @@ impl crate::game::ClientGame<'_> {
             )
         };
         if page + 1 < pages && inside(cursor, xo + 93.0, yo + 137.0, 12.0, 17.0) {
-            return self.apply_mod_book_action(lp, 
+            return self.apply_mod_book_action(
+                lp,
                 batch,
                 open,
                 filtering,
@@ -706,7 +743,8 @@ impl crate::game::ClientGame<'_> {
             );
         }
         if page > 0 && inside(cursor, xo + 38.0, yo + 137.0, 12.0, 17.0) {
-            return self.apply_mod_book_action(lp, 
+            return self.apply_mod_book_action(
+                lp,
                 batch,
                 open,
                 filtering,
@@ -720,7 +758,8 @@ impl crate::game::ClientGame<'_> {
             } else {
                 RecipeBookAction::CategoryPageBackward
             };
-            return self.apply_mod_book_action(lp, 
+            return self.apply_mod_book_action(
+                lp,
                 batch,
                 open,
                 filtering,
@@ -731,7 +770,8 @@ impl crate::game::ClientGame<'_> {
         for n in 0..visible_tabs_len {
             let rect = [xo - 30.0, yo + 3.0 + 27.0 * n as f32, 35.0, 27.0];
             if inside(cursor, rect[0], rect[1], rect[2], rect[3]) {
-                return self.apply_mod_book_action(lp, 
+                return self.apply_mod_book_action(
+                    lp,
                     batch,
                     open,
                     filtering,
@@ -743,7 +783,8 @@ impl crate::game::ClientGame<'_> {
         for n in 0..visible_slots {
             let (x, y) = Self::button_pos(xo, yo, n);
             if inside(cursor, x, y, 25.0, 25.0) {
-                return self.apply_mod_book_action(lp, 
+                return self.apply_mod_book_action(
+                    lp,
                     batch,
                     open,
                     filtering,
@@ -754,7 +795,11 @@ impl crate::game::ClientGame<'_> {
         }
         narrow
     }
-    pub(in crate::game) fn mod_book_area(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> Option<(bool, bool)> {
+    pub(in crate::game) fn mod_book_area(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> Option<(bool, bool)> {
         let (open, _) = self.mod_book_flags(lp)?;
         let (xo, yo) = self.book_origin(lp, batch);
         let ui = &self.client.recipe_ui.0.custom;
@@ -774,9 +819,13 @@ impl crate::game::ClientGame<'_> {
             .any(|(_, [x, y, w, h], _, _)| inside(self.client.cursor, x, y, w, h));
         Some((open, open && (hovered || arrow)))
     }
-    pub(in crate::game) fn mod_book_targets(&self, lp: &crate::game::ClientTurn) -> Vec<sunrise_client::widgets::Target> {
+    pub(in crate::game) fn mod_book_targets(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<sunrise_client::widgets::Target> {
         use sunrise_client::widgets::{Kind, Target};
-        let (Some((open, _)), Some(batch)) = (self.mod_book_flags(lp), self.batch_for_size()) else {
+        let (Some((open, _)), Some(batch)) = (self.mod_book_flags(lp), self.batch_for_size())
+        else {
             return Vec::new();
         };
         let button = |rect| Target {

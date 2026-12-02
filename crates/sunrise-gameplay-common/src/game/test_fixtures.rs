@@ -352,7 +352,10 @@ pub fn resolve_fixture_key_tables<'g>(game: &impl super::SideGame<'g>) -> Result
     Ok(())
 }
 
-pub fn resolve_parts<'g, G: super::SideGame<'g>>(game: &G, lp: &super::Turn<G::TurnSide>) -> Result<(), String> {
+pub fn resolve_parts<'g, G: super::SideGame<'g>>(
+    game: &G,
+    lp: &super::Turn<G::TurnSide>,
+) -> Result<(), String> {
     use super::tables::WorldTablesExt as _;
     resolve_fixture_key_tables(game)?;
     game.resolve_parts(lp).map_err(|error| error.to_string())

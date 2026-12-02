@@ -7,7 +7,12 @@ use sunrise_level::collisions::SceneCollisions;
 impl ServerGame<'_> {
     /// Entity.move for a cart: collisions zero the blocked components, the world border's walls
     /// among them (`CollisionGetter.borderCollision`, asked for every entity).
-    pub fn move_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &mut Minecart, delta: Vec3) -> bool {
+    pub fn move_cart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &mut Minecart,
+        delta: Vec3,
+    ) -> bool {
         // The cart's own move is a self move (#2414: vanilla's
         // `AbstractMinecart.move` passes SELF for its own tick); PR 1a
         // records the movement unchanged.
@@ -90,14 +95,18 @@ impl ServerGame<'_> {
             if landing.is_some() {
                 let id = c.core.id;
                 let join = c.core.join;
-                if !self
-                    .finish_cart_landing(lp, landing, effect, |game, lp, power| game.explode_cart(lp, c, power))
-                    || !lp.common.lv
-                        .entities
-                        .carts
-                        .iter()
-                        .any(|row| row.core.id == id && row.core.join == join)
-                    || lp.common.lv
+                if !self.finish_cart_landing(lp, landing, effect, |game, lp, power| {
+                    game.explode_cart(lp, c, power)
+                }) || !lp
+                    .common
+                    .lv
+                    .entities
+                    .carts
+                    .iter()
+                    .any(|row| row.core.id == id && row.core.join == join)
+                    || lp
+                        .common
+                        .lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Cart(id))
@@ -106,18 +115,21 @@ impl ServerGame<'_> {
                 }
             }
             let entity = (c.core.id, c.kind.id());
-            let response = self.common.body_motion(&lp.common, &game_side!(lp; self)).restitute(
-                entity,
-                sunrise_sim::motion::BodyMove {
-                    wanted: delta,
-                    moved,
-                    effect,
-                },
-                sunrise_sim::entity_rules::EntityRules::get_gravity(c),
-                0.95_f32,
-                c.core.velocity,
-                c.fall_distance,
-            );
+            let response = self
+                .common
+                .body_motion(&lp.common, &game_side!(lp; self))
+                .restitute(
+                    entity,
+                    sunrise_sim::motion::BodyMove {
+                        wanted: delta,
+                        moved,
+                        effect,
+                    },
+                    sunrise_sim::entity_rules::EntityRules::get_gravity(c),
+                    0.95_f32,
+                    c.core.velocity,
+                    c.fall_distance,
+                );
             c.core.velocity = self.finish_body_restitution(lp, entity, c.core.position, response);
             self.common
                 .body_motion(&lp.common, &game_side!(lp; self))

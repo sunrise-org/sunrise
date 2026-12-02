@@ -11,7 +11,7 @@ mod command_exploration_map_tests {
         let mut game_resources = None;
         let mut fixture =
             sunrise_gameplay::game::game_tests::tests::server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
@@ -149,7 +149,7 @@ mod added_preservation_tests {
         resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
     ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -197,7 +197,7 @@ mod added_preservation_tests {
     fn nonempty_command_keeps_no_destination_but_pending_loot_filters_it() {
         let mut game_resources = None;
         let mut fixture = game("map-command-no-destination", &mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {assert!(
             game.run_command(
                 lp, "item replace entity @s hotbar.0 with map[custom_data={sentinel:5}] 3"
@@ -238,7 +238,7 @@ mod added_preservation_tests {
     fn loaded_reference_list_sequence_filter_order_preserves_counts_and_empty() {
         let mut game_resources = None;
         let mut fixture = game("map-command-reference-order", &mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {let path = game
             .server
             .world_root

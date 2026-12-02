@@ -11,7 +11,7 @@ fn game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -44,7 +44,7 @@ fn game<'a>(
 fn a_mob_leashed_to_a_knots_uuid_is_tied_to_its_post() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(
             lp,
@@ -75,7 +75,7 @@ fn a_mob_leashed_to_a_knots_uuid_is_tied_to_its_post() {
 fn a_boat_leashed_to_a_knots_uuid_is_tied_to_its_post() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(
             lp,

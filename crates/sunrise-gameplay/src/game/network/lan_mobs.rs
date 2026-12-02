@@ -62,7 +62,10 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game) fn resume_guest_views(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
+    pub(in crate::game) fn resume_guest_views(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> GuestViews {
         #[cfg(feature = "state-digest")]
         if crate::game::state_transcript::is_recording() {
             return self.lan_guest_views(lp);
@@ -74,7 +77,10 @@ impl ServerGame<'_> {
         self.collect_guest_views::<true>(lp)
     }
 
-    fn collect_guest_views<const PARKED: bool>(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
+    fn collect_guest_views<const PARKED: bool>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> GuestViews {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
@@ -99,7 +105,8 @@ impl ServerGame<'_> {
     }
 
     fn project_guest_views<const CAPTURE: bool>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conns: Vec<(u32, u128, [f64; 3])>,
         parked: bool,
     ) -> GuestViews {
@@ -142,7 +149,8 @@ impl ServerGame<'_> {
         reason = "Exclude the helper from replacement without forcing inlining"
     )]
     fn parked_guest_view(
-        self: &Self, lp: &crate::game::server_side::ServerTurn,
+        self: &Self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         uuid: u128,
         moved: [f64; 3],
@@ -367,14 +375,19 @@ impl ServerGame<'_> {
 
     /// Runs `f` as each guest in play here, for what strikes every player in
     /// an area (`Level.getEntities`), not only the window's own.
-    pub(in crate::game::server_side) fn each_guest_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn)) {
+    pub(in crate::game::server_side) fn each_guest_hit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
+    ) {
         self.each_guest_hit_except(lp, None, f);
     }
 
     /// [`Self::each_guest_hit`] leaving out the guest `except` (the one a
     /// firework rocket is attached to, which it hurts on its own).
     pub(in crate::game::server_side) fn each_guest_hit_except(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         except: Option<u32>,
         mut f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
@@ -394,7 +407,11 @@ impl ServerGame<'_> {
     }
 
     /// Mob events aimed at a guest, run as that guest (`guest_hit_by`).
-    pub(in crate::game) fn lan_guest_mob_events(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &mut Vec<(u32, u32, MobEvent)>) {
+    pub(in crate::game) fn lan_guest_mob_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        events: &mut Vec<(u32, u32, MobEvent)>,
+    ) {
         if events.is_empty() {
             return;
         }
@@ -407,7 +424,12 @@ impl ServerGame<'_> {
 
     /// One mob event, with the guest swapped in. A hit knows the mob that
     /// swung, so nothing guesses it from where the hit came from.
-    pub fn guest_mob_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32, e: MobEvent) {
+    pub fn guest_mob_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: u32,
+        e: MobEvent,
+    ) {
         if matches!(
             e,
             MobEvent::AttackPlayer(..)
@@ -474,7 +496,8 @@ impl ServerGame<'_> {
     /// A projectile that hit a guest: its hit runs as theirs. False when
     /// `id` is not a guest.
     pub(in crate::game::server_side) fn lan_projectile_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: &Projectile,
         id: u32,
         at: Vec3,
@@ -507,18 +530,21 @@ impl ServerGame<'_> {
     /// out once the guest's server copy has travelled (`guest_server_tick`);
     /// a push with no hurt goes out at once.
     pub(in crate::game::server_side) fn guest_hit_by<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let (result, pushed) = self.as_guest(lp, conn, |g, lp| {
             let before = lp.common.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g, lp);
-            let pushed =
-                lp.common.pl.player
-                    .as_ref()
-                    .filter(|p| !p.health.sync_velocity && Some(p.velocity) != before)
-                    .map(|p| p.velocity);
+            let pushed = lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .filter(|p| !p.health.sync_velocity && Some(p.velocity) != before)
+                .map(|p| p.velocity);
             (result, pushed)
         })?;
         self.send_guest_motion(conn, pushed);
@@ -528,14 +554,25 @@ impl ServerGame<'_> {
     /// A player's melee hit on a guest (Player.causeExtraKnockback on a
     /// ServerPlayer): a hurt that marked the velocity sends it at once, and
     /// the server's copy goes back to the velocity it had before the hit.
-    pub fn guest_struck_by<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
+    pub fn guest_struck_by<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Option<R> {
         let (result, sent) = self.as_guest(lp, conn, |g, lp| {
             let before = lp.common.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g, lp);
-            let sent = lp.common.pl.player.as_mut().zip(before).and_then(|(p, before)| {
-                std::mem::take(&mut p.health.sync_velocity)
-                    .then(|| std::mem::replace(&mut p.velocity, before))
-            });
+            let sent = lp
+                .common
+                .pl
+                .player
+                .as_mut()
+                .zip(before)
+                .and_then(|(p, before)| {
+                    std::mem::take(&mut p.health.sync_velocity)
+                        .then(|| std::mem::replace(&mut p.velocity, before))
+                });
             (result, sent)
         })?;
         self.send_guest_motion(conn, sent);

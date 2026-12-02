@@ -107,7 +107,8 @@ impl ServerGame<'_> {
     /// With the owning level restored, observe each remaining slot in order so
     /// an earlier listener's writes to a later slot are visible this tick.
     pub fn detect_mob_equipment_updates(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
         first: EquipmentSlot,
@@ -134,7 +135,8 @@ impl ServerGame<'_> {
             if let Some(epoch) = self.living_equipment_notify_epoch() {
                 let previous = change.previous.cloned();
                 let living = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, id));
-                self.dispatch_living_equipment_change(lp, 
+                self.dispatch_living_equipment_change(
+                    lp,
                     living,
                     slot,
                     previous.as_ref(),
@@ -164,7 +166,10 @@ impl ServerGame<'_> {
     }
 
     /// Attribute upkeep for the separately simulated stands and dragon.
-    pub fn refresh_stand_and_dragon_equipment_attributes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn refresh_stand_and_dragon_equipment_attributes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if !self.common.is_logical_server() {
             return;
         }
@@ -200,13 +205,16 @@ impl ServerGame<'_> {
     /// Snapshot before any write that can refresh or invalidate the live map.
     /// The non-transactional paths never read or allocate a modifier snapshot.
     pub(in crate::game::server_side) fn snapshot_mob_modifiers(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<ModifierSnapshot> {
         if self.common.transactions.is_empty() {
             return None;
         }
-        let mob = lp.common.lv
+        let mob = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -217,7 +225,8 @@ impl ServerGame<'_> {
     /// Refresh equipment immediately, keeping the live diff if the caller took
     /// a transaction snapshot. The ordinary tick remains the other writers' safety net.
     pub(in crate::game::server_side) fn collect_mob_equipment_attributes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         before: Option<ModifierSnapshot>,
     ) {
@@ -226,7 +235,9 @@ impl ServerGame<'_> {
         }
         let catalog = self.common.motion.attributes().clone();
         let items = server_world_items!(self);
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -431,7 +442,8 @@ impl ServerGame<'_> {
     /// (the dragon, as `/attribute` refuses it); `Some(false)` when an add
     /// finds the id taken or a remove finds none.
     pub fn write_attribute(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -480,7 +492,8 @@ impl ServerGame<'_> {
     }
 
     fn apply_attribute_write(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -504,11 +517,14 @@ impl ServerGame<'_> {
                 .flatten(),
             Target::Mob(mob) => {
                 if self.sulfur_archetype_attribute(lp, t, name) {
-                    let done = self.write_generic_attribute(lp, t, name, id, write.clone(), default)?;
+                    let done =
+                        self.write_generic_attribute(lp, t, name, id, write.clone(), default)?;
                     // The body's map owns the command value, while bodiless physics
                     // reads the base and permanent modifiers from finalize's cache.
                     if done && name == "minecraft:knockback_resistance" {
-                        let m = lp.common.lv
+                        let m = lp
+                            .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -532,7 +548,9 @@ impl ServerGame<'_> {
                     }
                     return Some(done);
                 }
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -548,7 +566,8 @@ impl ServerGame<'_> {
     }
 
     fn write_generic_attribute(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         id: AttributeId,
@@ -569,7 +588,9 @@ impl ServerGame<'_> {
             // `onAttributeUpdated(SCALE)`: the mob's dimensions follow.
             if name == "minecraft:scale"
                 && let Target::Mob(id) = t
-                && let Some(m) = lp.common.lv
+                && let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -585,7 +606,8 @@ impl ServerGame<'_> {
     /// permanent modifiers go to the map's saved entries, a transient modifier
     /// to its own list, so a rebuilt map has them again.
     fn write_live_attributes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -594,7 +616,9 @@ impl ServerGame<'_> {
         let catalog = self.common.motion.attributes().clone();
         let (live, entity, seed) = match t {
             Target::Mob(id) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -614,7 +638,9 @@ impl ServerGame<'_> {
                 (&mut m.extra.live, m.kind.id.clone(), seed)
             }
             Target::Stand(id) => {
-                let Some(a) = lp.common.lv
+                let Some(a) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -651,18 +677,23 @@ pub mod tests {
     use sunrise_sim::{entities::ArmorStand, mobs::Mob};
 
     /// A zombie, an armor stand and the dragon, ids 12, 13 and 14.
-    pub fn spawn(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn spawn(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let zombie = game
             .res
             .mob_types()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
@@ -687,7 +718,9 @@ pub mod tests {
     }
 
     pub fn living(
-        game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, id: u32,
+        game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
     ) -> mod_api::LivingRef {
         game.living(lp, game.entity(lp, id).unwrap()).unwrap()
     }

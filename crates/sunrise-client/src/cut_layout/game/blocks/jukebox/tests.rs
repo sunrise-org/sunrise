@@ -81,7 +81,7 @@ fn place_jukebox(
 /// A jukebox block entity as a save writes it, loaded back into the world at
 /// (0, 64, 0): `RecordItem` and, with a `clock`, `ticks_since_song_started`.
 fn load_saved(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     clock: Option<i64>,
 ) {

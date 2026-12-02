@@ -225,7 +225,8 @@ impl ClientGame<'_> {
     /// The entities of the families `entity_geometry` draws in one ordered pass, as runs in the
     /// order they joined the level.
     pub(in crate::game) fn ordered_draw_runs(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         draw_general: bool,
         draw_crystals: bool,
         runs: &mut Vec<DrawRun>,
@@ -237,7 +238,9 @@ impl ClientGame<'_> {
             sunrise_gameplay_common::game::entity::entity_lists_of!(lp.common),
             DrawExtras {
                 local_player,
-                dragon: lp.common.lv
+                dragon: lp
+                    .common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -267,7 +270,8 @@ impl ClientGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn client_game_side_fields(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         self.game_side_client(lp)
     }
@@ -282,7 +286,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_body_step_on(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: (u32, &str),
         footprint: (Vec3, Aabb),
         ground: &sunrise_world::ground_support::GroundState,
@@ -299,12 +304,14 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_item_post_move_contacts(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         item: &mut ItemEntity,
         _client: bool,
         _sources: sunrise_gameplay_common::game::entity_common::InsideSources<'_>,
     ) -> bool {
-        let _ = self.client_body_step_on(lp, 
+        let _ = self.client_body_step_on(
+            lp,
             (item.core.id, "minecraft:item"),
             (item.core.position, item.bounds()),
             &item.ground,
@@ -325,7 +332,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_vehicle_solids(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mover: Mover<'_>,
         solids: &sunrise_sim::entity_solids::Solids,
         each: &mut dyn FnMut(&sunrise_sim::entity_solids::Candidate, Option<usize>),
@@ -334,17 +342,16 @@ impl ClientGame<'_> {
         match mover {
             Mover::Cart(c) => {
                 for o in
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .carts
                         .iter()
                         .filter(|o| o.core.id != c.core.id)
                         .map(|c| cart(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), c))
-                        .chain(
-                            lp.common.lv.entities.boats.iter().map(|b| {
-                                boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)
-                            }),
-                        )
+                        .chain(lp.common.lv.entities.boats.iter().map(|b| {
+                            boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)
+                        }))
                 {
                     if solids.accepts(&o, || None) {
                         each(&o, None);
@@ -380,7 +387,9 @@ impl ClientGame<'_> {
                         }
                     }
                 }
-                for (c, target) in lp.common.lv
+                for (c, target) in lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()

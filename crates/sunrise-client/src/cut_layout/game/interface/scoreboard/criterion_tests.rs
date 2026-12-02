@@ -112,7 +112,7 @@ fn selectors_reject_criteria_absent_from_the_selected_definition() {
             assert!(select(game, lp, "h266:missing=false").is_empty());
             assert!(select(game, lp, "h266:missing={}").is_empty());
         }
-        drop(game);
+        let _ = game;
         std::fs::remove_dir_all(scratch).unwrap();
     });
 }

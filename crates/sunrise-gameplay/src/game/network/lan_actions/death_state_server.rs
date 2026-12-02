@@ -4,7 +4,8 @@ use sunrise_gameplay_common::game::lan_actions::death_state::FatalSource;
 impl crate::game::ServerGame<'_> {
     /// A veto belongs to the guest's living body, not its replaceable combat history.
     pub(in crate::game::server_side) fn guest_death_canceled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         fatal: Option<&FatalSource>,
@@ -35,7 +36,8 @@ impl crate::game::ServerGame<'_> {
         let source = fatal.source();
         let weapon = fatal.weapon().and_then(|stack| stack.try_into_api().ok());
         let mut cancel = false;
-        self.native_living_death(lp, 
+        self.native_living_death(
+            lp,
             entity,
             "minecraft:player",
             &source,
@@ -68,7 +70,8 @@ impl crate::game::ServerGame<'_> {
     /// The fatal source of a guest's death, read before `living_death` and
     /// kept for the drops and the death's tail.
     pub(in crate::game::server_side) fn guest_fatal_source(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
     ) -> FatalSource {

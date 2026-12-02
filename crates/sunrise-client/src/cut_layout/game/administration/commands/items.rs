@@ -13,7 +13,7 @@ pub(crate) mod stand_equip_event_tests {
     };
 
     fn candidate(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> Option<Info> {
         let Some(BlockEntity::Sculk(sensor)) = lp.common.lv.world.block_entities.get(&(9, 200, 10))
@@ -376,7 +376,7 @@ pub(crate) mod mob_equipment_command_tests {
                     "summon sulfur_cube 4.5 200 4.5 {NoAI:1b,Tags:[\"cube\"]}"
                 ));
                 let body =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         let m = lp
                             .common
@@ -1039,7 +1039,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-snapshot-world"),
         );
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {let before = game.block_entity_nbt(lp, [0, 100, 0]).unwrap();
         let clock = lp.common.lv.world.game_time;
         count(game, lp, 3); // Higher-priority pack overrides the same id.
@@ -1071,7 +1071,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-quoted-world"),
         );
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {let before = game.block_entity_nbt(lp, [0, 100, 0]).unwrap();
         let clock = lp.common.lv.world.game_time;
         count(game, lp, 3);
@@ -1115,7 +1115,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-numeric-limit-world"),
         );
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let source = |limit: &str| {
             format!(
                 "{{type:\"limit_slots\",limit:{limit},slot_source:{{type:\"slot_range\",slots:\"container.*\"}}}}"

@@ -268,7 +268,8 @@ pub mod fake_action_tests {
                 );
                 assert_eq!(health(game, lp, 5001), full);
                 assert_eq!(
-                    game.player_perform_action(lp,
+                    game.player_perform_action(
+                        lp,
                         player,
                         PlayerAction::Attack {
                             target: player.entity()
@@ -316,7 +317,11 @@ pub mod fake_action_tests {
                 );
                 place(game, lp, [-1, 63, 0], "minecraft:bedrock");
                 assert_eq!(
-                    game.player_perform_action(lp, player, PlayerAction::BreakBlock { pos: [-1, 63, 0] }),
+                    game.player_perform_action(
+                        lp,
+                        player,
+                        PlayerAction::BreakBlock { pos: [-1, 63, 0] }
+                    ),
                     Ok(ActionOutcome::Passed)
                 );
                 assert_eq!(
@@ -334,7 +339,11 @@ pub mod fake_action_tests {
                         g.position = [-6.5, 64.0, -6.5];
                     });
                 assert_eq!(
-                    game.player_perform_action(lp, player, PlayerAction::BreakBlock { pos: [3, 64, 3] }),
+                    game.player_perform_action(
+                        lp,
+                        player,
+                        PlayerAction::BreakBlock { pos: [3, 64, 3] }
+                    ),
                     Err(ActionRefused::OutOfReach)
                 );
             });
@@ -345,7 +354,11 @@ pub mod fake_action_tests {
                 let (player, ..) = fake(game, lp, None, 1);
                 place(game, lp, [1, 63, 0], "minecraft:bedrock");
                 assert_eq!(
-                    game.player_perform_action(lp, player, PlayerAction::BreakBlock { pos: [1, 63, 0] }),
+                    game.player_perform_action(
+                        lp,
+                        player,
+                        PlayerAction::BreakBlock { pos: [1, 63, 0] }
+                    ),
                     Ok(ActionOutcome::Consumed)
                 );
                 assert_eq!(

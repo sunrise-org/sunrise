@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// `source` is the blow `living_death` heard; a death it cancelled never
     /// reaches here.
     pub(in crate::game) fn finish_mob_death(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
         dying: &mut Mob,
         source: Option<(&'static str, u32)>,
@@ -26,14 +27,17 @@ impl crate::game::ServerGame<'_> {
         }
         let (damage_type, attacker) = source.unwrap_or(("minecraft:generic", 0));
         let kind = namespaced(&m.kind.id);
-        self.native_living_death_post(lp, mod_api::__private::LivingDeathPostCall {
-            entity: m.core.id,
-            kind: &kind,
-            damage_type,
-            attacker,
-            player: None,
-            credited_player,
-            message_key: None,
-        });
+        self.native_living_death_post(
+            lp,
+            mod_api::__private::LivingDeathPostCall {
+                entity: m.core.id,
+                kind: &kind,
+                damage_type,
+                attacker,
+                player: None,
+                credited_player,
+                message_key: None,
+            },
+        );
     }
 }

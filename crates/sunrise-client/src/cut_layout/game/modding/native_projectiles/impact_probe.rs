@@ -301,9 +301,10 @@ pub(crate) fn with_probe(
         };
         if matches!(action, Action::SaveOnImpact) {
             let save = tempfile::tempdir().unwrap();
-            crate::game::server_side::visibility_unwind_tests::with_save_game(save.path(), |game| {
-                game.with_turn(|game, lp| check(game, lp))
-            });
+            crate::game::server_side::visibility_unwind_tests::with_save_game(
+                save.path(),
+                |game| game.with_turn(|game, lp| check(game, lp)),
+            );
         } else {
             with_game(|game| game.with_turn(|game, lp| check(game, lp)));
         }

@@ -53,7 +53,10 @@ impl ClientGame<'_> {
     /// The darkness effect's blend, where this game ticks the player in its
     /// own level (a server's client ticks it in `tick_client_effects`).
     #[allow(dead_code)]
-    pub(in crate::game::client_side) fn tick_darkness_blend(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_darkness_blend(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.client.darkness_blend =
             darkness_blend_tick(&lp.common.pl.potion_effects, self.client.darkness_blend);
     }
@@ -62,8 +65,12 @@ impl ClientGame<'_> {
         darkness_blend_at(self.client.darkness_blend, partial)
     }
     /// The fog's view of the darkness effect, while it is on.
-    pub(in crate::game::client_side) fn darkness_fog(&self, lp: &crate::game::ClientTurn) -> Option<f32> {
-        lp.common.pl
+    pub(in crate::game::client_side) fn darkness_fog(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<f32> {
+        lp.common
+            .pl
             .potion_effects
             .get("darkness")
             .map(|_| self.darkness_blend(self.common.clock.fraction() as f32))
@@ -105,7 +112,12 @@ impl ClientGame<'_> {
     // ---- particles ----
 
     /// `LevelEvent` 3006: charge cursors moving over sculk, or popping.
-    pub(in crate::game) fn sculk_charge_event(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos, data: i32) {
+    pub(in crate::game) fn sculk_charge_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: BlockPos,
+        data: i32,
+    ) {
         let c = center((pos.x, pos.y, pos.z));
         let count = data >> 6;
         if count > 0 {
@@ -224,7 +236,11 @@ impl ClientGame<'_> {
             .add(&ParticleOptions::sculk_charge(roll), at, speed);
     }
     /// `LevelEventHandler.levelEvent` 3007: ten shrieks and a local sound.
-    pub(in crate::game) fn shriek_event(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos) {
+    pub(in crate::game) fn shriek_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: BlockPos,
+    ) {
         let top = f64::from(pos.y) + 0.5;
         for i in 0..10 {
             self.client.particles.0.add(
@@ -245,7 +261,8 @@ impl ClientGame<'_> {
             == Some("true");
         if !waterlogged {
             let pitch = 0.6 + self.client.particles.0.random().next_float() * 0.4;
-            self.play_audio_unshared(lp, 
+            self.play_audio_unshared(
+                lp,
                 "minecraft:block.sculk_shrieker.shriek",
                 Some([f64::from(pos.x) + 0.5, top, f64::from(pos.z) + 0.5]),
                 2.0,
@@ -255,14 +272,19 @@ impl ClientGame<'_> {
     }
 
     /// `Warden.clientDiggingParticles`: thirty crumbs of the block underfoot.
-    pub(in crate::game) fn warden_dig_particles(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3]) {
+    pub(in crate::game) fn warden_dig_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        at: [f64; 3],
+    ) {
         let below = (
             at[0].floor() as i32,
             (at[1] - 0.2).floor() as i32,
             at[2].floor() as i32,
         );
         let state = lp.common.lv.world.block(below.0, below.1, below.2);
-        let Some((sprite, tint)) = self.particle_sprite(lp, state, [below.0, below.1, below.2]) else {
+        let Some((sprite, tint)) = self.particle_sprite(lp, state, [below.0, below.1, below.2])
+        else {
             return;
         };
         for _ in 0..30 {
@@ -284,7 +306,11 @@ impl ClientGame<'_> {
     /// ore that is not against a solid block. Non-axis coordinates draw from
     /// the client level random, x then y then z. It is `level.addParticle`, so
     /// only the local player's own click or step draws it, not a guest's turn.
-    pub(in crate::game) fn redstone_ore_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn redstone_ore_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) {
         if !matches!(
             &*self.block_name(lp, pos),
             "minecraft:redstone_ore" | "minecraft:deepslate_redstone_ore"

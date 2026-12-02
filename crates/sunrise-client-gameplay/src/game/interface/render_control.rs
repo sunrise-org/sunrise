@@ -25,7 +25,8 @@ impl ClientGame<'_> {
         parse_state(self.common.pack.assets.registry, text)
     }
     pub(in crate::game::client_side) fn render_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         words: &[&str],
     ) -> Result<Option<Value>> {
         let int = |i: usize| -> Result<i32> {
@@ -72,8 +73,10 @@ impl ClientGame<'_> {
                     | ParticleType::BlockMarker => {
                         ParticleOptions::block(ty, "block/stone".into(), 0x808080)
                     }
-                    ParticleType::Item => self
-                        .item_particle(lp, &sunrise_items::items::ItemStack::new("minecraft:apple", 1)),
+                    ParticleType::Item => self.item_particle(
+                        lp,
+                        &sunrise_items::items::ItemStack::new("minecraft:apple", 1),
+                    ),
                     ParticleType::ItemSlime
                     | ParticleType::ItemSnowball
                     | ParticleType::ItemCobweb => {
@@ -106,7 +109,8 @@ impl ClientGame<'_> {
                     .new_block_entity_for_state(lp, state)
                     .filter(|e| matches!(e, sunrise_level::containers::BlockEntity::Sign(_)))
                     .ok_or("no sign there")?;
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .block_entities
                     .get_or_insert_with(key, || entity);

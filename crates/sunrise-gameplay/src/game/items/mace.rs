@@ -131,26 +131,42 @@ pub(in crate::game::server_side) fn smash_push(
 }
 
 impl ServerGame<'_> {
-    pub(in crate::game::server_side) fn holds_mace(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn holds_mace(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         lp.common.pl.inventory[lp.common.pl.selected]
             .as_ref()
             .is_some_and(|s| &*s.item == "minecraft:mace")
     }
     /// `MaceItem.canSmashAttack` for the player: falling and not gliding.
-    pub(in crate::game::server_side) fn can_smash_attack(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
-        lp.common.pl
+    pub(in crate::game::server_side) fn can_smash_attack(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
+        lp.common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| can_smash(p.fall_distance, p.fall_flying))
     }
     /// A held mace about to smash (`MaceItem.getItemDamageSource`: the attack
     /// is `mace_smash` damage).
-    pub(in crate::game::server_side) fn smash_attack(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn smash_attack(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         self.holds_mace(lp) && self.can_smash_attack(lp)
     }
     /// The damage source of the player's hit from `from` with the held item.
-    pub fn attack_source(&self, lp: &crate::game::server_side::ServerTurn, from: [f64; 3]) -> Damage {
-        let motion = lp.common.pl
+    pub fn attack_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        from: [f64; 3],
+    ) -> Damage {
+        let motion = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
@@ -176,11 +192,18 @@ impl ServerGame<'_> {
     /// `MaceItem.getAttackDamageBonus` against `victim`: 4 per block for the
     /// first three blocks fallen, 2 for the next five, 1 after that, plus
     /// `smash_damage_per_fallen_block` (Density) for every block.
-    pub fn smash_damage_bonus(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: &str, victim_id: Option<u32>) -> f32 {
+    pub fn smash_damage_bonus(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        victim: &str,
+        victim_id: Option<u32>,
+    ) -> f32 {
         if !self.smash_attack(lp) {
             return 0.0;
         }
-        let fall = lp.common.pl
+        let fall = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.fall_distance);
@@ -189,7 +212,8 @@ impl ServerGame<'_> {
         let held = self.common.item_combat_stack(&held);
         let source = self.common.stack_melee_damage_type(
             Some(&held),
-            lp.common.pl
+            lp.common
+                .pl
                 .player
                 .as_ref()
                 .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying)),
@@ -201,13 +225,16 @@ impl ServerGame<'_> {
             direct_attacker: Some("minecraft:player"),
             is_direct: true,
             damage_type: Some(&source),
-            direct_motion: lp.common.pl
+            direct_motion: lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| (p.fall_distance, p.fall_flying)),
             ..Default::default()
         };
-        let per_block = self.evaluate_weapon_value(lp, 
+        let per_block = self.evaluate_weapon_value(
+            lp,
             &held,
             "minecraft:smash_damage_per_fallen_block",
             victim_id,
@@ -220,7 +247,8 @@ impl ServerGame<'_> {
     /// (`getEyePosition`), view direction (`getLookAngle`, `calculateViewVector(xRot, yRot)`)
     /// and feet (`position`). The player is the one acting, a mob one in the list.
     pub(in crate::game::server_side) fn attacker_aim(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         who: Option<sunrise_sim::mobs::Who>,
     ) -> Option<sunrise_sim::mobs::Aim> {
         match who? {
@@ -237,7 +265,9 @@ impl ServerGame<'_> {
                 })
             }
             sunrise_sim::mobs::Who::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -269,9 +299,16 @@ impl ServerGame<'_> {
     /// `LivingEntity.hurtServer` of the mob at `index` by the player's hit:
     /// the weapon's `armor_effectiveness` enchantments (Breach) thin its armor.
     /// Returns whether the hurt landed and whether it killed, before death listeners ran.
-    pub fn hurt_by_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, amount: f32, source: Damage) -> (bool, bool) {
+    pub fn hurt_by_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        amount: f32,
+        source: Damage,
+    ) -> (bool, bool) {
         let attack = self.attack_of_who(lp, Some(sunrise_sim::mobs::Who::Player));
-        let plan = self.prepare_knockback_credit(lp, 
+        let plan = self.prepare_knockback_credit(
+            lp,
             lp.common.lv.entities.mobs[index].core.id as i32,
             source.attacker,
             &attack,
@@ -292,14 +329,14 @@ impl ServerGame<'_> {
             crate::game::server_side::entity_server::causer_decision!(lp; self, attack.attacker);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         let hurt = {
-            let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp; 
+            let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
                 self,
                 index,
                 attack.attacker,
                 decision
             );
             victim.damage(
-                crate::game::server_side::entity_server::damage_level_of!(lp; 
+                crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
@@ -383,8 +420,14 @@ impl ServerGame<'_> {
     }
     /// Takes the absorbed tenths a projectile's hit left on the mobs; the shooter gets them
     /// as `damage_dealt_absorbed` when it is the player (`LivingEntity.actuallyHurt`).
-    pub(in crate::game) fn settle_dealt_absorbed(&mut self, lp: &mut crate::game::server_side::ServerTurn, by_player: bool) {
-        let absorbed: i32 = lp.common.lv
+    pub(in crate::game) fn settle_dealt_absorbed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        by_player: bool,
+    ) {
+        let absorbed: i32 = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -398,7 +441,12 @@ impl ServerGame<'_> {
     /// at `index`: the item's `hurtEnemy` (the "used" statistic of a weapon),
     /// the post-attack enchantments, then `postHurtEnemy` with the weapon's
     /// wear.
-    pub(in crate::game::server_side) fn weapon_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, source: Damage) {
+    pub(in crate::game::server_side) fn weapon_hit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        source: Damage,
+    ) {
         let victim = lp.common.lv.entities.mobs[index].core.id;
         let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
         let damage_type = sunrise_sim::health::source_damage_type(source);
@@ -429,7 +477,11 @@ impl ServerGame<'_> {
     }
     /// `ItemStack.postHurtEnemy`: `hurtAndBreak(weapon.itemDamagePerAttack)` of
     /// the weapon in the acting hand.
-    pub fn weapon_wear(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub fn weapon_wear(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         let items = self.common.res.items();
         let weapon = items
             .weapon_damage(stack)
@@ -444,7 +496,11 @@ impl ServerGame<'_> {
     /// `MaceItem.hurtEnemy` for a smash: the fall stops and its damage is
     /// waived from where the hit landed, the ground or air smash sounds, and
     /// the knockback around the target.
-    pub(in crate::game::server_side) fn mace_hurt_enemy(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    pub(in crate::game::server_side) fn mace_hurt_enemy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         let target_on_ground = lp.common.lv.entities.mobs[index].ground.on_ground;
         if let Some(fall) = self.mace_smash_self(lp, target_on_ground) {
             let target = &lp.common.lv.entities.mobs[index];
@@ -458,7 +514,8 @@ impl ServerGame<'_> {
     /// not at the end of the tick after gravity (#8246). The mark from before
     /// the hit stays.
     pub(in crate::game::server_side) fn pvp_hit_after(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         victim: u32,
         victim_on_ground: bool,
         stops_sprint: bool,
@@ -471,7 +528,8 @@ impl ServerGame<'_> {
         let sent = std::mem::replace(&mut p.health.sync_velocity, marked).then_some(p.velocity);
         self.pvp_exhaustion(lp);
         if stops_sprint {
-            self.common.stop_sprint_after_extra_knockback(&mut lp.common);
+            self.common
+                .stop_sprint_after_extra_knockback(&mut lp.common);
         }
         sent
     }
@@ -480,7 +538,8 @@ impl ServerGame<'_> {
     /// smash stops the fall and its Wind Burst (a `post_attack` explosion on
     /// the attacker) launches the attacker.
     fn weapon_hit_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         victim: u32,
         victim_on_ground: bool,
         strike: &super::lan_pvp::Strike,
@@ -496,7 +555,13 @@ impl ServerGame<'_> {
         if self.common.res.items().weapon_damage(stack).is_some() {
             self.award_stat(lp, "used", &stack.item, 1);
         }
-        self.post_player_melee(lp, victim, "minecraft:player", &strike.damage_type, Some(stack));
+        self.post_player_melee(
+            lp,
+            victim,
+            "minecraft:player",
+            &strike.damage_type,
+            Some(stack),
+        );
         // MaceItem.postHurtEnemy
         if smash && let Some(p) = lp.common.pl.player.as_mut() {
             p.fall_distance = 0.0;
@@ -509,7 +574,8 @@ impl ServerGame<'_> {
     /// away, and the Wind Burst (a `post_attack` explosion on the attacker)
     /// launches the attacker.
     pub(in crate::game::server_side) fn weapon_hit_stand(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         center: Vec3,
         on_ground: bool,
@@ -527,7 +593,8 @@ impl ServerGame<'_> {
         }
         let damage_type = self.stack_melee_damage_type(
             Some(&stack),
-            lp.common.pl
+            lp.common
+                .pl
                 .player
                 .as_ref()
                 .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying)),
@@ -550,7 +617,8 @@ impl ServerGame<'_> {
     /// flyers are spared; the predicate's own tamed-animal test asks whether
     /// the target owns the animal, which a mob never does.
     pub(in crate::game::server_side) fn smash_knockback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         center: Vec3,
         target: Spared,
         fall: f64,
@@ -579,7 +647,9 @@ impl ServerGame<'_> {
                 resistance,
             );
         }
-        for s in lp.common.lv
+        for s in lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -603,14 +673,21 @@ impl ServerGame<'_> {
     }
     /// `MaceItem.knockback` on the players but the attacker: the host unless
     /// it attacked, and every guest but the attacker.
-    pub(in crate::game::server_side) fn smash_push_players(&mut self, lp: &mut crate::game::server_side::ServerTurn, push: &SmashPush) {
+    pub(in crate::game::server_side) fn smash_push_players(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        push: &SmashPush,
+    ) {
         if push.attacker.is_some() {
             self.smash_push_player(lp, push);
         }
         self.each_guest_hit_except(lp, push.attacker, |g, lp| g.smash_push_player(lp, push));
     }
     /// The pushes guests' smashes put off.
-    pub(in crate::game::server_side) fn flush_smash_pushes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn flush_smash_pushes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for push in std::mem::take(&mut self.server.smash_pushes) {
             self.smash_push_players(lp, &push);
         }
@@ -618,7 +695,11 @@ impl ServerGame<'_> {
     /// `MaceItem.knockback` on the player here (the host, or the guest swapped
     /// in): not a spectator, an ally of the attacker (`isAlliedTo`: the same
     /// team) or a creative player flying.
-    pub(in crate::game::server_side) fn smash_push_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, push: &SmashPush) {
+    pub(in crate::game::server_side) fn smash_push_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        push: &SmashPush,
+    ) {
         if self.common.spectator(&lp.common)
             || sunrise_game_data::scoreboard::teams_allied(push.team.as_ref(), self.player_team(lp))
         {
@@ -646,7 +727,13 @@ impl ServerGame<'_> {
     /// `getEnchantedDamage(1 + sweeping ratio * attack damage) * strength`,
     /// knocked back 0.4 along the player's yaw. The player's allies and the
     /// target (`spared`) are spared.
-    pub fn sweep_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Aabb, spared: Spared, scale: f32) {
+    pub fn sweep_damage(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Aabb,
+        spared: Spared,
+        scale: f32,
+    ) {
         let Some(player) = lp.common.pl.player.as_ref() else {
             return;
         };
@@ -674,7 +761,9 @@ impl ServerGame<'_> {
             .clamp(0.0, 1.0) as f32;
         // `f` of doSweepAttack: the attack damage attribute after
         // baseDamageScaleFactor (a sweep is never a smash or a critical hit).
-        let spin = lp.common.pl
+        let spin = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -721,7 +810,9 @@ impl ServerGame<'_> {
         victims.sort_by_key(|&(key, id, _)| (key, id));
         for (_, id, is_stand) in victims {
             if is_stand {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -749,7 +840,9 @@ impl ServerGame<'_> {
                 self.knock_back_armor_stand(lp, id, knock, source, &attack);
                 continue;
             }
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -781,7 +874,7 @@ impl ServerGame<'_> {
                 let plan = self.prepare_knockback_credit(lp, id as i32, None, &attack);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 lp.common.lv.entities.mobs[i].attacker_aim = aim;
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
@@ -790,7 +883,8 @@ impl ServerGame<'_> {
                 lp.common.lv.entities.mobs[i].knockback(level, 0.4, xd, zd, &source, amount);
                 lp.common.lv.entities.mobs[i].attacker_aim = None;
                 let held = self.common.held(&lp.common).cloned();
-                self.post_player_melee(lp, 
+                self.post_player_melee(
+                    lp,
                     id,
                     &kind,
                     sunrise_sim::health::source_damage_type(source),
@@ -812,7 +906,11 @@ impl ServerGame<'_> {
     /// stops, its damage is waived from where the hit landed, and the ground
     /// or air smash sound plays. The fall distance it was, if there is a
     /// player.
-    pub(in crate::game) fn mace_smash_self(&mut self, lp: &mut crate::game::server_side::ServerTurn, target_on_ground: bool) -> Option<f64> {
+    pub(in crate::game) fn mace_smash_self(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target_on_ground: bool,
+    ) -> Option<f64> {
         let p = lp.common.pl.player.as_mut()?;
         p.velocity = Vec3::new(p.velocity.x, f64::from(0.01f32), p.velocity.z);
         // A server player's client is told (ClientboundSetEntityMotionPacket): it moves by

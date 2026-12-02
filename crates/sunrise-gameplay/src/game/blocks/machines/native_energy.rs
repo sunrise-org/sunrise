@@ -45,7 +45,11 @@ fn extract_amount(buffer: &ModEnergyBuffer, energy: i32, asked: i32) -> i32 {
 impl ServerGame<'_> {
     /// The buffer of the mod block at `at` in the level in place and the energy it holds,
     /// if `at`'s side reaches a fill or a drain (none: every side does).
-    fn energy_buffer<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, at: BlockSide) -> Option<(&'a ModEnergyBuffer, i32)> {
+    fn energy_buffer<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> Option<(&'a ModEnergyBuffer, i32)> {
         if !self.level_in_place(lp, at.level) {
             return None;
         }
@@ -62,13 +66,21 @@ impl ServerGame<'_> {
     }
     /// What the buffer at `at` takes (`insert`) or gives of up to `amount` through its side,
     /// written into its block entity, saved with its chunk and kept by the transaction.
-    fn energy_moved(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: BlockSide, amount: u32, insert: bool) -> u32 {
+    fn energy_moved(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: BlockSide,
+        amount: u32,
+        insert: bool,
+    ) -> u32 {
         if !self.level_in_place(lp, at.level) {
             return 0;
         }
         let [x, y, z] = at.pos;
         let pos = (x, y, z);
-        let Some(buffer) = lp.common.lv
+        let Some(buffer) = lp
+            .common
+            .lv
             .world
             .block_entities
             .mod_energy(lp.common.lv.world.block(x, y, z).0)
@@ -106,8 +118,7 @@ impl ServerGame<'_> {
             let old_cloned = old_tag.cloned();
             let generation = lp.common.lv.world.block_entities.generation(&pos);
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-            if let Some(level) =
-                entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
+            if let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
             {
                 if !level.block_entities.contains_key(&pos) {
                     level.energy_only.entry(pos).or_insert(KeptEnergy {
@@ -132,11 +143,19 @@ impl ServerGame<'_> {
     /// game's own energy capability: none where no buffer is, in another level, a chunk that
     /// isn't loaded, or the block entity ticking now, or where `at`'s side reaches neither a
     /// fill nor a drain.
-    pub(in crate::game) fn energy_amount(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<u32> {
+    pub(in crate::game) fn energy_amount(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> Option<u32> {
         Some(self.energy_buffer(lp, at)?.1.unsigned_abs())
     }
     /// The capacity of the buffer at `at` (`energy_amount`), 0 where none is.
-    pub(in crate::game) fn energy_capacity(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> u32 {
+    pub(in crate::game) fn energy_capacity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> u32 {
         self.energy_buffer(lp, at)
             .map_or(0, |(buffer, _)| buffer.capacity.max(0).unsigned_abs())
     }
@@ -144,7 +163,8 @@ impl ServerGame<'_> {
     /// (`energy_amount`) through its side, no more than its room and its limit per call,
     /// kept by transaction `tx`. How much went in.
     pub(in crate::game) fn energy_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         amount: u32,
         tx: &TransactionContext,
@@ -158,7 +178,8 @@ impl ServerGame<'_> {
     /// (`energy_amount`) by its side, no more than it holds and its limit per call, kept
     /// by transaction `tx`. How much came out.
     pub(in crate::game) fn energy_extract(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         amount: u32,
         tx: &TransactionContext,
@@ -226,177 +247,186 @@ mod tests {
         use sunrise_level::fast_hash::FxHashMap;
         use sunrise_sim::entities::ArmorStand;
         use sunrise_sim::mobs::Mob;
-        with_capability_game(|game| game.with_turn(|game, lp| {
-            let _mods = game_thread();
-            // Installing the capability fixture replaces the registry snapshot.
-            sunrise_gameplay_common::game::mods::register_iterated_registries(
-                &game.options.resources,
-            )
-            .unwrap();
-            game.options.dedicated = Some(Vec::new());
-            lp.common.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, "minecraft:overworld").unwrap();
-            let block = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
+        with_capability_game(|game| {
+            game.with_turn(|game, lp| {
+                let _mods = game_thread();
+                // Installing the capability fixture replaces the registry snapshot.
+                sunrise_gameplay_common::game::mods::register_iterated_registries(
+                    &game.options.resources,
+                )
                 .unwrap();
-            // Neither a fill nor a drain by the bottom.
-            let mut faces = [true; 6];
-            faces[Direction::Down as usize] = false;
-            let declared = ModEnergyBuffer {
-                insert_faces: faces,
-                extract_faces: faces,
-                ..buffer(1000, 1000, 1000)
-            };
-            let pos = [0, 64, 0];
-            assert_eq!(
-                game.level_set_block(lp, level, pos, block, BlockUpdateFlags::NEIGHBORS),
-                Ok(true)
-            );
-            let mut fields = ModBlockEntityFields::default();
-            fields.nbt.insert("energy".into(), Tag::Int(800));
-            lp.common.lv.world.block_entities.insert(
-                (0, 64, 0),
-                BlockEntity::Mod(Box::new(ModBlockEntity::new("test:battery".into(), fields))),
-            );
-            use mod_api::LevelHost as _;
-            use sunrise_gameplay_common::game::GameGameExt1 as _;
-            // Before the block entity pass builds the declared-buffer table (as on a client,
-            // which never builds it), the view cannot resolve the game's buffer at the mod
-            // block entity, and still tells a block with none.
-            assert!(!lp.common.lv.world.block_entities.has_mod_energy_table());
-            game.with_level(lp, |_, world, ticks| {
-                let view = world.view(ticks);
-                assert_eq!(view.has_energy_capability(pos, None), None);
-                assert_eq!(view.has_energy_capability([1, 64, 0], None), Some(false));
-            });
-            lp.common.lv
-                .world
-                .block_entities
-                .set_mod_energy(FxHashMap::from_iter([(block.0, Arc::new(declared))]));
-            // A placement preview that staged a block at `pos` sees no block entity there, so
-            // the buffer does not answer; without the staged block it does.
-            let staged = sunrise_world::level::PreviewBlocks::from_iter([(
-                sunrise_core::position::BlockPos::new(0, 64, 0),
-                block,
-            )]);
-            game.with_placement_preview_level(lp, |_, world, ticks| {
-                let preview = world.view(ticks).previewing(Some(&staged));
-                assert_eq!(preview.has_energy_capability(pos, None), Some(false));
-                let live = world.view(ticks).previewing(None);
-                assert_eq!(live.has_energy_capability(pos, None), Some(true));
-            });
-            // A read level (the one comparator signals and path hooks read) answers the same.
-            let read = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(lp,
-                &*game,
-                level,
-                &lp.common.lv.world,
-            );
-            assert_eq!(read.has_energy_capability(pos, None), Some(true));
-            assert_eq!(
-                read.has_energy_capability(pos, Some(Direction::Down)),
-                Some(false)
-            );
-            assert_eq!(read.has_energy_capability([1, 64, 0], None), Some(false));
-            for id in [13, 14] {
-                lp.common.lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(id, Vec3::ZERO, 0.0));
-            }
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(15, pig, Vec3::ZERO, 0.0));
-            let (stand, other, pig) = (
-                game.entity(lp, 13).unwrap(),
-                game.entity(lp, 14).unwrap(),
-                game.entity(lp, 15).unwrap(),
-            );
-            // A level view asks presence without a host or a handler, by the same buffer rule
-            // as acquisition: the buffer answers unsided and from every side but the bottom; a
-            // neighbouring air block and an unloaded column do not.
-            for (at, side, expected) in [
-                (pos, None, Some(true)),
-                (pos, Some(Direction::Up), Some(true)),
-                (pos, Some(Direction::North), Some(true)),
-                (pos, Some(Direction::Down), Some(false)),
-                ([1, 64, 0], None, Some(false)),
-                ([16, 64, 0], None, None),
-            ] {
-                game.with_level(lp, |_, world, ticks| {
-                    assert_eq!(
-                        world.view(ticks).has_energy_capability(at, side),
-                        expected,
-                        "{at:?} {side:?}"
-                    );
-                });
-                if expected.is_some() {
-                    let host: &mut dyn ServerHost = &mut game.at(lp);
-                    let acquired = level.capability(host, &ENERGY, at, side).is_some();
-                    assert_eq!(Some(acquired), expected, "{at:?} {side:?}");
-                }
-            }
-            let host: &mut dyn ServerHost = &mut game.at(lp);
-            assert!(pig.capability(host, &ENTITY_ENERGY, None).is_none());
-            assert!(pig.capability(host, &ENTITY_FLUIDS, None).is_none());
-            let source = level.capability(host, &ENERGY, pos, None).unwrap();
-            // The side reaches the provider: this one answers from every side but below.
-            assert!(
-                stand
-                    .capability(host, &ENTITY_ENERGY, Some(Direction::Down))
-                    .is_none()
-            );
-            assert!(
-                stand
-                    .capability(host, &ENTITY_ENERGY, Some(Direction::Up))
-                    .is_some()
-            );
-            let target = stand.capability(host, &ENTITY_ENERGY, None).unwrap();
-            assert_eq!(
-                host.transaction(|host, tx| move_energy(host, &source, &target, 100, tx)),
-                Ok(100)
-            );
-            assert_eq!((source.amount(host), target.amount(host)), (700, 100));
-            let abort: Result<(), mod_api::TransactionError<()>> = host.transaction(|host, tx| {
-                assert_eq!(move_energy(host, &source, &target, 100, tx), Ok(100));
-                Err(())
-            });
-            assert!(abort.is_err());
-            assert_eq!((source.amount(host), target.amount(host)), (700, 100));
-            robot_fluid_key()
-                .set(host, Holder::Entity(14), 600)
-                .unwrap();
-            let tank = stand.capability(host, &ENTITY_FLUIDS, None).unwrap();
-            let from = other.capability(host, &ENTITY_FLUIDS, None).unwrap();
-            assert_eq!(
-                host.transaction(|host, tx| move_resources(
-                    host,
-                    &from,
-                    &tank,
-                    |_| true,
-                    100,
-                    Some(tx)
-                )),
-                Ok(100)
-            );
-            assert_eq!((from.amount(host, 0), tank.amount(host, 0)), (500, 100));
-            let abort: Result<(), mod_api::TransactionError<()>> = host.transaction(|host, tx| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let block = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                // Neither a fill nor a drain by the bottom.
+                let mut faces = [true; 6];
+                faces[Direction::Down as usize] = false;
+                let declared = ModEnergyBuffer {
+                    insert_faces: faces,
+                    extract_faces: faces,
+                    ..buffer(1000, 1000, 1000)
+                };
+                let pos = [0, 64, 0];
                 assert_eq!(
-                    move_resources(host, &from, &tank, |_| true, 100, Some(tx)),
+                    game.level_set_block(lp, level, pos, block, BlockUpdateFlags::NEIGHBORS),
+                    Ok(true)
+                );
+                let mut fields = ModBlockEntityFields::default();
+                fields.nbt.insert("energy".into(), Tag::Int(800));
+                lp.common.lv.world.block_entities.insert(
+                    (0, 64, 0),
+                    BlockEntity::Mod(Box::new(ModBlockEntity::new("test:battery".into(), fields))),
+                );
+                use mod_api::LevelHost as _;
+                use sunrise_gameplay_common::game::GameGameExt1 as _;
+                // Before the block entity pass builds the declared-buffer table (as on a client,
+                // which never builds it), the view cannot resolve the game's buffer at the mod
+                // block entity, and still tells a block with none.
+                assert!(!lp.common.lv.world.block_entities.has_mod_energy_table());
+                game.with_level(lp, |_, world, ticks| {
+                    let view = world.view(ticks);
+                    assert_eq!(view.has_energy_capability(pos, None), None);
+                    assert_eq!(view.has_energy_capability([1, 64, 0], None), Some(false));
+                });
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .set_mod_energy(FxHashMap::from_iter([(block.0, Arc::new(declared))]));
+                // A placement preview that staged a block at `pos` sees no block entity there, so
+                // the buffer does not answer; without the staged block it does.
+                let staged = sunrise_world::level::PreviewBlocks::from_iter([(
+                    sunrise_core::position::BlockPos::new(0, 64, 0),
+                    block,
+                )]);
+                game.with_placement_preview_level(lp, |_, world, ticks| {
+                    let preview = world.view(ticks).previewing(Some(&staged));
+                    assert_eq!(preview.has_energy_capability(pos, None), Some(false));
+                    let live = world.view(ticks).previewing(None);
+                    assert_eq!(live.has_energy_capability(pos, None), Some(true));
+                });
+                // A read level (the one comparator signals and path hooks read) answers the same.
+                let read = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
+                    lp,
+                    &*game,
+                    level,
+                    &lp.common.lv.world,
+                );
+                assert_eq!(read.has_energy_capability(pos, None), Some(true));
+                assert_eq!(
+                    read.has_energy_capability(pos, Some(Direction::Down)),
+                    Some(false)
+                );
+                assert_eq!(read.has_energy_capability([1, 64, 0], None), Some(false));
+                for id in [13, 14] {
+                    lp.common
+                        .lv
+                        .entities
+                        .armor_stands
+                        .push(ArmorStand::new(id, Vec3::ZERO, 0.0));
+                }
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(15, pig, Vec3::ZERO, 0.0));
+                let (stand, other, pig) = (
+                    game.entity(lp, 13).unwrap(),
+                    game.entity(lp, 14).unwrap(),
+                    game.entity(lp, 15).unwrap(),
+                );
+                // A level view asks presence without a host or a handler, by the same buffer rule
+                // as acquisition: the buffer answers unsided and from every side but the bottom; a
+                // neighbouring air block and an unloaded column do not.
+                for (at, side, expected) in [
+                    (pos, None, Some(true)),
+                    (pos, Some(Direction::Up), Some(true)),
+                    (pos, Some(Direction::North), Some(true)),
+                    (pos, Some(Direction::Down), Some(false)),
+                    ([1, 64, 0], None, Some(false)),
+                    ([16, 64, 0], None, None),
+                ] {
+                    game.with_level(lp, |_, world, ticks| {
+                        assert_eq!(
+                            world.view(ticks).has_energy_capability(at, side),
+                            expected,
+                            "{at:?} {side:?}"
+                        );
+                    });
+                    if expected.is_some() {
+                        let host: &mut dyn ServerHost = &mut game.at(lp);
+                        let acquired = level.capability(host, &ENERGY, at, side).is_some();
+                        assert_eq!(Some(acquired), expected, "{at:?} {side:?}");
+                    }
+                }
+                let host: &mut dyn ServerHost = &mut game.at(lp);
+                assert!(pig.capability(host, &ENTITY_ENERGY, None).is_none());
+                assert!(pig.capability(host, &ENTITY_FLUIDS, None).is_none());
+                let source = level.capability(host, &ENERGY, pos, None).unwrap();
+                // The side reaches the provider: this one answers from every side but below.
+                assert!(
+                    stand
+                        .capability(host, &ENTITY_ENERGY, Some(Direction::Down))
+                        .is_none()
+                );
+                assert!(
+                    stand
+                        .capability(host, &ENTITY_ENERGY, Some(Direction::Up))
+                        .is_some()
+                );
+                let target = stand.capability(host, &ENTITY_ENERGY, None).unwrap();
+                assert_eq!(
+                    host.transaction(|host, tx| move_energy(host, &source, &target, 100, tx)),
                     Ok(100)
                 );
-                Err(())
-            });
-            assert!(abort.is_err());
-            assert_eq!((from.amount(host, 0), tank.amount(host, 0)), (500, 100));
-        }));
+                assert_eq!((source.amount(host), target.amount(host)), (700, 100));
+                let abort: Result<(), mod_api::TransactionError<()>> =
+                    host.transaction(|host, tx| {
+                        assert_eq!(move_energy(host, &source, &target, 100, tx), Ok(100));
+                        Err(())
+                    });
+                assert!(abort.is_err());
+                assert_eq!((source.amount(host), target.amount(host)), (700, 100));
+                robot_fluid_key()
+                    .set(host, Holder::Entity(14), 600)
+                    .unwrap();
+                let tank = stand.capability(host, &ENTITY_FLUIDS, None).unwrap();
+                let from = other.capability(host, &ENTITY_FLUIDS, None).unwrap();
+                assert_eq!(
+                    host.transaction(|host, tx| move_resources(
+                        host,
+                        &from,
+                        &tank,
+                        |_| true,
+                        100,
+                        Some(tx)
+                    )),
+                    Ok(100)
+                );
+                assert_eq!((from.amount(host, 0), tank.amount(host, 0)), (500, 100));
+                let abort: Result<(), mod_api::TransactionError<()>> =
+                    host.transaction(|host, tx| {
+                        assert_eq!(
+                            move_resources(host, &from, &tank, |_| true, 100, Some(tx)),
+                            Ok(100)
+                        );
+                        Err(())
+                    });
+                assert!(abort.is_err());
+                assert_eq!((from.amount(host, 0), tank.amount(host, 0)), (500, 100));
+            })
+        });
     }
 
     #[test]
@@ -449,161 +479,168 @@ mod tests {
         use sunrise_level::chunk::Chunk;
         use sunrise_level::containers::{ModBlockEntity, ModBlockEntityFields};
         use sunrise_level::fast_hash::FxHashMap;
-        with_game(|game| game.with_turn(|game, lp| {
-            game.options.dedicated = Some(Vec::new());
-            lp.common.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, "minecraft:overworld").unwrap();
-            let block = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            // A buffer of 1000 taking at most 300 an insert, from every side but its top, and
-            // giving at most 500 an extract, by every side.
-            let mut fills = [true; 6];
-            fills[Direction::Up as usize] = false;
-            let buffer = ModEnergyBuffer {
-                insert_faces: fills,
-                ..buffer(1000, 300, 500)
-            };
-            let tables = FxHashMap::from_iter([(block.0, Arc::new(buffer))]);
-            lp.common.lv.world.block_entities.set_mod_energy(tables);
-            let (from, to) = ([0, 64, 0], [2, 64, 0]);
-            for (pos, energy) in [(from, 800), (to, 0)] {
-                let flags = BlockUpdateFlags::NEIGHBORS;
-                assert_eq!(game.level_set_block(lp, level, pos, block, flags), Ok(true));
-                let mut fields = ModBlockEntityFields::default();
-                fields
-                    .nbt
-                    .insert(JavaString::from("energy"), Tag::Int(energy));
-                let entity =
-                    BlockEntity::Mod(Box::new(ModBlockEntity::new("test:battery".into(), fields)));
-                lp.common.lv
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
                     .world
-                    .block_entities
-                    .insert((pos[0], pos[1], pos[2]), entity);
-            }
-            let moved = |game: &mut crate::game::ServerGame<'_>,
-                         lp: &mut crate::game::server_side::ServerTurn,
-                         side,
-                         max,
-                         commit: bool| {
-                let host: &mut dyn ServerHost = &mut game.at(lp);
-                let source = level.capability(host, &ENERGY, from, None).unwrap();
-                let target = level.capability(host, &ENERGY, to, side).unwrap();
-                host.transaction(|host, tx| {
-                    let moved = move_energy(host, &source, &target, max, tx).unwrap();
-                    if commit { Ok(moved) } else { Err(moved) }
-                })
-            };
-            let held = |game: &mut crate::game::ServerGame<'_>,
-                        lp: &mut crate::game::server_side::ServerTurn| {
-                let host: &mut dyn ServerHost = &mut game.at(lp);
-                [from, to].map(|pos| {
-                    let buffer = level.capability(host, &ENERGY, pos, None).unwrap();
-                    buffer.amount(host)
-                })
-            };
-            // The target's limit per insert: the move is tried again with the 300 it took.
-            assert_eq!(moved(game, lp, None, 1000, true), Ok(300));
-            assert_eq!(held(game, lp), [500, 300]);
-            // Its top takes no fill, and nothing moves.
-            assert_eq!(moved(game, lp, Some(Direction::Up), 1000, true), Ok(0));
-            assert_eq!(held(game, lp), [500, 300]);
-            // An aborted move leaves both as they were and marks nothing modified.
-            lp.common.lv.world.modified.clear();
-            assert_eq!(
-                moved(game, lp, None, 200, false),
-                Err(mod_api::TransactionError::Aborted(200))
-            );
-            assert_eq!(held(game, lp), [500, 300]);
-            assert!(
-                lp.common.lv.world.modified.is_empty(),
-                "aborted root energy move must not dirty chunks"
-            );
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let block = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                // A buffer of 1000 taking at most 300 an insert, from every side but its top, and
+                // giving at most 500 an extract, by every side.
+                let mut fills = [true; 6];
+                fills[Direction::Up as usize] = false;
+                let buffer = ModEnergyBuffer {
+                    insert_faces: fills,
+                    ..buffer(1000, 300, 500)
+                };
+                let tables = FxHashMap::from_iter([(block.0, Arc::new(buffer))]);
+                lp.common.lv.world.block_entities.set_mod_energy(tables);
+                let (from, to) = ([0, 64, 0], [2, 64, 0]);
+                for (pos, energy) in [(from, 800), (to, 0)] {
+                    let flags = BlockUpdateFlags::NEIGHBORS;
+                    assert_eq!(game.level_set_block(lp, level, pos, block, flags), Ok(true));
+                    let mut fields = ModBlockEntityFields::default();
+                    fields
+                        .nbt
+                        .insert(JavaString::from("energy"), Tag::Int(energy));
+                    let entity = BlockEntity::Mod(Box::new(ModBlockEntity::new(
+                        "test:battery".into(),
+                        fields,
+                    )));
+                    lp.common
+                        .lv
+                        .world
+                        .block_entities
+                        .insert((pos[0], pos[1], pos[2]), entity);
+                }
+                let moved = |game: &mut crate::game::ServerGame<'_>,
+                             lp: &mut crate::game::server_side::ServerTurn,
+                             side,
+                             max,
+                             commit: bool| {
+                    let host: &mut dyn ServerHost = &mut game.at(lp);
+                    let source = level.capability(host, &ENERGY, from, None).unwrap();
+                    let target = level.capability(host, &ENERGY, to, side).unwrap();
+                    host.transaction(|host, tx| {
+                        let moved = move_energy(host, &source, &target, max, tx).unwrap();
+                        if commit { Ok(moved) } else { Err(moved) }
+                    })
+                };
+                let held =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        let host: &mut dyn ServerHost = &mut game.at(lp);
+                        [from, to].map(|pos| {
+                            let buffer = level.capability(host, &ENERGY, pos, None).unwrap();
+                            buffer.amount(host)
+                        })
+                    };
+                // The target's limit per insert: the move is tried again with the 300 it took.
+                assert_eq!(moved(game, lp, None, 1000, true), Ok(300));
+                assert_eq!(held(game, lp), [500, 300]);
+                // Its top takes no fill, and nothing moves.
+                assert_eq!(moved(game, lp, Some(Direction::Up), 1000, true), Ok(0));
+                assert_eq!(held(game, lp), [500, 300]);
+                // An aborted move leaves both as they were and marks nothing modified.
+                lp.common.lv.world.modified.clear();
+                assert_eq!(
+                    moved(game, lp, None, 200, false),
+                    Err(mod_api::TransactionError::Aborted(200))
+                );
+                assert_eq!(held(game, lp), [500, 300]);
+                assert!(
+                    lp.common.lv.world.modified.is_empty(),
+                    "aborted root energy move must not dirty chunks"
+                );
 
-            // Nested abort inside an outer committing transaction restores both sides.
-            lp.common.lv.world.modified.clear();
-            let outer_ok: Result<(), mod_api::TransactionError<()>> = {
-                let host: &mut dyn ServerHost = &mut game.at(lp);
-                let source = level.capability(host, &ENERGY, from, None).unwrap();
-                let target = level.capability(host, &ENERGY, to, None).unwrap();
-                host.transaction(|host, _| {
-                    let inner: Result<u32, mod_api::TransactionError<u32>> =
-                        host.transaction(|host, tx| {
-                            let m = move_energy(host, &source, &target, 150, tx).unwrap();
-                            Err(m)
+                // Nested abort inside an outer committing transaction restores both sides.
+                lp.common.lv.world.modified.clear();
+                let outer_ok: Result<(), mod_api::TransactionError<()>> = {
+                    let host: &mut dyn ServerHost = &mut game.at(lp);
+                    let source = level.capability(host, &ENERGY, from, None).unwrap();
+                    let target = level.capability(host, &ENERGY, to, None).unwrap();
+                    host.transaction(|host, _| {
+                        let inner: Result<u32, mod_api::TransactionError<u32>> =
+                            host.transaction(|host, tx| {
+                                let m = move_energy(host, &source, &target, 150, tx).unwrap();
+                                Err(m)
+                            });
+                        assert_eq!(inner, Err(mod_api::TransactionError::Aborted(150)));
+                        Ok(())
+                    })
+                };
+                assert_eq!(outer_ok, Ok(()));
+                assert_eq!(held(game, lp), [500, 300]);
+                assert!(
+                    lp.common.lv.world.modified.is_empty(),
+                    "nested aborted energy move must not dirty chunks"
+                );
+
+                // Inner commit followed by outer abort (same dimension) restores both sides.
+                lp.common.lv.world.modified.clear();
+                let outer_abort: Result<(), mod_api::TransactionError<()>> = {
+                    let host: &mut dyn ServerHost = &mut game.at(lp);
+                    let source = level.capability(host, &ENERGY, from, None).unwrap();
+                    let target = level.capability(host, &ENERGY, to, None).unwrap();
+                    host.transaction(|host, _| {
+                        let inner = host.transaction(|host, tx| {
+                            Ok::<u32, ()>(move_energy(host, &source, &target, 150, tx).unwrap())
                         });
-                    assert_eq!(inner, Err(mod_api::TransactionError::Aborted(150)));
-                    Ok(())
-                })
-            };
-            assert_eq!(outer_ok, Ok(()));
-            assert_eq!(held(game, lp), [500, 300]);
-            assert!(
-                lp.common.lv.world.modified.is_empty(),
-                "nested aborted energy move must not dirty chunks"
-            );
+                        assert_eq!(inner, Ok(150));
+                        assert_eq!(source.amount(host), 350);
+                        assert_eq!(target.amount(host), 450);
+                        Err(())
+                    })
+                };
+                assert!(outer_abort.is_err());
+                assert_eq!(held(game, lp), [500, 300]);
+                assert!(
+                    lp.common.lv.world.modified.is_empty(),
+                    "outer-aborted same-dim energy move must not dirty chunks"
+                );
 
-            // Inner commit followed by outer abort (same dimension) restores both sides.
-            lp.common.lv.world.modified.clear();
-            let outer_abort: Result<(), mod_api::TransactionError<()>> = {
-                let host: &mut dyn ServerHost = &mut game.at(lp);
-                let source = level.capability(host, &ENERGY, from, None).unwrap();
-                let target = level.capability(host, &ENERGY, to, None).unwrap();
-                host.transaction(|host, _| {
+                // Inner commit followed by outer abort across dimensions: Overworld outer ->
+                // Nether middle -> Overworld inner commits -> Nether commits -> Overworld outer aborts.
+                lp.common.lv.world.modified.clear();
+                let overworld_dim = lp.common.lv.dim;
+                let nether_dim = sunrise_gameplay_common::game::Dim::Nether;
+                let outer_frame = game.open_storage_transaction(lp);
+                // Simulate a cross-dimension middle frame (Nether) between Overworld outer and inner.
+                lp.common.lv.dim = nether_dim;
+                let middle_frame = game.open_storage_transaction(lp);
+                lp.common.lv.dim = overworld_dim;
+                {
+                    let host: &mut dyn ServerHost = &mut game.at(lp);
+                    let source = level.capability(host, &ENERGY, from, None).unwrap();
+                    let target = level.capability(host, &ENERGY, to, None).unwrap();
                     let inner = host.transaction(|host, tx| {
                         Ok::<u32, ()>(move_energy(host, &source, &target, 150, tx).unwrap())
                     });
                     assert_eq!(inner, Ok(150));
                     assert_eq!(source.amount(host), 350);
                     assert_eq!(target.amount(host), 450);
-                    Err(())
-                })
-            };
-            assert!(outer_abort.is_err());
-            assert_eq!(held(game, lp), [500, 300]);
-            assert!(
-                lp.common.lv.world.modified.is_empty(),
-                "outer-aborted same-dim energy move must not dirty chunks"
-            );
-
-            // Inner commit followed by outer abort across dimensions: Overworld outer ->
-            // Nether middle -> Overworld inner commits -> Nether commits -> Overworld outer aborts.
-            lp.common.lv.world.modified.clear();
-            let overworld_dim = lp.common.lv.dim;
-            let nether_dim = sunrise_gameplay_common::game::Dim::Nether;
-            let outer_frame = game.open_storage_transaction(lp);
-            // Simulate a cross-dimension middle frame (Nether) between Overworld outer and inner.
-            lp.common.lv.dim = nether_dim;
-            let middle_frame = game.open_storage_transaction(lp);
-            lp.common.lv.dim = overworld_dim;
-            {
-                let host: &mut dyn ServerHost = &mut game.at(lp);
-                let source = level.capability(host, &ENERGY, from, None).unwrap();
-                let target = level.capability(host, &ENERGY, to, None).unwrap();
-                let inner = host.transaction(|host, tx| {
-                    Ok::<u32, ()>(move_energy(host, &source, &target, 150, tx).unwrap())
-                });
-                assert_eq!(inner, Ok(150));
-                assert_eq!(source.amount(host), 350);
-                assert_eq!(target.amount(host), 450);
-            }
-            // Close Nether middle frame (commits), then abort Overworld outer frame.
-            lp.common.lv.dim = nether_dim;
-            assert!(game.close_storage_frame(lp, middle_frame, true).is_some());
-            lp.common.lv.dim = overworld_dim;
-            assert!(game.close_storage_frame(lp, outer_frame, false).is_some());
-            assert_eq!(held(game, lp), [500, 300]);
-            assert!(
-                lp.common.lv.world.modified.is_empty(),
-                "outer-aborted cross-dim energy move must not dirty chunks"
-            );
-        }));
+                }
+                // Close Nether middle frame (commits), then abort Overworld outer frame.
+                lp.common.lv.dim = nether_dim;
+                assert!(game.close_storage_frame(lp, middle_frame, true).is_some());
+                lp.common.lv.dim = overworld_dim;
+                assert!(game.close_storage_frame(lp, outer_frame, false).is_some());
+                assert_eq!(held(game, lp), [500, 300]);
+                assert!(
+                    lp.common.lv.world.modified.is_empty(),
+                    "outer-aborted cross-dim energy move must not dirty chunks"
+                );
+            })
+        });
     }
 
     #[test]
@@ -801,7 +838,8 @@ mod tests {
         let root =
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
 
-        with_game_at(root.prepared().to_path_buf(), |game| game.with_turn(|game, lp| {
+        with_game_at(root.prepared().to_path_buf(), |game| {
+            game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             for cx in 0..=2 {
                 for cz in 0..=1 {
@@ -983,6 +1021,7 @@ mod tests {
                 "BENCH_7308 cap_mod_us={cap_mod_us:.3} cap_game_us={cap_game_us:.3} cache_hit_us={cache_hit_us:.3} tx_move_us={tx_move_us:.3} machine_tick_us={machine_tick_us:.3} scene_161_mspt={scene_mspt:.3} scene_161_cached_mspt={scene_cached_mspt:.3}"
             );
             assert!(part.pushed.load(Ordering::Relaxed) > 0);
-        }));
+        })
+        });
     }
 }

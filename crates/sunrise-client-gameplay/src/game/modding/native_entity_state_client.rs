@@ -50,13 +50,14 @@ fn player_pose(pose: Pose) -> &'static str {
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_entity_body_fire_facts(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
         target: Target,
     ) -> Option<(i32, bool, Option<BuiltinKind>)> {
         use sunrise_sim::projectiles::ProjectileKind;
 
-        let common = &self.common;
+        let _common = &self.common;
         let (ticks, immune, kind) = match target {
             Target::Player => {
                 let player = lp.common.pl.player.as_ref()?;
@@ -64,7 +65,9 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Guest(_) => return None,
             Target::Mob(id) => {
-                let mob = lp.common.lv
+                let mob = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -72,7 +75,9 @@ impl crate::game::ClientGame<'_> {
                 (mob.fire_ticks, mob.fire_immune(), None)
             }
             Target::Stand(id) => {
-                let stand = lp.common.lv
+                let stand = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -80,7 +85,9 @@ impl crate::game::ClientGame<'_> {
                 (stand.fire_ticks, stand.mod_fire_immune, None)
             }
             Target::Item(id) => {
-                let item = lp.common.lv
+                let item = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -90,7 +97,8 @@ impl crate::game::ClientGame<'_> {
                 (item.fire_ticks, immune, None)
             }
             Target::Orb(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -100,7 +108,8 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Boat(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -110,7 +119,9 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Projectile(id) => {
-                let shot = lp.common.lv
+                let shot = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -127,7 +138,8 @@ impl crate::game::ClientGame<'_> {
                 (ticks, false, kind)
             }
             Target::Trident(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .tridents
                     .iter()
@@ -137,7 +149,8 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Falling(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -147,7 +160,8 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Crystal(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .crystals
                     .iter()
@@ -157,7 +171,8 @@ impl crate::game::ClientGame<'_> {
                 Some(BuiltinKind::EndCrystal),
             ),
             Target::Bolt(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .bolts
                     .iter()
@@ -167,7 +182,8 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Fangs(id) => (
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .fangs
                     .list
@@ -206,11 +222,17 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game) fn entity_spectator(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_spectator(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         Some(match self.native_entity_read_target(lp, entity)? {
             Target::Player => self.own_player_is_spectator(lp),
             Target::Mob(id) => {
-                let mob = lp.common.lv
+                let mob = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -221,7 +243,11 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game) fn entity_is_sitting(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_sitting(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Mob(mob) => mob.sitting(),
             Body::Player(_) | Body::Other(_) => None,
@@ -265,7 +291,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_is_shift_key_down(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<bool> {
         Some(match self.native_client_entity_target(lp, entity)? {
@@ -275,13 +302,16 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_main_arm(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<mod_api::MainHand> {
         let target = self.native_client_entity_target(lp, entity)?;
         let left = match target {
             Target::Player => self.client.settings.main_hand_left,
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -298,14 +328,17 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn entity_set_client_fire_immunity(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         immune: bool,
     ) -> bool {
         if let Some(target) = self.native_client_entity_target(lp, entity) {
             let (grant, ticks) = match target {
                 Target::Mob(id) => {
-                    let Some(mob) = lp.common.lv
+                    let Some(mob) = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -316,7 +349,9 @@ impl crate::game::ClientGame<'_> {
                     (&mut mob.mod_fire_immune, &mut mob.fire_ticks)
                 }
                 Target::Stand(id) => {
-                    let Some(stand) = lp.common.lv
+                    let Some(stand) = lp
+                        .common
+                        .lv
                         .entities
                         .armor_stands
                         .iter_mut()
@@ -353,7 +388,11 @@ impl crate::game::ClientGame<'_> {
 
     /// The entity's pose (`Entity.getPose`) on a client: the local player's predicted pose, or
     /// the synched `DATA_POSE` the server last sent for a kept entity.
-    pub(in crate::game) fn entity_pose(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<&'static str> {
+    pub(in crate::game) fn entity_pose(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<&'static str> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => player_pose(p.pose),
@@ -363,14 +402,22 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
-    pub(in crate::game) fn entity_is_crouching(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_crouching(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         if self.native_entity_read_target(lp, entity)? == Target::Player {
             return Some(lp.common.pl.player.as_ref()?.local_crouching);
         }
         Some(self.entity_pose(lp, entity)? == "crouching")
     }
 
-    pub(in crate::game) fn entity_is_sprinting(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_sprinting(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(player) => player.sprinting,
@@ -380,7 +427,11 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
-    pub(in crate::game) fn entity_is_in_lava(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_in_lava(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(player) => Some(player.is_in_lava()),
             Body::Mob(mob) => Some(mob.fluids.in_lava),
@@ -391,11 +442,16 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn entity_invulnerable_time(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<i32> {
+    pub(in crate::game) fn entity_invulnerable_time(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<i32> {
         match self.native_entity_read_target(lp, entity)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.health.invulnerable_time),
             Target::Mob(id) => Some(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -406,11 +462,16 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn entity_damage_cooldown_time(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<i32> {
+    pub(in crate::game) fn entity_damage_cooldown_time(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<i32> {
         match self.native_entity_read_target(lp, entity)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.health.hurt.cooldown),
             Target::Mob(id) => Some(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -469,45 +530,42 @@ mod tests {
                 SERVER_INPUTS,
                 &["entity-models.json", "gameplay-facts.json"],
             ]);
-            with_game_role_client(root, ExecutionRole::Client, |game| game.with_here(|game, lp| {
-                let _server = logged_client(game, lp);
-                let epoch = game.common.native_lifecycle.epoch().unwrap();
+            with_game_role_client(root, ExecutionRole::Client, |game| {
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    let epoch = game.common.native_lifecycle.epoch().unwrap();
 
-                // 1. Tracked remote players with a projected `Mob` body (both positive and
-                //    high-bit wire IDs): `entity_fire_immune`, `entity_is_on_fire`, and mob flame
-                //    draw state all read the projected `Mob` store that
-                //    `entity_set_client_fire_immunity` writes.
-                for (wire_id, handle_id) in [(12_i32, 12_u32), (-2_147_483_647_i32, 0x8000_0001)] {
-                    game.spawn_entity(lp, wire_id, "minecraft:player", [0.0, 64.0, 0.0], [0.0; 3]);
-                    game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
-                        id: wire_id,
-                        values: vec![(0, 0, Value::Byte(1))],
-                    }))
-                    .unwrap();
+                    // 1. Tracked remote players with a projected `Mob` body (both positive and
+                    //    high-bit wire IDs): `entity_fire_immune`, `entity_is_on_fire`, and mob flame
+                    //    draw state all read the projected `Mob` store that
+                    //    `entity_set_client_fire_immunity` writes.
+                    for (wire_id, handle_id) in
+                        [(12_i32, 12_u32), (-2_147_483_647_i32, 0x8000_0001)]
+                    {
+                        game.spawn_entity(
+                            lp,
+                            wire_id,
+                            "minecraft:player",
+                            [0.0, 64.0, 0.0],
+                            [0.0; 3],
+                        );
+                        game.handle_packet(
+                            lp,
+                            C::SetEntityData(play::SetEntityData {
+                                id: wire_id,
+                                values: vec![(0, 0, Value::Byte(1))],
+                            }),
+                        )
+                        .unwrap();
 
-                    let entity = EntityRef::new(epoch, handle_id);
-                    assert_eq!(
-                        game.native_client_entity_target(lp, entity),
-                        Some(Target::Mob(handle_id))
-                    );
-                    assert_eq!(game.entity_fire_immune(lp, entity), Some(false));
-                    assert_eq!(game.entity_is_on_fire(lp, entity), Some(true));
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == handle_id)
-                            .unwrap()
-                            .is_on_fire_with_synced(game.tracked_entity_on_fire(handle_id))
-                    );
-
-                    for (grant, burning) in [(true, false), (false, true)] {
-                        assert!(game.entity_set_client_fire_immunity(lp, entity, grant));
-                        assert_eq!(game.entity_fire_immune(lp, entity), Some(grant));
-                        assert_eq!(game.entity_is_on_fire(lp, entity), Some(burning));
+                        let entity = EntityRef::new(epoch, handle_id);
                         assert_eq!(
+                            game.native_client_entity_target(lp, entity),
+                            Some(Target::Mob(handle_id))
+                        );
+                        assert_eq!(game.entity_fire_immune(lp, entity), Some(false));
+                        assert_eq!(game.entity_is_on_fire(lp, entity), Some(true));
+                        assert!(
                             lp.common
                                 .lv
                                 .entities
@@ -515,36 +573,63 @@ mod tests {
                                 .iter()
                                 .find(|m| m.core.id == handle_id)
                                 .unwrap()
-                                .is_on_fire_with_synced(game.tracked_entity_on_fire(handle_id)),
-                            burning
+                                .is_on_fire_with_synced(game.tracked_entity_on_fire(handle_id))
                         );
-                    }
-                }
 
-                // 2. Tracked-only remote players with no projected `Mob` body (`player_type: None`,
-                //    both positive and high-bit wire IDs): `entity_fire_immune` and
-                //    `entity_is_on_fire` fall back to `client_tracked_player_fire_immunity` and
-                //    agree with `entity_set_client_fire_immunity` on the `Tracked` store.
-                game.client.remote.as_mut().unwrap().player_type = None;
-                for (wire_id, handle_id) in [(13_i32, 13_u32), (-2_147_483_646_i32, 0x8000_0002)] {
-                    game.spawn_entity(lp, wire_id, "minecraft:player", [2.0, 64.0, 0.0], [0.0; 3]);
-                    game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
-                        id: wire_id,
-                        values: vec![(0, 0, Value::Byte(1))],
-                    }))
-                    .unwrap();
-
-                    let tracked_only = EntityRef::new(epoch, handle_id);
-                    assert_eq!(game.native_client_entity_target(lp, tracked_only), None);
-                    assert_eq!(game.entity_fire_immune(lp, tracked_only), Some(false));
-                    assert_eq!(game.entity_is_on_fire(lp, tracked_only), Some(true));
-                    for (grant, burning) in [(true, false), (false, true)] {
-                        assert!(game.entity_set_client_fire_immunity(lp, tracked_only, grant));
-                        assert_eq!(game.entity_fire_immune(lp, tracked_only), Some(grant));
-                        assert_eq!(game.entity_is_on_fire(lp, tracked_only), Some(burning));
+                        for (grant, burning) in [(true, false), (false, true)] {
+                            assert!(game.entity_set_client_fire_immunity(lp, entity, grant));
+                            assert_eq!(game.entity_fire_immune(lp, entity), Some(grant));
+                            assert_eq!(game.entity_is_on_fire(lp, entity), Some(burning));
+                            assert_eq!(
+                                lp.common
+                                    .lv
+                                    .entities
+                                    .mobs
+                                    .iter()
+                                    .find(|m| m.core.id == handle_id)
+                                    .unwrap()
+                                    .is_on_fire_with_synced(game.tracked_entity_on_fire(handle_id)),
+                                burning
+                            );
+                        }
                     }
-                }
-            }));
+
+                    // 2. Tracked-only remote players with no projected `Mob` body (`player_type: None`,
+                    //    both positive and high-bit wire IDs): `entity_fire_immune` and
+                    //    `entity_is_on_fire` fall back to `client_tracked_player_fire_immunity` and
+                    //    agree with `entity_set_client_fire_immunity` on the `Tracked` store.
+                    game.client.remote.as_mut().unwrap().player_type = None;
+                    for (wire_id, handle_id) in
+                        [(13_i32, 13_u32), (-2_147_483_646_i32, 0x8000_0002)]
+                    {
+                        game.spawn_entity(
+                            lp,
+                            wire_id,
+                            "minecraft:player",
+                            [2.0, 64.0, 0.0],
+                            [0.0; 3],
+                        );
+                        game.handle_packet(
+                            lp,
+                            C::SetEntityData(play::SetEntityData {
+                                id: wire_id,
+                                values: vec![(0, 0, Value::Byte(1))],
+                            }),
+                        )
+                        .unwrap();
+
+                        let tracked_only = EntityRef::new(epoch, handle_id);
+                        assert_eq!(game.native_client_entity_target(lp, tracked_only), None);
+                        assert_eq!(game.entity_fire_immune(lp, tracked_only), Some(false));
+                        assert_eq!(game.entity_is_on_fire(lp, tracked_only), Some(true));
+                        for (grant, burning) in [(true, false), (false, true)] {
+                            assert!(game.entity_set_client_fire_immunity(lp, tracked_only, grant));
+                            assert_eq!(game.entity_fire_immune(lp, tracked_only), Some(grant));
+                            assert_eq!(game.entity_is_on_fire(lp, tracked_only), Some(burning));
+                        }
+                    }
+                })
+            });
         });
     }
 }

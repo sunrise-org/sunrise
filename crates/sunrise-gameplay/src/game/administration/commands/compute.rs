@@ -75,7 +75,8 @@ impl<'v> ConditionContext<'v> for ComputeCondition<'_, '_> {
     }
 
     fn leaf(&mut self, condition: &Value) -> bool {
-        self.game.compute_leaf(&mut *self.lp, condition, self.context)
+        self.game
+            .compute_leaf(&mut *self.lp, condition, self.context)
     }
 }
 
@@ -108,7 +109,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The compute context the command's source literal selects.
     pub(in crate::game::server_side) fn compute_context(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<ComputeContext> {
         let mut c = ComputeContext::default();
@@ -125,7 +127,11 @@ impl crate::game::ServerGame<'_> {
         Ok(c)
     }
     /// `ComputeCommand.computeAsInt` / `computeAsFloat`.
-    pub(in crate::game::server_side) fn cmd_compute(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_compute(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let integer = ctx.literals.iter().any(|l| l == "integer");
         let registry = if integer {
             "minecraft:context_int_provider"
@@ -196,28 +202,40 @@ impl crate::game::ServerGame<'_> {
 
     // ---- evaluation ---------------------------------------------------------------
 
-    pub fn provider_int(&mut self, lp: &mut crate::game::server_side::ServerTurn, v: &Value, c: &ComputeContext) -> Result<i32, Arith> {
+    pub fn provider_int(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        v: &Value,
+        c: &ComputeContext,
+    ) -> Result<i32, Arith> {
         let providers = self.active_providers().clone();
         let mut random = lp.common.lv.world.random.clone();
         let result = Evaluation::new(&providers, &mut random).int(
             v,
             &mut ComputeCondition {
                 game: self,
-                context: c, lp: &mut *lp
+                context: c,
+                lp: &mut *lp,
             },
         );
         lp.common.lv.world.random = random;
         result
     }
 
-    pub fn provider_float(&mut self, lp: &mut crate::game::server_side::ServerTurn, v: &Value, c: &ComputeContext) -> Result<f32, Arith> {
+    pub fn provider_float(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        v: &Value,
+        c: &ComputeContext,
+    ) -> Result<f32, Arith> {
         let providers = self.active_providers().clone();
         let mut random = lp.common.lv.world.random.clone();
         let result = Evaluation::new(&providers, &mut random).float(
             v,
             &mut ComputeCondition {
                 game: self,
-                context: c, lp: &mut *lp
+                context: c,
+                lp: &mut *lp,
             },
         );
         lp.common.lv.world.random = random;

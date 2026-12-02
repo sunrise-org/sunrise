@@ -15,7 +15,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub fn guest_mod_book_placement(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, frame: sync::Frame) {
+    pub fn guest_mod_book_placement(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        frame: sync::Frame,
+    ) {
         match frame {
             sync::Frame::Hello { epoch, schema } => {
                 let actual = self
@@ -85,7 +90,8 @@ impl crate::game::ServerGame<'_> {
                 display,
                 use_max,
             } => {
-                self.lan_route_place_recipe(lp, 
+                self.lan_route_place_recipe(
+                    lp,
                     conn,
                     super::lan_crafting::RecipePlacementIntent::ModBook {
                         catalog: &catalog,

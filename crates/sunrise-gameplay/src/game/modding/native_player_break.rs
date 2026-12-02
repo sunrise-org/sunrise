@@ -51,7 +51,8 @@ impl ServerGame<'_> {
     /// doesn't fit drops from them as `Inventory.placeItemBackInInventory` drops it. Refused
     /// (false) once [`MAX_NESTED_BREAKS`] breaks are inside one another.
     pub fn player_destroy_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         into_inventory: bool,
@@ -83,7 +84,12 @@ impl ServerGame<'_> {
 
     /// `CommonHooks.fireBlockBreak` for `player` at `pos`, breaking nothing
     /// (`PlayerInteractionBackendMut::player_break_canceled` says what is refused).
-    pub fn player_break_canceled(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, pos: [i32; 3]) -> Option<bool> {
+    pub fn player_break_canceled(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+        pos: [i32; 3],
+    ) -> Option<bool> {
         if !self.native_authoritative() || !self.native_player_current(lp, player) {
             return None;
         }
@@ -105,7 +111,8 @@ impl ServerGame<'_> {
     /// `face`, placing nothing (`PlayerInteractionBackendMut::player_place_canceled` says what is
     /// refused).
     pub fn player_place_canceled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         face: BlockFace,
@@ -127,7 +134,8 @@ impl ServerGame<'_> {
             {
                 let placed_against = lp.common.lv.world.block(against[0], against[1], against[2]);
                 let mut placing = false;
-                game.native_entity_place(lp, 
+                game.native_entity_place(
+                    lp,
                     Some(player.entity()),
                     BlockPos::new(pos[0], pos[1], pos[2]),
                     state,
@@ -149,12 +157,14 @@ impl ServerGame<'_> {
     /// `playerWillDestroy` and the mods' `break_block` had their say, together with that block's
     /// block entity data. True when the block was removed.
     pub(in crate::game::server_side) fn remove_block_as_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         creative: bool,
         correct_tool: bool,
     ) -> bool {
-        let source = lp.pl
+        let source = lp
+            .pl
             .lan_acting_uuid
             .map(sunrise_world::level::LevelEventPlayer);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);

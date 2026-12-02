@@ -8,7 +8,8 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl ClientGame<'_> {
     /// `OminousItemSpawnerRenderer`: full-bright item growing over its first 50 ticks and turning.
     pub(in crate::game) fn ominous_item_spawner_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -26,19 +27,24 @@ impl ClientGame<'_> {
                 continue;
             }
             let age = s.tick_count as f32 + alpha as f32;
-            self.run_stock_render_state_modifiers(lp, "minecraft:ominous_item_spawner", s.id, || {
-                super::native_render_state_modifiers::basic_entity_render_state(
-                    s.id,
-                    alpha as f32,
-                    age,
-                    0.0,
-                    0.0,
-                    s.position,
-                    [0.25, 0.25],
-                    0.25 * 0.85,
-                    camera,
-                )
-            });
+            self.run_stock_render_state_modifiers(
+                lp,
+                "minecraft:ominous_item_spawner",
+                s.id,
+                || {
+                    super::native_render_state_modifiers::basic_entity_render_state(
+                        s.id,
+                        alpha as f32,
+                        age,
+                        0.0,
+                        0.0,
+                        s.position,
+                        [0.25, 0.25],
+                        0.25 * 0.85,
+                        camera,
+                    )
+                },
+            );
             let scale = if age <= TICKS_SCALING {
                 age.min(TICKS_SCALING) / TICKS_SCALING
             } else {
@@ -82,13 +88,16 @@ impl ClientGame<'_> {
     }
     /// `OminousItemSpawner.tick` on a client: advances tickCount and emits particles every 5 ticks.
     pub fn tick_remote_ominous_item_spawners(&mut self, lp: &mut crate::game::ClientTurn) {
-        let at: Vec<[f64; 3]> = lp.common.lv
+        let at: Vec<[f64; 3]> = lp
+            .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
             .map(|s| s.position)
             .collect();
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .ominous_spawners
             .for_each_mut(|s| s.tick_count += 1);

@@ -22,7 +22,11 @@ pub(in crate::game) struct BaseView {
 
 impl ServerGame<'_> {
     /// The [`BuiltinKind`] of the entity `t` names.
-    fn builtin_kind(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<BuiltinKind> {
+    fn builtin_kind(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<BuiltinKind> {
         use sunrise_sim::projectiles::ProjectileKind;
         match t {
             Target::Tnt(_) => Some(BuiltinKind::Tnt),
@@ -30,7 +34,9 @@ impl ServerGame<'_> {
             Target::Dragon(_) | Target::DragonPart(_) => Some(BuiltinKind::EnderDragon),
             Target::Cloud(_) => Some(BuiltinKind::AreaEffectCloud),
             Target::Projectile(id) => {
-                match lp.common.lv
+                match lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -47,7 +53,11 @@ impl ServerGame<'_> {
     }
 
     /// The base state of the entity `t` names, or None when its body is gone.
-    pub(in crate::game) fn read_entity_base(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<BaseView> {
+    pub(in crate::game) fn read_entity_base(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<BaseView> {
         let mut base = EntityBase::read(self.saved_entity_compound(lp, t));
         let (owned, fire_immune) = self.load_owned_base(lp, t, &mut base)?;
         let kind = self.builtin_kind(lp, t);
@@ -61,7 +71,8 @@ impl ServerGame<'_> {
 
     /// Stores edited base state in its owning body or compound. Returns false for missing bodies and dragon parts.
     pub(in crate::game) fn update_entity_base(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         edit: impl FnOnce(&mut EntityBase),
     ) -> bool {
@@ -78,11 +89,18 @@ impl ServerGame<'_> {
     }
 
     /// Edits or creates the saved compound for kinds that keep one, returning false for other kinds.
-    fn with_saved_entity_mut(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, edit: impl FnOnce(&mut Tag)) -> bool {
+    fn with_saved_entity_mut(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        edit: impl FnOnce(&mut Tag),
+    ) -> bool {
         match t {
             Target::Falling(id) => {
                 let uuid = self.uuid_for(lp, id);
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -99,7 +117,9 @@ impl ServerGame<'_> {
                 true
             }
             Target::Spawner(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .ominous_spawners
                     .iter()
@@ -107,15 +127,12 @@ impl ServerGame<'_> {
                 else {
                     return false;
                 };
-                lp.common.lv
-                    .entities
-                    .ominous_spawners
-                    .update(i, |spawner| {
-                        let raw = spawner
-                            .raw
-                            .get_or_insert_with(|| Box::new(Tag::Compound(Compound::new())));
-                        edit(raw);
-                    });
+                lp.common.lv.entities.ominous_spawners.update(i, |spawner| {
+                    let raw = spawner
+                        .raw
+                        .get_or_insert_with(|| Box::new(Tag::Compound(Compound::new())));
+                    edit(raw);
+                });
                 true
             }
             Target::Hook(_) | Target::Knot(_) | Target::DragonPart(_) | Target::General(_) => false,
@@ -130,7 +147,12 @@ impl ServerGame<'_> {
     }
 
     /// Overlays live fields over saved values and returns the [`owned`] mask and fire immunity.
-    fn load_owned_base(&self, lp: &crate::game::server_side::ServerTurn, t: Target, base: &mut EntityBase) -> Option<(u8, bool)> {
+    fn load_owned_base(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+        base: &mut EntityBase,
+    ) -> Option<(u8, bool)> {
         use owned::*;
         Some(match t {
             Target::Player | Target::Guest(_) => {
@@ -140,7 +162,9 @@ impl ServerGame<'_> {
                 (FIRE | INVULNERABLE, p.mod_fire_immune)
             }
             Target::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -155,7 +179,9 @@ impl ServerGame<'_> {
                 (ALL, m.fire_immune())
             }
             Target::Stand(id) => {
-                let s = lp.common.lv
+                let s = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -165,7 +191,9 @@ impl ServerGame<'_> {
                 (FIRE | NO_GRAVITY, s.mod_fire_immune)
             }
             Target::Item(id) => {
-                let i = lp.common.lv
+                let i = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -178,7 +206,9 @@ impl ServerGame<'_> {
                 (FIRE | NO_GRAVITY, immune)
             }
             Target::Orb(id) => {
-                let o = lp.common.lv
+                let o = lp
+                    .common
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -188,7 +218,9 @@ impl ServerGame<'_> {
                 (FIRE | NO_GRAVITY, false)
             }
             Target::Boat(id) => {
-                let b = lp.common.lv
+                let b = lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -198,7 +230,9 @@ impl ServerGame<'_> {
                 (FIRE | NO_GRAVITY, false)
             }
             Target::Cart(id) => {
-                let c = lp.common.lv
+                let c = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -207,7 +241,9 @@ impl ServerGame<'_> {
                 (NO_GRAVITY, false)
             }
             Target::Projectile(id) => {
-                let p = lp.common.lv
+                let p = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -226,7 +262,9 @@ impl ServerGame<'_> {
                 }
             }
             Target::Trident(id) => {
-                let t = lp.common.lv
+                let t = lp
+                    .common
+                    .lv
                     .entities
                     .tridents
                     .iter()
@@ -236,7 +274,9 @@ impl ServerGame<'_> {
                 (FIRE | NO_GRAVITY, false)
             }
             Target::Tnt(id) => {
-                let t = lp.common.lv
+                let t = lp
+                    .common
+                    .lv
                     .entities
                     .tnts
                     .iter()
@@ -245,7 +285,9 @@ impl ServerGame<'_> {
                 (NO_GRAVITY, BuiltinKind::Tnt.fire_immune())
             }
             Target::Falling(id) => {
-                let f = lp.common.lv
+                let f = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -255,11 +297,7 @@ impl ServerGame<'_> {
                 (FIRE | NO_GRAVITY, false)
             }
             Target::Crystal(id) => {
-                let c = lp.common.lv
-                    .entities
-                    .crystals
-                    .iter()
-                    .find(|c| c.id == id)?;
+                let c = lp.common.lv.entities.crystals.iter().find(|c| c.id == id)?;
                 base.fire_ticks = c.fire;
                 base.invulnerable = c.invulnerable;
                 (FIRE | INVULNERABLE, BuiltinKind::EndCrystal.fire_immune())
@@ -276,7 +314,9 @@ impl ServerGame<'_> {
                 (ALL, false)
             }
             Target::Rocket(id) => {
-                let r = lp.common.lv
+                let r = lp
+                    .common
+                    .lv
                     .entities
                     .rockets
                     .iter()
@@ -285,7 +325,9 @@ impl ServerGame<'_> {
                 (SILENT, false)
             }
             Target::Fangs(id) => {
-                let f = lp.common.lv
+                let f = lp
+                    .common
+                    .lv
                     .entities
                     .fangs
                     .list
@@ -329,7 +371,13 @@ impl ServerGame<'_> {
     }
 
     /// Stores fields owned by the live body. Returns false for a gone body or a dragon part.
-    fn store_owned_base(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, old: &EntityBase, new: &EntityBase) -> bool {
+    fn store_owned_base(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        old: &EntityBase,
+        new: &EntityBase,
+    ) -> bool {
         let changed = new.differing(old);
         let sync = changed & (owned::FIRE | owned::NO_GRAVITY | owned::GLOWING) != 0;
         match t {
@@ -341,7 +389,9 @@ impl ServerGame<'_> {
                 p.health.permanently_invulnerable = new.invulnerable;
             }
             Target::Mob(id) => {
-                let Some(m) = lp.common.lv
+                let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -357,7 +407,9 @@ impl ServerGame<'_> {
                 m.needs_sync |= sync;
             }
             Target::Stand(id) => {
-                let Some(s) = lp.common.lv
+                let Some(s) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -369,7 +421,9 @@ impl ServerGame<'_> {
                 s.no_gravity = new.no_gravity;
             }
             Target::Item(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter_mut()
@@ -382,7 +436,9 @@ impl ServerGame<'_> {
                 i.needs_sync |= changed & owned::NO_GRAVITY != 0;
             }
             Target::Orb(id) => {
-                let Some(o) = lp.common.lv
+                let Some(o) = lp
+                    .common
+                    .lv
                     .entities
                     .orbs
                     .iter_mut()
@@ -394,7 +450,9 @@ impl ServerGame<'_> {
                 o.no_gravity = new.no_gravity;
             }
             Target::Boat(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -408,7 +466,9 @@ impl ServerGame<'_> {
                 });
             }
             Target::Cart(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -416,13 +476,16 @@ impl ServerGame<'_> {
                 else {
                     return false;
                 };
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .carts
                     .update(i, |c| c.no_gravity = new.no_gravity);
             }
             Target::Projectile(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -440,7 +503,9 @@ impl ServerGame<'_> {
                 });
             }
             Target::Trident(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .tridents
                     .iter()
@@ -454,7 +519,9 @@ impl ServerGame<'_> {
                 });
             }
             Target::Tnt(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .tnts
                     .iter()
@@ -462,13 +529,16 @@ impl ServerGame<'_> {
                 else {
                     return false;
                 };
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .tnts
                     .update(i, |t| t.no_gravity = new.no_gravity);
             }
             Target::Falling(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -482,7 +552,9 @@ impl ServerGame<'_> {
                 });
             }
             Target::Crystal(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .crystals
                     .iter()
@@ -496,12 +568,7 @@ impl ServerGame<'_> {
                 });
             }
             Target::Bolt(id) => {
-                let Some(i) = lp.common.lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .position(|b| b.id == id)
-                else {
+                let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
                     return false;
                 };
                 lp.common.lv.entities.bolts.update(i, |b| {
@@ -513,7 +580,9 @@ impl ServerGame<'_> {
                 });
             }
             Target::Rocket(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .rockets
                     .iter()
@@ -521,13 +590,16 @@ impl ServerGame<'_> {
                 else {
                     return false;
                 };
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .rockets
                     .update(i, |r| r.silent = new.silent);
             }
             Target::Fangs(id) => {
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .fangs
                     .list
@@ -536,7 +608,8 @@ impl ServerGame<'_> {
                 else {
                     return false;
                 };
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .fangs
                     .list
@@ -558,12 +631,7 @@ impl ServerGame<'_> {
                 hook.base = *new;
             }
             Target::Knot(id) => {
-                let Some(i) = lp.common.lv
-                    .entities
-                    .knots
-                    .iter()
-                    .position(|k| k.id == id)
-                else {
+                let Some(i) = lp.common.lv.entities.knots.iter().position(|k| k.id == id) else {
                     return false;
                 };
                 lp.common.lv.entities.knots.update(i, |k| {

@@ -36,7 +36,11 @@ fn server_knot_bounds(block: [i32; 3]) -> Aabb {
 
 impl crate::game::ServerGame<'_> {
     // Hands, inventory & equipment.
-    pub(in crate::game) fn server_wear_glider(&mut self, lp: &mut crate::game::server_side::ServerTurn, points: u32) {
+    pub(in crate::game) fn server_wear_glider(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        points: u32,
+    ) {
         let mut pieces: Vec<usize> = sunrise_gameplay_common::game::glide_wear::gliding_slots(
             self.common.res.items(),
             &lp.common.pl.armor,
@@ -72,25 +76,30 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_on_inventory_item_added(&mut self, _stack: &ItemStack) {}
 
-    pub(in crate::game) fn server_reset_attack_strength(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_reset_attack_strength(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         lp.pl.attack_ticks = 0;
     }
 
-    pub(in crate::game) fn server_main_hand_attack_speed(&self, lp: &crate::game::server_side::ServerTurn) -> f64 {
+    pub(in crate::game) fn server_main_hand_attack_speed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> f64 {
         if let Some(player) = &lp.common.pl.player
             && let Ok(speed) = player
                 .attributes
                 .computed_value_of("minecraft:attack_speed")
             && (!lp.pl.applied_modifiers.is_empty()
                 || lp.common.pl.potion_effects.get("haste").is_some()
-                || lp.common.pl
-                    .potion_effects
-                    .get("mining_fatigue")
-                    .is_some())
+                || lp.common.pl.potion_effects.get("mining_fatigue").is_some())
         {
             return speed;
         }
-        let base = lp.common.pl
+        let base = lp
+            .common
+            .pl
             .player
             .as_ref()
             .and_then(|p| {
@@ -103,7 +112,9 @@ impl crate::game::ServerGame<'_> {
             + self
                 .attack_item_info(lp)
                 .map_or(0.0, |i| f64::from(i.attack_speed));
-        let value = lp.common.pl
+        let value = lp
+            .common
+            .pl
             .potion_effects
             .modifiers()
             .into_iter()
@@ -112,9 +123,13 @@ impl crate::game::ServerGame<'_> {
         self.common.sanitize_attack_speed(value)
     }
 
-    pub(in crate::game) fn server_known_player_movement(&self, lp: &crate::game::server_side::ServerTurn) -> Vec3 {
+    pub(in crate::game) fn server_known_player_movement(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec3 {
         if let Some(i) = lp.common.pl.riding.and_then(|v| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -130,7 +145,10 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_apply_equipment(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_apply_equipment(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if !self.server.lan_guest_swaps.is_empty() {
             return;
         }
@@ -138,47 +156,71 @@ impl crate::game::ServerGame<'_> {
     }
 
     // Game mode & abilities.
-    pub(in crate::game) fn server_may_build(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game) fn server_may_build(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         lp.pl.acting_abilities.map_or(
             matches!(lp.common.pl.mode, GameMode::Survival | GameMode::Creative),
             |a| a.may_build,
         )
     }
 
-    pub(in crate::game) fn server_instabuild(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game) fn server_instabuild(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         lp.pl
             .acting_abilities
             .map_or(lp.common.pl.creative, |a| a.instabuild)
     }
 
-    pub(in crate::game) fn server_player_info_game_mode(&self, lp: &crate::game::server_side::ServerTurn) -> Option<GameMode> {
+    pub(in crate::game) fn server_player_info_game_mode(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<GameMode> {
         Some(lp.common.pl.mode)
     }
 
     pub(in crate::game) fn server_player_abilities(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<PlayerAbilities> {
         self.player_read_both(lp, player)?.abilities()
     }
 
     /// Server handler for `Serverbound::ChangeGameMode` (called by `lan_actions/packets_server.rs`).
-    pub(in crate::game::server_side) fn server_change_game_mode(&mut self, lp: &mut crate::game::server_side::ServerTurn, mode: GameMode) {
+    pub(in crate::game::server_side) fn server_change_game_mode(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mode: GameMode,
+    ) {
         if self.set_game_mode(lp, mode) {
             let name = Text::translate(&format!("gameMode.{}", mode.name()), &[]);
-            self.feedback(lp, Text::translate("commands.gamemode.success.self", &[name]));
+            self.feedback(
+                lp,
+                Text::translate("commands.gamemode.success.self", &[name]),
+            );
         }
     }
 
     // Player identity & residency.
-    pub(in crate::game) fn server_own_entity_id(&self, lp: &crate::game::server_side::ServerTurn) -> i32 {
+    pub(in crate::game) fn server_own_entity_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> i32 {
         lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id)
     }
 
     /// Acting guest's UUID during a turn; legacy local body's saved UUID only when that body exists.
-    pub(in crate::game) fn server_own_profile_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
+    pub(in crate::game) fn server_own_profile_uuid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<u128> {
         lp.pl.lan_acting_uuid.or_else(|| {
-            lp.common.pl
+            lp.common
+                .pl
                 .player
                 .as_ref()
                 .and(self.common.level.player_uuid)
@@ -186,7 +228,10 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_own_profile_name(&self, lp: &crate::game::server_side::ServerTurn) -> String {
+    pub(in crate::game) fn server_own_profile_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> String {
         self.acting_player_name(lp).to_owned()
     }
 
@@ -194,14 +239,20 @@ impl crate::game::ServerGame<'_> {
         None
     }
 
-    pub(in crate::game) fn server_remove_local_player_body(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_remove_local_player_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         lp.common.pl.hook.discard();
         self.common.resident_entities.local_player.retire();
         lp.common.pl.player_attachments.retire();
         lp.common.pl.player = None;
     }
 
-    pub(in crate::game) fn server_bind_local_player_residency(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_bind_local_player_residency(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.pl.lan_acting.is_some() {
             return;
         }
@@ -224,17 +275,24 @@ impl crate::game::ServerGame<'_> {
     }
 
     // Aim, raycast & targeting.
-    pub(in crate::game) fn server_aim(&self, lp: &crate::game::server_side::ServerTurn) -> Option<([f64; 3], [f64; 3])> {
+    pub(in crate::game) fn server_aim(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<([f64; 3], [f64; 3])> {
         let eye = self.common.eye_position(&lp.common)?;
         Some((eye, view_vector(lp.common.pl.yaw, lp.common.pl.pitch)))
     }
 
-    pub(in crate::game) fn server_pick_unfiltered(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Hit> {
+    pub(in crate::game) fn server_pick_unfiltered(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<Hit> {
         if let Some(hit) = self.server.forced_hit {
             return Some(hit);
         }
         let (origin, dir) = self.server_aim(lp)?;
-        self.clip_ray(lp, 
+        self.clip_ray(
+            lp,
             origin,
             dir,
             lp.common.pl.block_reach.max(lp.common.pl.entity_reach),
@@ -243,7 +301,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Visits every authoritative server pickable entity intersecting `search_box`.
     fn server_for_each_pickable_in_bounds(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         search_box: Aabb,
         mut visit: impl FnMut(u32, Aabb, f64),
     ) {
@@ -309,7 +368,9 @@ impl crate::game::ServerGame<'_> {
         for c in lp.common.lv.entities.crystals.iter() {
             emit(c.id, c.bounds(), 0.0);
         }
-        if let Some(d) = lp.common.lv
+        if let Some(d) = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -328,7 +389,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Authoritative `AttackRange.getClosestHit` + block reach filter.
-    fn server_attack_range_pick_result(&self, lp: &crate::game::server_side::ServerTurn, range: &serde_json::Value) -> AttackRangePickResult {
+    fn server_attack_range_pick_result(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        range: &serde_json::Value,
+    ) -> AttackRangePickResult {
         let Some((eye_arr, look_arr)) = self.server_aim(lp) else {
             return AttackRangePickResult::Miss;
         };
@@ -417,7 +482,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Authoritative server `compute_crosshair_decision` equivalent.
-    pub(in crate::game::server_side) fn server_pick_ray_decision(&self, lp: &mut crate::game::server_side::ServerTurn) -> CrosshairDecision {
+    pub(in crate::game::server_side) fn server_pick_ray_decision(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> CrosshairDecision {
         if let Some(range) = self.common.active_attack_range(&lp.common) {
             match self.server_attack_range_pick_result(lp, &range) {
                 AttackRangePickResult::Entity(hit) => return CrosshairDecision::Entity(hit),
@@ -445,7 +513,9 @@ impl crate::game::ServerGame<'_> {
             ),
         };
         let (seg_from, seg_to) = pick_ray_segment(eye, dir, entity_max_distance);
-        let search_box = lp.common.pl
+        let search_box = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or_else(|| Aabb::new(seg_from, seg_from), |p| p.bounds())
@@ -483,7 +553,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_pick(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<Hit> {
+    pub(in crate::game) fn server_pick(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<Hit> {
         if let Some(hit) = self.server.forced_hit {
             return Some(hit);
         }
@@ -493,7 +566,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_mob_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
+    pub(in crate::game) fn server_mob_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, f64, [f64; 3])> {
         let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };
@@ -510,7 +586,10 @@ impl crate::game::ServerGame<'_> {
         ))
     }
 
-    pub(in crate::game) fn server_block_distance(&self, lp: &crate::game::server_side::ServerTurn) -> Option<f64> {
+    pub(in crate::game) fn server_block_distance(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<f64> {
         self.server_pick_unfiltered(lp).map(|h| {
             let eye = self.server_aim(lp).map(|(eye, _)| eye).unwrap_or_default();
             (0..3)
@@ -520,7 +599,10 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_frame_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_frame_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -534,7 +616,10 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_boat_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_boat_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -548,7 +633,10 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_cart_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_cart_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -562,7 +650,10 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_armor_stand_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
+    pub(in crate::game) fn server_armor_stand_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, f64, [f64; 3])> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -580,7 +671,10 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_painting_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_painting_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -594,7 +688,10 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_dragon_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(u32, f64)> {
+    pub(in crate::game) fn server_dragon_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(u32, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -612,12 +709,17 @@ impl crate::game::ServerGame<'_> {
         false
     }
 
-    fn server_pick_vehicle_step(&self, lp: &crate::game::server_side::ServerTurn, entity: u32) -> Option<u32> {
+    fn server_pick_vehicle_step(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: u32,
+    ) -> Option<u32> {
         if self.server_pick_camera_id(lp) == Some(entity) {
             return lp.common.pl.riding;
         }
         self.vehicle_of_any(lp, entity).or_else(|| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -627,11 +729,19 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(test)]
-    pub(in crate::game) fn test_pick_vehicle_step(&self, lp: &crate::game::server_side::ServerTurn, entity: u32) -> Option<u32> {
+    pub(in crate::game) fn test_pick_vehicle_step(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: u32,
+    ) -> Option<u32> {
         self.server_pick_vehicle_step(lp, entity)
     }
 
-    fn server_pick_vehicle_root(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<u32> {
+    fn server_pick_vehicle_root(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<u32> {
         let mut slow = id;
         let mut fast = id;
         loop {
@@ -649,12 +759,17 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_pick_shares_vehicle(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    pub(in crate::game) fn server_pick_shares_vehicle(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
         let actor_root = self
             .server_pick_camera_id(lp)
             .and_then(|actor| self.server_pick_vehicle_root(lp, actor))
             .or_else(|| {
-                lp.common.pl
+                lp.common
+                    .pl
                     .riding
                     .and_then(|v| self.server_pick_vehicle_root(lp, v))
             });
@@ -682,7 +797,11 @@ impl crate::game::ServerGame<'_> {
         None
     }
 
-    pub(in crate::game) fn server_entity_position(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[f64; 3]> {
+    pub(in crate::game) fn server_entity_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]> {
         match self.native_entity_target(lp, entity) {
             Some(target) => self.target_position(lp, target),
             None => self
@@ -702,13 +821,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_native_entity_read_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<Target> {
         self.native_entity_target(lp, entity)
     }
 
-    pub(in crate::game) fn server_level(&self, lp: &crate::game::server_side::ServerTurn, dimension: &str) -> Option<LevelRef> {
+    pub(in crate::game) fn server_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        dimension: &str,
+    ) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let dim = (!self.server.levels.0.active_closed)
             .then_some(lp.common.lv.dim)
@@ -718,7 +842,10 @@ impl crate::game::ServerGame<'_> {
         Some(self.level_ref(epoch, dim.key()))
     }
 
-    pub(in crate::game) fn server_native_current_level(&self, lp: &crate::game::server_side::ServerTurn) -> Option<LevelRef> {
+    pub(in crate::game) fn server_native_current_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<LevelRef> {
         Some(self.level_ref(
             self.common.native_lifecycle.epoch()?,
             lp.common.lv.dim.key(),

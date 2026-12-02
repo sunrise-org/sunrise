@@ -352,7 +352,7 @@ pub(crate) mod tests {
         {
             let mut resources = None;
             let mut fixture = server_with_guest(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             let zombies = vec![Tag::String("zombie".into())];
             let fields = vec![
                 ("slot", Tag::String("head".into())),
@@ -378,7 +378,7 @@ pub(crate) mod tests {
         fits.installed(|| {
             let mut resources = None;
             let mut fixture = server_with_guest(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             // Open the world and admit the guest as a join does, so its handle resolves.
             game.with_turn(|game, lp| {
                 game.native_lifecycle
@@ -589,7 +589,7 @@ pub(crate) mod tests {
         resources: &mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
     ) -> TestServerGame<'_> {
         let mut fixture = server_game(resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -659,7 +659,7 @@ pub(crate) mod tests {
     fn a_dispenser_equips_a_server_player_in_front() {
         let mut resources = None;
         let mut fixture = server_with_guest(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             assert!(
                 lp.common.pl.player.is_none(),
@@ -691,7 +691,7 @@ pub(crate) mod tests {
     fn a_dispenser_skips_a_spectator_and_a_dead_player() {
         let mut resources = None;
         let mut fixture = server_with_guest(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             for spectate in [true, false] {
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -713,7 +713,7 @@ pub(crate) mod tests {
         use sunrise_sim::entities::ArmorStand;
         let mut resources = None;
         let mut fixture = server_with_guest(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.lan.as_mut().unwrap().hub.guests.clear();
             let at = sunrise_core::geometry::Vec3::new(8.5, 200.0, 8.5);
@@ -755,7 +755,7 @@ pub(crate) mod tests {
     fn a_dispenser_equips_a_player_whose_client_is_still_loading() {
         let mut resources = None;
         let mut fixture = server_with_guest(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 (g.loaded, g.loading) = (false, true);
@@ -776,7 +776,7 @@ pub(crate) mod tests {
         for (stand_id, guest_id, guest_first) in [(7, 5, true), (3, 5, false)] {
             let mut resources = None;
             let mut fixture = server_with_guest(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             game.with_turn(|game, lp| {
                 game.server
                     .lan
@@ -814,7 +814,7 @@ pub(crate) mod tests {
     fn a_dispenser_walks_entity_sections_before_ids() {
         let mut resources = None;
         let mut fixture = server_with_guest(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.lan.as_mut().unwrap().hub.guests.clear();
             // Stand boxes are 0.5 wide: x 16.2 spans 15.95..16.45.

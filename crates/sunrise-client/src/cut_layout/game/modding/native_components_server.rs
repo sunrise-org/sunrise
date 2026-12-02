@@ -58,14 +58,14 @@ pub(crate) mod item_resource_property_tests {
                     let glint = props.and_then(|value| value.glint);
                     let rarity = sunrise_sim::stations::rarity(
                         &stack,
-                        props.map_or("common", |value| value.rarity.as_str())
+                        props.map_or("common", |value| value.rarity.as_str()),
                     )
                     .to_owned();
                     let repairable_by_definition = sunrise_sim::stations::is_valid_repair_item(
                         definitions,
                         game.items(),
                         &stack,
-                        &engine(&material, 1)
+                        &engine(&material, 1),
                     );
                     assert_eq!(
                         game.use_duration(lp, &stack),
@@ -73,17 +73,14 @@ pub(crate) mod item_resource_property_tests {
                     );
                     assert_eq!(
                         sunrise_sim::stations::is_damageable(game.items(), &stack),
-                        item.damageable(&mut sunrise_gameplay::game::server_side::ServerAt {
+                        item.damageable(&sunrise_gameplay::game::server_side::ServerAt {
                             g: game,
                             lp
                         })
                     );
                     assert_eq!(
                         stack.has_foil(glint),
-                        item.foil(&mut sunrise_gameplay::game::server_side::ServerAt {
-                            g: game,
-                            lp
-                        })
+                        item.foil(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                     );
                     assert_eq!(
                         rarity,
@@ -96,7 +93,7 @@ pub(crate) mod item_resource_property_tests {
                     assert_eq!(
                         repairable_by_definition,
                         item.repairable(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             &material
                         )
                     );

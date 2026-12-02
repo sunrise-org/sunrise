@@ -21,8 +21,7 @@ use sunrise_core::{
     random::{LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::{
-    Dim,
-    SideGame as _,
+    Dim, SideGame as _,
     chat_common::ChatCommonGameExt1 as _,
     commands_common::{Target, target_id},
     creatures::borrowed_tick::MobRefresh,
@@ -197,7 +196,9 @@ impl Hooks for Listen {
 }
 
 fn with_schedule(
-    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &Witness) + Send + 'static,
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &Witness)
+    + Send
+    + 'static,
 ) {
     run_with_game_stack(move || {
         let witness = Witness::default();
@@ -215,12 +216,17 @@ fn with_level(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_si
 }
 
 #[inline(always)]
-fn with_parked_level(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn)) {
+fn with_parked_level(
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
+) {
     with_level_membership(false, test);
 }
 
 #[inline(always)]
-fn with_level_membership(enabled: bool, test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn)) {
+fn with_level_membership(
+    enabled: bool,
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
+) {
     let root = crate::prepared_test_root::prepared_root(&[
         sunrise_core::prepared_test_support::SERVER_INPUTS,
         sunrise_core::prepared_test_support::WORLDGEN_INPUTS,
@@ -234,7 +240,10 @@ fn with_level_membership(enabled: bool, test: impl FnOnce(&mut ServerGame<'_>, &
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
             game.set_difficulty_forced(lp, 2);
             for command in ["forceload add 0 0", "gamerule spawn_mobs false"] {
-                assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)), "{command}");
+                assert!(
+                    game.as_console(lp, |g, lp| g.run_command(lp, command)),
+                    "{command}"
+                );
             }
             game.sync_tick_chunks(lp);
             assert!(game.entity_ticking_area(lp)(4, 4));
@@ -269,10 +278,16 @@ fn summon(
         .unwrap_or_else(|| panic!("summon {kind}"))
 }
 
-fn spawn_row(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, x: f64, z: f64) -> Target {
+fn spawn_row(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    x: f64,
+    z: f64,
+) -> Target {
     let level = game.level(&*lp, lp.common.lv.dim.id()).expect("open level");
     let row = game
-        .level_spawn_entity(lp,
+        .level_spawn_entity(
+            lp,
             level,
             ROW,
             [x, 100.0, z],
@@ -327,7 +342,14 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             8.0,
             "{Facing:3b}",
         ));
-        let painting = id(summon(game, lp, "minecraft:painting", 12.0, 8.0, "{facing:0b}"));
+        let painting = id(summon(
+            game,
+            lp,
+            "minecraft:painting",
+            12.0,
+            8.0,
+            "{facing:0b}",
+        ));
         let before_stands = marker(game, lp);
         let early_stand = id(summon(game, lp, "minecraft:armor_stand", 3.5, 3.5, "{}"));
         let before_boats = marker(game, lp);
@@ -357,7 +379,9 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             r#"{Item:{id:"minecraft:stone",count:1},PickupDelay:100s}"#,
         ));
         let before_mobs = marker(game, lp);
-        assert!(game.as_console(lp, |g, lp| g.run_command(lp, "setblock 9 99 2 minecraft:stone")));
+        assert!(game.as_console(lp, |g, lp| {
+            g.run_command(lp, "setblock 9 99 2 minecraft:stone")
+        }));
         let shulker = id(summon(game, lp, "minecraft:shulker", 9.5, 2.5, "{NoAI:1b}"));
         let interleaved_stand = id(summon(game, lp, "minecraft:armor_stand", 4.5, 4.5, "{}"));
         let cow = id(summon(game, lp, "minecraft:cow", 12.5, 2.5, "{NoAI:1b}"));
@@ -509,7 +533,8 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         ];
         assert_eq!(phases, phase_order);
 
-        let joined_cow = lp.common
+        let joined_cow = lp
+            .common
             .lv
             .entities
             .mobs
@@ -518,7 +543,8 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             .unwrap()
             .core
             .id;
-        let joined_arrow = lp.common
+        let joined_arrow = lp
+            .common
             .lv
             .entities
             .projectiles
@@ -618,8 +644,22 @@ fn general_roots_and_foreign_riders_keep_their_separate_walks_on_cancel() {
 #[ignore = "daily"]
 fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
     with_schedule(|game, lp, witness| {
-        let first = id(summon(game, lp, "minecraft:painting", 12.0, 8.0, "{facing:0b}"));
-        let second = id(summon(game, lp, "minecraft:painting", 8.0, 8.0, "{facing:0b}"));
+        let first = id(summon(
+            game,
+            lp,
+            "minecraft:painting",
+            12.0,
+            8.0,
+            "{facing:0b}",
+        ));
+        let second = id(summon(
+            game,
+            lp,
+            "minecraft:painting",
+            8.0,
+            8.0,
+            "{facing:0b}",
+        ));
         let boat = id(summon(game, lp, "minecraft:oak_boat", 3.5, 8.5, "{}"));
         witness.lock().unwrap().births.extend([
             Birth {
@@ -652,7 +692,8 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
             .concat(),
         );
         assert_eq!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -667,7 +708,8 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
             turns(&[first, second, painted, boat, afloat])
         );
         assert_eq!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -685,7 +727,14 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
         let old_tnt = id(summon(game, lp, "minecraft:tnt", 2.5, 2.5, "{fuse:80s}"));
         let between_early = marker(game, lp);
-        let old_fall = id(summon(game, lp, "minecraft:falling_block", 5.5, 2.5, FALLING));
+        let old_fall = id(summon(
+            game,
+            lp,
+            "minecraft:falling_block",
+            5.5,
+            2.5,
+            FALLING,
+        ));
         let frozen = level_phases(game, lp, false);
         assert!(frozen.contains(&"tick_lan"));
         assert!(!frozen.contains(&"tick_end"));
@@ -694,7 +743,14 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         assert!(events(witness).is_empty());
 
         let late_tnt = id(summon(game, lp, "minecraft:tnt", 8.5, 2.5, "{fuse:80s}"));
-        let late_fall = id(summon(game, lp, "minecraft:falling_block", 11.5, 2.5, FALLING));
+        let late_fall = id(summon(
+            game,
+            lp,
+            "minecraft:falling_block",
+            11.5,
+            2.5,
+            FALLING,
+        ));
         let last_late_join = lp.common.lv.entities.falling[1].core.join;
         let after_early = marker(game, lp);
         {
@@ -736,7 +792,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             ],
         );
         assert_eq!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -745,7 +802,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             [79, 79, 80]
         );
         assert_eq!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -761,7 +819,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         game.tick_world(lp, true).unwrap();
         assert_eq!(events(witness), turns(&[between_early, after_early]));
         assert_eq!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -770,7 +829,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             [78, 78, 79]
         );
         assert_eq!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -829,7 +889,9 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     summon(game, lp, "minecraft:item_frame", x, 9.0, "{Facing:3b}");
                     summon(game, lp, "minecraft:trident", x, 12.0, "{}");
                 }
-                assert!(game.as_console(lp, |g, lp| g.run_command(lp, "setblock 9 99 2 minecraft:stone")));
+                assert!(game.as_console(lp, |g, lp| {
+                    g.run_command(lp, "setblock 9 99 2 minecraft:stone")
+                }));
                 summon(game, lp, "minecraft:shulker", 9.5, 2.5, "{NoAI:1b}");
                 summon(game, lp, "minecraft:armor_stand", 4.5, 4.5, "{}");
                 summon(game, lp, "minecraft:cow", 12.5, 2.5, "{NoAI:1b}");
@@ -853,7 +915,8 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     batches
                 );
                 assert_eq!(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .paintings
                         .iter()
@@ -862,7 +925,8 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     [1, 1]
                 );
                 assert_eq!(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .item_frames
                         .iter()
@@ -871,7 +935,8 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     [1, 1]
                 );
                 assert_eq!(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .tridents
                         .iter()
@@ -891,13 +956,19 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
 const QUIET_MOB: &str = "{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}";
 const QUIET_STAND: &str = "{NoGravity:1b}";
 
-fn projection_items(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, field_backed: bool) {
+fn projection_items(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    field_backed: bool,
+) {
     assert!(game.server.world_tables.0.as_ref().is_none());
     let items = game.common.res.shared_items();
     game.common.server_items = field_backed.then(|| Arc::clone(&items));
     assert!(std::ptr::eq(game.common.res.items(), items.as_ref()));
     lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(173));
-    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "gamerule random_tick_speed 0")));
+    assert!(game.as_console(lp, |g, lp| {
+        g.run_command(lp, "gamerule random_tick_speed 0")
+    }));
 }
 
 fn reseed_entities(_game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
@@ -918,7 +989,8 @@ impl ProjectionOutcome {
     fn read(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Self {
         let items = game.common.res.items();
         Self {
-            mobs: lp.common
+            mobs: lp
+                .common
                 .lv
                 .entities
                 .mobs
@@ -975,7 +1047,9 @@ fn ordered_projection_outcome(
     legacy: bool,
 ) -> (ProjectionOutcome, u64) {
     projection_items(game, lp, field_backed);
-    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "setblock 2 99 2 minecraft:stone")));
+    assert!(game.as_console(lp, |g, lp| {
+        g.run_command(lp, "setblock 2 99 2 minecraft:stone")
+    }));
     let shulker = id(summon(game, lp, "minecraft:shulker", 2.5, 2.5, QUIET_MOB));
     let mut expected = vec![shulker];
     let mut mobs = vec![shulker];
@@ -1001,7 +1075,8 @@ fn ordered_projection_outcome(
         [0, 3, 0, 0]
     };
     assert_eq!(counts, expected_counts, "clean-cut refresh classes");
-    let writes = lp.common
+    let writes = lp
+        .common
         .lv
         .entities
         .mobs
@@ -1010,7 +1085,8 @@ fn ordered_projection_outcome(
         .expect("same resident mob list");
     assert_eq!(events(witness), turns(&expected));
     assert_eq!(
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1019,7 +1095,8 @@ fn ordered_projection_outcome(
         mobs
     );
     assert!(
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1045,7 +1122,9 @@ fn check_clean_mob_cuts() {
     let entry = mod_api::ModEntry::new("schedule_fixture", Box::new(Listen(witness.clone())));
     mod_platform::testing::with_mods(Arc::from([entry]), || {
         let mut legacy = None;
-        with_level(|game, lp| legacy = Some(ordered_projection_outcome(game, lp, &witness, true, true)));
+        with_level(|game, lp| {
+            legacy = Some(ordered_projection_outcome(game, lp, &witness, true, true))
+        });
         let legacy = legacy.unwrap();
         with_level(|game, lp| {
             let (active, writes) = ordered_projection_outcome(game, lp, &witness, true, false);
@@ -1123,7 +1202,10 @@ fn check_parked_armour_callback() {
 }
 
 #[inline(always)]
-fn check_parked_guest_view(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+fn check_parked_guest_view(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     use crate::game::server_side::lan_mobs::GUEST_VIEW_LOANS;
 
     prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 4));
@@ -1282,7 +1364,10 @@ fn check_parked_guest_view(game: &mut ServerGame<'_>, lp: &mut crate::game::serv
 }
 
 #[inline(always)]
-fn check_parked_guest_read_order(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+fn check_parked_guest_read_order(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     use crate::game::server_side::lan_mobs::GUEST_VIEW_LOANS;
     use sunrise_core::position::BlockPos;
     use sunrise_world::level::LandingWrite;
@@ -1488,7 +1573,10 @@ fn check_parked_guest_regressions() {
 }
 
 #[inline(always)]
-fn check_membership_guest_loan(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+fn check_membership_guest_loan(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     use crate::game::server_side::lan_mobs::GUEST_VIEW_LOANS;
     use sunrise_sim::join_seq::residency::{Change, Event, MembershipOp};
 
@@ -1569,7 +1657,9 @@ fn guest_table_state_at(
 fn mob_cuts_keep_callback_edits_removals_and_births() {
     with_schedule(|game, lp, witness| {
         projection_items(game, lp, true);
-        assert!(game.as_console(lp, |g, lp| g.run_command(lp, "setblock 2 99 2 minecraft:stone")));
+        assert!(game.as_console(lp, |g, lp| {
+            g.run_command(lp, "setblock 2 99 2 minecraft:stone")
+        }));
         let shulker = id(summon(game, lp, "minecraft:shulker", 2.5, 2.5, QUIET_MOB));
         let pig = id(summon(game, lp, "minecraft:pig", 4.5, 2.5, QUIET_MOB));
         let horse = id(summon(game, lp, "minecraft:horse", 7.5, 2.5, QUIET_MOB));
@@ -1578,7 +1668,14 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         let mut cuts = Vec::new();
         let mut tails = Vec::new();
         for x in [1.5, 3.5, 5.5, 7.5, 9.5, 11.5, 13.5, 15.5] {
-            let stand = id(summon(game, lp, "minecraft:armor_stand", x, 6.5, QUIET_STAND));
+            let stand = id(summon(
+                game,
+                lp,
+                "minecraft:armor_stand",
+                x,
+                6.5,
+                QUIET_STAND,
+            ));
             let tail = id(summon(game, lp, "minecraft:pig", x, 10.5, QUIET_MOB));
             expected.extend(turns(&[stand]));
             match cuts.len() {
@@ -1640,7 +1737,8 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
                 );
             }
         }
-        let pig = lp.common
+        let pig = lp
+            .common
             .lv
             .entities
             .mobs
@@ -1649,7 +1747,8 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             .unwrap();
         assert_eq!(pig.core.velocity.x.to_bits(), 0.125_f64.to_bits());
         assert!(pig.seen(None, game.common.res.items()).invisible);
-        let horse = lp.common
+        let horse = lp
+            .common
             .lv
             .entities
             .mobs
@@ -1661,13 +1760,15 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         let narrow = horse.bounds;
         assert!(narrow.size().x < wide.size().x);
         assert!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .all(|mob| mob.core.id != removed || mob.removed)
         );
-        let child = lp.common
+        let child = lp
+            .common
             .lv
             .entities
             .mobs
@@ -1719,7 +1820,10 @@ fn built_in_stand_effects_between_mob_turns() {
                     "setblock 14 99 4 minecraft:stone",
                     "setblock 14 100 4 minecraft:turtle_egg[eggs=4]",
                 ] {
-                    assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)), "{command}");
+                    assert!(
+                        game.as_console(lp, |g, lp| g.run_command(lp, command)),
+                        "{command}"
+                    );
                 }
                 summon(game, lp, "minecraft:shulker", 2.5, 2.5, QUIET_MOB);
                 summon(game, lp, "minecraft:warden", 5.5, 8.5, QUIET_MOB);
@@ -1804,14 +1908,15 @@ fn direct_bench_bodies(
             0.5 + 2.0 * (i / 32 % 32) as f64,
         )
     };
-    let insert_stand = |game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, stand_index| {
-        game.server.next_entity += 1;
-        let id = game.server.next_entity;
-        let mut stand = ArmorStand::new(id, position(stand_index + 2048), 0.0);
-        stand.no_gravity = true;
-        stand.random = LegacyRandom::new(i64::from(id));
-        lp.common.lv.entities.armor_stands.push(stand);
-    };
+    let insert_stand =
+        |game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, stand_index| {
+            game.server.next_entity += 1;
+            let id = game.server.next_entity;
+            let mut stand = ArmorStand::new(id, position(stand_index + 2048), 0.0);
+            stand.no_gravity = true;
+            stand.random = LegacyRandom::new(i64::from(id));
+            lp.common.lv.entities.armor_stands.push(stand);
+        };
     let mut stand_index = 0;
     for i in 0..mobs {
         if i > 0 && i <= cuts {
@@ -1850,7 +1955,8 @@ fn install_bench_guests(
     use sunrise_gameplay_common::game::server_side::native_item_places::tests::guest;
     use sunrise_sim::lan::{NetConfig, PlayerSender, hub::HubConfig};
 
-    game.lan_host(lp,
+    game.lan_host(
+        lp,
         LanSettings {
             port: 0,
             guest_commands: false,
@@ -1878,7 +1984,9 @@ fn install_bench_guests(
         },
     )
     .unwrap();
-    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "fill 2 99 70 22 99 70 minecraft:stone")));
+    assert!(game.as_console(lp, |g, lp| {
+        g.run_command(lp, "fill 2 99 70 22 99 70 minecraft:stone")
+    }));
     (1..=count)
         .map(|conn| {
             let mut guest = guest(conn);
@@ -1959,7 +2067,10 @@ fn measure_mob_cuts(
             "forceload add -16 -16 79 79",
             "setblock 0 99 0 minecraft:stone",
         ] {
-            assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)), "{command}");
+            assert!(
+                game.as_console(lp, |g, lp| g.run_command(lp, command)),
+                "{command}"
+            );
         }
         game.sync_tick_chunks(lp);
         assert!(game.entity_ticking_area(lp)(62, 62));
@@ -1989,7 +2100,8 @@ fn measure_mob_cuts(
         assert_eq!(lp.common.lv.entities.mobs.len(), mobs);
         assert_eq!(lp.common.lv.entities.armor_stands.len(), stands);
         assert!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -2122,7 +2234,9 @@ fn measure_mob_projection_cuts() {
 
 fn seed_shulker_cut(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     projection_items(game, lp, true);
-    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "setblock 2 99 2 minecraft:stone")));
+    assert!(game.as_console(lp, |g, lp| {
+        g.run_command(lp, "setblock 2 99 2 minecraft:stone")
+    }));
     summon(game, lp, "minecraft:shulker", 2.5, 2.5, QUIET_MOB);
     summon(game, lp, "minecraft:armor_stand", 2.5, 7.5, QUIET_STAND);
 }
@@ -2134,7 +2248,14 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
         seed_shulker_cut(game, lp);
         let moved = id(summon(game, lp, "minecraft:pig", 3.5, 11.5, QUIET_MOB));
         lp.common.lv.entities.mobs[1].no_physics = true;
-        let cut = id(summon(game, lp, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND));
+        let cut = id(summon(
+            game,
+            lp,
+            "minecraft:armor_stand",
+            7.5,
+            7.5,
+            QUIET_STAND,
+        ));
         summon(game, lp, "minecraft:pig", 14.5, 2.5, QUIET_MOB);
         witness
             .lock()
@@ -2146,7 +2267,8 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
             events(witness).contains(&Event::Edited(true)),
             "cross-column move"
         );
-        let mob = lp.common
+        let mob = lp
+            .common
             .lv
             .entities
             .mobs
@@ -2163,7 +2285,14 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
 fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
     with_schedule(|game, lp, _| {
         seed_shulker_cut(game, lp);
-        let fish = id(summon(game, lp, "minecraft:pufferfish", 7.5, 11.5, QUIET_MOB));
+        let fish = id(summon(
+            game,
+            lp,
+            "minecraft:pufferfish",
+            7.5,
+            11.5,
+            QUIET_MOB,
+        ));
         summon(game, lp, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND);
         summon(game, lp, "minecraft:pig", 14.5, 2.5, QUIET_MOB);
         for mob in &mut lp.common.lv.entities.mobs {
@@ -2173,7 +2302,8 @@ fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
                 mob.extra.counter2 = 61;
             }
         }
-        let before = lp.common
+        let before = lp
+            .common
             .lv
             .entities
             .mobs
@@ -2184,7 +2314,8 @@ fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
             .size()
             .x;
         let counts = refresh_counts(false, || game.tick_world(lp, true).unwrap());
-        let fish = lp.common
+        let fish = lp
+            .common
             .lv
             .entities
             .mobs
@@ -2239,7 +2370,14 @@ fn mob_projection_rebuilds_after_visiting_a_departed_row() {
     with_schedule(|game, lp, witness| {
         seed_shulker_cut(game, lp);
         summon(game, lp, "minecraft:pig", 5.5, 2.5, QUIET_MOB);
-        let transfer = id(summon(game, lp, "minecraft:armor_stand", 5.5, 7.5, QUIET_STAND));
+        let transfer = id(summon(
+            game,
+            lp,
+            "minecraft:armor_stand",
+            5.5,
+            7.5,
+            QUIET_STAND,
+        ));
         let departing = id(summon(game, lp, "minecraft:cow", 8.5, 11.5, QUIET_MOB));
         summon(game, lp, "minecraft:armor_stand", 8.5, 7.5, QUIET_STAND);
         summon(game, lp, "minecraft:pig", 14.5, 2.5, QUIET_MOB);
@@ -2257,7 +2395,8 @@ fn mob_projection_rebuilds_after_visiting_a_departed_row() {
             "unvisited departing row"
         );
         assert!(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -2483,8 +2622,12 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                     for x in [0, 1] {
                         prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(x, 4));
                     }
-                    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "forceload add 0 48 31 79")));
-                    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "setblock 0 99 0 minecraft:stone")));
+                    assert!(
+                        game.as_console(lp, |g, lp| g.run_command(lp, "forceload add 0 48 31 79"))
+                    );
+                    assert!(game.as_console(lp, |g, lp| {
+                        g.run_command(lp, "setblock 0 99 0 minecraft:stone")
+                    }));
                     game.sync_tick_chunks(lp);
                     direct_bench_bodies(game, lp, 4, 3, 3);
                     let receivers = install_bench_guests(game, lp, 3);
@@ -2504,20 +2647,9 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                                 .iter()
                                 .map(|stand| stand.core.id),
                         )
-                        .chain(
-                            lp.common
-                                .lv
-                                .entities
-                                .boats
-                                .iter()
-                                .map(|boat| boat.core.id),
-                        )
+                        .chain(lp.common.lv.entities.boats.iter().map(|boat| boat.core.id))
                     {
-                        lp.common
-                            .lv
-                            .persist
-                            .uuids
-                            .insert(id, [0, 0, 0, id as i32]);
+                        lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
                     }
                     game.server
                         .lan
@@ -3025,7 +3157,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     );
                 }),
                 ("stat objective", |g, lp| {
-                    assert!(g.as_console(lp, |g, lp| g.run_command(lp, 
+                    assert!(g.as_console(lp, |g, lp| g.run_command(
+                        lp,
                         "scoreboard objectives add jumps minecraft.custom:minecraft.jump"
                     )));
                     g.server
@@ -3097,7 +3230,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     let host: &dyn mod_api::Host = &at;
                     let player = host.player(uuid).unwrap();
                     g.server.lan_guest_swaps.push(1);
-                    let opened = g.player_open_ender_chest(lp,
+                    let opened = g.player_open_ender_chest(
+                        lp,
                         player,
                         sunrise_game_data::text::Text::literal("guest ender chest"),
                     );
@@ -3159,7 +3293,9 @@ fn parked_guest_fallback_edits_match_full_turns() {
             for (case, outer) in [("guest fishing hook", false), ("outer fishing hook", true)] {
                 assert_guest_resume_pair(case, 1, |game, lp| {
                     game.as_guest(lp, 1, |game, lp| {
-                        assert!(game.use_fishing_rod(lp, &ItemStack::new("minecraft:fishing_rod", 1)));
+                        assert!(
+                            game.use_fishing_rod(lp, &ItemStack::new("minecraft:fishing_rod", 1))
+                        );
                     })
                     .unwrap();
                     let play = game.server.lan.as_mut().unwrap().play.get_mut(&1).unwrap();

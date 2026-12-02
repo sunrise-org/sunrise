@@ -25,17 +25,20 @@ pub fn add_entity(
         .unwrap()
         .id(kind)
         .unwrap();
-    game.handle_packet(lp, C::AddEntity(play::AddEntity {
-        id,
-        uuid: id as u128,
-        kind,
-        position,
-        velocity: [0.0; 3],
-        pitch: 0,
-        yaw: 0,
-        head_yaw: 0,
-        data: 0,
-    }))
+    game.handle_packet(
+        lp,
+        C::AddEntity(play::AddEntity {
+            id,
+            uuid: id as u128,
+            kind,
+            position,
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }),
+    )
     .unwrap();
 }
 

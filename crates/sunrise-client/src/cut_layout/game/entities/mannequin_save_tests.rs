@@ -76,7 +76,7 @@ fn a_mannequin_saves_its_own_fields_and_no_mob_fields() {
     assert!(game.run_command(
         lp, "summon mannequin 8.5 100 4.5 {UUID:[I;321,0,0,6],NoGravity:1b,NoAI:1b,PersistenceRequired:1b,CanPickUpLoot:1b,LeftHanded:1b}"
     ));
-    let id = |g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
+    let id = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
         lp.common.lv.entities
             .mobs
             .iter()

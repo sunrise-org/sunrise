@@ -413,7 +413,7 @@ pub(crate) fn fixture_game(
 }
 
 pub(crate) fn eggs(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> u32 {
     lp.common

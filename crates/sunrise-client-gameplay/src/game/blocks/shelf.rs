@@ -8,14 +8,24 @@ use sunrise_level::containers::BlockEntity;
 
 impl crate::game::ClientGame<'_> {
     /// `ShelfRenderer`: three items face out, aligned to the bottom or centre.
-    pub fn shelf_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, out: &mut Vec<Vertex>) {
+    pub fn shelf_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        out: &mut Vec<Vertex>,
+    ) {
         self.shelf_items(lp, camera, |d| {
             self.submit_item_world(lp, d.state, d.pose, d.light, out);
         });
     }
 
     /// The items [`Self::shelf_geometry`] draws, slot by slot.
-    pub fn shelf_items(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, mut draw: impl FnMut(BlockItemDraw)) {
+    pub fn shelf_items(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        mut draw: impl FnMut(BlockItemDraw),
+    ) {
         let _items = sunrise_level::spans::raw_flight_guard("block_entity_items");
         let reach = Reach::Default;
         sunrise_level::spans::note_block_entity_item_visits(|| {
@@ -60,7 +70,8 @@ impl crate::game::ClientGame<'_> {
             for (slot, stack) in shelf.items.iter().enumerate() {
                 let Some(stack) = stack else { continue };
                 let seed = seed.wrapping_add(slot as i32);
-                let item = self.resolve_item(lp, stack, DisplayContext::OnShelf, Some(&owner), seed);
+                let item =
+                    self.resolve_item(lp, stack, DisplayContext::OnShelf, Some(&owner), seed);
                 if item.is_empty() {
                     continue;
                 }

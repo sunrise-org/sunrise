@@ -37,7 +37,10 @@ pub(in crate::game::server_side) fn consumed_snapshot(
 impl crate::game::ServerGame<'_> {
     /// The consuming player, including the local player outside a guest action.
     /// Before a world is published the handle is stale, but the effect still runs.
-    pub(in crate::game::server_side) fn consuming_player_entity(&self, lp: &crate::game::server_side::ServerTurn) -> mod_api::EntityRef {
+    pub(in crate::game::server_side) fn consuming_player_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> mod_api::EntityRef {
         mod_api::EntityRef::new(
             self.common
                 .native_lifecycle
@@ -53,16 +56,18 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerPlayer.completeUsingItem`: the player's own client is told
     /// first, and completes the use itself (eating the food there too).
-    pub(in crate::game::server_side) fn send_use_item_complete(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn send_use_item_complete(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.pl.lan_acting.is_some() {
-            lp.pl
-                .guest_entity_events
-                .push(USE_ITEM_COMPLETE_EVENT);
+            lp.pl.guest_entity_events.push(USE_ITEM_COMPLETE_EVENT);
         }
     }
     /// Server-side `Consumable.emitParticlesAndSounds`.
     pub(in crate::game) fn server_emit_consume(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         consumable: &ItemConsumable,
         stack: &ItemStack,
         count: i32,
@@ -73,11 +78,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemStack.applyAfterUseComponentSideEffects` uses the stack captured
     /// before the item handler, even when that handler changes the hand.
-    pub(in crate::game) fn apply_after_use_components(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(in crate::game) fn apply_after_use_components(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         self.apply_use_remainder(lp, stack);
         self.apply_use_cooldown(lp, stack);
     }
-    pub(in crate::game::server_side) fn apply_use_remainder(&mut self, lp: &mut crate::game::server_side::ServerTurn, used: &ItemStack) {
+    pub(in crate::game::server_side) fn apply_use_remainder(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        used: &ItemStack,
+    ) {
         if lp.common.pl.creative
             || self.common.held(&lp.common).map_or(0, |stack| stack.count) >= used.count
         {
@@ -93,14 +106,23 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game::server_side) fn feet(&self, lp: &crate::game::server_side::ServerTurn) -> Option<[f64; 3]> {
-        lp.common.pl
+    pub(in crate::game::server_side) fn feet(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<[f64; 3]> {
+        lp.common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])
     }
     /// `TeleportRandomlyConsumeEffect.apply` for the local player.
-    pub fn teleport_randomly(&mut self, lp: &mut crate::game::server_side::ServerTurn, teleport: &TeleportConsume, consumed: &ItemStack) -> bool {
+    pub fn teleport_randomly(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        teleport: &TeleportConsume,
+        consumed: &ItemStack,
+    ) -> bool {
         if lp.common.pl.player.is_none() {
             return false;
         }
@@ -112,10 +134,13 @@ impl crate::game::ServerGame<'_> {
     /// Apply the paused fox item use with the full host, then leave its tick
     /// continuation to the owning mob loop. Callback writes and apply share a transaction.
     pub fn apply_fox_consumption(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         decision: &sunrise_sim::mobs::fox::Consumption,
     ) -> bool {
-        if !lp.common.lv
+        if !lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -123,7 +148,10 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let Some(consumer) = self.entity(lp, decision.mob).and_then(|e| self.living(lp, e)) else {
+        let Some(consumer) = self
+            .entity(lp, decision.mob)
+            .and_then(|e| self.living(lp, e))
+        else {
             return false;
         };
         let Some(consumable) = self.consumable(&decision.stack) else {
@@ -132,13 +160,18 @@ impl crate::game::ServerGame<'_> {
         let failures = mod_api::runtime::isolated_failures();
         let result: Result<bool, ()> = self.storage_transaction(lp, |game, lp, _| {
             {
-                let events = game.with_lifted_mobs(lp, 
+                let events = game.with_lifted_mobs(
+                    lp,
                     sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
                     |game, lp, mobs| {
                         let mob = mobs.iter_mut().find(|m| m.core.id == decision.mob)?;
                         let mut events = Vec::new();
                         sunrise_sim::mobs::fox::consumed_before_effects(
-                            &crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[]),
+                            &crate::game::server_side::ServerAtRef {
+                                g: &*game,
+                                lp: &*lp,
+                            }
+                            .mob_world_base(&[]),
                             mob,
                             &mut events,
                             &decision.stack,
@@ -156,7 +189,8 @@ impl crate::game::ServerGame<'_> {
                         Ok(false)
                     };
                 }
-                let can_finish = game.apply_consumable_effects(lp, 
+                let can_finish = game.apply_consumable_effects(
+                    lp,
                     &decision.stack,
                     &consumable.effects,
                     Some((consumer, MobConsumption::Fox(decision))),
@@ -169,7 +203,9 @@ impl crate::game::ServerGame<'_> {
                 if !can_finish {
                     return Ok(false);
                 }
-                if let Some(mob) = lp.common.lv
+                if let Some(mob) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -201,7 +237,9 @@ impl crate::game::ServerGame<'_> {
             if mod_api::runtime::isolated_failures() != failures {
                 return Err(());
             }
-            let Some(m) = lp.common.lv
+            let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -219,7 +257,8 @@ impl crate::game::ServerGame<'_> {
     /// Run the original user's effective effect list, never re-reading its hand.
     /// If a built-in can no longer act, continue the list but refuse the finish.
     pub(in crate::game::server_side) fn apply_consumable_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         effects: &[ConsumeEffect],
         mob_use: Option<(mod_api::LivingRef, MobConsumption<'_>)>,
@@ -253,21 +292,30 @@ impl crate::game::ServerGame<'_> {
                         id,
                         usage,
                         dim,
-                        consumed: consumed.as_ref(), lp: &mut *lp
+                        consumed: consumed.as_ref(),
+                        lp: &mut *lp,
                     };
                     can_finish &= teleport.apply(&mut actor, dim).is_ok();
                 }
                 ConsumeEffect::ApplyEffects { .. }
                 | ConsumeEffect::ClearAllEffects
                 | ConsumeEffect::RemoveEffects(_) => {
-                    if lp.common.lv
+                    if lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
                         .any(|m| m.core.id == id && m.alive() && !m.removed)
                     {
                         can_finish &= self
-                            .apply_consume_effect(lp, stack, effect, Some(consumer), consumer.entity())
+                            .apply_consume_effect(
+                                lp,
+                                stack,
+                                effect,
+                                Some(consumer),
+                                consumer.entity(),
+                            )
                             .is_some();
                     }
                 }
@@ -281,15 +329,20 @@ impl crate::game::ServerGame<'_> {
     /// `MobEffectEvent.Remove`, `Applicable`, `Added` and
     /// `MobEffectPart::on_effect_added` all fire.
     pub(in crate::game) fn apply_mob_death_protection_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         stack: &ItemStack,
         effects: &[ConsumeEffect],
     ) {
-        let Some(consumer) = self.entity(lp, id).and_then(|entity| self.living(lp, entity)) else {
+        let Some(consumer) = self
+            .entity(lp, id)
+            .and_then(|entity| self.living(lp, entity))
+        else {
             return;
         };
-        self.apply_consumable_effects(lp, 
+        self.apply_consumable_effects(
+            lp,
             stack,
             effects,
             Some((consumer, MobConsumption::DeathProtection)),
@@ -298,7 +351,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Specialized player drinks have already applied their built-in component listener.
     pub(in crate::game::server_side) fn apply_drink_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         consumable: &ItemConsumable,
     ) {
@@ -307,9 +361,16 @@ impl crate::game::ServerGame<'_> {
 
     /// A witch or trader applied its ordinary drink behavior during AI. The
     /// owning game now runs the list with the living host, before clearing the hand.
-    pub(in crate::game::server_side) fn finish_mob_drink(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, stack: &ItemStack) {
+    pub(in crate::game::server_side) fn finish_mob_drink(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        stack: &ItemStack,
+    ) {
         let usage = MobConsumption::Drink(stack);
-        if !lp.common.lv
+        if !lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -317,14 +378,19 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let Some(consumer) = self.entity(lp, id).and_then(|entity| self.living(lp, entity)) else {
+        let Some(consumer) = self
+            .entity(lp, id)
+            .and_then(|entity| self.living(lp, entity))
+        else {
             return;
         };
         let consumable = self.consumable(stack);
         let failures = mod_api::runtime::isolated_failures();
         let result: Result<(), ()> = self.storage_transaction(lp, |game, lp, _| {
             if stack.potion().unwrap_or(&stack.item) == "minecraft:healing" {
-                if let Some(mob) = lp.common.lv
+                if let Some(mob) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -340,7 +406,8 @@ impl crate::game::ServerGame<'_> {
                 game.add_mob_effect(lp, id, effect, None);
             }
             if let Some(consumable) = &consumable
-                && !game.apply_consumable_effects(lp, 
+                && !game.apply_consumable_effects(
+                    lp,
                     stack,
                     &consumable.effects,
                     Some((consumer, usage)),
@@ -355,7 +422,9 @@ impl crate::game::ServerGame<'_> {
             if mod_api::runtime::isolated_failures() != failures {
                 return Err(());
             }
-            if let Some(mob) = lp.common.lv
+            if let Some(mob) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -370,7 +439,12 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.randomTeleport(x, y, z, true, avoid)`: down to the first
     /// block entities can teleport onto, inside the border, in a loaded chunk.
-    pub fn random_teleport(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Vec3, avoid: Option<&str>) -> bool {
+    pub fn random_teleport(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Vec3,
+        avoid: Option<&str>,
+    ) -> bool {
         let [min_x, min_z, max_x, max_z] = lp.common.lv.border.bounds();
         // WorldBorder.clampVec3ToBound (Mth.clamp, 1.0E-5F inside the far edge).
         let clamp = |v: f64, low: f64, high: f64| if v < low { low } else { v.min(high) };
@@ -394,7 +468,8 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.checkPositionAndTeleport`, then `ServerPlayer.teleportTo`
     /// (the motion and rotation kept) and entity event 46.
     pub(in crate::game::server_side) fn check_position_and_teleport(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: Vec3,
         ground: sunrise_world::registry::BlockStateId,
         avoid: Option<&str>,
@@ -474,7 +549,9 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = lp.common.pl.riding else {
             return;
         };
-        let removed_y = lp.common.lv
+        let removed_y = lp
+            .common
+            .lv
             .persist
             .removed_vehicles
             .get(&id)
@@ -486,7 +563,8 @@ impl crate::game::ServerGame<'_> {
                 if lp.common.lv.persist.removals.contains(&boat)
                     || lp.common.lv.persist.destroying_vehicles.contains(&boat)
                 {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .boats
                         .iter()
@@ -495,7 +573,8 @@ impl crate::game::ServerGame<'_> {
                 } else if lp.common.lv.persist.removals.contains(&cart)
                     || lp.common.lv.persist.destroying_vehicles.contains(&cart)
                 {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .carts
                         .iter()
@@ -509,21 +588,27 @@ impl crate::game::ServerGame<'_> {
             self.stop_riding_from_removed_vehicle(lp, id, y);
             return;
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id)
         {
             self.dismount(lp, i);
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id)
         {
             self.dismount_cart(lp, i);
-        } else if let Some(c) = lp.common.lv
+        } else if let Some(c) = lp
+            .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -539,7 +624,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn stop_riding_from_removed_vehicle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         vehicle: u32,
         y: f64,
     ) {
@@ -552,7 +638,8 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.completeUsingItem` for a consumable: `Consumable.onConsume`,
     /// then `ItemStack.applyAfterUseComponentSideEffects`' use remainder.
     pub fn finish_consuming(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         info: &ItemInfo,
         consumable: &ItemConsumable,
         stack: &ItemStack,
@@ -582,9 +669,10 @@ impl crate::game::ServerGame<'_> {
         if let Some(data) = stack.extra.as_deref() {
             for (id, duration) in &data.stew_effects {
                 if let Some(def) = sunrise_level::brewing::effect(id) {
-                    self.add_player_effect(lp, sunrise_level::effects::EffectInstance::new(
-                        def.id, *duration, 0,
-                    ));
+                    self.add_player_effect(
+                        lp,
+                        sunrise_level::effects::EffectInstance::new(def.id, *duration, 0),
+                    );
                 }
             }
         }
@@ -601,7 +689,9 @@ impl crate::game::ServerGame<'_> {
         // with infinite materials, the hand when emptied, else the inventory
         // (ServerPlayer.handleExtraItemsCreatedOnUse) or a drop. A listener may
         // replace the stack or change the selected slot; neither is this use.
-        if self.common.held_slot(&lp.common) != slot || self.common.stack_in(&lp.common, slot) != Some(stack) {
+        if self.common.held_slot(&lp.common) != slot
+            || self.common.stack_in(&lp.common, slot) != Some(stack)
+        {
             return;
         }
         self.consume_held(lp);
@@ -611,7 +701,8 @@ impl crate::game::ServerGame<'_> {
 
 /// `Consumable.emitParticlesAndSounds` on the server.
 pub(in crate::game::server_side) struct Emitter<'a, 'g>(
-    pub(in crate::game::server_side) &'a mut crate::game::ServerGame<'g>, pub &'a mut crate::game::server_side::ServerTurn,
+    pub(in crate::game::server_side) &'a mut crate::game::ServerGame<'g>,
+    pub &'a mut crate::game::server_side::ServerTurn,
 );
 impl EmissionWorld for Emitter<'_, '_> {
     type Error = Infallible;
@@ -620,14 +711,31 @@ impl EmissionWorld for Emitter<'_, '_> {
     type Random = ();
     type Source = EntityRandom;
     fn random_source(&mut self, (): ()) -> &mut EntityRandom {
-        &mut self.1.common.pl.player.as_mut().expect("emitting player").random
+        &mut self
+            .1
+            .common
+            .pl
+            .player
+            .as_mut()
+            .expect("emitting player")
+            .random
     }
     /// `LivingEntity.spawnItemParticles`.
     fn spawn_item_particles(&mut self, _: ItemStack, count: i32) -> Result<(), Infallible> {
-        let Some(position) = self.1.common.pl.player.as_ref().map(|player| player.position) else {
+        let Some(position) = self
+            .1
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map(|player| player.position)
+        else {
             return Ok(());
         };
-        let eye_y = self.0.eye_position(&self.1.common).map_or(position.y, |eye| eye[1]);
+        let eye_y = self
+            .0
+            .eye_position(&self.1.common)
+            .map_or(position.y, |eye| eye[1]);
         let (pitch, yaw) = (self.1.common.pl.pitch, self.1.common.pl.yaw);
         // The headless server still advances the player's random source for each crumb.
         sunrise_level::particle_options::item_use_particles(
@@ -655,7 +763,8 @@ impl EmissionWorld for Emitter<'_, '_> {
             return Ok(());
         };
         if self.1.pl.lan_acting.is_some() {
-            self.1.pl
+            self.1
+                .pl
                 .guest_player_sounds
                 .push((sound, at, volume, pitch));
         } else {
@@ -668,11 +777,19 @@ impl EmissionWorld for Emitter<'_, '_> {
 /// The local player as `TeleportRandomlyConsumeEffect`'s user.
 pub(in crate::game) struct Teleporter<'a, 'g>(
     pub(in crate::game) &'a mut crate::game::ServerGame<'g>,
-    pub(in crate::game) Option<&'a mod_api::ItemStack>, pub &'a mut crate::game::server_side::ServerTurn,
+    pub(in crate::game) Option<&'a mod_api::ItemStack>,
+    pub &'a mut crate::game::server_side::ServerTurn,
 );
 impl Teleporter<'_, '_> {
-    pub(in crate::game::server_side) fn at(&self, lp: &crate::game::server_side::ServerTurn) -> Vec3 {
-        lp.common.pl.player.as_ref().map_or(Vec3::ZERO, |p| p.position)
+    pub(in crate::game::server_side) fn at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec3 {
+        lp.common
+            .pl
+            .player
+            .as_ref()
+            .map_or(Vec3::ZERO, |p| p.position)
     }
 }
 impl TeleportConsumeWorld for Teleporter<'_, '_> {
@@ -687,7 +804,10 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(())
     }
     fn random_source(&mut self, (): ()) -> &mut EntityRandom {
-        &mut self.2.common.pl
+        &mut self
+            .2
+            .common
+            .pl
             .player
             .as_mut()
             .expect("teleporting player")
@@ -720,7 +840,8 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         let dimension = self.2.common.lv.dim;
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
-        self.0.native_item_consumption_teleport(self.2, 
+        self.0.native_item_consumption_teleport(
+            self.2,
             mod_api::LivingRef::new(player.entity()),
             consumed,
             [from.x, from.y, from.z],
@@ -728,7 +849,10 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             &mut cancel,
         );
         if self.2.common.lv.dim != dimension
-            || self.2.common.pl
+            || self
+                .2
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_none_or(|p| p.position != from || p.health.dead_or_dying())
@@ -750,9 +874,11 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(!cancel)
     }
     fn random_teleport(&mut self, target: Vec3) -> Result<bool, Infallible> {
-        Ok(self
-            .0
-            .random_teleport(self.2, target, Some("minecraft:consumable_does_not_teleport_to")))
+        Ok(self.0.random_teleport(
+            self.2,
+            target,
+            Some("minecraft:consumable_does_not_teleport_to"),
+        ))
     }
     fn teleport_event(&mut self, _: Dim, old: Vec3) -> Result<(), Infallible> {
         let ctx = self.0.who_context(self.2, Some(Who::Player), None);
@@ -831,8 +957,12 @@ pub(in crate::game) struct MobTeleporter<'a, 'g> {
     pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 impl MobTeleporter<'_, '_> {
-    pub(in crate::game) fn at(&self, lp: &crate::game::server_side::ServerTurn) -> Result<Vec3, ()> {
-        lp.common.lv
+    pub(in crate::game) fn at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Result<Vec3, ()> {
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -856,7 +986,10 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         Ok(self.id)
     }
     fn random_source(&mut self, id: u32) -> &mut LegacyRandom {
-        &mut self.lp.common.lv
+        &mut self
+            .lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -871,7 +1004,9 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         Ok(self.lp.common.lv.world.shape.logical_height)
     }
     fn is_passenger(&mut self) -> Result<bool, ()> {
-        self.lp.common.lv
+        self.lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -891,7 +1026,8 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
         if let Some(consumed) = self.consumed {
-            self.game.native_item_consumption_teleport(&mut *self.lp, 
+            self.game.native_item_consumption_teleport(
+                &mut *self.lp,
                 self.consumer,
                 consumed,
                 [from.x, from.y, from.z],
@@ -902,7 +1038,10 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         if self.lp.common.lv.dim != self.dim
             || !matches!(self.game.native_living_target(self.lp, self.consumer),
                 Some(super::commands_common::Target::Mob(id)) if id == self.id)
-            || !self.lp.common.lv
+            || !self
+                .lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -922,14 +1061,17 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         Ok(!cancel)
     }
     fn random_teleport(&mut self, at: Vec3) -> Result<bool, ()> {
-        Ok(self.game.living_random_teleport(self.lp, 
+        Ok(self.game.living_random_teleport(
+            self.lp,
             self.consumer,
             [at.x, at.y, at.z],
             Some("minecraft:consumable_does_not_teleport_to"),
         ))
     }
     fn teleport_event(&mut self, _: Dim, old: Vec3) -> Result<(), ()> {
-        let ctx = self.game.who_context(&mut *self.lp, Some(Who::Mob(self.id)), None);
+        let ctx = self
+            .game
+            .who_context(&mut *self.lp, Some(Who::Mob(self.id)), None);
         self.game
             .post_game_event(self.lp, "minecraft:teleport", [old.x, old.y, old.z], ctx);
         Ok(())
@@ -954,12 +1096,19 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
         Ok(BlockPos::containing(self.at(self.lp)?))
     }
     fn directional_particles(&mut self, _: Dim, origin: BlockPos, offset: i32) -> Result<(), ()> {
-        self.game
-            .server_level_event_at(&mut *self.lp, 2017, [origin.x, origin.y, origin.z], offset);
+        self.game.server_level_event_at(
+            &mut *self.lp,
+            2017,
+            [origin.x, origin.y, origin.z],
+            offset,
+        );
         Ok(())
     }
     fn reset_fall_distance(&mut self) -> Result<(), ()> {
-        let m = self.lp.common.lv
+        let m = self
+            .lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()

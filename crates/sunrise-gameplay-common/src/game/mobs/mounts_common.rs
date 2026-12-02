@@ -57,9 +57,14 @@ impl crate::game::CommonGame<'_> {
         equine::is_equine(species) || sunrise_sim::mobs::nautilus::is_nautilus(species)
     }
 
-    pub fn charge_mount_jump(&mut self, lp: &mut crate::game::CommonTurn, i: usize, keys: Keys) -> f32 {
-        let saddled = lp.lv.entities.mobs[i].extra.saddled()
-            && Self::jumps(lp.lv.entities.mobs[i].species());
+    pub fn charge_mount_jump(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        i: usize,
+        keys: Keys,
+    ) -> f32 {
+        let saddled =
+            lp.lv.entities.mobs[i].extra.saddled() && Self::jumps(lp.lv.entities.mobs[i].species());
         let mut jump = 0.0;
         if saddled {
             let st = &mut lp.pl.mount;

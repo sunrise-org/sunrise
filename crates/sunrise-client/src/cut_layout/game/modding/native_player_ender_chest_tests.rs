@@ -8,7 +8,7 @@ fn api_item(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     snbt: &str,
 ) -> Option<ItemStack> {
-    let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+    let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     host.item_from_snbt(snbt)
 }
 
@@ -35,7 +35,10 @@ fn ender_chest_slots_are_read_and_written() {
             let pearls = api_item(game, lp, r#"{id:"minecraft:ender_pearl",count:16}"#).unwrap();
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     |view| view.iter().next().is_none()
                 ),
                 Some(true)
@@ -59,14 +62,20 @@ fn ender_chest_slots_are_read_and_written() {
                 );
                 assert_eq!(
                     a.with_ender_chest(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                        &sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        },
                         contents
                     ),
                     Some(vec![(0, pearls.clone())])
                 );
                 assert_eq!(
                     b.with_ender_chest(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                        &sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        },
                         contents
                     ),
                     Some(vec![(26, book.clone())])
@@ -76,7 +85,10 @@ fn ender_chest_slots_are_read_and_written() {
                 lp.pl.ender_items[0] = None; // Only the open copy is authoritative now.
                 assert_eq!(
                     a.with_ender_chest(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                        &sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        },
                         contents
                     ),
                     Some(vec![(0, pearls.clone())])
@@ -86,14 +98,20 @@ fn ender_chest_slots_are_read_and_written() {
             .unwrap();
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     contents
                 ),
                 Some(vec![(26, book)])
             );
             assert_eq!(
                 a.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     contents
                 ),
                 Some(vec![(0, pearls)])
@@ -108,7 +126,10 @@ fn ender_chest_slots_are_read_and_written() {
             );
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     |view| view.iter().next().is_none()
                 ),
                 Some(true)
@@ -161,7 +182,10 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
             );
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     |view| view.iter().next().is_none()
                 ),
                 Some(true)
@@ -186,7 +210,10 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
             );
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     |view| view.get(0).map(|s| s.count())
                 ),
                 Some(Some(1))
@@ -211,7 +238,10 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
             );
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     |_| ()
                 ),
                 None
@@ -272,7 +302,10 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
             assert_eq!(shown.item.as_ref(), "minecraft:written_book");
             assert_eq!(
                 b.with_ender_chest(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
                     |view| {
                         let stack = view.get(3).unwrap();
                         stack.item()

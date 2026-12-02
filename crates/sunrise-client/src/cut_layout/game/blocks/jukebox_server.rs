@@ -245,7 +245,7 @@ pub(crate) mod jukebox_component_tests {
     fn a_jukebox_reads_the_discs_own_jukebox_component() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let cat = game.items().songs.get("minecraft:cat").unwrap().comparator;
             assert_eq!(
@@ -283,7 +283,7 @@ pub(crate) mod jukebox_component_tests {
     fn a_jukebox_takes_what_the_stacks_component_makes_playable() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let state = game
                 .pack

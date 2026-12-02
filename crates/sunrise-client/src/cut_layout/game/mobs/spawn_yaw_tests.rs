@@ -73,7 +73,7 @@ fn game<'a>(
 }
 
 fn yaw_of(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> f32 {

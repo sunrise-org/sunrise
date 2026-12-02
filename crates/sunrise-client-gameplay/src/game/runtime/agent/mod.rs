@@ -391,7 +391,11 @@ pub enum Handled {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn block_json(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Value {
+    pub(in crate::game::client_side) fn block_json(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) -> Value {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut v = json!({
             "pos": pos,
@@ -402,11 +406,15 @@ impl crate::game::ClientGame<'_> {
         // How far a chest's or a shulker box's lid is open, 0..1, as drawn.
         match self.client.be_anims.ticker(state.0) {
             Some(Ticker::Lid) => v["lid"] = json!(self.chest_lid(pos, 1.0)),
-            Some(Ticker::Shulker { .. }) => v["lid"] = json!(self.block_anim(lp, pos, 1.0).shulker.0),
+            Some(Ticker::Shulker { .. }) => {
+                v["lid"] = json!(self.block_anim(lp, pos, 1.0).shulker.0)
+            }
             _ => {}
         }
         // The lines of a sign, as this client has them.
-        if let Some(sunrise_level::containers::BlockEntity::Sign(sign)) = lp.common.lv
+        if let Some(sunrise_level::containers::BlockEntity::Sign(sign)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -415,7 +423,9 @@ impl crate::game::ClientGame<'_> {
         }
         // A block a piston moves, as this client animates it: its own
         // PistonMovingBlockEntity, which a block event's moveBlocks made.
-        if let Some((_, piston)) = lp.common.lv
+        if let Some((_, piston)) = lp
+            .common
+            .lv
             .world
             .moving_pistons
             .iter()
@@ -462,7 +472,10 @@ impl crate::game::ClientGame<'_> {
         }
         Ok(())
     }
-    pub(in crate::game::client_side) fn require_playing_screen(&self, lp: &crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn require_playing_screen(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Result<()> {
         if self.client.title.0.is_some() {
             return Err("no world open (title screen); use: open WORLD [SEED] [creative]".into());
         }
@@ -481,7 +494,10 @@ impl crate::game::ClientGame<'_> {
         }
         Ok(())
     }
-    pub(in crate::game::client_side) fn screen_label(&self, lp: &crate::game::ClientTurn) -> &'static str {
+    pub(in crate::game::client_side) fn screen_label(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> &'static str {
         if self.dialog_open() {
             return "dialog";
         }
@@ -521,9 +537,13 @@ impl crate::game::ClientGame<'_> {
             Screen::Mod => "mod",
         }
     }
-    pub(in crate::game::client_side) fn inventory_counts(&self, lp: &crate::game::ClientTurn) -> BTreeMap<String, i64> {
+    pub(in crate::game::client_side) fn inventory_counts(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> BTreeMap<String, i64> {
         counts(
-            lp.common.pl
+            lp.common
+                .pl
                 .inventory
                 .iter()
                 .chain(lp.common.pl.armor.iter())
@@ -535,7 +555,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The block or entity under the crosshair.
-    pub(in crate::game::client_side) fn looking_at(&self, lp: &mut crate::game::ClientTurn) -> Value {
+    pub(in crate::game::client_side) fn looking_at(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Value {
         let Some(eye) = self.common.eye_position(&lp.common) else {
             return Value::Null;
         };
@@ -560,7 +583,10 @@ impl crate::game::ClientGame<'_> {
         json!({ "kind": kind, "block": block, "entity": entity })
     }
 
-    pub(in crate::game::client_side) fn state_value(&self, lp: &mut crate::game::ClientTurn) -> Value {
+    pub(in crate::game::client_side) fn state_value(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Value {
         let player = lp.common.pl.player.as_ref().map(|p| {
             json!({
                 "position": [p.position.x, p.position.y, p.position.z],
@@ -781,7 +807,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn entities_value(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         radius: f64,
         kind: Option<&str>,
     ) -> Value {
@@ -859,7 +886,10 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game::client_side) fn inventory_value(&self, lp: &crate::game::ClientTurn) -> Value {
+    pub(in crate::game::client_side) fn inventory_value(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Value {
         let armor = ["head", "chest", "legs", "feet"];
         json!({
             "selected": lp.common.pl.selected + 1,
@@ -877,7 +907,10 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game::client_side) fn screen_value(&mut self, lp: &mut crate::game::ClientTurn) -> Value {
+    pub(in crate::game::client_side) fn screen_value(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Value {
         let buttons: Vec<Value> = widgets::last()
             .iter()
             .map(|w| json!({ "label": w.label, "enabled": w.enabled, "x": w.x, "y": w.y, "w": w.w, "h": w.h }))
@@ -906,7 +939,13 @@ impl crate::game::ClientGame<'_> {
             v["slots"] = json!(slots);
             v["carried"] = json!(lp.common.pl.carried.as_ref().map(|s| self.stack_value(s)));
             v["craft_size"] = json!(lp.common.pl.craft_size);
-            v["station"] = json!(lp.common.pl.station.as_ref().map(|s| format!("{:?}", s.kind)));
+            v["station"] = json!(
+                lp.common
+                    .pl
+                    .station
+                    .as_ref()
+                    .map(|s| format!("{:?}", s.kind))
+            );
             v["container"] = json!(lp.common.pl.container);
             // The title a server gave the menu, span by span as it is drawn.
             if let Some(title) = self.remote_menu_title() {
@@ -953,14 +992,17 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn find_path(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         from: Node,
         goal: [f64; 3],
         near: f64,
         blocked: &[(Node, Node)],
     ) -> Option<Plan> {
         navigation::find_path(from, goal, near, blocked, |n| {
-            if !lp.common.lv
+            if !lp
+                .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(n[0] >> 4, n[2] >> 4))
@@ -981,7 +1023,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Point the view at `at` from the eye.
-    pub(in crate::game::client_side) fn face_point(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3]) -> Result<()> {
+    pub(in crate::game::client_side) fn face_point(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        at: [f64; 3],
+    ) -> Result<()> {
         let eye = self.common.eye_position(&lp.common).ok_or("no player")?;
         let (yaw, pitch) = yaw_pitch(eye, at);
         lp.common.pl.yaw = yaw;
@@ -990,7 +1036,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Aim at a face of `pos` the crosshair can reach; the face hit.
     pub(in crate::game::client_side) fn aim_block(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         face: Option<[i32; 3]>,
     ) -> Result<[i32; 3]> {
@@ -1071,13 +1118,22 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// A left or right click, as the mouse would.
-    pub fn agent_mouse(&mut self, lp: &mut crate::game::ClientTurn, button: MouseButton, pressed: bool) -> Result<()> {
+    pub fn agent_mouse(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        button: MouseButton,
+        pressed: bool,
+    ) -> Result<()> {
         self.mouse_mapping(lp, button, pressed, Source::Agent)
     }
     /// Ends the running agent command (and a turn) with `why`, so the agent
     /// hears why rather than the socket just closing (the window closing
     /// while it waits, say).
-    pub(in crate::game::client_side) fn agent_cancel(&mut self, lp: &mut crate::game::ClientTurn, why: &str) {
+    pub(in crate::game::client_side) fn agent_cancel(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        why: &str,
+    ) {
         let reply = json!({ "error": why, "cancelled": true }).to_string();
         if let Some(t) = self.client.agent.task.take() {
             let _ = t.reply.send(reply.clone());
@@ -1087,7 +1143,10 @@ impl crate::game::ClientGame<'_> {
         }
         self.release_agent_keys(lp);
     }
-    pub(in crate::game::client_side) fn release_agent_keys(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn release_agent_keys(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         for k in MOVE_KEYS {
             self.release_device_key(&k, Source::Agent);
         }
@@ -1101,7 +1160,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Synthesize the pointer moving to GUI pixel (x, y) and a click there.
     pub(in crate::game::client_side) fn synth_click(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         x: f32,
         y: f32,
@@ -1112,7 +1172,8 @@ impl crate::game::ClientGame<'_> {
     /// The window events of a press at the first GUI point, moves through
     /// the others and a release at the last (one point is a click).
     pub(in crate::game::client_side) fn synth_drag(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         points: &[(f32, f32)],
         button: MouseButton,
@@ -1124,7 +1185,8 @@ impl crate::game::ClientGame<'_> {
         let device_id = DeviceId::dummy();
         for (i, &point) in points.iter().enumerate() {
             let position = projection.window_pointer(point);
-            self.handle_window_event(lp, 
+            self.handle_window_event(
+                lp,
                 event_loop,
                 id,
                 WindowEvent::CursorMoved {
@@ -1134,7 +1196,8 @@ impl crate::game::ClientGame<'_> {
                 super::input_trace::InputOrigin::Agent,
             );
             if i == 0 {
-                self.handle_window_event(lp, 
+                self.handle_window_event(
+                    lp,
                     event_loop,
                     id,
                     WindowEvent::MouseInput {
@@ -1146,7 +1209,8 @@ impl crate::game::ClientGame<'_> {
                 );
             }
         }
-        self.handle_window_event(lp, 
+        self.handle_window_event(
+            lp,
             event_loop,
             id,
             WindowEvent::MouseInput {
@@ -1182,7 +1246,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Agent commands; `Handled::No` when `words[0]` is not one of them.
     pub fn agent_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         words: &[&str],
         line: &str,
         reply: &Sender<String>,
@@ -1247,7 +1312,9 @@ impl crate::game::ClientGame<'_> {
                 for y in lo[1]..=hi[1] {
                     for z in lo[2]..=hi[2] {
                         for x in lo[0]..=hi[0] {
-                            let packed = lp.common.lv
+                            let packed = lp
+                                .common
+                                .lv
                                 .world
                                 .chunks
                                 .get(&(x >> 4, z >> 4))
@@ -1330,7 +1397,9 @@ impl crate::game::ClientGame<'_> {
                 for &k in &keys {
                     self.press_device_key(k, Source::Agent);
                 }
-                let from = lp.common.pl
+                let from = lp
+                    .common
+                    .pl
                     .player
                     .as_ref()
                     .map_or(Vec3::ZERO, |p| p.position);
@@ -1430,7 +1499,9 @@ impl crate::game::ClientGame<'_> {
                     }
                     Some("entity") => {
                         let id: u32 = a.get(1, "ID")?.parse()?;
-                        let m = lp.common.lv
+                        let m = lp
+                            .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -1473,7 +1544,9 @@ impl crate::game::ClientGame<'_> {
                 self.require_playing_screen(lp)?;
                 let id = a.pos.first().map(|i| i.parse::<u32>()).transpose()?;
                 if let Some(id) = id {
-                    let m = lp.common.lv
+                    let m = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -1527,7 +1600,9 @@ impl crate::game::ClientGame<'_> {
                 let task = Break {
                     pos,
                     before,
-                    items_before: lp.common.lv
+                    items_before: lp
+                        .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -1572,9 +1647,7 @@ impl crate::game::ClientGame<'_> {
                 for (_, d) in FACES.iter().filter(|_| !aimed) {
                     let d = *d;
                     let support = add(pos, d);
-                    let state = lp.common.lv
-                        .world
-                        .block(support[0], support[1], support[2]);
+                    let state = lp.common.lv.world.block(support[0], support[1], support[2]);
                     let f = self.common.res.facts().get(state);
                     if self.common.res.facts().is_air(state)
                         || f.replaceable
@@ -1712,7 +1785,8 @@ impl crate::game::ClientGame<'_> {
                 if !w.enabled {
                     return Err(format!("button {:?} is disabled", w.label).into());
                 }
-                self.synth_click(lp, 
+                self.synth_click(
+                    lp,
                     event_loop,
                     w.x + w.w / 2.0,
                     w.y + w.h / 2.0,
@@ -1750,7 +1824,8 @@ impl crate::game::ClientGame<'_> {
                     .ok_or("no renderer yet")?;
                 let device_id = DeviceId::dummy();
                 let position = projection.window_pointer((x, y));
-                self.handle_window_event(lp, 
+                self.handle_window_event(
+                    lp,
                     event_loop,
                     id,
                     WindowEvent::CursorMoved {
@@ -1760,7 +1835,8 @@ impl crate::game::ClientGame<'_> {
                     super::input_trace::InputOrigin::Agent,
                 );
                 for _ in 0..steps.abs() as u32 {
-                    self.handle_window_event(lp, 
+                    self.handle_window_event(
+                        lp,
                         event_loop,
                         id,
                         WindowEvent::MouseWheel {
@@ -1938,7 +2014,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Select the hotbar slot holding `item`.
-    pub(in crate::game::client_side) fn select_item(&mut self, lp: &mut crate::game::ClientTurn, item: &str) -> Result<()> {
+    pub(in crate::game::client_side) fn select_item(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        item: &str,
+    ) -> Result<()> {
         if let Some(i) = (0..9).find(|&i| {
             lp.common.pl.inventory[i]
                 .as_ref()
@@ -1947,7 +2027,9 @@ impl crate::game::ClientGame<'_> {
             lp.common.pl.selected = i;
             return Ok(());
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .inventory
             .iter()
             .flatten()
@@ -1972,7 +2054,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn start_glide(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         total: (f64, f64),
         over: f64,
         aim: Option<&'static str>,
@@ -2008,7 +2091,7 @@ impl crate::game::ClientGame<'_> {
         let Some(mut g) = self.client.agent.glide.take() else {
             return;
         };
-        let done = |game: &Self, extra: Value, yaw: Value, pitch: Value| {
+        let done = |_game: &Self, extra: Value, yaw: Value, pitch: Value| {
             let mut v = json!({
                 "ok": true,
                 "yaw": yaw,
@@ -2052,7 +2135,15 @@ impl crate::game::ClientGame<'_> {
                 Some("block") | Some("entity") => json!({ "target": self.looking_at(lp) }),
                 _ => json!({}),
             };
-            let _ = g.reply.send(done(self, extra, json!(lp.common.pl.yaw), json!(lp.common.pl.pitch)).to_string());
+            let _ = g.reply.send(
+                done(
+                    self,
+                    extra,
+                    json!(lp.common.pl.yaw),
+                    json!(lp.common.pl.pitch),
+                )
+                .to_string(),
+            );
             return;
         }
         if now >= g.deadline {
@@ -2069,7 +2160,10 @@ impl crate::game::ClientGame<'_> {
     /// that clicked keeps the entity this tick's pick holds, the pick the click is taken with.
     /// Whether the click is the command's and the pick is not the ID: it is then dropped. The
     /// clicks queued before the command's, and any with no `attack ID` waiting, go on.
-    pub(in crate::game) fn agent_attack_click_refused(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game) fn agent_attack_click_refused(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(Task {
             kind: TaskKind::Attack {
                 aimed: Some(aim), ..
@@ -2160,7 +2254,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn position(&self, lp: &crate::game::ClientTurn) -> [f64; 3] {
-        lp.common.pl
+        lp.common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z])
@@ -2168,7 +2263,8 @@ impl crate::game::ClientGame<'_> {
 
     /// One frame of a task: Some(reply) when it is over.
     pub(in crate::game::client_side) fn step_task(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         kind: &mut TaskKind,
         timed_out: bool,
     ) -> Option<Value> {
@@ -2214,7 +2310,9 @@ impl crate::game::ClientGame<'_> {
             } => {
                 if self.common.ticks >= *release_tick || timed_out {
                     self.release_device_key(&KeyCode::Space, Source::Agent);
-                    let on_ground = lp.common.pl
+                    let on_ground = lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.ground.on_ground);
@@ -2398,13 +2496,8 @@ impl crate::game::ClientGame<'_> {
                 if matches!(*aimed, Some(AttackAim::Clicked { .. } | AttackAim::Dropped)) {
                     return Some(json!({ "error": "the attack click was not taken" }));
                 }
-                let now = id.and_then(|id| {
-                    lp.common.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                });
+                let now =
+                    id.and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id));
                 Some(json!({
                     "ok": true,
                     "target": id,
@@ -2418,12 +2511,15 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn step_goto(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         g: &mut Goto,
         timed_out: bool,
     ) -> Option<Value> {
         let p = self.position(lp);
-        let on_ground = lp.common.pl
+        let on_ground = lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.ground.on_ground);
@@ -2533,7 +2629,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn step_break(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         b: &mut Break,
         timed_out: bool,
         interrupted: Option<&str>,
@@ -2600,7 +2697,8 @@ impl crate::game::ClientGame<'_> {
             .drops
             .keys()
             .filter(|id| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dropped
                     .iter()

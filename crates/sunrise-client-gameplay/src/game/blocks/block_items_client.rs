@@ -20,7 +20,8 @@ impl ClientGame<'_> {
     /// components but not its `block_entity_data` (`updateCustomBlockEntityTag`
     /// returns on a client), so a copied sign's editor opens with its text (#8102).
     pub(in crate::game::client_side) fn apply_predicted_item(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         stack: &ItemStack,
     ) {
@@ -30,7 +31,10 @@ impl ClientGame<'_> {
                 .data_mut()
                 .set_other(block_entity_item::BLOCK_ENTITY_DATA, None);
         }
-        if self.apply_placed_item_common(lp, pos, &stack, false).is_some() {
+        if self
+            .apply_placed_item_common(lp, pos, &stack, false)
+            .is_some()
+        {
             self.side_update_spawner_display(lp, (pos[0], pos[1], pos[2]));
         }
     }

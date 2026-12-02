@@ -27,7 +27,8 @@ impl crate::game::ServerGame<'_> {
     /// A normal player's bucket uses the same plan as a dispenser, but lends a
     /// transactional host to a subscribing container instead of the direct one.
     pub fn empty_player_bucket(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         beside: Option<BlockPos>,
         content: BucketContent,
@@ -68,7 +69,8 @@ impl crate::game::ServerGame<'_> {
     /// if the block gives no fluid or the level is not in place; `Err(TransactionError::InvalidContext)`
     /// if `tx` is not current.
     pub(in crate::game) fn level_pickup_fluid(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         player: Option<PlayerRef>,
@@ -82,9 +84,9 @@ impl crate::game::ServerGame<'_> {
         }
         let creative = self.creative(lp, player);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        let Some(write) =
-            self.with_level(lp, |b, level, ticks| b.plan_fluid_pickup(level, ticks, at, creative))
-        else {
+        let Some(write) = self.with_level(lp, |b, level, ticks| {
+            b.plan_fluid_pickup(level, ticks, at, creative)
+        }) else {
             return Ok(None);
         };
         let Some(key) = mod_api::__private::fluid_key(write.fluid.name()) else {
@@ -99,7 +101,8 @@ impl crate::game::ServerGame<'_> {
     /// where it can't be placed, or if the level is not in place; `Err(TransactionError::InvalidContext)`
     /// if `tx` is not current.
     pub fn level_place_fluid(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         fluid: FluidKey,
@@ -145,12 +148,21 @@ impl crate::game::ServerGame<'_> {
         self.journal_fluid_write(lp, level, write, false, player);
         Ok(true)
     }
-    fn fluid_write_allowed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
+    fn fluid_write_allowed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> bool {
         self.current_transaction_is_here(lp)
             && self.level_in_place(lp, level)
             && self.native_level_write_allowed(lp, level, pos)
     }
-    fn creative(&self, lp: &crate::game::server_side::ServerTurn, player: Option<PlayerRef>) -> bool {
+    fn creative(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: Option<PlayerRef>,
+    ) -> bool {
         player.is_some_and(|player| self.player_is_creative(lp, player) == Some(true))
     }
     /// What `write` does at the call. The block entity a new block of another kind removes is
@@ -161,7 +173,8 @@ impl crate::game::ServerGame<'_> {
     /// block is stored, without its updates, and that block entity goes. The rest waits for
     /// the commit.
     fn journal_fluid_write(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         write: FluidWrite,
         pickup: bool,
@@ -190,18 +203,22 @@ impl crate::game::ServerGame<'_> {
         if removes {
             self.journal_remove_block_entity(lp, key);
         }
-        self.after_commit(lp, After::FluidWrite(Box::new(WrittenFluid {
-            level,
-            write,
-            drops,
-            pickup,
-            player,
-        })));
+        self.after_commit(
+            lp,
+            After::FluidWrite(Box::new(WrittenFluid {
+                level,
+                write,
+                drops,
+                pickup,
+                player,
+            })),
+        );
     }
     /// `FluidUtil.triggerSoundAndGameEvent` for `fluid` at the centre of `pos` in the level in
     /// place, at the outermost commit of transaction `tx`.
     pub(in crate::game) fn level_play_fluid_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         fluid: FluidKey,
@@ -226,21 +243,28 @@ impl crate::game::ServerGame<'_> {
         }
         .ok()
         .flatten();
-        self.after_commit(lp, After::FluidEffects(Box::new(FluidEffects {
-            level,
-            pos,
-            // A tank-only fluid that names a bucket has its sounds too.
-            sound,
-            pickup,
-            player,
-        })));
+        self.after_commit(
+            lp,
+            After::FluidEffects(Box::new(FluidEffects {
+                level,
+                pos,
+                // A tank-only fluid that names a bucket has its sounds too.
+                sound,
+                pickup,
+                player,
+            })),
+        );
         Ok(true)
     }
     /// The rest of a world pickup or placement at the outermost commit, its block's updates
     /// done already: the fluid tick, the broken block's drops, its particles and
     /// `block_destroy`, a doused block's or a dried ghast's sound, then the bucket's sound and
     /// fluid game event (the hiss alone where water evaporates).
-    pub(in crate::game) fn commit_fluid_write(&mut self, lp: &mut crate::game::server_side::ServerTurn, written: WrittenFluid) {
+    pub(in crate::game) fn commit_fluid_write(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        written: WrittenFluid,
+    ) {
         let WrittenFluid {
             level,
             write,
@@ -248,32 +272,43 @@ impl crate::game::ServerGame<'_> {
             pickup,
             player,
         } = written;
-        self.with_level(lp, |b, level, ticks| b.fluid_write_ticks(level, ticks, &write));
+        self.with_level(lp, |b, level, ticks| {
+            b.fluid_write_ticks(level, ticks, &write)
+        });
         debug_assert!(
             self.server.spill.0.is_empty(),
             "a spill left between level calls"
         );
         self.server.spill.0 = drops;
         self.flush_spill(lp);
-        self.with_level(lp, |b, level, ticks| b.fluid_write_effects(level, ticks, &write));
+        self.with_level(lp, |b, level, ticks| {
+            b.fluid_write_effects(level, ticks, &write)
+        });
         let _ = self.server_process_level_events(lp);
         if write.sounds() {
             let pos = [write.pos.x, write.pos.y, write.pos.z];
-            self.commit_fluid_effects(lp, FluidEffects {
-                level,
-                pos,
-                sound: match pickup {
-                    true => fluid_pickup_sound(write.fluid),
-                    false => fluid_empty_sound(write.fluid),
+            self.commit_fluid_effects(
+                lp,
+                FluidEffects {
+                    level,
+                    pos,
+                    sound: match pickup {
+                        true => fluid_pickup_sound(write.fluid),
+                        false => fluid_empty_sound(write.fluid),
+                    },
+                    pickup,
+                    player,
                 },
-                pickup,
-                player,
-            });
+            );
         }
     }
     /// The bucket's sound (none for a fluid with no world form) and fluid game event, from the
     /// player when one is given, at the outermost commit.
-    pub(in crate::game) fn commit_fluid_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, effects: FluidEffects) {
+    pub(in crate::game) fn commit_fluid_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        effects: FluidEffects,
+    ) {
         let FluidEffects {
             level,
             pos,

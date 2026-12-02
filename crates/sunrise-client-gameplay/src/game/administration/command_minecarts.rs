@@ -10,8 +10,14 @@ use sunrise_protocol::packets::play::{self, Serverbound as S};
 impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.openMinecartCommandBlock`: the editor over the cart's
     /// command (`MinecartCommandBlockEditScreen`).
-    pub(in crate::game::client_side) fn open_cart_command_block(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        let Some(block) = lp.common.lv
+    pub(in crate::game::client_side) fn open_cart_command_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
+        let Some(block) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -24,7 +30,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Edit screen's Done for a cart: updates local track flag and sends `SetCommandMinecart`.
     pub(in crate::game::client_side) fn set_command_minecart(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
         s: &CommandBlockScreen,
     ) {
@@ -39,13 +46,17 @@ impl crate::game::ClientGame<'_> {
         let command = s.command.value().to_owned();
         let track_output = s.track_output;
         // The output button set the cart's own flag as it was pressed.
-        self.common
-            .edit_command_cart(&mut lp.common, id, |c| c.command.track_output = track_output);
-        self.send(lp, S::SetCommandMinecart(play::SetCommandMinecart {
-            entity: id as i32,
-            command,
-            track_output,
-        }));
+        self.common.edit_command_cart(&mut lp.common, id, |c| {
+            c.command.track_output = track_output
+        });
+        self.send(
+            lp,
+            S::SetCommandMinecart(play::SetCommandMinecart {
+                entity: id as i32,
+                command,
+                track_output,
+            }),
+        );
         if !track_output {
             self.common
                 .edit_command_cart(&mut lp.common, id, |c| c.command.last_output = None);

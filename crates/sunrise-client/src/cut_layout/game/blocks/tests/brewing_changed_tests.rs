@@ -10,7 +10,7 @@ use sunrise_level::{brewing::BrewingStand, containers::BlockEntity};
 fn starting_a_brew_marks_the_chunk() {
     let mut game_resources = None;
     let mut fixture = server_game(&mut game_resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let state = game
             .pack

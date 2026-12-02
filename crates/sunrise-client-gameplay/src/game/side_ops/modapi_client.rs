@@ -5,7 +5,8 @@ use sunrise_gameplay_common::game::transactions::decision::Residence;
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_attachment_map(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         holder: mod_api::Holder,
         _access: AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
@@ -18,7 +19,11 @@ impl ClientGame<'_> {
         Ok(remote.attachments.get_mut(&holder).unwrap())
     }
 
-    pub(in crate::game) fn client_entity_residence(&self, lp: &crate::game::ClientTurn, holder: mod_api::EntityRef) -> Residence {
+    pub(in crate::game) fn client_entity_residence(
+        &self,
+        lp: &crate::game::ClientTurn,
+        holder: mod_api::EntityRef,
+    ) -> Residence {
         let Some(remote) = self.client.remote.as_ref() else {
             return Residence::Missing;
         };
@@ -29,17 +34,13 @@ impl ClientGame<'_> {
             return Residence::Missing;
         };
         if (id == remote.entity_id && lp.common.pl.player.is_some())
-            || lp.common.lv
-                .entities
-                .dragon
-                .as_ref()
-                .is_some_and(|dragon| {
-                    sunrise_gameplay_common::game::dragon_common::dragon_part_index(
-                        dragon.id,
-                        holder.id(),
-                    )
-                    .is_some()
-                })
+            || lp.common.lv.entities.dragon.as_ref().is_some_and(|dragon| {
+                sunrise_gameplay_common::game::dragon_common::dragon_part_index(
+                    dragon.id,
+                    holder.id(),
+                )
+                .is_some()
+            })
             || remote.tracked(id).is_some()
         {
             Residence::Found

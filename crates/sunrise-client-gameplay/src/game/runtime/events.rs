@@ -199,7 +199,9 @@ impl ClientGame<'_> {
             } else {
                 BTreeMap::new()
             },
-            vitals: lp.common.pl
+            vitals: lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| world.is_some())
@@ -238,7 +240,9 @@ impl ClientGame<'_> {
                     .collect(),
                 None => Vec::new(),
             };
-            let at = lp.common.pl
+            let at = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -261,9 +265,10 @@ impl ClientGame<'_> {
         for wait in waits {
             let done = match &wait.condition {
                 Condition::Screen(name) => self.screen_label(lp) == name,
-                Condition::Widget(id) => {
-                    self.ui_nodes(lp).iter().any(|n| n.id.as_str() == id.as_str())
-                }
+                Condition::Widget(id) => self
+                    .ui_nodes(lp)
+                    .iter()
+                    .any(|n| n.id.as_str() == id.as_str()),
                 Condition::Loaded => self.loaded(lp),
                 Condition::Chat(text) => since(&self.common.events, wait.since).any(|e| {
                     e["event"] == "chat"

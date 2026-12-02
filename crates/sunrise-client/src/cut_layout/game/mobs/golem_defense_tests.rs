@@ -281,7 +281,7 @@ fn control_a_hated_host_does_not_turn_the_golem_on_the_selected_guest() {
     // golem hits the survival host, and two strong rolls kill it, after which
     // the target goes (`TargetGoal.canContinueToUse`) and what follows depends
     // on those rolls, not on whom it chose.
-    let golem_of = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+    let golem_of = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
         lp.common.lv
             .entities
             .mobs

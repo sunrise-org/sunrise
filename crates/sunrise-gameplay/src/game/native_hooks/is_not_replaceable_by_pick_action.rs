@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// `player` is the player picking. Server-side.
     #[inline(never)]
     pub(in crate::game) fn native_is_not_replaceable_by_pick_action(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: u128,
         stack: &ItemStack,
         slot: u32,

@@ -221,7 +221,8 @@ impl crate::game::ClientGame<'_> {
     /// [`Game::mob_render_listened`].
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn mod_render_pre<'m>(
-        &'m self, lp: &crate::game::ClientTurn,
+        &'m self,
+        lp: &crate::game::ClientTurn,
         mob: &'m Mob,
         who: Option<PlayerRender<'_>>,
         listened: bool,
@@ -240,30 +241,66 @@ impl crate::game::ClientGame<'_> {
         if !living_pre && player_pre.is_none() {
             return true;
         }
-        let Some(model) =
-            frame_draw.prepare_with_source(mob, &crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, self.client_res().client_mob_models())
-        else {
+        let Some(model) = frame_draw.prepare_with_source(
+            mob,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            self.client_res().client_mob_models(),
+        ) else {
             return true;
         };
         let local = who.as_ref().is_some_and(|who| who.local);
         let pre_start = out.len();
         let mut canceled = false;
         if let Some(who) = player_pre {
-            self.mod_entity_draw(lp, mob, local, partial, camera, light, out, |render, draw| {
-                self.native_render_player_pre(lp, render, who, draw, &mut *model, &mut canceled);
-            });
+            self.mod_entity_draw(
+                lp,
+                mob,
+                local,
+                partial,
+                camera,
+                light,
+                out,
+                |render, draw| {
+                    self.native_render_player_pre(
+                        lp,
+                        render,
+                        who,
+                        draw,
+                        &mut *model,
+                        &mut canceled,
+                    );
+                },
+            );
         }
         if !canceled && living_pre {
-            self.mod_entity_draw(lp, mob, local, partial, camera, light, out, |render, draw| {
-                self.native_render_living_pre(lp, render, draw, &mut *model, &mut canceled);
-            });
+            self.mod_entity_draw(
+                lp,
+                mob,
+                local,
+                partial,
+                camera,
+                light,
+                out,
+                |render, draw| {
+                    self.native_render_living_pre(lp, render, draw, &mut *model, &mut canceled);
+                },
+            );
             if canceled
                 && player_post
                 && let Some(who) = &who
             {
-                self.mod_entity_draw(lp, mob, local, partial, camera, light, out, |render, draw| {
-                    self.native_render_player_post(lp, render, who, None, draw);
-                });
+                self.mod_entity_draw(
+                    lp,
+                    mob,
+                    local,
+                    partial,
+                    camera,
+                    light,
+                    out,
+                    |render, draw| {
+                        self.native_render_player_post(lp, render, who, None, draw);
+                    },
+                );
             }
         }
         if !canceled {
@@ -286,7 +323,8 @@ impl crate::game::ClientGame<'_> {
     /// and entity layers share one extraction and run render-state modifiers once per view.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_living_renderer_geometry_with_state(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         partial: f32,
         render_origin: DVec3,
@@ -304,7 +342,8 @@ impl crate::game::ClientGame<'_> {
         let entity = match extracted {
             Some(state) => state,
             None => {
-                owned = self.extract_living_render_state(lp, 
+                owned = self.extract_living_render_state(
+                    lp,
                     mob,
                     mob.core.id,
                     partial,
@@ -317,7 +356,8 @@ impl crate::game::ClientGame<'_> {
         let feet = mob.previous.lerp(mob.core.position, f64::from(partial));
         let feet = DVec3::new(feet.x, feet.y, feet.z);
         let block = [feet.x, feet.y, feet.z].map(|c| c.floor() as i32);
-        self.mod_entity_renderer_geometry_prepared(lp, 
+        self.mod_entity_renderer_geometry_prepared(
+            lp,
             &resolved,
             entity,
             &mob.kind.id,
@@ -336,7 +376,8 @@ impl crate::game::ClientGame<'_> {
     /// for a player, and `model` lends the final model as the vanilla draw posed it, if one ran.
     #[allow(clippy::too_many_arguments)]
     pub fn mod_layer_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -347,15 +388,16 @@ impl crate::game::ClientGame<'_> {
         light: u32,
         out: &mut Vec<Vertex>,
     ) -> Option<std::ops::Range<usize>> {
-        self.mod_layer_geometry_with_view(lp, 
-            mob, who, model, layers, stock_ctx, partial, camera, None, light, out,
+        self.mod_layer_geometry_with_view(
+            lp, mob, who, model, layers, stock_ctx, partial, camera, None, light, out,
         )
     }
 
     /// [`Self::mod_layer_geometry`] with an explicit [`mod_api::WorldRenderView`].
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_layer_geometry_with_view(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -367,7 +409,8 @@ impl crate::game::ClientGame<'_> {
         light: u32,
         out: &mut Vec<Vertex>,
     ) -> Option<std::ops::Range<usize>> {
-        self.mod_layer_geometry_with_state(lp, 
+        self.mod_layer_geometry_with_state(
+            lp,
             mob,
             who,
             model,
@@ -386,7 +429,8 @@ impl crate::game::ClientGame<'_> {
     /// [`mod_api::EntityRenderState`] shared with any replacement renderer on the same entity.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_layer_geometry_with_state(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -402,7 +446,8 @@ impl crate::game::ClientGame<'_> {
         if let Some(layers) = layers {
             let local = who.as_ref().is_some_and(|who| who.local);
             let id = render_id(mob.core.id, local, self.own_entity_id(lp));
-            return self.registered_layer_geometry_with_state(lp, 
+            return self.registered_layer_geometry_with_state(
+                lp,
                 super::native_entity_layers::RegisteredLayerDraw {
                     mob,
                     id,
@@ -426,7 +471,8 @@ impl crate::game::ClientGame<'_> {
     /// absent if there was no vanilla body pose.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn mod_render_post(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -440,21 +486,40 @@ impl crate::game::ClientGame<'_> {
             FRAME.with_borrow(|frame| (frame.living_post, frame.player_post));
         let local = who.as_ref().is_some_and(|who| who.local);
         if living_post {
-            self.mod_entity_draw(lp, mob, local, partial, camera, light, out, |render, draw| {
-                self.native_render_living_post(lp, render, model, draw);
-            });
+            self.mod_entity_draw(
+                lp,
+                mob,
+                local,
+                partial,
+                camera,
+                light,
+                out,
+                |render, draw| {
+                    self.native_render_living_post(lp, render, model, draw);
+                },
+            );
         }
         if player_post && let Some(who) = &who {
-            self.mod_entity_draw(lp, mob, local, partial, camera, light, out, |render, draw| {
-                self.native_render_player_post(lp, render, who, model, draw);
-            });
+            self.mod_entity_draw(
+                lp,
+                mob,
+                local,
+                partial,
+                camera,
+                light,
+                out,
+                |render, draw| {
+                    self.native_render_player_post(lp, render, who, model, draw);
+                },
+            );
         }
     }
     /// Gives `hook` the frame of `mob` and a draw posed at its feet, whose geometry is added to
     /// `out`. `local` marks this window's own player, whose frame carries its own entity id.
     #[allow(clippy::too_many_arguments)]
     fn mod_entity_draw(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         local: bool,
         partial: f32,
@@ -480,7 +545,8 @@ impl crate::game::ClientGame<'_> {
     /// `light`, whose geometry is added to `out`.
     #[allow(clippy::too_many_arguments)]
     fn entity_draw(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: DVec3,
         partial: f32,
         light: u32,
@@ -512,7 +578,8 @@ impl crate::game::ClientGame<'_> {
     /// pose is at `submitNameTag`. True when a listener canceled vanilla's drawing of the line.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_name_tag_line(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         kind: &str,
         line: mod_api::NameTagLine,
@@ -530,7 +597,8 @@ impl crate::game::ClientGame<'_> {
         let light = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let pose = Mat4::from_translation((origin - camera + DVec3::new(0.0, lift, 0.0)).as_vec3());
         self.entity_draw(lp, camera, partial, light, origin, pose, out, |draw| {
-            self.native_render_name_tag_do_render(lp, 
+            self.native_render_name_tag_do_render(
+                lp,
                 entity_id,
                 kind,
                 line,

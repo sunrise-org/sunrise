@@ -11,7 +11,7 @@ pub(crate) mod lectern_book_removal_tests {
     fn a_lectern_book_removal_posts_block_change() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let key = (2, 4, 3);
         game.with_turn(|game, lp| {
             let state = game
@@ -73,7 +73,7 @@ pub(crate) mod lectern_books_tag_tests {
     fn a_packs_lectern_books_entry_goes_onto_the_lectern() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let dir =
             std::env::temp_dir().join(format!("sunrise-lectern-books-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -501,7 +501,11 @@ fn serve_hdr(hdr: Option<Tonemap>, macros: &mut Macros, inputs: &mut sunrise_sha
 /// The shader pack key (Sunrise Settings' Shaders page), by identity: the translated key's
 /// vanilla name against the bound one, so a rebind never becomes another mapping's default.
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn shader_pack_key_press(&mut self, lp: &mut crate::game::ClientTurn, name: &str) -> bool {
+    pub(in crate::game::client_side) fn shader_pack_key_press(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        name: &str,
+    ) -> bool {
         if self.client.screen != Screen::Playing
             || name == "key.keyboard.unknown"
             || self.client.settings.extras.shader_pack_key != name
@@ -525,7 +529,11 @@ impl crate::game::ClientGame<'_> {
     /// `RenderAssets::shader_pack_block_id`: the running `shaders/` pack's `block.properties` id
     /// for the block state at registry index `state_idx`, or `None` while no pack runs (the
     /// panorama and a pack still loading included) or the pack gives it none.
-    pub(in crate::game) fn active_block_state_id(&self, lp: &crate::game::ClientTurn, state_idx: usize) -> Option<i32> {
+    pub(in crate::game) fn active_block_state_id(
+        &self,
+        lp: &crate::game::ClientTurn,
+        state_idx: usize,
+    ) -> Option<i32> {
         running_block_state_id(
             self.shader_pack_active(lp),
             self.client
@@ -1123,7 +1131,10 @@ impl crate::game::ClientGame<'_> {
     /// the settings still drop the pack now, and the cancelled builds that have ended are joined,
     /// as `shader_pack_inputs` does in a world, so neither keeps its GPU objects until a world
     /// draws.
-    pub(in crate::game::client_side) fn shader_pack_title_frame(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn shader_pack_title_frame(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if picked_pack(&self.client.settings).is_empty() {
             self.apply_shader_pack_pick(lp, "");
         }
@@ -1162,7 +1173,8 @@ impl crate::game::ClientGame<'_> {
     /// Loads the pack for the current dimension when it changed, and returns this frame's
     /// inputs to the pack's uniforms.
     pub(in crate::game::client_side) fn shader_pack_inputs(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         eye: glam::DVec3,
         partial: f32,
@@ -1469,7 +1481,9 @@ impl crate::game::ClientGame<'_> {
         let lerp = |(old, new): (f32, f32)| old + (new - old) * partial;
         let at = camera.floor().as_ivec3();
         let light = lp.common.lv.world.light(at.x, at.y, at.z);
-        let biome = lp.common.lv
+        let biome = lp
+            .common
+            .lv
             .world
             .chunks
             .get(&(at.x >> 4, at.z >> 4))
@@ -1515,7 +1529,9 @@ impl crate::game::ClientGame<'_> {
             held_items,
             held_light,
             right_handed: !self.client.settings.main_hand_left,
-            on_ground: lp.common.pl
+            on_ground: lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.ground.on_ground),
@@ -1524,10 +1540,7 @@ impl crate::game::ClientGame<'_> {
             logical_height: lp.common.lv.world.shape.logical_height,
             has_skylight: lp.common.lv.world.shape.sky_light,
             has_ceiling: lp.common.lv.world.shape.has_ceiling,
-            elytra_flying: lp.common.pl
-                .player
-                .as_ref()
-                .is_some_and(|p| p.fall_flying),
+            elytra_flying: lp.common.pl.player.as_ref().is_some_and(|p| p.fall_flying),
             cloud_height: sunrise_client::gfx::pack_uniforms::cloud_height(sky.cloud_height),
             // Vanilla's drift in float, times its 0.030000001F blocks a tick.
             cloud_time: sunrise_client::clouds::drift(
@@ -1553,7 +1566,12 @@ impl crate::game::ClientGame<'_> {
     /// ones the lightmap, the HUD and the cave ambience have; another living entity's are the
     /// effects the server sent for it (its `CameraFogEffects`, the same the fog reads); an
     /// entity that isn't living has none and looks nowhere.
-    pub fn pack_view_entity(&self, lp: &crate::game::ClientTurn, eye: glam::DVec3, partial: f32) -> ViewEntity {
+    pub fn pack_view_entity(
+        &self,
+        lp: &crate::game::ClientTurn,
+        eye: glam::DVec3,
+        partial: f32,
+    ) -> ViewEntity {
         let at = eye.floor().as_ivec3();
         let light = lp.common.lv.world.light(at.x, at.y, at.z);
         let eye_light = [i32::from(light & 15), i32::from(light >> 4)];
@@ -1635,7 +1653,10 @@ impl crate::game::ClientGame<'_> {
 
     /// `Entity.isCurrentlyGlowing`, `Entity.isVehicle` and `Entity.isInWaterOrRain` of the
     /// window's player, as a client answers them, read without changing anything.
-    pub(in crate::game::client_side) fn pack_player_booleans(&self, lp: &crate::game::ClientTurn) -> (bool, bool, bool) {
+    pub(in crate::game::client_side) fn pack_player_booleans(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> (bool, bool, bool) {
         let id = self.own_entity_id(lp) as u32;
         // `Entity.isCurrentlyGlowing` on a client: shared flag 6 from a server, else the
         // Glowing effect `LivingEntity.isCurrentlyGlowing` sets it from.
@@ -1726,7 +1747,8 @@ impl crate::game::ClientGame<'_> {
     /// it is no longer the picked pack (so the next start does not load it again), and the chat
     /// says so.
     pub(in crate::game::client_side) fn shader_pack_failed(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         name: &str,
         dimension: i32,
         error: &str,
@@ -1747,10 +1769,13 @@ impl crate::game::ClientGame<'_> {
                 .settings
                 .save(&sunrise_gameplay_common::game::options_path());
         }
-        self.client_system_message(lp, Text::colored(
-            format!("Shader pack {name} could not be loaded and was turned off"),
-            0xFF5555,
-        ));
+        self.client_system_message(
+            lp,
+            Text::colored(
+                format!("Shader pack {name} could not be loaded and was turned off"),
+                0xFF5555,
+            ),
+        );
     }
 
     /// Turns off the pick `name` in the removed WGSL format: no pack runs in its place, and the
@@ -1766,10 +1791,10 @@ impl crate::game::ClientGame<'_> {
         if self.client.native_shaders.noted != name {
             self.client.native_shaders.noted = name.to_owned();
             log::warn!("shader pack {name}: no longer supported (the WGSL format)");
-            self.client_system_message(lp, Text::tr(
-                sunrise_client::shader_pack_list::UNSUPPORTED_NOTE,
-                &[&name],
-            ));
+            self.client_system_message(
+                lp,
+                Text::tr(sunrise_client::shader_pack_list::UNSUPPORTED_NOTE, &[&name]),
+            );
         }
     }
 
@@ -1791,7 +1816,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `heldItemId(2)` and `heldBlockLightValue(2)`: main hand, then off hand (5.2, 5.3).
-    pub(in crate::game::client_side) fn held_for_pack(&mut self, lp: &mut crate::game::ClientTurn) -> ([i32; 2], [i32; 2]) {
+    pub(in crate::game::client_side) fn held_for_pack(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> ([i32; 2], [i32; 2]) {
         if self.client.pack_ids.is_none() {
             return ([0; 2], [0; 2]);
         }
@@ -3225,47 +3253,49 @@ pub(in crate::game) mod native_pack_tests {
 fn projectile_body_uses_its_own_shader_entity_id() {
     use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
-    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-        game.client.pack_ids = Some(PackIds::with_entity_ids([
-            ("minecraft:snowball", 41),
-            ("minecraft:ominous_item_spawner", 42),
-            ("minecraft:arrow", 43),
-            ("minecraft:spectral_arrow", 44),
-        ]));
-        let arrow = |effect| ProjectileKind::Arrow {
-            base_damage: 2.0,
-            critical: false,
-            effect,
-        };
-        for kind in [
-            ProjectileKind::Snowball,
-            arrow(None),
-            arrow(Some(("minecraft:glowing", 200))),
-        ] {
-            lp.common.lv.entities.projectiles.push(Projectile::new(
-                kind,
-                sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+    super::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.client.pack_ids = Some(PackIds::with_entity_ids([
+                ("minecraft:snowball", 41),
+                ("minecraft:ominous_item_spawner", 42),
+                ("minecraft:arrow", 43),
+                ("minecraft:spectral_arrow", 44),
+            ]));
+            let arrow = |effect| ProjectileKind::Arrow {
+                base_damage: 2.0,
+                critical: false,
+                effect,
+            };
+            for kind in [
+                ProjectileKind::Snowball,
+                arrow(None),
+                arrow(Some(("minecraft:glowing", 200))),
+            ] {
+                lp.common.lv.entities.projectiles.push(Projectile::new(
+                    kind,
+                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+                    None,
+                ));
+            }
+            game.entity_geometry(
+                lp,
+                glam::DVec3::new(0.5, 64.0, -4.5),
+                1.0,
                 None,
-            ));
-        }
-        game.entity_geometry(
-            lp,
-            glam::DVec3::new(0.5, 64.0, -4.5),
-            1.0,
-            None,
-            Vec::new(),
-            &mut Vec::new(),
-        );
-        let ids: Vec<_> = game
-            .client
-            .entity_spans
-            .borrow()
-            .windows(2)
-            .filter(|span| span[0].start < span[1].start && (41..=44).contains(&span[0].id))
-            .map(|span| span[0].id)
-            .collect();
-        assert_eq!(ids, [41, 43, 44]);
-    }));
+                Vec::new(),
+                &mut Vec::new(),
+            );
+            let ids: Vec<_> = game
+                .client
+                .entity_spans
+                .borrow()
+                .windows(2)
+                .filter(|span| span[0].start < span[1].start && (41..=44).contains(&span[0].id))
+                .map(|span| span[0].id)
+                .collect();
+            assert_eq!(ids, [41, 43, 44]);
+        })
+    });
 }
 
 #[cfg(test)]

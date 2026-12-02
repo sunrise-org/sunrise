@@ -129,7 +129,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// DialogScreen over the pause menu: `menu.server_links.title`, the
     /// scrollable link buttons and `gui.back` in the footer.
-    pub(in crate::game::client_side) fn draw_server_links(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_server_links(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         // ServerLinksDialogScreen: the dialog's title.
         sunrise_client::widgets::begin_screen(|| {
             sunrise_client::widgets::ScreenInfo::new(
@@ -140,7 +144,11 @@ impl crate::game::ClientGame<'_> {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let links = self.server_links().to_vec();
         self.client.links_ui.scroll = self
             .client
@@ -305,7 +313,11 @@ impl crate::game::ClientGame<'_> {
                 hover,
             );
         });
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if wh {
             ui::tooltip(
                 batch,
@@ -315,7 +327,11 @@ impl crate::game::ClientGame<'_> {
             );
         }
     }
-    pub(in crate::game) fn server_links_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn server_links_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> Result<bool> {
         let kind = tag >> 32;
         let payload = (tag & 0xFFFF_FFFF) as usize;
         match kind {
@@ -343,7 +359,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// A click on `Screen::ServerLinks`: a link, the warning button or Back.
-    pub(in crate::game::client_side) fn server_links_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game::client_side) fn server_links_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         let (w, h) = self.gui_size();
         let links = self.server_links().to_vec();
         let top = list_top(h, links.len()) - self.client.links_ui.scroll.trunc();
@@ -390,7 +409,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ConfirmLinkScreen.confirmLinkNow(parent, uri, true)`: ask about a link
     /// Mojang's own button names, whatever the "Web Links" options say.
-    pub(in crate::game::client_side) fn confirm_trusted_link(&mut self, lp: &mut crate::game::ClientTurn, url: &str, parent: Screen) {
+    pub(in crate::game::client_side) fn confirm_trusted_link(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        url: &str,
+        parent: Screen,
+    ) {
         self.client.links_ui.confirm = Some(url.to_owned());
         self.client.links_ui.trusted = true;
         self.client.links_ui.back = Some(parent);
@@ -399,7 +423,8 @@ impl crate::game::ClientGame<'_> {
     /// `ConfirmLinkScreen.confirmLinkNow(parent, uri, false)`: ask about a link that is not
     /// Mojang's, with the warning, whatever the "Web Links" options say.
     pub(in crate::game::client_side) fn confirm_untrusted_link(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         url: &str,
         parent: Screen,
     ) {
@@ -435,11 +460,19 @@ impl crate::game::ClientGame<'_> {
     /// `ConfirmLinkScreen` (untrusted): "Are you sure you want to open the
     /// following website?", the link, the red warning, and Yes / Copy Link to
     /// Clipboard / No.
-    pub(in crate::game::client_side) fn draw_confirm_link(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_confirm_link(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let url = self.client.links_ui.confirm.clone().unwrap_or_default();
         let trusted = self.client.links_ui.trusted;
         sunrise_client::widgets::begin_screen(|| {
@@ -475,9 +508,17 @@ impl crate::game::ClientGame<'_> {
                 );
             });
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
-    pub(in crate::game) fn confirm_link_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
+    pub(in crate::game) fn confirm_link_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> bool {
         if tag > 2 {
             return false;
         }
@@ -495,7 +536,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// ConfirmLinkScreen's answer: yes opens the browser, the middle button
     /// copies the link, no closes; all return to Server Links.
-    pub(in crate::game::client_side) fn confirm_link_click(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn confirm_link_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let (w, h) = self.gui_size();
         let url = self.client.links_ui.confirm.clone().unwrap_or_default();
         let layout = confirm_link_layout(
@@ -523,7 +567,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `DialogScreen.WarningScreen`: the custom-screens note, a disconnect
     /// button ("Custom screen rejected" is the shown reason) and Back.
-    pub(in crate::game::client_side) fn draw_dialog_warning(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_dialog_warning(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         sunrise_client::widgets::begin_screen(|| {
             super::screen_info::confirm(
                 "dialog_warning",
@@ -534,7 +582,11 @@ impl crate::game::ClientGame<'_> {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let layout = dialog_warning_layout(atlas, (w, h));
         for (line, x, y) in &layout.lines {
             batch.text_styled(atlas, line, *x, *y, u32::MAX, true);
@@ -565,26 +617,40 @@ impl crate::game::ClientGame<'_> {
                 );
             });
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
-    pub(in crate::game) fn dialog_warning_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn dialog_warning_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> Result<bool> {
         if tag > 1 {
             return Ok(false);
         }
         self.play_audio_button_click(lp);
         if tag == 0 {
-            self.leave_server(lp, Some(Text::translate_with_fallback(
-                "menu.custom_screen_info.disconnect",
-                "Custom screen rejected",
-                &[],
-            )))?;
+            self.leave_server(
+                lp,
+                Some(Text::translate_with_fallback(
+                    "menu.custom_screen_info.disconnect",
+                    "Custom screen rejected",
+                    &[],
+                )),
+            )?;
         } else {
             self.set_screen(lp, Screen::ServerLinks);
         }
         Ok(true)
     }
     /// WarningScreen's answer: disconnect, or back to Server Links.
-    pub(in crate::game::client_side) fn dialog_warning_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game::client_side) fn dialog_warning_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         let (w, h) = self.gui_size();
         let layout = dialog_warning_layout(&self.client.gui.atlas, (w, h));
         for (i, (x, y)) in layout.buttons.iter().enumerate() {
@@ -595,11 +661,14 @@ impl crate::game::ClientGame<'_> {
             if i == 0 {
                 // DialogConnectionAccess.disconnect: leave with the custom
                 // screens' reason.
-                self.leave_server(lp, Some(Text::translate_with_fallback(
-                    "menu.custom_screen_info.disconnect",
-                    "Custom screen rejected",
-                    &[],
-                )))?;
+                self.leave_server(
+                    lp,
+                    Some(Text::translate_with_fallback(
+                        "menu.custom_screen_info.disconnect",
+                        "Custom screen rejected",
+                        &[],
+                    )),
+                )?;
             } else {
                 self.set_screen(lp, Screen::ServerLinks);
             }

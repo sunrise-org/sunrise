@@ -13,7 +13,8 @@ impl crate::game::ServerGame<'_> {
     /// it, unless the side the player faces carries click commands the click
     /// runs instead (`canExecuteClickCommands`).
     pub(in crate::game) fn chains_hanging_sign(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: [i32; 3],
         held: Option<&ItemStack>,
@@ -63,7 +64,11 @@ impl crate::game::ServerGame<'_> {
         free_side && !self.sign_can_execute_click_commands(lp, key)
     }
     /// `SignBlockEntity.getSlotPlayerIsFacing`: whether the player faces the sign's front side.
-    pub(in crate::game::server_side) fn facing_sign_front(&self, lp: &crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) -> bool {
+    pub(in crate::game::server_side) fn facing_sign_front(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+    ) -> bool {
         let Some(player) = lp.common.pl.player.as_ref() else {
             return true;
         };
@@ -107,7 +112,11 @@ impl crate::game::ServerGame<'_> {
         diff <= 90.0
     }
     /// `SignBlockEntity.canExecuteClickCommands` for the side the acting player faces.
-    pub(in crate::game) fn sign_can_execute_click_commands(&self, lp: &crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) -> bool {
+    pub(in crate::game) fn sign_can_execute_click_commands(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+    ) -> bool {
         // Only a waxed sign can; skip the facing maths for everything else.
         let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get(&pos) else {
             return false;
@@ -115,7 +124,11 @@ impl crate::game::ServerGame<'_> {
         sign.waxed && sign.can_execute_click_commands(self.facing_sign_front(lp, pos))
     }
     /// `SignBlockEntity.createCommandSourceStack`: silent game-master source at sign centre.
-    pub(in crate::game::server_side) fn sign_command_source(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Source {
+    pub(in crate::game::server_side) fn sign_command_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Source {
         Source {
             entity: lp.common.pl.player.is_some().then_some(Target::Player),
             pos: pos.map(|v| f64::from(v) + 0.5),
@@ -134,7 +147,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SignBlockEntity.executeClickCommandsIfPresent`: runs click events on the faced side.
     pub(in crate::game::server_side) fn execute_sign_click_commands(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         front: bool,
     ) -> bool {
@@ -177,7 +191,11 @@ impl crate::game::ServerGame<'_> {
         any_click_command
     }
     /// `SignBlock.useWithoutItem`: runs click commands, fails on waxed signs, or opens the editor.
-    pub(in crate::game) fn use_sign_empty_hand(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn use_sign_empty_hand(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let key = (pos[0], pos[1], pos[2]);
         if !matches!(
             lp.common.lv.world.block_entities.get(&key),
@@ -208,7 +226,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Whether `SignBlock.useWithoutItem` on the sign at `pos` consumes the click.
-    pub(in crate::game::server_side) fn sign_consumes_click(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn sign_consumes_click(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
         let key = (pos[0], pos[1], pos[2]);
         let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get(&key) else {
             return false;
@@ -228,7 +250,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SignBlock.useItemOn` with a `SignApplicator` in hand (dyes, ink sacs, honeycomb).
     pub(in crate::game::server_side) fn use_sign_applicator(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {
@@ -266,8 +289,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let front = self.facing_sign_front(lp, key);
-        let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get_mut(&key)
-        else {
+        let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get_mut(&key) else {
             return false;
         };
         let centre = pos.map(|v| f64::from(v) + 0.5);
@@ -308,7 +330,8 @@ impl crate::game::ServerGame<'_> {
         self.mark_block_entity_updated(lp, key);
         self.execute_sign_click_commands(lp, pos, front);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        self.post_block_game_event(lp, 
+        self.post_block_game_event(
+            lp,
             "minecraft:block_change",
             pos,
             self.sculk_actor(),
@@ -322,7 +345,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.openTextEdit` for the guest whose action opened a sign:
     /// the block, then the editor, on its client, and the guest may write on it.
     pub(in crate::game::server_side) fn lan_open_sign_editor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         edit: crate::game::server_side::acting_state::PendingSignEditor,
     ) {
@@ -338,8 +362,7 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get(&edit.pos)
-        else {
+        let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get(&edit.pos) else {
             return;
         };
         if sign.waxed
@@ -349,7 +372,8 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .set_sign_editor(edit.pos, Some(guest_uuid));
@@ -370,7 +394,8 @@ impl crate::game::ServerGame<'_> {
     /// waxed (`SignBlockEntity.updateSignText`); a guest gone out of reach
     /// may no longer write (`playerIsTooFarAwayToEdit`).
     pub(in crate::game::server_side) fn lan_sign_update(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         mut p: play::SignUpdate,
     ) {
@@ -402,23 +427,23 @@ impl crate::game::ServerGame<'_> {
             let mut lines = p.lines.to_vec();
             let mut cancel = false;
             self.as_guest_messaged(lp, conn, |game, lp| {
-                game.native_sign_changed(lp, mod_api::__private::SignChangedCall {
-                    player: uuid,
-                    name: &name,
-                    dimension: &dimension,
-                    pos: p.pos,
-                    front: p.front,
-                    lines: &mut lines,
-                    cancel: &mut cancel,
-                });
+                game.native_sign_changed(
+                    lp,
+                    mod_api::__private::SignChangedCall {
+                        player: uuid,
+                        name: &name,
+                        dimension: &dimension,
+                        pos: p.pos,
+                        front: p.front,
+                        lines: &mut lines,
+                        cancel: &mut cancel,
+                    },
+                );
             });
             if cancel {
                 // The sign keeps its text: the editor closes, and the player's
                 // client, which shows what it sent, gets the sign as it is.
-                lp.common.lv
-                    .world
-                    .block_entities
-                    .set_sign_editor(key, None);
+                lp.common.lv.world.block_entities.set_sign_editor(key, None);
                 self.mark_block_entity_updated(lp, key);
                 return;
             }
@@ -437,16 +462,12 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // A hook may have broken the sign.
-        let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get_mut(&key)
-        else {
+        let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get_mut(&key) else {
             return;
         };
         // A hook may have broken the sign.
         if sign.waxed {
-            lp.common.lv
-                .world
-                .block_entities
-                .set_sign_editor(key, None);
+            lp.common.lv.world.block_entities.set_sign_editor(key, None);
             return;
         }
         let side = if p.front {
@@ -457,25 +478,25 @@ impl crate::game::ServerGame<'_> {
         for (line, new) in side.lines.iter_mut().zip(&p.lines) {
             *line = sunrise_game_data::text::strip_formatting(new);
         }
-        lp.common.lv
-            .world
-            .block_entities
-            .set_sign_editor(key, None);
+        lp.common.lv.world.block_entities.set_sign_editor(key, None);
         self.mark_block_entity_updated(lp, key);
     }
     #[inline(always)]
-    pub(in crate::game) fn open_sign_editor_server(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32), front: bool) {
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+    pub(in crate::game) fn open_sign_editor_server(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+        front: bool,
+    ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             self.native_player_open_sign(lp, player, &name, [pos.0, pos.1, pos.2], front);
         }
     }
     /// `SignBlock.otherPlayerIsEditingSign`: the sign at `key` belongs to
     /// someone else's editor right now.
     pub(in crate::game::server_side) fn other_player_is_editing_sign(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
     ) -> bool {
         match lp.common.lv.world.block_entities.sign_editor(&key) {
@@ -486,7 +507,12 @@ impl crate::game::ServerGame<'_> {
     /// Run a sign's `run_command` line as the prefixed command vanilla runs
     /// it as: a leading slash is allowed, errors are not reported (the NULL
     /// source).
-    pub(in crate::game::server_side) fn run_sign_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], command: &str) {
+    pub(in crate::game::server_side) fn run_sign_command(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        command: &str,
+    ) {
         let source = self.sign_command_source(lp, pos);
         let line = command.strip_prefix('/').unwrap_or(command);
         self.server.exec.0 = Default::default();
@@ -500,8 +526,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.sendOverlayMessage(CLICK_ACTIONS_DISABLED)`: red text on the
     /// action bar. A guest gets a packet, so its own client translates it.
-    pub(in crate::game::server_side) fn sign_click_actions_disabled(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.server_send_overlay_message(lp, 
+    pub(in crate::game::server_side) fn sign_click_actions_disabled(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        self.server_send_overlay_message(
+            lp,
             sunrise_game_data::text::Text::translate("sign.click_actions_disabled", &[])
                 .with_color(sunrise_game_data::text::RED),
         );
@@ -509,7 +539,8 @@ impl crate::game::ServerGame<'_> {
     /// `SignBlockEntity.playerIsTooFarAwayToEdit`: a player who left is no
     /// player at all (`Level.getPlayerByUUID` finds nobody).
     pub(in crate::game::server_side) fn sign_editor_in_range(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         who: u128,
         pos: (i32, i32, i32),
     ) -> bool {
@@ -521,7 +552,11 @@ impl crate::game::ServerGame<'_> {
             .map(sunrise_sim::lan::playerdata::ints_uuid);
         if me == Some(who) && lp.common.pl.player.is_some() {
             let within = self.common.eye_position(&lp.common).is_some_and(|eye| {
-                sunrise_sim::lan::guest::within_block_range(eye, self.common.reach(&lp.common) + 4.0, at)
+                sunrise_sim::lan::guest::within_block_range(
+                    eye,
+                    self.common.reach(&lp.common) + 4.0,
+                    at,
+                )
             });
             return self.host_within_interaction_range(at, within);
         }
@@ -533,13 +568,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.getUUID` of the acting player: the one a sign remembers as its
     /// editor.
-    pub(in crate::game::server_side) fn sign_editor_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> u128 {
+    pub(in crate::game::server_side) fn sign_editor_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> u128 {
         sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid(lp))
     }
     /// `SignText.hasEditableText` of the side the player faces: if every line is
     /// plain text, the editor rewrites nothing a player would miss.
     pub(in crate::game::server_side) fn sign_side_has_editable_text(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         front: bool,
     ) -> bool {
@@ -554,8 +593,13 @@ impl crate::game::ServerGame<'_> {
     /// `SignBlockEntity.tick` (`clearInvalidPlayerWhoMayEdit`): a sign keeps its
     /// editor only while that player is here and within the block interaction
     /// range plus four blocks of it.
-    pub(in crate::game) fn tick_sign_editors(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let held: Vec<(i32, i32, i32)> = lp.common.lv
+    pub(in crate::game) fn tick_sign_editors(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let held: Vec<(i32, i32, i32)> = lp
+            .common
+            .lv
             .world
             .block_entities
             .sign_editors()
@@ -564,10 +608,7 @@ impl crate::game::ServerGame<'_> {
         for pos in held {
             match lp.common.lv.world.block_entities.sign_editor(&pos) {
                 Some(who) if self.sign_editor_in_range(lp, who, pos) => {}
-                Some(_) => lp.common.lv
-                    .world
-                    .block_entities
-                    .set_sign_editor(pos, None),
+                Some(_) => lp.common.lv.world.block_entities.set_sign_editor(pos, None),
                 // A sign that is gone, or one no editor holds.
                 None => lp.common.lv.world.block_entities.forget_sign_editor(pos),
             }

@@ -245,7 +245,7 @@ fn swap_with_emptied_used_slot_clears_silently() {
                     sequence: 0,
                 }),
             );
-            game.as_guest(lp, 1, |g, lp| assert!(lp.common.pl.using.is_none()))
+            game.as_guest(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
                 .unwrap();
         });
     })
@@ -330,7 +330,7 @@ fn nether_portal_stops_use_in_target_level() {
                     assert_eq!(player.dimension, "minecraft:the_nether");
                     assert_eq!(player.position, [1.5, 70.0, 1.5]);
                     game.enter_level(lp, Dim::Nether).unwrap();
-                    game.as_guest(lp, 1, |g, lp| assert!(lp.common.pl.using.is_none()))
+                    game.as_guest(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
                         .unwrap();
                     game.enter_level(lp, Dim::Overworld).unwrap();
                 });

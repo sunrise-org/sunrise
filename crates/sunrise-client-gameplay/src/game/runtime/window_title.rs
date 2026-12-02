@@ -39,7 +39,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `updateTitle`: on a session change (level, publishing), and a new language once back to play.
-    pub(in crate::game::client_side) fn update_window_title(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn update_window_title(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let language = match self.client.window_title {
             Some((_, shown)) if self.client.screen != Screen::Playing => shown,
             _ => sunrise_game_data::lang::generation(),

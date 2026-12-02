@@ -122,10 +122,10 @@ fn load(
     game.load_orb(lp, parse_snbt(snbt).unwrap().0, Some([9, 0, 0, n]));
     lp.common.lv.entities.orbs.last().unwrap().core.id
 }
-fn orb<'a>(
-    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
+fn orb(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
-) -> &'a sunrise_sim::entities::ExperienceOrb {
+) -> &sunrise_sim::entities::ExperienceOrb {
     lp.common
         .lv
         .entities

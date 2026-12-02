@@ -133,7 +133,7 @@ pub(crate) mod registered_slot_source_read_tests {
         let directory = tempfile::tempdir().unwrap();
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         let root = directory.path().join("registered-slot-read-world");
@@ -242,7 +242,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-player-this-world"),
         );
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 101.0, 0.5),
@@ -264,7 +264,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-unsupported-world"),
         );
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let path = game
                 .server

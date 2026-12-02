@@ -8,7 +8,7 @@ use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::Who;
 
 pub(crate) fn launch(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     lifetime: i32,
 ) {

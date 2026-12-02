@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// `BlockItemExtension.onBlockPlacedBy`: once the block's final state,
     /// stack data and `Block.setPlacedBy` companions exist, before consumption.
     pub(in crate::game) fn native_on_block_placed_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         call: super::fire::OnBlockPlacedByCall<'_>,
     ) {
         self.fire_on_block_placed_by(lp, call);
@@ -15,7 +16,8 @@ impl crate::game::ServerGame<'_> {
     /// Dispatch only for this stack's subscribers, without converting an
     /// unobserved stack or constructing a placement event.
     pub(in crate::game) fn block_item_placed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         placer: Option<mod_api::PlayerRef>,
         ctx: &PlacementContext,
@@ -37,15 +39,18 @@ impl crate::game::ServerGame<'_> {
             Direction::West => mod_api::BlockFace::West,
             Direction::East => mod_api::BlockFace::East,
         };
-        self.native_on_block_placed_by(lp, super::fire::OnBlockPlacedByCall {
-            stack,
-            placer,
-            level,
-            pos: [pos.x, pos.y, pos.z],
-            state,
-            face,
-            click: [ctx.hit.x, ctx.hit.y, ctx.hit.z],
-        });
+        self.native_on_block_placed_by(
+            lp,
+            super::fire::OnBlockPlacedByCall {
+                stack,
+                placer,
+                level,
+                pos: [pos.x, pos.y, pos.z],
+                state,
+                face,
+                click: [ctx.hit.x, ctx.hit.y, ctx.hit.z],
+            },
+        );
     }
 }
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

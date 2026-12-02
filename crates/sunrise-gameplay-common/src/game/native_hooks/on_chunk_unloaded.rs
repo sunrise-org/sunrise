@@ -4,13 +4,15 @@ use mod_api::BlockEntityDataView;
 use sunrise_level::containers::BlockEntity;
 pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     fn native_on_chunk_unloaded(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         block_entity: BlockEntityRef,
         entity: BlockEntityDataView<'_>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_on_chunk_unloaded(
-            self,lp, 
+            self,
+            lp,
             pos,
             block_entity,
             entity,
@@ -23,7 +25,8 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// Tells the parts of the mod block entities in chunk `chunk` of `level` that it
     /// unloads, each once, while they are still in the world's block entities.
     fn notify_chunk_block_entities_unloaded(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         level: mod_api::LevelRef,
         chunk: (i32, i32),
     ) {

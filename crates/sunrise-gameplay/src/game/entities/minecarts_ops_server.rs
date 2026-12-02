@@ -12,12 +12,15 @@ use sunrise_level::containers::BlockEntity;
 impl ServerGame<'_> {
     #[inline(always)]
     fn with_extracted_cart_global_lease<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Minecart) -> R,
     ) -> R {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut cart = lp.common.lv
+        let mut cart = lp
+            .common
+            .lv
             .entities
             .carts
             .extract(lp.common.lv.entities.carts[index].core.join)
@@ -28,7 +31,11 @@ impl ServerGame<'_> {
     }
     /// `getDismountLocationForPassenger`: beside the cart's motion direction,
     /// else on top.
-    pub(in crate::game) fn dismount_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
+    pub(in crate::game) fn dismount_cart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+    ) {
         let id = lp.common.lv.entities.carts[i].core.id;
         if lp.common.pl.riding == Some(id) && !self.native_may_leave(lp, id) {
             return;
@@ -43,7 +50,11 @@ impl ServerGame<'_> {
             p.position = target;
             p.velocity = Vec3::ZERO;
         }
-        super::minecarts_server::section_steps::tell_player(lp, self, from.map(|from| (from, target)));
+        super::minecarts_server::section_steps::tell_player(
+            lp,
+            self,
+            from.map(|from| (from, target)),
+        );
     }
 
     /// The slots of the cart `id`, for a command: `getChestVehicleItem` and
@@ -51,27 +62,34 @@ impl ServerGame<'_> {
     /// no `player_generates_container_loot` fires later. While its menu is
     /// open the live slots are the placeholder copy (`open_cart_container`).
     pub fn edit_cart_slots<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         edit: impl FnOnce(&mut Vec<Option<ItemStack>>) -> R,
     ) -> Option<R> {
-        let i = lp.common.lv
+        let i = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id)?;
-        self.unpack_loot(lp, 
+        self.unpack_loot(
+            lp,
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Cart(id),
             None,
         );
-        match lp.common.lv
+        match lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(i32::MAX - 15, CART_KEY_Y, id as i32))
         {
             Some(BlockEntity::Chest(open)) => Some(edit(open)),
             _ => Some(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .carts
                     .update(i, |c| edit(&mut c.items)),
@@ -86,7 +104,8 @@ impl ServerGame<'_> {
     /// spill this way for a destroying removal (kill or discard), and
     /// `chestVehicleDestroyed` again for the emptied container.
     pub(in crate::game) fn drop_vehicle_contents(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         items: &[Option<ItemStack>],
     ) {
@@ -113,7 +132,11 @@ impl ServerGame<'_> {
     /// (`EntityEvent.TNT_PRIME`, 70) and, unless the cart is silent,
     /// `SoundEvents.TNT_PRIMED` on `SoundSource.BLOCKS`. A client that
     /// receives 70 only sets the fuse (`handleEntityEvent`).
-    pub(in crate::game) fn prime_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &mut Minecart) {
+    pub(in crate::game) fn prime_cart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &mut Minecart,
+    ) {
         if !self
             .common
             .ui
@@ -134,13 +157,26 @@ impl ServerGame<'_> {
     /// `VehicleEntity.hurtServer`: shake, add the damage, break past 40 (at
     /// once for creative players); TNT minecarts prime instead when moving
     /// or hurt by fire or an explosion (`damageSourceIgnitesTnt`).
-    pub fn hurt_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, damage: f32, creative: bool, fire: bool, hit: CartHit) {
+    pub fn hurt_cart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+        damage: f32,
+        creative: bool,
+        fire: bool,
+        hit: CartHit,
+    ) {
         self.hurt_cart_result(lp, i, damage, creative, fire, hit);
     }
 
     /// `VehicleEntity.destroy(level, dropItem)`: the cart's item, carrying the
     /// vehicle's `CustomName` as `DataComponents.CUSTOM_NAME`.
-    pub(in crate::game) fn cart_drop(&self, lp: &crate::game::server_side::ServerTurn, kind: CartKind, id: u32) -> ItemStack {
+    pub(in crate::game) fn cart_drop(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        kind: CartKind,
+        id: u32,
+    ) -> ItemStack {
         let mut stack = ItemStack::new(kind.item(), 1);
         if let Some(name) = self
             .common
@@ -158,7 +194,12 @@ impl ServerGame<'_> {
     /// `chestVehicleDestroyed`'s `angerNearbyPiglins`, for a container cart
     /// (`AbstractMinecartContainer`) that the hit's direct entity, a player,
     /// broke.
-    pub(in crate::game) fn cart_destroy_angers(&mut self, lp: &mut crate::game::server_side::ServerTurn, hit: CartHit, kind: CartKind) {
+    pub(in crate::game) fn cart_destroy_angers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        hit: CartHit,
+        kind: CartKind,
+    ) {
         if hit.by_player && kind.slots() > 0 {
             self.anger_piglins(lp, true);
         }
@@ -166,7 +207,8 @@ impl ServerGame<'_> {
 
     /// Accepted damage is distinct from survival, destruction, or TNT priming.
     pub fn hurt_cart_result(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         mut damage: f32,
         creative: bool,
@@ -177,7 +219,9 @@ impl ServerGame<'_> {
         let join = lp.common.lv.entities.carts[i].core.join;
         let target = crate::game::commands::Target::Cart(id);
         if lp.common.lv.persist.destroying_vehicles.contains(&target)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .persist
                 .preparing_vehicle_removals
                 .contains(&target)
@@ -193,7 +237,9 @@ impl ServerGame<'_> {
         let Some(i) = lp.common.lv.entities.carts.iter().position(|c| {
             c.core.id == id
                 && c.core.join == join
-                && !lp.common.lv
+                && !lp
+                    .common
+                    .lv
                     .persist
                     .removals
                     .contains(&crate::game::commands::Target::Cart(id))
@@ -238,7 +284,9 @@ impl ServerGame<'_> {
                 }) {
                     return true;
                 }
-                let Some(cart) = lp.common.lv
+                let Some(cart) = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()

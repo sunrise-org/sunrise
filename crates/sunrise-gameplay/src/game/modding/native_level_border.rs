@@ -19,7 +19,8 @@ impl ServerGame<'_> {
     /// centre that isn't finite or lies past 2.9999984E7 on x or z, inside the border-center
     /// hook, and for a stale handle, a level the server has not opened or a client.
     pub(in crate::game) fn level_set_world_border_center(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         center: [f64; 2],
     ) -> bool {
@@ -31,7 +32,8 @@ impl ServerGame<'_> {
     /// heard. False for a size outside 1 to 5.9999968E7, a negative `ticks`, inside the
     /// border-bounds hook, a stale handle, a level the server has not opened or a client.
     pub(in crate::game) fn level_set_world_border_size(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         size: f64,
         ticks: i64,
@@ -43,7 +45,8 @@ impl ServerGame<'_> {
     /// the safe zone, and how far outside they are safe. False for a value that is negative
     /// or not finite, a stale handle, a level the server has not opened or a client.
     pub(in crate::game) fn level_set_world_border_damage(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         per_block: f64,
         safe_zone: f64,
@@ -64,7 +67,8 @@ impl ServerGame<'_> {
     /// shrinking border reaches the player, in ticks, before their screen tints red. False
     /// for a negative value, a stale handle, a level the server has not opened or a client.
     pub(in crate::game) fn level_set_world_border_warning(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         distance: i32,
         ticks: i32,

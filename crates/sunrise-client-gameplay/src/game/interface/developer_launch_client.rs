@@ -3,14 +3,16 @@ use super::*;
 impl crate::game::ClientGame<'_> {
     /// Join single player's integrated server through memory.
     pub fn connect_local(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pipe: sunrise_protocol::connection::Pipe,
         name: &str,
     ) -> Result<()> {
         self.join_server(lp, "local", name, Some(pipe), None, false, false, None)
     }
     pub(in crate::game) fn join_server(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         address: &str,
         name: &str,
         local: Option<sunrise_protocol::connection::Pipe>,

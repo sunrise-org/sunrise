@@ -115,7 +115,7 @@ fn empty_tag_selectors_follow_actual_tag_edits() {
             assert_eq!(select(game, lp, ""), HashSet::from([empty]));
             assert_eq!(select(game, lp, "!"), HashSet::from([tagged]));
         }
-        drop(game);
+        let _ = game;
         std::fs::remove_dir_all(scratch).unwrap();
     });
 }

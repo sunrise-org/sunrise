@@ -6,14 +6,13 @@ impl crate::game::ServerGame<'_> {
     /// (`native_bucket_empty`): true when one cancelled it. A game's own
     /// player is not asked.
     pub(in crate::game) fn bucket_empty_cancelled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         pos: [i32; 3],
     ) -> bool {
-        let (Some(uuid), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) else {
+        let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+        else {
             return false;
         };
         let mod_fluid = sunrise_world::fluid::mod_fluid_of_bucket(&stack.item);
@@ -32,7 +31,11 @@ impl crate::game::ServerGame<'_> {
     /// way `Minecraft.hitResult` does. `native_entity_interact_specific` and
     /// `native_interact_entity` hear it first; a claim swings the hand and
     /// ends the click.
-    pub fn interact_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Option<InteractTarget>) -> Result<bool> {
+    pub fn interact_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Option<InteractTarget>,
+    ) -> Result<bool> {
         // Native mods, where Player.interactOn starts: before the entity's
         // own interact and the item's interactLivingEntity. The entity is the
         // one the packet named, or the one the crosshair picked.
@@ -66,7 +69,8 @@ impl crate::game::ServerGame<'_> {
             let stack = self.common.held(&lp.common).cloned();
             let mut claimed = false;
             if let Some(location) = location {
-                self.native_entity_interact_specific(lp, 
+                self.native_entity_interact_specific(
+                    lp,
                     id,
                     &kind,
                     stack.as_ref(),
@@ -79,7 +83,14 @@ impl crate::game::ServerGame<'_> {
                 return Ok(true);
             }
             let mut result = None;
-            self.native_entity_interact(lp, self.common.hand, id, &kind, stack.as_ref(), &mut result);
+            self.native_entity_interact(
+                lp,
+                self.common.hand,
+                id,
+                &kind,
+                stack.as_ref(),
+                &mut result,
+            );
             if let Some(answer) = result
                 && !matches!(
                     answer,
@@ -124,7 +135,9 @@ impl crate::game::ServerGame<'_> {
             pitch: lp.common.pl.pitch,
             may_build: self.may_build(lp),
             can_eat: lp.common.pl.creative
-                || lp.common.pl
+                || lp
+                    .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),
@@ -132,18 +145,25 @@ impl crate::game::ServerGame<'_> {
             // RespawnConfig.isSamePosition compares the dimension and the block;
             // where an anchor cannot set spawn (`canSetSpawn`), a click on it
             // explodes before that comparison.
-            respawn_point: lp.pl
+            respawn_point: lp
+                .pl
                 .respawn_config
                 .filter(|c| self.anchor_works(lp) && c.dim == lp.common.lv.dim)
                 .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2])),
         }
     }
     /// The hand whose use ended the click, if any.
-    pub fn use_item(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<Option<Hand>> {
+    pub fn use_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<Option<Hand>> {
         self.with_player_actor(lp, |game, lp| game.use_item_as_player(lp))
     }
     /// `Minecraft.startUseItem`: the main hand, then the off hand.
-    pub fn use_item_as_player(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<Option<Hand>> {
+    pub fn use_item_as_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<Option<Hand>> {
         // Spectators only look (MultiPlayerGameMode.useItemOn/useItem pass),
         // but on a server a spectator's use on a block opens the block's
         // menu (ServerPlayerGameMode.useItemOn).
@@ -201,7 +221,10 @@ impl crate::game::ServerGame<'_> {
         };
         for hand in hands {
             // The off hand's turn starts on the entity too (Minecraft.startUseItem).
-            if entity && hand == Hand::Off && self.with_hand(lp, hand, |g, lp| g.interact_entity(lp, None))? {
+            if entity
+                && hand == Hand::Off
+                && self.with_hand(lp, hand, |g, lp| g.interact_entity(lp, None))?
+            {
                 return Ok(Some(hand));
             }
             if self.with_hand(lp, hand, |game, lp| game.use_hand(lp, block_hit.as_ref()))? {
@@ -210,7 +233,11 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(None)
     }
-    pub(in crate::game) fn server_consume_held_slot(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: u32) {
+    pub(in crate::game) fn server_consume_held_slot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        amount: u32,
+    ) {
         self.edit_block_use_stack(lp, |cell| {
             if let Some(stack) = cell.as_mut() {
                 stack.count = stack.count.saturating_sub(amount);
@@ -220,10 +247,17 @@ impl crate::game::ServerGame<'_> {
             }
         });
     }
-    pub(in crate::game) fn server_apply_use_cooldown(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(in crate::game) fn server_apply_use_cooldown(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         self.apply_use_cooldown(lp, stack);
     }
-    pub(in crate::game) fn server_acting_player_ref(&self, lp: &crate::game::server_side::ServerTurn) -> Option<mod_api::PlayerRef> {
+    pub(in crate::game) fn server_acting_player_ref(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<mod_api::PlayerRef> {
         let uuid = lp.pl.lan_acting_uuid.or_else(|| {
             self.common
                 .level
@@ -232,7 +266,10 @@ impl crate::game::ServerGame<'_> {
         })?;
         self.player(lp, uuid)
     }
-    pub(in crate::game) fn server_current_level_ref(&self, lp: &crate::game::server_side::ServerTurn) -> Option<mod_api::LevelRef> {
+    pub(in crate::game) fn server_current_level_ref(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<mod_api::LevelRef> {
         self.level(lp, lp.common.lv.dim.id())
     }
 }

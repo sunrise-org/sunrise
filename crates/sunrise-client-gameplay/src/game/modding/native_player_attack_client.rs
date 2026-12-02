@@ -10,7 +10,8 @@ impl ClientGame<'_> {
     /// `Player.getAttackStrengthScale(partial)` for the local player on a client (#5691).
     /// Returns `None` for a non-finite partial tick or any non-local player.
     pub(in crate::game) fn player_attack_strength_scale(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
         partial: f32,
     ) -> Option<f32> {
@@ -29,7 +30,8 @@ impl ClientGame<'_> {
 
     /// `Player.getCurrentItemAttackStrengthDelay()` for the local player on a client (#5691).
     pub(in crate::game) fn player_current_item_attack_strength_delay(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<f32> {
         match self.player_read_both(lp, player)? {
@@ -54,31 +56,38 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
 
         mod_platform::testing::with_mods(Default::default(), || {
-            with_client_game(|game| game.with_here(|game, lp| {
-                let _server = logged_client(game, lp);
-                lp.common.pl.player =
-                    Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
-                let local = game.local_player().unwrap();
-                let other = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(local.entity().epoch(), 99),
-                    99,
-                );
-                // An empty hand: the base attack speed, 4, so a full charge takes 5 ticks.
-                let delay = 5.0;
-                for (ticks, scale) in [(0, 0.0), (2, 0.4), (40, 1.0)] {
-                    game.client.hand_strength.ticker = ticks;
-                    let host: &dyn mod_api::ClientHost =
-                        &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-                    assert_eq!(local.current_item_attack_strength_delay(host), Some(delay));
-                    assert_eq!(local.attack_strength_scale(host, 0.0), Some(scale));
-                    assert_eq!(other.current_item_attack_strength_delay(host), None);
-                    assert_eq!(other.attack_strength_scale(host, 0.0), None);
-                }
-                let host: &dyn mod_api::ClientHost =
-                        &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
-                assert_eq!(local.attack_strength_scale(host, 0.0), Some(1.0));
-                assert_eq!(local.attack_strength_scale(host, f32::NAN), None);
-            }));
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    lp.common.pl.player =
+                        Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
+                    let local = game.local_player().unwrap();
+                    let other = mod_api::__private::game::player_ref(
+                        mod_api::EntityRef::new(local.entity().epoch(), 99),
+                        99,
+                    );
+                    // An empty hand: the base attack speed, 4, so a full charge takes 5 ticks.
+                    let delay = 5.0;
+                    for (ticks, scale) in [(0, 0.0), (2, 0.4), (40, 1.0)] {
+                        game.client.hand_strength.ticker = ticks;
+                        let host: &dyn mod_api::ClientHost =
+                            &crate::game::client_side::ClientAtRef {
+                                g: &*game,
+                                lp: &*lp,
+                            };
+                        assert_eq!(local.current_item_attack_strength_delay(host), Some(delay));
+                        assert_eq!(local.attack_strength_scale(host, 0.0), Some(scale));
+                        assert_eq!(other.current_item_attack_strength_delay(host), None);
+                        assert_eq!(other.attack_strength_scale(host, 0.0), None);
+                    }
+                    let host: &dyn mod_api::ClientHost = &crate::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    };
+                    assert_eq!(local.attack_strength_scale(host, 0.0), Some(1.0));
+                    assert_eq!(local.attack_strength_scale(host, f32::NAN), None);
+                })
+            });
         });
     }
 }

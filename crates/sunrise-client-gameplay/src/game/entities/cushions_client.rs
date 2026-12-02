@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
     /// `CushionRenderer`: the coloured model, rotated to the nearest
     /// direction, with its bottom on the cushion's position.
     pub(in crate::game::client_side) fn cushion_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
     ) {
@@ -70,7 +71,8 @@ impl crate::game::ClientGame<'_> {
     /// touches a box of their shape, snow only at eight layers, anything else
     /// when it is suffocating.
     pub(in crate::game::client_side) fn state_view_blocking(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: sunrise_world::registry::BlockStateId,
         pos: [i32; 3],
         near_plane: Aabb,

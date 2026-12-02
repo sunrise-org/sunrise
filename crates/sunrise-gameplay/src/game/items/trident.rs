@@ -35,7 +35,12 @@ pub(in crate::game) struct Catcher {
     pub(in crate::game) uuid: Option<[i32; 4]>,
 }
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn server_in_rain(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Vec3, top: f64) -> bool {
+    pub(in crate::game) fn server_in_rain(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: Vec3,
+        top: f64,
+    ) -> bool {
         self.in_rain(lp, at, top)
     }
     /// `TridentItem.releaseUsing`.
@@ -57,7 +62,9 @@ impl crate::game::ServerGame<'_> {
         if stack.damage >= self.trident_max_damage(&stack).saturating_sub(1) {
             return;
         }
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -93,13 +100,16 @@ impl crate::game::ServerGame<'_> {
             // `player.move(SELF, (0, 1.1999999, 0))` when on the ground: the player's own move
             // (LocalPlayer.move, through the move gate, #2414), which stops at a ceiling and whose
             // end writes the ground state, so the rest of the tick travels in the air.
-            if let Some(before) = lp.common.pl
+            if let Some(before) = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| p.ground.on_ground)
                 .map(|p| p.position.components())
             {
-                let lift = self.move_local_player(lp, 
+                let lift = self.move_local_player(
+                    lp,
                     sunrise_world::entity_move::MoverType::SelfMovement,
                     Vec3::new(0.0, f64::from(1.1999999f32), 0.0),
                     true,
@@ -140,10 +150,9 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            if let (Some(player), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            ) {
+            if let (Some(player), Some(name)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            {
                 self.native_player_riptide(lp, player, &name);
             }
             return;
@@ -160,7 +169,9 @@ impl crate::game::ServerGame<'_> {
             start,
             Some(Who::Player),
         );
-        let (v, on_ground) = lp.common.pl
+        let (v, on_ground) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or((Vec3::ZERO, true), |p| {
@@ -243,7 +254,11 @@ impl crate::game::ServerGame<'_> {
         self.play_bound_sound(throw, id, None);
     }
     /// `ThrownTrident.getLoyaltyFromItem`, at spawn and after deserializing.
-    pub(in crate::game) fn resolve_trident_loyalty(&mut self, lp: &mut crate::game::server_side::ServerTurn, trident: &mut ThrownTrident) {
+    pub(in crate::game) fn resolve_trident_loyalty(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        trident: &mut ThrownTrident,
+    ) {
         if !self.common.is_logical_server() {
             return;
         }
@@ -265,7 +280,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `settle_dealt_absorbed` for the player who threw a trident: a LAN guest's own
     /// statistics are only reachable inside `as_guest`, so the host is not credited.
-    pub(in crate::game::server_side) fn thrower_dealt_absorbed(&mut self, lp: &mut crate::game::server_side::ServerTurn, guest: Option<u32>) {
+    pub(in crate::game::server_side) fn thrower_dealt_absorbed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        guest: Option<u32>,
+    ) {
         let Some(conn) = guest.filter(|c| lp.pl.lan_acting != Some(*c)) else {
             self.settle_dealt_absorbed(lp, true);
             return;
@@ -278,7 +297,8 @@ impl crate::game::ServerGame<'_> {
     /// The thrower's `PLAYER_HURT_ENTITY` for a trident hit: run as the
     /// guest that threw it, and not at all once they have left.
     pub(in crate::game::server_side) fn thrower_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         guest: Option<u32>,
         victim: &sunrise_sim::advancements::EntityView,
         direct: sunrise_sim::advancements::EntityView,
@@ -307,7 +327,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.hurtServer` refuses it when the `pvp` game rule or their
     /// teams forbid it (`canHarmPlayer`); the trident bounces off either way.
     pub(in crate::game::server_side) fn trident_hits_guest(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: &ThrownTrident,
         conn: u32,
         damage: f32,
@@ -338,7 +359,8 @@ impl crate::game::ServerGame<'_> {
         let hurt = hurt.unwrap_or(false);
         if hurt && let Some(victim) = victim {
             let source = attack.player_source("minecraft:trident", attack.attacker);
-            self.post_attack(lp, 
+            self.post_attack(
+                lp,
                 victim,
                 "minecraft:player",
                 &attack,
@@ -352,10 +374,15 @@ impl crate::game::ServerGame<'_> {
     /// The players tridents fly back to or land at: this game's player and the
     /// guests in this level. A server has no player of its own, so its
     /// tridents belong to guests.
-    pub(in crate::game::server_side) fn trident_catchers(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Catcher> {
+    pub(in crate::game::server_side) fn trident_catchers(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<Catcher> {
         let mut out = Vec::new();
         if let Some(eye) = self.common.eye_position(&lp.common) {
-            let feet = lp.common.pl
+            let feet = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(Vec3::ZERO, |p| p.position);
@@ -388,7 +415,8 @@ impl crate::game::ServerGame<'_> {
     /// Notify at the contact with the live trident in its owning slot. Return the live row
     /// and whether to skip the hit (veto or invalidated contact). Only removal ends the tick.
     pub(in crate::game::server_side) fn trident_impact(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: &mut usize,
         t: ThrownTrident,
         hit: Hit,
@@ -447,7 +475,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn tick_tridents_in_scope(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         transaction: &mut Option<TransactionFrame>,
     ) {
         let catchers = self.trident_catchers(lp);
@@ -459,7 +488,8 @@ impl crate::game::ServerGame<'_> {
         // EntityTickList copy-on-iterate: while a listener may remove tridents, the round visits
         // the tridents that were there when it began, each found again by its join.
         let joins: Option<Vec<_>> = round.told_listening().then(|| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -506,7 +536,9 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             // The Pre's listener may have removed tridents.
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .entities
                 .tridents
                 .get(i)
@@ -518,7 +550,8 @@ impl crate::game::ServerGame<'_> {
                 i = at;
             }
             // A removal the listener queued: nothing ticks, nothing hears a Post.
-            if self.removal_pending(lp, &target) || lp.common.lv.persist.removals.contains(&target) {
+            if self.removal_pending(lp, &target) || lp.common.lv.persist.removals.contains(&target)
+            {
                 i += 1;
                 continue;
             }
@@ -572,7 +605,12 @@ impl crate::game::ServerGame<'_> {
                 t.loyalty_pull(owner_eye);
                 // The pull is a position update of its own, before the trident's move.
                 let to = t.core.position;
-                self.entity_section_step(lp, t.core.id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                self.entity_section_step(
+                    lp,
+                    t.core.id,
+                    [from.x, from.y, from.z],
+                    [to.x, to.y, to.z],
+                );
                 if t.returning == 0 {
                     self.server_play_sound(
                         "minecraft:item.trident.return",
@@ -586,7 +624,12 @@ impl crate::game::ServerGame<'_> {
             // AbstractArrow clears cached water/rain before its stuck branch.
             let in_rain = {
                 let rain = self.arrow_rain(lp);
-                crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.arrow_scene(&rain).in_rain(t.core.position)
+                crate::game::server_side::ServerAtRef {
+                    g: &*self,
+                    lp: &*lp,
+                }
+                .arrow_scene(&rain)
+                .in_rain(t.core.position)
             };
             if t.was_touching_water || in_rain {
                 t.fire_ticks = t.fire_ticks.min(0);
@@ -613,7 +656,10 @@ impl crate::game::ServerGame<'_> {
                 let mut falls = false;
                 if !t.no_physics {
                     let rain = self.arrow_rain(lp);
-                    let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                    let view = crate::game::server_side::ServerAtRef {
+                        g: &*self,
+                        lp: &*lp,
+                    };
                     let scene = view.arrow_scene(&rain);
                     let state = scene.block(BlockPos::containing(t.core.position));
                     falls = t.last_state != Some(state) && t.should_fall(&scene);
@@ -732,7 +778,14 @@ impl crate::game::ServerGame<'_> {
                         }
                     } else {
                         if let Who::Mob(id) = who {
-                            self.redirect_projectile(lp, id, owner_who, t.owner_uuid, t.guest, None);
+                            self.redirect_projectile(
+                                lp,
+                                id,
+                                owner_who,
+                                t.owner_uuid,
+                                t.guest,
+                                None,
+                            );
                         }
                         let victim = self.entity_kind_for_who(lp, who);
                         // The thrower's entity id, resolved while a guest victim acts too.
@@ -754,8 +807,8 @@ impl crate::game::ServerGame<'_> {
                         let mut hurt_stand = None;
                         let mut dodged = false;
                         let aim = self.attacker_aim(lp, owner_who);
-                        let mut attack =
-                            attacker_id.map_or_else(Default::default, |a| self.attack_of(lp, a as i32));
+                        let mut attack = attacker_id
+                            .map_or_else(Default::default, |a| self.attack_of(lp, a as i32));
                         attack.projectile = Some(t.core.id as i32);
                         attack.projectile_kind = sunrise_sim::health::DirectEntity::Arrow;
                         attack.projectile_type = Some("minecraft:trident");
@@ -802,7 +855,7 @@ impl crate::game::ServerGame<'_> {
                                     .then_some(&attack),
                                 );
                                 let hurt = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-                                    game.hit_special_full(lp, 
+                                    game.hit_special_full(lp,
                                         id,
                                         damage,
                                         owner_who,
@@ -818,7 +871,9 @@ impl crate::game::ServerGame<'_> {
                                     let join = t.core.join;
                                     lp.common.lv.entities.tridents.put_back(i, t);
                                     hurt(self, lp);
-                                    let Some(index) = lp.common.lv
+                                    let Some(index) = lp
+                                        .common
+                                        .lv
                                         .entities
                                         .tridents
                                         .locate(join)
@@ -840,16 +895,15 @@ impl crate::game::ServerGame<'_> {
                                 }
                             }
                             Who::Mob(id) => {
-                                if let Some(mob_idx) = self
-                                    .common
-                                    .mob_index
-                                    .find(&lp.common.lv.entities.mobs, id)
+                                if let Some(mob_idx) =
+                                    self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
                                 {
-                                    let plan = self
-                                        .prepare_knockback_credit(lp, id as i32, owner_who, &attack);
+                                    let plan = self.prepare_knockback_credit(
+                                        lp, id as i32, owner_who, &attack,
+                                    );
                                     // The hit's causing entity, lent to its listeners beside the victim.
                                     let causing = self.causer_id(lp, owner_who);
-                                    let decision = crate::game::server_side::entity_server::causer_decision!(lp; 
+                                    let decision = crate::game::server_side::entity_server::causer_decision!(lp;
                                         self, causing
                                     );
                                     let mut credit =
@@ -860,11 +914,11 @@ impl crate::game::ServerGame<'_> {
                                         t.core.position.z,
                                     ]);
                                     let join = lp.common.lv.entities.mobs[mob_idx].core.join;
-                                    let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp; 
+                                    let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
                                         self, mob_idx, causing, decision
                                     );
                                     let hurt = victim.damage_projectile(
-                                        crate::game::server_side::entity_server::damage_level_of!(lp; 
+                                        crate::game::server_side::entity_server::damage_level_of!(lp;
                                             self,
                                             &attack,
                                             &mut credit,
@@ -890,7 +944,9 @@ impl crate::game::ServerGame<'_> {
                                         self.finish_mob_damage_at(lp, mob_idx);
                                         if hurt {
                                             hurt_mob = Some((id, join));
-                                        } else if lp.common.lv
+                                        } else if lp
+                                            .common
+                                            .lv
                                             .entities
                                             .mobs
                                             .iter()
@@ -913,9 +969,17 @@ impl crate::game::ServerGame<'_> {
                                         self.thrower_dealt_absorbed(lp, t.guest);
                                     }
                                     if let Some(conn) = self.trident_guest_conn(id) {
-                                        self.trident_hits_guest(lp, &t, conn, damage, attack.clone());
+                                        self.trident_hits_guest(
+                                            lp,
+                                            &t,
+                                            conn,
+                                            damage,
+                                            attack.clone(),
+                                        );
                                     } else {
-                                        let stand_pos = lp.common.lv
+                                        let stand_pos = lp
+                                            .common
+                                            .lv
                                             .entities
                                             .armor_stands
                                             .iter()
@@ -972,7 +1036,9 @@ impl crate::game::ServerGame<'_> {
                         }
                         if owner_who.is_some()
                             && let Some((id, join)) = hurt_mob
-                            && let Some(m) = lp.common.lv
+                            && let Some(m) = lp
+                                .common
+                                .lv
                                 .entities
                                 .mobs
                                 .iter()
@@ -1004,7 +1070,8 @@ impl crate::game::ServerGame<'_> {
                                 1.0,
                             );
                         }
-                        self.projectile_landed_event(lp, 
+                        self.projectile_landed_event(
+                            lp,
                             t.core.id,
                             owner_who,
                             [t.core.position.x, t.core.position.y, t.core.position.z],
@@ -1038,7 +1105,8 @@ impl crate::game::ServerGame<'_> {
                         t.core.position = stop;
                         t.core.velocity = Vec3::ZERO;
                         // Projectile.onHit on a block: PROJECTILE_LAND at block center with post-callback state.
-                        self.projectile_block_landed_event(lp, 
+                        self.projectile_block_landed_event(
+                            lp,
                             t.core.id,
                             owner_who,
                             [block.x, block.y, block.z],
@@ -1061,7 +1129,8 @@ impl crate::game::ServerGame<'_> {
                         } else {
                             lp.common.lv.entities.tridents.insert(i, t);
                         }
-                        self.hit_block_enchantment_effects(lp, 
+                        self.hit_block_enchantment_effects(
+                            lp,
                             &stack,
                             holder,
                             id,
@@ -1077,7 +1146,8 @@ impl crate::game::ServerGame<'_> {
                         };
                         i = row;
                         t = if transaction.is_some() {
-                            lp.common.lv
+                            lp.common
+                                .lv
                                 .entities
                                 .tridents
                                 .extract(join)
@@ -1102,7 +1172,8 @@ impl crate::game::ServerGame<'_> {
                     t.core.position.add_vector(Vec3::new(-half, 0.0, -half)),
                     t.core.position.add_vector(Vec3::new(half, 0.5, half)),
                 );
-                self.entity_powder_snow_particles(lp, 
+                self.entity_powder_snow_particles(
+                    lp,
                     t.previous,
                     t.core.position,
                     bounds,
@@ -1115,7 +1186,12 @@ impl crate::game::ServerGame<'_> {
             if !stuck_tick {
                 t.has_been_shot = true;
                 let rain = self.arrow_rain(lp);
-                t.was_touching_water = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.arrow_scene(&rain).in_water(t.core.position);
+                t.was_touching_water = crate::game::server_side::ServerAtRef {
+                    g: &*self,
+                    lp: &*lp,
+                }
+                .arrow_scene(&rain)
+                .in_water(t.core.position);
                 // Entity.updateInWaterStateAndDoFluidPushing: resetFallDistance in water.
                 if t.was_touching_water {
                     t.fall_distance = 0.0;
@@ -1147,7 +1223,8 @@ impl crate::game::ServerGame<'_> {
                         Some("discarded")
                     );
                     if let Some(frame) = transaction.take() {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .tridents
                             .retire_extracted(t.core.id, t.core.join);
@@ -1174,7 +1251,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Apply the environment before impact callbacks can change the world.
     pub(in crate::game::server_side) fn trident_block_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: &mut ThrownTrident,
         from: Vec3,
         to: Vec3,
@@ -1182,10 +1260,12 @@ impl crate::game::ServerGame<'_> {
         let extinguished = {
             let rain = self.arrow_rain(lp);
             // Block-contact hooks are already delivered by the game's inside pass.
-            let (ticks, extinguished) =
-                crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }
-                    .arrow_scene(&rain)
-                    .apply_block_effects(from, to, t.fire_ticks, |_, _, _| {});
+            let (ticks, extinguished) = crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            }
+            .arrow_scene(&rain)
+            .apply_block_effects(from, to, t.fire_ticks, |_, _, _| {});
             t.fire_ticks = ticks;
             extinguished
         };
@@ -1204,7 +1284,8 @@ impl crate::game::ServerGame<'_> {
     /// only removed) and the rest that does not fit drops at their feet.
     /// False when it could not be given.
     pub(in crate::game::server_side) fn trident_taken(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: &ThrownTrident,
         by: &Catcher,
     ) -> bool {
@@ -1217,7 +1298,9 @@ impl crate::game::ServerGame<'_> {
             let rest = match by.guest {
                 None => self.add_stack_to_inventory(lp, t.stack.clone()),
                 Some(conn) => {
-                    let rest = self.as_guest(lp, conn, |g, lp| g.add_stack_to_inventory(lp, t.stack.clone()));
+                    let rest = self.as_guest(lp, conn, |g, lp| {
+                        g.add_stack_to_inventory(lp, t.stack.clone())
+                    });
                     let Some(rest) = rest else {
                         return false;
                     };

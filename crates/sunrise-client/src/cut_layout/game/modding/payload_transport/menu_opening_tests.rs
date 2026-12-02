@@ -156,31 +156,29 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             let player = pair.client.local_player().unwrap();
             let uuid = player.uuid();
             let conn = pair.call(move |server, lp| {
-                {
-                    let level = server.level(lp, "minecraft:overworld").unwrap();
-                    let chest = BlockStatesHost::block_state_id(
+                let level = server.level(lp, "minecraft:overworld").unwrap();
+                let chest = BlockStatesHost::block_state_id(
+                    &sunrise_gameplay::game::server_side::ServerAt { g: server, lp },
+                    "minecraft:chest",
+                )
+                .unwrap();
+                assert_eq!(
+                    level.set_block(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp },
-                        "minecraft:chest",
-                    )
-                    .unwrap();
-                    assert_eq!(
-                        level.set_block(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp },
-                            [POS.0, POS.1, POS.2],
-                            chest,
-                            BlockUpdateFlags::NONE
-                        ),
-                        Ok(true)
-                    );
-                    assert!(matches!(
-                        lp.common.lv.world.block_entities.get(&POS),
-                        Some(BlockEntity::Chest(_))
-                    ));
-                    let host = server.server.lan.as_ref().unwrap();
-                    let guest = host.hub.online_players().find(|g| g.uuid == uuid).unwrap();
-                    assert_eq!(guest.sender.menu_extra_rev, OPENING_REVISION);
-                    guest.conn
-                }
+                        [POS.0, POS.1, POS.2],
+                        chest,
+                        BlockUpdateFlags::NONE
+                    ),
+                    Ok(true)
+                );
+                assert!(matches!(
+                    lp.common.lv.world.block_entities.get(&POS),
+                    Some(BlockEntity::Chest(_))
+                ));
+                let host = server.server.lan.as_ref().unwrap();
+                let guest = host.hub.online_players().find(|g| g.uuid == uuid).unwrap();
+                assert_eq!(guest.sender.menu_extra_rev, OPENING_REVISION);
+                guest.conn
             });
             let inventory = current(pair);
             assert_eq!(opening_of(pair, inventory), None);
@@ -224,27 +222,25 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             let opening = opening_of(pair, menu).unwrap();
             assert_eq!(opening_of(pair, legacy), None);
             let window = pair.call(move |server, lp| {
-                {
-                    let player = server.player(lp, uuid).unwrap();
-                    let menu = player
-                        .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp,
-                        })
-                        .unwrap();
-                    assert_eq!(
-                        menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(opening)
-                    );
-                    menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
+                let player = server.player(lp, uuid).unwrap();
+                let menu = player
+                    .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: server,
                         lp: &*lp,
                     })
-                    .unwrap()
-                }
+                    .unwrap();
+                assert_eq!(
+                    menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(opening)
+                );
+                menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: server,
+                    lp: &*lp,
+                })
+                .unwrap()
             });
             let token = witness.sender.lock().unwrap().clone().unwrap();
             let send = |host: &mut dyn mod_api::ClientHost, opening, name: &str| {
@@ -279,9 +275,12 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     opening,
                     "before close",
                 );
-                assert!(menu.close(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
-                ));
+                assert!(
+                    menu.close(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: game,
+                        lp
+                    })
+                );
                 ((), true)
             });
             wait_for_edit(pair, &witness, "before close", true, "before close");
@@ -303,29 +302,27 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             let reopened = opening_of(pair, reopened_menu).unwrap();
             assert_ne!(reopened, opening);
             pair.call(move |server, lp| {
-                {
-                    let player = server.player(lp, uuid).unwrap();
-                    let menu = player
-                        .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp,
-                        })
-                        .unwrap();
-                    assert_eq!(
-                        menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(reopened)
-                    );
-                    assert_eq!(
-                        menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(window)
-                    );
-                }
+                let player = server.player(lp, uuid).unwrap();
+                let menu = player
+                    .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp,
+                    })
+                    .unwrap();
+                assert_eq!(
+                    menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(reopened)
+                );
+                assert_eq!(
+                    menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(window)
+                );
             });
             send_from(pair, opening, "reused window");
             wait_for_edit(pair, &witness, "reused window", false, "before close");
@@ -347,64 +344,62 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             // Replace the backing in the same server turn as the validity assertion,
             // so a periodic invalid-menu close cannot make the assertion pass by itself.
             pair.call(move |server, lp| {
-                {
-                    server
-                        .server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(conn, |g| g.game_mode = mode)
-                        .unwrap();
-                    let player = server.player(lp, uuid).unwrap();
-                    let menu = player
-                        .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp,
-                        })
-                        .unwrap();
-                    assert_eq!(
-                        menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(reopened)
-                    );
-                    assert_eq!(
-                        menu.still_valid(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(true)
-                    );
-                    lp.common
-                        .lv
-                        .world
-                        .block_entities
-                        .replace(POS, BlockEntity::Chest(vec![None; 27]))
-                        .unwrap();
-                    assert_eq!(
-                        menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(reopened)
-                    );
-                    assert_eq!(
-                        menu.still_valid(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(false)
-                    );
-                    assert_eq!(
-                        player.container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: server,
-                            lp: &*lp
-                        }),
-                        Some(menu)
-                    );
-                }
+                server
+                    .server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(conn, |g| g.game_mode = mode)
+                    .unwrap();
+                let player = server.player(lp, uuid).unwrap();
+                let menu = player
+                    .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp,
+                    })
+                    .unwrap();
+                assert_eq!(
+                    menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(reopened)
+                );
+                assert_eq!(
+                    menu.still_valid(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(true)
+                );
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .replace(POS, BlockEntity::Chest(vec![None; 27]))
+                    .unwrap();
+                assert_eq!(
+                    menu.opening(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(reopened)
+                );
+                assert_eq!(
+                    menu.still_valid(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(false)
+                );
+                assert_eq!(
+                    player.container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: server,
+                        lp: &*lp
+                    }),
+                    Some(menu)
+                );
             });
             send_from(pair, reopened, "replaced block");
             wait_for_edit(pair, &witness, "replaced block", false, "before close");

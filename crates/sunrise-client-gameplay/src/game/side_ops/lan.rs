@@ -10,7 +10,8 @@ impl SideOps for crate::game::client_side::ClientState {
         std::iter::empty()
     }
 
-    fn side_object_target(lp: &crate::game::ClientTurn, 
+    fn side_object_target(
+        lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         id: i32,
     ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {

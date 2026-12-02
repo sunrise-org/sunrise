@@ -137,7 +137,10 @@ fn execute_as_at_rotated_and_facing_set_the_entity_and_rotation() {
                 set_rotation(game, 12, 12.0, -8.0);
                 set_rotation(game, 13, 50.0, 20.0);
                 assert!(
-                    game.native_run_command(lp, "summon minecraft:pig 0.5 64 0.5 {Tags:[\"here\"]}")
+                    game.native_run_command(
+                        lp,
+                        "summon minecraft:pig 0.5 64 0.5 {Tags:[\"here\"]}"
+                    )
                 );
                 assert!(game.native_run_command(
                     lp,
@@ -175,7 +178,10 @@ fn execute_as_at_rotated_and_facing_set_the_entity_and_rotation() {
                 assert_eq!(command.position, [3.0, 64.0, 5.0]);
                 assert_eq!(command.rotation, [50.0, 20.0]);
                 assert!(
-                    game.native_run_command(lp, "execute as guest13 at @s rotated 30 -10 run where")
+                    game.native_run_command(
+                        lp,
+                        "execute as guest13 at @s rotated 30 -10 run where"
+                    )
                 );
                 let (_, command) = last(heard);
                 assert_eq!(command.player(), Some(other));
@@ -360,20 +366,17 @@ fn blocks_carts_and_functions_keep_their_entity() {
                 // A function from the server has no entity; one forked through `as` and
                 // `rotated` keeps that entity and rotation.
                 let source = game.server_source(lp);
-                game.run_function(lp, &function, None, source)
-                    .unwrap();
+                game.run_function(lp, &function, None, source).unwrap();
                 let (source, command) = last(heard);
                 assert!(
                     matches!(source, CommandSource::Function { .. }),
                     "{source:?}"
                 );
                 assert_eq!((command.entity, command.player()), (None, None));
-                assert!(
-                    game.native_run_command(
+                assert!(game.native_run_command(
                     lp,
                     "execute as guest13 rotated 5 6 run function test:where"
-                    )
-                );
+                ));
                 let (source, command) = last(heard);
                 assert!(
                     matches!(source, CommandSource::Function { .. }),

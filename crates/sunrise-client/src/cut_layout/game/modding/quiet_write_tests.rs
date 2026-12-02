@@ -168,13 +168,14 @@ fn a_quiet_write_marks_the_chunk_and_waits_for_sync() {
 fn quiet_case() {
     with_crate(|game, handle| {
         game.with_turn(|game, lp| {
-            let fuel = |game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                handle
-                    .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
-                    .unwrap()
-                    .get(&"fuel".into())
-                    .cloned()
-            };
+            let fuel =
+                |game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    handle
+                        .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
+                        .unwrap()
+                        .get(&"fuel".into())
+                        .cloned()
+                };
             lp.common.lv.world.modified.clear();
             assert_eq!(
                 handle.merge_data_quiet(

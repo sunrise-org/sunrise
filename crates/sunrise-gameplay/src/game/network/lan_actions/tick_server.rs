@@ -12,7 +12,11 @@ fn guest_by_hint(
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn advance_guest_entity_clock(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game) fn advance_guest_entity_clock(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -31,7 +35,10 @@ impl crate::game::ServerGame<'_> {
             });
         }
     }
-    pub(in crate::game::server_side) fn finish_guest_connection_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn finish_guest_connection_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.flush_guest_connection_effects(lp);
         self.flush_attachment_sync(lp);
         self.flush_native_sounds(lp);
@@ -42,7 +49,11 @@ impl crate::game::ServerGame<'_> {
     /// `super.tick()` (Player.tick: its effects, death ticks, cooldowns, attack
     /// strength, inventory ticks and PlayerTickEvent.Pre/Post) and doTick's food tick
     /// and statistics; everything else the server does for it still runs.
-    pub fn guest_body_ticks(&self, lp: &crate::game::server_side::ServerTurn, g: &sunrise_sim::lan::guest::Guest) -> bool {
+    pub fn guest_body_ticks(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        g: &sunrise_sim::lan::guest::Guest,
+    ) -> bool {
         !g.spectator()
             || !touching_unloaded_chunk(g.position, g.dimensions(), |x, z| {
                 lp.common.lv.world.chunks.contains_key(&(x, z))
@@ -50,7 +61,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// `handlePlayerPositionChange` jumps from the pre-move position and yaw.
     /// A later attack packet reads the resulting velocity even before travel.
-    pub fn guest_jump(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, from: [f64; 3], yaw: f32) {
+    pub fn guest_jump(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        from: [f64; 3],
+        yaw: f32,
+    ) {
         self.as_guest(lp, conn, |game, lp| {
             let Some(player) = lp.common.pl.player.as_mut() else {
                 return;
@@ -82,7 +99,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Only listeners pay for a guest swap; reuse the loop's resolved index.
     pub(in crate::game::server_side) fn guest_player_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         hook: mod_api::HookId,
@@ -110,7 +128,10 @@ impl crate::game::ServerGame<'_> {
     /// spin's damage and the spin ends. A `ServerPlayer` is client
     /// authoritative, so its `aiStep` does not travel and both boxes vanilla
     /// passes are the current one: no sweep over the tick's moves.
-    pub(in crate::game::server_side) fn server_spin_attack(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn server_spin_attack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
@@ -122,7 +143,8 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = first_spin_target(
             swept,
             riding,
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -137,7 +159,11 @@ impl crate::game::ServerGame<'_> {
             p.velocity = p.velocity.scale(-0.2);
         }
     }
-    pub(in crate::game::server_side) fn tick_guest_connection(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game::server_side) fn tick_guest_connection(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         self.tick_guest_connection_body(lp, conn);
         if !self.on_server_trip(conn) {
             // Like the rest of doTick outside Player.tick, LOCATION also runs
@@ -150,13 +176,16 @@ impl crate::game::ServerGame<'_> {
                 .map(|guest| guest.motion.as_ref().map(|m| m.health.tick_count));
             match tick_count {
                 Some(Some(tick_count)) if tick_count % 20 == 0 => {
-                    let _ = self.as_guest(lp, conn, |game, lp| game.trigger_location_advancement(lp));
+                    let _ =
+                        self.as_guest(lp, conn, |game, lp| game.trigger_location_advancement(lp));
                 }
                 // Joining players have not borrowed their saved body yet: read
                 // its clock through the swap, as `advance_guest_entity_clock` does.
                 Some(None) => {
                     let _ = self.as_guest(lp, conn, |game, lp| {
-                        if lp.common.pl
+                        if lp
+                            .common
+                            .pl
                             .player
                             .as_ref()
                             .is_some_and(|player| player.health.tick_count % 20 == 0)
@@ -178,7 +207,11 @@ impl crate::game::ServerGame<'_> {
             self.run_native_advancement_grants(lp);
         }
     }
-    pub(in crate::game::server_side) fn tick_guest_connection_body(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game::server_side) fn tick_guest_connection_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -205,9 +238,18 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if body {
-            self.guest_player_tick(lp, gi, conn, mod_api::HookId::PlayerTickPre, |game, lp, player| {
-                game.native_player_tick_pre(lp, mod_api::__private::PlayerTickPreCall { player })
-            });
+            self.guest_player_tick(
+                lp,
+                gi,
+                conn,
+                mod_api::HookId::PlayerTickPre,
+                |game, lp, player| {
+                    game.native_player_tick_pre(
+                        lp,
+                        mod_api::__private::PlayerTickPreCall { player },
+                    )
+                },
+            );
         }
         self.guest_sleep_tick(lp, gi, body);
         let Some(host) = self.server.lan.as_mut() else {
@@ -230,9 +272,10 @@ impl crate::game::ServerGame<'_> {
                     conn,
                     mod_api::HookId::PlayerTickPost,
                     |game, lp, player| {
-                        game.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall {
-                            player,
-                        })
+                        game.native_player_tick_post(
+                            lp,
+                            mod_api::__private::PlayerTickPostCall { player },
+                        )
                     },
                 );
             }
@@ -253,9 +296,10 @@ impl crate::game::ServerGame<'_> {
                     conn,
                     mod_api::HookId::PlayerTickPost,
                     |game, lp, player| {
-                        game.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall {
-                            player,
-                        })
+                        game.native_player_tick_post(
+                            lp,
+                            mod_api::__private::PlayerTickPostCall { player },
+                        )
                     },
                 );
             }
@@ -387,9 +431,18 @@ impl crate::game::ServerGame<'_> {
             refresh_building_player(host, conn);
         }
         if body {
-            self.guest_player_tick(lp, gi, conn, mod_api::HookId::PlayerTickPost, |game, lp, player| {
-                game.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall { player })
-            });
+            self.guest_player_tick(
+                lp,
+                gi,
+                conn,
+                mod_api::HookId::PlayerTickPost,
+                |game, lp, player| {
+                    game.native_player_tick_post(
+                        lp,
+                        mod_api::__private::PlayerTickPostCall { player },
+                    )
+                },
+            );
         }
     }
 
@@ -400,7 +453,12 @@ impl crate::game::ServerGame<'_> {
     /// changed slot before updating attributes (matching NeoForge), updates
     /// `last_equipment` once per changed slot, and refreshes equipment
     /// attribute modifiers when any slot changed.
-    fn detect_guest_equipment_updates(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, conn: u32) {
+    fn detect_guest_equipment_updates(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+        conn: u32,
+    ) {
         use crate::game::native_mobs::{
             equipment_stack_matches, guest_equipment_changed, guest_equipment_slot,
             store_equipment_history,
@@ -478,7 +536,11 @@ impl crate::game::ServerGame<'_> {
     /// Tick each connection once, in hub order. Resolve its level at dispatch
     /// time: a preceding player tick can move a later player to another level.
     /// `across_levels` is false for standalone ticks of the level in place.
-    pub fn tick_guest_connections(&mut self, lp: &mut crate::game::server_side::ServerTurn, across_levels: bool) -> sunrise_game_data::Result<()> {
+    pub fn tick_guest_connections(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        across_levels: bool,
+    ) -> sunrise_game_data::Result<()> {
         building_cache(self.server.lan.as_ref());
         let result = self.tick_guest_connections_inner(lp, across_levels);
         building_cache(None);
@@ -486,7 +548,8 @@ impl crate::game::ServerGame<'_> {
         result
     }
     pub(in crate::game::server_side) fn tick_guest_connections_inner(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         across_levels: bool,
     ) -> sunrise_game_data::Result<()> {
         #[derive(Default)]
@@ -601,7 +664,10 @@ impl crate::game::ServerGame<'_> {
         self.tick_level_guests_inner(lp);
         building_cache(None);
     }
-    pub(in crate::game) fn tick_level_guests_inner(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn tick_level_guests_inner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         #[derive(Default)]
         struct LevelGuestSpans {
             turns: sunrise_level::spans::SpanTotal,
@@ -683,7 +749,8 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 };
                 if round.pre()
-                    && !self.native_tick_pre_one(lp, 
+                    && !self.native_tick_pre_one(
+                        lp,
                         &mut round,
                         entity_id,
                         sunrise_gameplay_common::game::native_ticks::PLAYER,
@@ -808,7 +875,8 @@ impl crate::game::ServerGame<'_> {
             };
             if round.post() {
                 let sample = sunrise_level::spans::SpanTotal::start_wall();
-                self.native_tick_post_one(lp, 
+                self.native_tick_post_one(
+                    lp,
                     &round,
                     entity_id,
                     sunrise_gameplay_common::game::native_ticks::PLAYER,

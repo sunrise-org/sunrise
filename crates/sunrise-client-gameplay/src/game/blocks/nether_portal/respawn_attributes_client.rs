@@ -6,7 +6,8 @@ use sunrise_sim::{lan::attributes::apply, motion::PlayerMotion};
 impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleUpdateAttributes` of the player's own entity.
     pub(in crate::game::client_side) fn apply_own_attributes(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         values: Vec<AttributeSnapshot>,
     ) {
         if let Some(player) = lp.common.pl.player.as_mut() {
@@ -19,10 +20,7 @@ impl crate::game::ClientGame<'_> {
     /// kept for the next one; a login starts from nothing.
     pub fn drop_remote_player(&mut self, lp: &mut crate::game::ClientTurn) {
         let respawn = &mut self.client.respawn_attributes;
-        match (
-            respawn.keep_modifiers.take(),
-            lp.common.pl.player.as_ref(),
-        ) {
+        match (respawn.keep_modifiers.take(), lp.common.pl.player.as_ref()) {
             (Some(keep_modifiers), Some(old)) => {
                 respawn.carried = Some(Carried {
                     keep_modifiers,

@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// `end_gateway` or `teleport`), before it moves. Set `cancel` to keep it
     /// where it is (`server_travel.rs`).
     pub(in crate::game) fn native_entity_travel_to_dimension(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         dimension: &str,
         cause: &str,

@@ -28,7 +28,8 @@ impl ServerGame<'_> {
 
     /// `TestEnvironmentDefinition.activate`.
     pub(in crate::game::server_side) fn activate_test_environment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         environment: Environment,
         dim: Dim,
     ) -> Activation {
@@ -38,14 +39,20 @@ impl ServerGame<'_> {
 
     /// `Activation.teardown`.
     pub(in crate::game::server_side) fn tear_down_test_environment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         activation: Activation,
         dim: Dim,
     ) {
         self.tear_down_environment(lp, &activation.environment, activation.saved, dim);
     }
 
-    fn set_up_environment(&mut self, lp: &mut crate::game::server_side::ServerTurn, environment: &Environment, dim: Dim) -> Saved {
+    fn set_up_environment(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        environment: &Environment,
+        dim: Dim,
+    ) -> Saved {
         match environment {
             Environment::AllOf(all) => Saved::AllOf(
                 all.iter()
@@ -113,7 +120,13 @@ impl ServerGame<'_> {
         }
     }
 
-    fn tear_down_environment(&mut self, lp: &mut crate::game::server_side::ServerTurn, environment: &Environment, saved: Saved, dim: Dim) {
+    fn tear_down_environment(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        environment: &Environment,
+        saved: Saved,
+        dim: Dim,
+    ) {
         match (environment, saved) {
             (Environment::AllOf(_), Saved::AllOf(all)) => {
                 for (e, s) in all.into_iter().rev() {
@@ -148,7 +161,11 @@ impl ServerGame<'_> {
     }
 
     /// `GameRules.setAll`.
-    fn set_environment_rules(&mut self, lp: &mut crate::game::server_side::ServerTurn, rules: &[(String, Value)]) {
+    fn set_environment_rules(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rules: &[(String, Value)],
+    ) {
         for (name, value) in rules {
             if let Some(rule) = self.common.ui.rules.rule(name).cloned()
                 && self.common.ui.rules.set(&rule.name, *value)
@@ -160,14 +177,23 @@ impl ServerGame<'_> {
     }
 
     /// `Weather.Type.apply`: `ServerLevel.setWeatherParameters`.
-    fn set_weather_type(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim, kind: WeatherType) -> bool {
+    fn set_weather_type(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+        kind: WeatherType,
+    ) -> bool {
         let (clear, rain, raining, thundering) = kind.parameters();
         self.set_weather_parameters(lp, dim.id(), clear, rain, raining, thundering)
     }
 
     /// `Functions.run`: the function with game master permission and
     /// suppressed output; a missing one is logged.
-    fn run_environment_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) {
+    fn run_environment_function(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+    ) {
         let id = if id.contains(':') {
             id.to_owned()
         } else {

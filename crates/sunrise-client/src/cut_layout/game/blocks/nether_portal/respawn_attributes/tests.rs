@@ -67,7 +67,7 @@ fn a_new_player_after_a_portal_keeps_the_old_ones_modifiers() {
                 .unwrap()
                 .set_modifier("minecraft:armor", "test:bonus", 3.0, "add_value", true)
                 .unwrap();
-            let read = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+            let read = |_game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                         lp: &mut sunrise_client_gameplay::game::ClientTurn,
                         name: &str| {
                 lp.common

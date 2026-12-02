@@ -105,7 +105,12 @@ impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHo
             Err(Outcome::Stale(StaleReason::Snapshot))
         }
     }
-    fn apply(&self, lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>, host: &mut GameHost<'a, 'g, G>, _: Plan) {
+    fn apply(
+        &self,
+        lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
+        host: &mut GameHost<'a, 'g, G>,
+        _: Plan,
+    ) {
         let perform = self.shared.perform.take().expect("an action runs once");
         perform(host.game, lp);
     }
@@ -114,13 +119,20 @@ impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHo
 impl crate::game::ServerGame<'_> {
     /// Run a decision whose action target is distinct from its acting player.
     pub(in crate::game) fn decided_action_on<'p>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &'static str,
         target: DecidedTarget,
         epoch: Epoch,
         fresh: impl Fn(&crate::game::ServerGame<'_>, &crate::game::server_side::ServerTurn) -> bool + 'p,
-        fire: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn) -> Reply,
-        perform: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn) + 'p,
+        fire: impl FnOnce(
+            &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
+        ) -> Reply,
+        perform: impl FnOnce(
+            &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
+        ) + 'p,
     ) -> bool {
         let DecidedTarget { route, identity } = target;
         #[cfg(any(test, feature = "test-support"))]
@@ -136,7 +148,13 @@ impl crate::game::ServerGame<'_> {
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
         let outcome = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
-            let outcome = decision::run(lp, &mut host, &target, |_, _| Plan, |host, lp| fire(host.game, lp));
+            let outcome = decision::run(
+                lp,
+                &mut host,
+                &target,
+                |_, _| Plan,
+                |host, lp| fire(host.game, lp),
+            );
             let commit = matches!(outcome, Ok(Outcome::Applied));
             (outcome, commit)
         });
@@ -164,7 +182,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Keep guest `conn`'s inventory, armor, off hand, equipment and cursor (and their crafting
     /// grid, ender chest and mod menu storage), as they are, in the open transaction.
-    pub(in crate::game) fn journal_guest_click(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game) fn journal_guest_click(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(uuid) = self
             .server
             .lan

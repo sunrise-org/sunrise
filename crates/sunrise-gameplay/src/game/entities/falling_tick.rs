@@ -34,7 +34,9 @@ impl ServerGame<'_> {
         };
         let mut ticked = std::mem::take(&mut self.server.ordered.falling_ticked);
         for (id, join) in ticked.drain(..) {
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .falling
                 .locate(join)

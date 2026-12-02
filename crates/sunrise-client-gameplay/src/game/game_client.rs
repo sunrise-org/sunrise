@@ -72,7 +72,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Client-side block entity NBT for adventure predicates (`side_block_entity_nbt`).
     pub(in crate::game) fn client_block_entity_nbt(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
     ) -> Option<sunrise_core::nbt::Tag> {
         if let Some(tag) = self.common.pot_data(&lp.common, pos) {
@@ -84,7 +85,11 @@ impl crate::game::ClientGame<'_> {
         Some(self.client_encode_live_block_entity(key, entity, &block))
     }
     /// Send a control-socket command through the client chat path (`side_send_chat_command`).
-    pub(in crate::game) fn client_send_chat_command(&mut self, lp: &mut crate::game::ClientTurn, command: &str) {
+    pub(in crate::game) fn client_send_chat_command(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        command: &str,
+    ) {
         self.send_signed_chat_input(lp, command);
     }
     /// Clear shared entity lists, client particles, remote mirrors, and render caches.
@@ -187,13 +192,19 @@ impl crate::game::ClientGame<'_> {
         self.clear_entities_client_render_caches();
     }
     /// Reject obsolete mesh entries even if an old asynchronous upload arrives after a move.
-    pub(in crate::game) fn live_block_entity_render(&self, lp: &crate::game::ClientTurn, pos: [i32; 3], state: u32) -> bool {
+    pub(in crate::game) fn live_block_entity_render(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+        state: u32,
+    ) -> bool {
         lp.common.lv.world.block(pos[0], pos[1], pos[2]).0 == state
             && self.client_res().block_entity_render().renders(state)
     }
     /// Route a winit key event and its text independently (`KeyboardHandler.charTyped`).
     pub fn dispatch_window_keyboard(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         key: Option<KeyCode>,
         pressed: bool,
@@ -202,19 +213,20 @@ impl crate::game::ClientGame<'_> {
         text: Option<&str>,
     ) -> Result<()> {
         if !self.context_menu_key_active() {
-            self.dispatch_window_keyboard_as::<false>(lp, 
-                event_loop, key, pressed, repeat, shortcut, text,
+            self.dispatch_window_keyboard_as::<false>(
+                lp, event_loop, key, pressed, repeat, shortcut, text,
             )
         } else {
-            self.dispatch_window_keyboard_as::<true>(lp, 
-                event_loop, key, pressed, repeat, shortcut, text,
+            self.dispatch_window_keyboard_as::<true>(
+                lp, event_loop, key, pressed, repeat, shortcut, text,
             )
         }
     }
 
     #[inline(always)]
     fn dispatch_window_keyboard_as<const MENU: bool>(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         key: Option<KeyCode>,
         pressed: bool,
@@ -227,7 +239,8 @@ impl crate::game::ClientGame<'_> {
             && (self.context_menu_open(lp)
                 || key.is_some_and(|k| self.context_menu_owns_key(Source::Keyboard, k)));
         if let Some(key) = key
-            && !self.dispatch_screen_key_as::<MENU>(lp, 
+            && !self.dispatch_screen_key_as::<MENU>(
+                lp,
                 event_loop,
                 key,
                 pressed,
@@ -249,7 +262,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `FallingBlockRenderer` for the falling blocks of `run`, drawn with their baked model.
     pub(in crate::game) fn falling_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         setup: &FallingSetup<'_>,
@@ -354,7 +368,10 @@ impl crate::game::ClientGame<'_> {
             window: self.pointer_space(framebuffer),
         }
     }
-    pub(in crate::game) fn render_frame(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game) fn render_frame(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         self.render_with_hooks(lp, |renderer, frame, hooks| {
             sunrise_level::spans::time("renderer", || renderer.render(frame, hooks))
         })
@@ -363,7 +380,8 @@ impl crate::game::ClientGame<'_> {
     /// Item model callbacks can clear during extraction too: roll back only this tail of
     /// geometry (including GPU jobs and outlines), never the frame's ordinary entities.
     pub fn client_particle_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         fov_degrees: f32,
@@ -481,7 +499,10 @@ impl crate::game::ClientGame<'_> {
         self.remote_close_container(lp);
     }
 
-    pub(in crate::game) fn clear_container_screen_state(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn clear_container_screen_state(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         assert!(
             !self.is_logical_server(),
             "close_container_client called on Server role"
@@ -496,7 +517,8 @@ impl crate::game::ClientGame<'_> {
     /// Shared window/socket ScreenEvent Pre → the captured screen → cancellable Post.
     /// A declined event is never offered to a replacement screen or its bindings.
     pub fn dispatch_screen_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         key: KeyCode,
         pressed: bool,
@@ -505,15 +527,20 @@ impl crate::game::ClientGame<'_> {
         source: Source,
     ) -> Result<bool> {
         if !self.context_menu_key_active() {
-            self.dispatch_screen_key_as::<false>(lp, event_loop, key, pressed, repeat, shortcut, source)
+            self.dispatch_screen_key_as::<false>(
+                lp, event_loop, key, pressed, repeat, shortcut, source,
+            )
         } else {
-            self.dispatch_screen_key_as::<true>(lp, event_loop, key, pressed, repeat, shortcut, source)
+            self.dispatch_screen_key_as::<true>(
+                lp, event_loop, key, pressed, repeat, shortcut, source,
+            )
         }
     }
 
     #[inline(always)]
     fn dispatch_screen_key_as<const MENU: bool>(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         key: KeyCode,
         pressed: bool,
@@ -568,7 +595,8 @@ impl crate::game::ClientGame<'_> {
     /// Dispatch a window key through IME, the window's shortcuts and overlays, then any bound
     /// preset editor. `true` means no further screen or gameplay handling is needed.
     pub fn dispatch_window_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         input: WindowKeyInput<'_>,
         before_screen: impl FnOnce(&mut Self, &mut crate::game::ClientTurn) -> bool,
@@ -577,9 +605,9 @@ impl crate::game::ClientGame<'_> {
         if let PhysicalKey::Code(key) = input.physical {
             if pressed {
                 // Only a press that finds no field focused can open one.
-                let text = input
-                    .text
-                    .filter(|_| self.preset_editor_title(lp).is_none() && !self.text_field_focused(lp));
+                let text = input.text.filter(|_| {
+                    self.preset_editor_title(lp).is_none() && !self.text_field_focused(lp)
+                });
                 self.client.held_key_text.pressed(key, text);
             } else {
                 self.client.held_key_text.released(key);
@@ -593,7 +621,8 @@ impl crate::game::ClientGame<'_> {
             PhysicalKey::Code(key) => Some(key),
             PhysicalKey::Unidentified(_) => None,
         };
-        if let Err(error) = self.dispatch_window_keyboard(lp, 
+        if let Err(error) = self.dispatch_window_keyboard(
+            lp,
             event_loop,
             key,
             pressed,
@@ -608,7 +637,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// ItemEntityRenderer: items bob and spin; blocks render as small cubes.
     pub fn entity_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         billboard_frustum: Option<sunrise_client::gfx::JoinedFrusta>,
@@ -662,7 +692,8 @@ impl crate::game::ClientGame<'_> {
             }
             if self.dropped_item_is_on_fire(item) {
                 let at = item.previous.lerp(item.core.position, alpha);
-                if !self.dropped_item_visible(lp, 
+                if !self.dropped_item_visible(
+                    lp,
                     item,
                     [at.x, at.y, at.z],
                     camera,
@@ -729,7 +760,12 @@ impl crate::game::ClientGame<'_> {
         let mut runs = std::mem::take(&mut self.client.entity_runs);
         let general_frame = self.begin_general_geometry(camera, alpha);
         let crystal_frame = self.begin_crystal_geometry(lp);
-        self.ordered_draw_runs(lp, general_frame.is_some(), crystal_frame.is_some(), &mut runs);
+        self.ordered_draw_runs(
+            lp,
+            general_frame.is_some(),
+            crystal_frame.is_some(),
+            &mut runs,
+        );
         // Sets the CEM frame even if there are no mobs; later passes also use it.
         let mob_frame = self.begin_mob_geometry(lp, camera, alpha);
         for run in &runs {
@@ -745,7 +781,9 @@ impl crate::game::ClientGame<'_> {
                 }
                 F::Dragon => {
                     // A dragon summoned outside the End draws at its join slot too.
-                    if let Some(dragon) = lp.common.lv
+                    if let Some(dragon) = lp
+                        .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
@@ -940,7 +978,8 @@ impl crate::game::ClientGame<'_> {
             // Each caster carries (interpolated placement pos, current distance pos, radius, strength).
             let mut casters: Vec<(glam::DVec3, glam::DVec3, f32, f32)> =
                 sunrise_client::shadows::mob_casters(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -952,7 +991,8 @@ impl crate::game::ClientGame<'_> {
                 .collect();
             let item = sunrise_client::shadows::shadow_params("minecraft:item");
             casters.extend(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -964,7 +1004,8 @@ impl crate::game::ClientGame<'_> {
             );
             let orb = sunrise_client::shadows::shadow_params("minecraft:experience_orb");
             casters.extend(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -980,7 +1021,8 @@ impl crate::game::ClientGame<'_> {
             let display_now = std::time::Instant::now();
             casters.extend(self.client.text_displays.0.iter().filter_map(|(&id, d)| {
                 let entity_partial = self.display_partial(lp, id, a);
-                if !self.display_visible(lp, 
+                if !self.display_visible(
+                    lp,
                     id,
                     d,
                     camera,
@@ -1185,7 +1227,8 @@ impl crate::game::ClientGame<'_> {
                 } else if !lp.common.lv.world.block_entities.has_mods() {
                     // Nothing of a mod's to draw, but the geometry kept from earlier frames still
                     // ages out.
-                    self.mod_block_entity_geometry(lp, 
+                    self.mod_block_entity_geometry(
+                        lp,
                         std::iter::empty(),
                         camera,
                         alpha as f32,
@@ -1217,7 +1260,8 @@ impl crate::game::ClientGame<'_> {
                             ),
                         )
                     });
-                    self.mod_block_entity_geometry(lp, 
+                    self.mod_block_entity_geometry(
+                        lp,
                         mods.chain(untemplated_eye),
                         camera,
                         alpha as f32,
@@ -1303,7 +1347,8 @@ impl crate::game::ClientGame<'_> {
     /// Aligns `locator_camera` with this frame's render camera before HUD extraction
     /// (`GameRenderer.renderLevel` sets `mainCamera` before `Gui.render`).
     pub fn extract_frame_hud(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         size: [u32; 2],
         reload_overlay: Option<(f32, sunrise_client::level_loading::OverlayFade)>,
         title: bool,
@@ -1316,7 +1361,10 @@ impl crate::game::ClientGame<'_> {
             (!title).then_some((camera, view_yaw, view_pitch, fov_degrees));
         self.hud_with_reload(lp, size, reload_overlay)
     }
-    pub(in crate::game::client_side) fn falling_setup(&self, lp: &crate::game::ClientTurn) -> FallingSetup<'_> {
+    pub(in crate::game::client_side) fn falling_setup(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> FallingSetup<'_> {
         FallingSetup {
             // Packs can move vertices or draw another view; otherwise only depth
             // planes are used, which TAA's X/Y projection jitter cannot change.
@@ -1326,7 +1374,10 @@ impl crate::game::ClientGame<'_> {
             forward: self.camera_orientation(lp) * -glam::Vec3::Z,
         }
     }
-    pub(in crate::game) fn finish_close_world(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game) fn finish_close_world(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         self.client.ambience.clear(&mut self.client.audio.0);
         // updateLevelInEngines(null): every sound stops; the music manager
         // lets go of its track.
@@ -1417,7 +1468,8 @@ impl crate::game::ClientGame<'_> {
     /// inputs and all other events.
     /// Returns true when button routing already settled the title before its Post.
     pub(in crate::game::client_side) fn handle_window_event_inner_as(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         event: WindowEvent,
         cursor_sample: Option<sunrise_client::window::PointerSample>,
@@ -1428,7 +1480,8 @@ impl crate::game::ClientGame<'_> {
             game.prepare_window_event(lp, event_loop, &event, cursor_sample)
         };
         let handled = match &event {
-            WindowEvent::KeyboardInput { event: key, .. } => self.dispatch_window_key(lp, 
+            WindowEvent::KeyboardInput { event: key, .. } => self.dispatch_window_key(
+                lp,
                 event_loop,
                 WindowKeyInput {
                     physical: key.physical_key,
@@ -1555,7 +1608,8 @@ impl crate::game::ClientGame<'_> {
                             let panel = self.mod_browser_drag_move();
                             let handled = panel
                                 || (self.observed_screen_view(lp).is_some()
-                                    && self.mounted_widget_mouse_dragged(lp, 
+                                    && self.mounted_widget_mouse_dragged(
+                                        lp,
                                         self.cursor(),
                                         glfw_button(button),
                                         delta,
@@ -1563,7 +1617,8 @@ impl crate::game::ClientGame<'_> {
                                     ));
                             let handled = handled
                                 || (self.client.screen_state.0.screen_instance == initial_instance
-                                    && self.screen_drag_response_with_overrides(lp, 
+                                    && self.screen_drag_response_with_overrides(
+                                        lp,
                                         overlay,
                                         button,
                                         size,
@@ -1606,7 +1661,8 @@ impl crate::game::ClientGame<'_> {
                         let modifiers = glfw_modifiers(self.client.modifiers);
                         if let Some(receiver) = self.observed_input_screen(lp) {
                             let mut canceled = false;
-                            self.native_screen_mouse_scrolled_pre(lp, 
+                            self.native_screen_mouse_scrolled_pre(
+                                lp,
                                 &receiver.view(),
                                 scroll,
                                 modifiers,
@@ -1625,8 +1681,12 @@ impl crate::game::ClientGame<'_> {
                             }
                         }
                         if self.observed_screen_view(lp).is_some() {
-                            if self.mounted_widget_mouse_scrolled(lp, self.cursor(), scroll, modifiers)
-                            {
+                            if self.mounted_widget_mouse_scrolled(
+                                lp,
+                                self.cursor(),
+                                scroll,
+                                modifiers,
+                            ) {
                                 if let Some(post) = mouse_post.as_mut() {
                                     post.handled = true;
                                 }
@@ -1696,7 +1756,8 @@ impl crate::game::ClientGame<'_> {
                                 .on_scroll(raw_x, raw_y, discrete, wheel_sensitivity);
                         let (horizontal_steps, vertical_steps) =
                             scroll.map_or((0, 0), |(_, steps)| steps);
-                        if self.hotbar_scroll_canceled(lp, 
+                        if self.hotbar_scroll_canceled(
+                            lp,
                             [scaled(raw_x), scaled(raw_y)],
                             [horizontal_steps, vertical_steps],
                         ) {
@@ -1775,7 +1836,9 @@ impl crate::game::ClientGame<'_> {
                     }
                     let owned_release = std::mem::take(&mut self.client.container_owned_up);
                     let had_screen = self.mod_mappings_screen_open() || self.remote_loading(lp);
-                    let receiver = (!synthetic).then(|| self.observed_input_screen(lp)).flatten();
+                    let receiver = (!synthetic)
+                        .then(|| self.observed_input_screen(lp))
+                        .flatten();
                     let title_mode = (self.client.screen == Screen::Playing
                         && !self.screen_over_playing())
                     .then(|| {
@@ -1806,7 +1869,8 @@ impl crate::game::ClientGame<'_> {
                     {
                         let mut canceled = false;
                         if pressed {
-                            self.native_screen_mouse_button_pressed_pre(lp, 
+                            self.native_screen_mouse_button_pressed_pre(
+                                lp,
                                 &receiver.view(),
                                 code,
                                 modifiers,
@@ -1814,7 +1878,8 @@ impl crate::game::ClientGame<'_> {
                                 &mut canceled,
                             );
                         } else {
-                            self.native_screen_mouse_button_released_pre(lp, 
+                            self.native_screen_mouse_button_released_pre(
+                                lp,
                                 &receiver.view(),
                                 code,
                                 modifiers,
@@ -1857,7 +1922,8 @@ impl crate::game::ClientGame<'_> {
                         if let Some(child) = native_child {
                             // A hit belongs to the first ordered child even if it declines.
                             // Only the child's own answer can change focus.
-                            let accepted = self.route_screen_button_with_overrides(lp, 
+                            let accepted = self.route_screen_button_with_overrides(
+                                lp,
                                 button,
                                 code,
                                 true,
@@ -1878,7 +1944,8 @@ impl crate::game::ClientGame<'_> {
                             {
                                 let mouse = self.cursor();
                                 handled = if pressed {
-                                    self.mounted_widget_mouse_clicked(lp, 
+                                    self.mounted_widget_mouse_clicked(
+                                        lp,
                                         mouse,
                                         code,
                                         modifiers,
@@ -1897,7 +1964,8 @@ impl crate::game::ClientGame<'_> {
                             if !handled
                                 && self.client.screen_state.0.screen_instance == initial_instance
                             {
-                                handled = self.route_screen_button_with_overrides(lp, 
+                                handled = self.route_screen_button_with_overrides(
+                                    lp,
                                     button,
                                     code,
                                     pressed,
@@ -1911,8 +1979,12 @@ impl crate::game::ClientGame<'_> {
                             && !self.key_focus_driving()
                             && self.observed_screen_view(lp).is_some()
                         {
-                            handled =
-                                self.mounted_widget_mouse_released(lp, self.cursor(), code, modifiers);
+                            handled = self.mounted_widget_mouse_released(
+                                lp,
+                                self.cursor(),
+                                code,
+                                modifiers,
+                            );
                         }
                     }
                     if had_screen {
@@ -1920,7 +1992,8 @@ impl crate::game::ClientGame<'_> {
                         title_settled = true;
                     }
                     if let Some(receiver) = receiver {
-                        handled = self.screen_button_post(lp, 
+                        handled = self.screen_button_post(
+                            lp,
                             &receiver,
                             code,
                             pressed,
@@ -2000,7 +2073,8 @@ impl crate::game::ClientGame<'_> {
                         sunrise_level::spans::take_raw();
                     }
                     if let Some(frame) = &booked {
-                        self.record_perf_frame(lp, 
+                        self.record_perf_frame(
+                            lp,
                             started,
                             now.duration_since(frame.started).as_secs_f32() * 1000.0,
                             cpu_at_redraw.zip(frame.cpu_at_redraw).map(|(end, start)| {
@@ -2025,7 +2099,8 @@ impl crate::game::ClientGame<'_> {
                         let pitch = (turn(KeyCode::ArrowDown) - turn(KeyCode::ArrowUp)) * 90.0;
                         if yaw != 0.0 || pitch != 0.0 {
                             // 90 degrees a second, as `Entity.turn` degrees.
-                            self.apply_player_turn(lp, 
+                            self.apply_player_turn(
+                                lp,
                                 f64::from(yaw * secs / 0.15),
                                 f64::from(pitch * secs / 0.15),
                             );
@@ -2476,68 +2551,93 @@ impl crate::game::ClientGame<'_> {
                     sunrise_sim::attack_strength::delay(speed),
                 )
             });
-            self.gui_layer(lp, VanillaGuiLayer::Crosshair, &mut batch, &mut |g, lp, batch| {
-                // F3's 3D crosshair takes the 2D one's place. A spectator only sees it over
-                // something to open (`Hud.extractCrosshair`). These guards only gate vanilla paint.
-                if show_hud
-                    && g.client.camera_type.is_first_person()
-                    && (!spectator || g.spectator_crosshair(lp))
-                    && !g.debug_crosshair()
-                    && !g.overlay_holds_view()
-                {
-                    let full = crosshair_attack.is_some_and(|(strength, delay)| {
-                        hud_layout::full_attack_indicator(strength, delay, g.crosshair_living(lp))
-                    });
-                    let draws = hud_layout::crosshair(
-                        wi,
-                        hi,
-                        crosshair_attack.map(|(strength, _)| strength),
-                        full,
-                    );
-                    hud_layout::paint(batch, &g.client.gui.atlas, &draws);
-                }
-            });
-            self.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |g, lp, batch| {
-                if !show_hud {
-                    return;
-                }
-                if spectator {
-                    g.draw_spectator_hotbar(batch, g.own_player_is_spectator(lp));
-                } else if let Some((inputs, source)) = g.camera_hotbar(lp, camera) {
-                    g.draw_item_hotbar(lp, batch, [wi, hi], &inputs, source);
-                    if indicator == 2 {
-                        // Items and arm follow the camera; the charge belongs to the local player.
-                        let mut progress = g
-                            .client
-                            .hand_strength
-                            .scale(0.0, g.main_hand_attack_speed(lp));
-                        g.native_hotbar_attack_indicator_progress(lp, 
-                            crate::game::native_hooks::HotbarAttackIndicatorProgressCall {
-                                progress: &mut progress,
-                            },
-                        );
-                        let mut draws = Vec::new();
-                        hud_layout::hotbar_attack_indicator(
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::Crosshair,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    // F3's 3D crosshair takes the 2D one's place. A spectator only sees it over
+                    // something to open (`Hud.extractCrosshair`). These guards only gate vanilla paint.
+                    if show_hud
+                        && g.client.camera_type.is_first_person()
+                        && (!spectator || g.spectator_crosshair(lp))
+                        && !g.debug_crosshair()
+                        && !g.overlay_holds_view()
+                    {
+                        let full = crosshair_attack.is_some_and(|(strength, delay)| {
+                            hud_layout::full_attack_indicator(
+                                strength,
+                                delay,
+                                g.crosshair_living(lp),
+                            )
+                        });
+                        let draws = hud_layout::crosshair(
                             wi,
                             hi,
-                            inputs.right_handed,
-                            progress,
-                            &mut draws,
+                            crosshair_attack.map(|(strength, _)| strength),
+                            full,
                         );
                         hud_layout::paint(batch, &g.client.gui.atlas, &draws);
                     }
-                }
-            });
-            self.gui_layer(lp, VanillaGuiLayer::Effects, &mut batch, &mut |g, lp, batch| {
-                if show_hud {
-                    g.draw_effect_icons(lp, batch);
-                }
-            });
-            self.gui_layer(lp, VanillaGuiLayer::BossOverlay, &mut batch, &mut |g, lp, batch| {
-                if show_hud {
-                    g.draw_boss_bars(lp, batch);
-                }
-            });
+                },
+            );
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::Hotbar,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    if !show_hud {
+                        return;
+                    }
+                    if spectator {
+                        g.draw_spectator_hotbar(batch, g.own_player_is_spectator(lp));
+                    } else if let Some((inputs, source)) = g.camera_hotbar(lp, camera) {
+                        g.draw_item_hotbar(lp, batch, [wi, hi], &inputs, source);
+                        if indicator == 2 {
+                            // Items and arm follow the camera; the charge belongs to the local player.
+                            let mut progress = g
+                                .client
+                                .hand_strength
+                                .scale(0.0, g.main_hand_attack_speed(lp));
+                            g.native_hotbar_attack_indicator_progress(
+                                lp,
+                                crate::game::native_hooks::HotbarAttackIndicatorProgressCall {
+                                    progress: &mut progress,
+                                },
+                            );
+                            let mut draws = Vec::new();
+                            hud_layout::hotbar_attack_indicator(
+                                wi,
+                                hi,
+                                inputs.right_handed,
+                                progress,
+                                &mut draws,
+                            );
+                            hud_layout::paint(batch, &g.client.gui.atlas, &draws);
+                        }
+                    }
+                },
+            );
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::Effects,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    if show_hud {
+                        g.draw_effect_icons(lp, batch);
+                    }
+                },
+            );
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::BossOverlay,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    if show_hud {
+                        g.draw_boss_bars(lp, batch);
+                    }
+                },
+            );
             if show_hud {
                 self.draw_extras(lp, &mut batch);
             }
@@ -2550,7 +2650,8 @@ impl crate::game::ClientGame<'_> {
             };
             // NeoForge applies hudVisible and survivalVisible to the vanilla bodies only.
             let show_survival_status = show_hud && self.can_hurt_player(lp);
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::PlayerHealth,
                 &mut batch,
                 &mut |g, lp, batch| {
@@ -2572,41 +2673,52 @@ impl crate::game::ClientGame<'_> {
                     hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
                 },
             );
-            self.gui_layer(lp, VanillaGuiLayer::ArmorLevel, &mut batch, &mut |g, lp, batch| {
-                if !show_survival_status {
-                    return;
-                }
-                let Some(armor) = g.camera_armor(lp, camera) else {
-                    return;
-                };
-                status_rows.clear();
-                hud_layout::armor_level(
-                    armor,
-                    wi,
-                    hi,
-                    &mut g.client.hud_status_heights,
-                    &mut status_rows,
-                );
-                hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
-            });
-            self.gui_layer(lp, VanillaGuiLayer::FoodLevel, &mut batch, &mut |g, lp, batch| {
-                if !show_survival_status || mount.is_some_and(|(hearts, _)| hearts != 0) {
-                    return;
-                }
-                let Some(inputs) = g.camera_food_inputs(lp, camera) else {
-                    return;
-                };
-                status_rows.clear();
-                g.client.health_hud.food_level(
-                    &inputs,
-                    wi,
-                    hi,
-                    &mut g.client.hud_status_heights,
-                    &mut status_rows,
-                );
-                hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
-            });
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::ArmorLevel,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    if !show_survival_status {
+                        return;
+                    }
+                    let Some(armor) = g.camera_armor(lp, camera) else {
+                        return;
+                    };
+                    status_rows.clear();
+                    hud_layout::armor_level(
+                        armor,
+                        wi,
+                        hi,
+                        &mut g.client.hud_status_heights,
+                        &mut status_rows,
+                    );
+                    hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
+                },
+            );
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::FoodLevel,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    if !show_survival_status || mount.is_some_and(|(hearts, _)| hearts != 0) {
+                        return;
+                    }
+                    let Some(inputs) = g.camera_food_inputs(lp, camera) else {
+                        return;
+                    };
+                    status_rows.clear();
+                    g.client.health_hud.food_level(
+                        &inputs,
+                        wi,
+                        hi,
+                        &mut g.client.hud_status_heights,
+                        &mut status_rows,
+                    );
+                    hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
+                },
+            );
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::VehicleHealth,
                 &mut batch,
                 &mut |g, _lp, batch| {
@@ -2625,39 +2737,45 @@ impl crate::game::ClientGame<'_> {
                     hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
                 },
             );
-            self.gui_layer(lp, VanillaGuiLayer::AirLevel, &mut batch, &mut |g, lp, batch| {
-                if !show_survival_status {
-                    return;
-                }
-                let Some((inputs, sound_at)) = g.camera_air_inputs(lp, camera) else {
-                    return;
-                };
-                status_rows.clear();
-                let pop_sound = g.client.health_hud.air_level(
-                    &inputs,
-                    wi,
-                    hi,
-                    &mut g.client.hud_status_heights,
-                    &mut status_rows,
-                );
-                hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
-                // Hud.playAirBubblePoppedSound: Player.playSound (PLAYERS), heard by this
-                // client only, so another player's bubbles pop silently.
-                if let Some((volume, pitch)) = pop_sound
-                    && let Some(at) = sound_at
-                {
-                    let players = sunrise_level::sim_settings::SOUND_SOURCES
-                        .iter()
-                        .position(|s| *s == "player")
-                        .unwrap_or(0);
-                    let capture = g.client.audio.0.capture.take();
-                    g.play_audio_on(lp, players, "ui.hud.bubble_pop", Some(at), volume, pitch);
-                    g.client.audio.0.capture = capture;
-                }
-            });
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::AirLevel,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    if !show_survival_status {
+                        return;
+                    }
+                    let Some((inputs, sound_at)) = g.camera_air_inputs(lp, camera) else {
+                        return;
+                    };
+                    status_rows.clear();
+                    let pop_sound = g.client.health_hud.air_level(
+                        &inputs,
+                        wi,
+                        hi,
+                        &mut g.client.hud_status_heights,
+                        &mut status_rows,
+                    );
+                    hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
+                    // Hud.playAirBubblePoppedSound: Player.playSound (PLAYERS), heard by this
+                    // client only, so another player's bubbles pop silently.
+                    if let Some((volume, pitch)) = pop_sound
+                        && let Some(at) = sound_at
+                    {
+                        let players = sunrise_level::sim_settings::SOUND_SOURCES
+                            .iter()
+                            .position(|s| *s == "player")
+                            .unwrap_or(0);
+                        let capture = g.client.audio.0.capture.take();
+                        g.play_audio_on(lp, players, "ui.hud.bubble_pop", Some(at), volume, pitch);
+                        g.client.audio.0.capture = capture;
+                    }
+                },
+            );
             use sunrise_client::locator_bar::ContextualBar;
             // After the health rows (Hud.extractHotbarAndDecorations): jump, locator or XP bar.
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::ContextualInfoBar,
                 &mut batch,
                 &mut |g, lp, batch| {
@@ -2703,7 +2821,8 @@ impl crate::game::ClientGame<'_> {
                     }
                 },
             );
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::SelectedItemName,
                 &mut batch,
                 &mut |g, lp, batch| {
@@ -2713,7 +2832,8 @@ impl crate::game::ClientGame<'_> {
                 },
             );
             // Hud.extractSleepOverlay draws even under F1.
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::SleepOverlay,
                 &mut batch,
                 &mut |g, lp, batch| {
@@ -2721,7 +2841,8 @@ impl crate::game::ClientGame<'_> {
                     hud_layout::paint(batch, &g.client.gui.atlas, &draws);
                 },
             );
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::OverlayMessage,
                 &mut batch,
                 &mut |g, _lp, batch| {
@@ -2730,12 +2851,18 @@ impl crate::game::ClientGame<'_> {
                     }
                 },
             );
-            self.gui_layer(lp, VanillaGuiLayer::Title, &mut batch, &mut |g, _lp, batch| {
-                if show_hud {
-                    g.draw_title(batch);
-                }
-            });
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::Title,
+                &mut batch,
+                &mut |g, _lp, batch| {
+                    if show_hud {
+                        g.draw_title(batch);
+                    }
+                },
+            );
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::ScoreboardSidebar,
                 &mut batch,
                 &mut |g, _lp, batch| {
@@ -2744,7 +2871,8 @@ impl crate::game::ClientGame<'_> {
                     }
                 },
             );
-            self.gui_layer(lp, 
+            self.gui_layer(
+                lp,
                 VanillaGuiLayer::SubtitleOverlay,
                 &mut batch,
                 &mut |g, _lp, batch| match subtitles {
@@ -2761,18 +2889,28 @@ impl crate::game::ClientGame<'_> {
                 let tw = HudBatch::text_width(atlas, text);
                 batch.text(atlas, text, (w - tw) / 2.0, h - 59.0, u32::MAX, true);
             }
-            self.gui_layer(lp, VanillaGuiLayer::Chat, &mut batch, &mut |g, lp, batch| {
-                // The chat screen has its own paint site for focused chat.
-                if show_hud && g.client.screen != Screen::Chat && !g.overlay_holds_view() {
-                    g.draw_chat(lp, batch);
-                }
-            });
-            self.gui_layer(lp, VanillaGuiLayer::TabList, &mut batch, &mut |g, lp, batch| {
-                // Options polls world skins separately, even if the HUD is hidden.
-                if show_hud && !matches!(g.client.screen, Screen::Chat | Screen::Options) {
-                    g.draw_tab_list(lp, batch);
-                }
-            });
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::Chat,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    // The chat screen has its own paint site for focused chat.
+                    if show_hud && g.client.screen != Screen::Chat && !g.overlay_holds_view() {
+                        g.draw_chat(lp, batch);
+                    }
+                },
+            );
+            self.gui_layer(
+                lp,
+                VanillaGuiLayer::TabList,
+                &mut batch,
+                &mut |g, lp, batch| {
+                    // Options polls world skins separately, even if the HUD is hidden.
+                    if show_hud && !matches!(g.client.screen, Screen::Chat | Screen::Options) {
+                        g.draw_tab_list(lp, batch);
+                    }
+                },
+            );
             self.draw_mod_gui_layers(lp, None, &mut batch);
             self.client.hud_layer_next = None;
             self.client.hud_status_heights_set.set(None);
@@ -2806,7 +2944,8 @@ impl crate::game::ClientGame<'_> {
             Screen::Paused if self.client.pause_menu => self.draw_pause_menu(lp, &mut batch),
             // PauseScreen(false): only its title, at the top.
             Screen::Paused => {
-                self.draw_screen_phase(lp, 
+                self.draw_screen_phase(
+                    lp,
                     &mut batch,
                     sunrise_client::screen_draw::RenderPhase::Background,
                 );
@@ -2823,7 +2962,8 @@ impl crate::game::ClientGame<'_> {
                     u32::MAX,
                     true,
                 );
-                self.draw_screen_phase(lp, 
+                self.draw_screen_phase(
+                    lp,
                     &mut batch,
                     sunrise_client::screen_draw::RenderPhase::Foreground,
                 );
@@ -2874,7 +3014,8 @@ impl crate::game::ClientGame<'_> {
         batch
     }
     pub(in crate::game) fn hud_with_reload(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         size: [u32; 2],
         reload_overlay: Option<(f32, sunrise_client::level_loading::OverlayFade)>,
     ) -> HudBatch {
@@ -2944,7 +3085,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `LeverBlock.makeParticle` at full scale: a powered lever puffs one red
     /// dust on the clicking client (`LeverBlock.useWithoutItem`).
-    pub(in crate::game::client_side) fn lever_puff(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
+    pub(in crate::game::client_side) fn lever_puff(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) {
         assert!(
             !self.is_logical_server(),
             "lever_puff called on Server role"
@@ -3020,7 +3165,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let mut canceled = false;
-        self.native_screen_mouse_moved_pre(lp, 
+        self.native_screen_mouse_moved_pre(
+            lp,
             &receiver.view(),
             delta,
             glfw_modifiers(self.client.modifiers),
@@ -3044,7 +3190,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn prepare_window_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         event: &WindowEvent,
         cursor_sample: Option<sunrise_client::window::PointerSample>,
@@ -3303,7 +3450,12 @@ impl crate::game::ClientGame<'_> {
                     ..
                 } => {
                     let face = sunrise_core::geometry::Direction::ALL[data.clamp(0, 5) as usize];
-                    self.breaking_block_effects(lp, [pos.x, pos.y, pos.z], face.normal(), id == 2020);
+                    self.breaking_block_effects(
+                        lp,
+                        [pos.x, pos.y, pos.z],
+                        face.normal(),
+                        id == 2020,
+                    );
                 }
                 LevelEvent::LevelEvent {
                     id: 3008,
@@ -3384,7 +3536,9 @@ impl crate::game::ClientGame<'_> {
                     ..
                 } => self.composter_fill_event(lp, pos, data == 1),
                 // LevelEventHandler 1504: the stalactite's drip particle.
-                LevelEvent::LevelEvent { id: 1504, pos, .. } => self.dripstone_drip_particle(lp, pos),
+                LevelEvent::LevelEvent { id: 1504, pos, .. } => {
+                    self.dripstone_drip_particle(lp, pos)
+                }
                 // LevelEventHandler 2006: the dragon fireball's burst.
                 LevelEvent::LevelEvent {
                     id: 2006,
@@ -3448,16 +3602,25 @@ impl crate::game::ClientGame<'_> {
                         f64::from(pos.z) + 0.5,
                     ];
                     match id {
-                        1000 => {
-                            self.play_audio(lp, "minecraft:block.dispenser.dispense", Some(c), 1.0, 1.0)
-                        }
+                        1000 => self.play_audio(
+                            lp,
+                            "minecraft:block.dispenser.dispense",
+                            Some(c),
+                            1.0,
+                            1.0,
+                        ),
                         1001 => {
                             self.play_audio(lp, "minecraft:block.dispenser.fail", Some(c), 1.0, 1.2)
                         }
-                        1002 => {
-                            self.play_audio(lp, "minecraft:block.dispenser.launch", Some(c), 1.0, 1.2)
-                        }
-                        1004 => self.play_audio(lp, 
+                        1002 => self.play_audio(
+                            lp,
+                            "minecraft:block.dispenser.launch",
+                            Some(c),
+                            1.0,
+                            1.2,
+                        ),
+                        1004 => self.play_audio(
+                            lp,
                             "minecraft:entity.firework_rocket.shoot",
                             Some(c),
                             1.0,
@@ -3466,20 +3629,31 @@ impl crate::game::ClientGame<'_> {
                         1018 => {
                             let r = self.client.particles.0.random();
                             let pitch = (r.next_float() - r.next_float()) * 0.2 + 1.0;
-                            self.play_audio(lp, "minecraft:entity.blaze.shoot", Some(c), 2.0, pitch);
+                            self.play_audio(
+                                lp,
+                                "minecraft:entity.blaze.shoot",
+                                Some(c),
+                                2.0,
+                                pitch,
+                            );
                         }
                         1051 => {
                             let pitch =
                                 0.4 / (self.client.particles.0.random().next_float() * 0.4 + 0.8);
-                            self.play_audio(lp, 
+                            self.play_audio(
+                                lp,
                                 "minecraft:entity.wind_charge.throw",
                                 Some(c),
                                 0.5,
                                 pitch,
                             );
                         }
-                        1049 => self.play_audio(lp, "minecraft:block.crafter.craft", Some(c), 1.0, 1.0),
-                        1050 => self.play_audio(lp, "minecraft:block.crafter.fail", Some(c), 1.0, 1.0),
+                        1049 => {
+                            self.play_audio(lp, "minecraft:block.crafter.craft", Some(c), 1.0, 1.0)
+                        }
+                        1050 => {
+                            self.play_audio(lp, "minecraft:block.crafter.fail", Some(c), 1.0, 1.0)
+                        }
                         2000 | 2010 => {
                             use sunrise_level::particle_options::{ParticleOptions, ParticleType};
                             let particle = if id == 2010 {
@@ -3627,7 +3801,8 @@ impl crate::game::ClientGame<'_> {
                     state,
                     kind: "push_entities_up",
                 } => {
-                    self.client_push_entities_up(lp, 
+                    self.client_push_entities_up(
+                        lp,
                         pos,
                         state,
                         lp.common.lv.world.block(pos.x, pos.y, pos.z),
@@ -3661,7 +3836,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Client-only `Block.pushEntitiesUp` for piston/block replay without server guest tracking.
     pub(in crate::game::client_side) fn client_push_entities_up(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: BlockPos,
         old: BlockStateId,
         new: BlockStateId,
@@ -3715,7 +3891,8 @@ impl crate::game::ClientGame<'_> {
             let body = lp.common.lv.entities.dropped[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dropped
                     .update(i, |item| item.core.position.y += dy);
@@ -3725,7 +3902,8 @@ impl crate::game::ClientGame<'_> {
             let body = lp.common.lv.entities.boats[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .update(i, |boat| boat.core.position.y += dy);
@@ -3735,7 +3913,8 @@ impl crate::game::ClientGame<'_> {
             let body = lp.common.lv.entities.carts[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .carts
                     .update(i, |cart| cart.core.position.y += dy);
@@ -3745,7 +3924,8 @@ impl crate::game::ClientGame<'_> {
             let body = lp.common.lv.entities.armor_stands[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .update(i, |stand| stand.core.position.y += dy);
@@ -3753,7 +3933,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     #[inline(always)]
-    pub(in crate::game) fn process_level_events_end_gateway_client(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos) {
+    pub(in crate::game) fn process_level_events_end_gateway_client(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: BlockPos,
+    ) {
         let at = [
             f64::from(pos.x) + 0.5,
             f64::from(pos.y) + 0.5,
@@ -3771,12 +3955,22 @@ impl crate::game::ClientGame<'_> {
         );
         let random = self.client.particles.0.level_random();
         let pitch = (1.0 + (random.next_float() - random.next_float()) * 0.2) * 0.7;
-        self.play_audio_unshared(lp, "minecraft:block.end_gateway.spawn", Some(at), 10.0, pitch);
+        self.play_audio_unshared(
+            lp,
+            "minecraft:block.end_gateway.spawn",
+            Some(at),
+            10.0,
+            pitch,
+        );
     }
     #[inline(always)]
-    pub(in crate::game) fn process_level_events_portal_travel_client(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn process_level_events_portal_travel_client(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let pitch = self.client.particles.0.level_random().next_float() * 0.4 + 0.8;
-        self.play_audio_on(lp, 
+        self.play_audio_on(
+            lp,
             sunrise_game_data::sound_source::AMBIENT,
             "minecraft:block.portal.travel",
             None,
@@ -3786,7 +3980,8 @@ impl crate::game::ClientGame<'_> {
     }
     #[inline(always)]
     pub(in crate::game) fn process_level_events_sound_client(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         c: Option<[f64; 3]>,
         name: &str,
@@ -3809,16 +4004,13 @@ impl crate::game::ClientGame<'_> {
                 // level's random, not the server's.
                 self.client.particles.0.level_random().next_float() * 0.1 + 0.9
             }
-            1029 | 1030 | 1042 | 1043 | 1044 => {
-                lp.common.lv.world.random.next_float() * 0.1 + 0.9
-            }
+            1029 | 1030 | 1042 | 1043 | 1044 => lp.common.lv.world.random.next_float() * 0.1 + 0.9,
             1026 | 1027 => {
                 let r = self.client.particles.0.level_random();
                 (r.next_float() - r.next_float()) * 0.2 + 1.0
             }
             1019 | 1021 => {
-                (lp.common.lv.world.random.next_float()
-                    - lp.common.lv.world.random.next_float())
+                (lp.common.lv.world.random.next_float() - lp.common.lv.world.random.next_float())
                     * 0.2
                     + 1.0
             }
@@ -3856,7 +4048,10 @@ impl crate::game::ClientGame<'_> {
         })
     }
     /// Rebuild GPU-owned state after the backend reports device loss.
-    pub(in crate::game::client_side) fn recover_device(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn recover_device(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         if !self
             .client
             .renderer
@@ -3957,7 +4152,10 @@ impl crate::game::ClientGame<'_> {
             self.client.cursor = projection.project_pointer(position).subpixel();
         }
     }
-    pub(in crate::game::client_side) fn render(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game::client_side) fn render(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         if self.client.screenshot_sequence.0.is_some() {
             return self.render_sequence_frame(lp);
         }
@@ -3965,7 +4163,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Render the frame, then its two moments after that: `render_frame_post` whatever
     /// became of it, `flip_frame` once it was presented.
-    pub fn render_and_flip(&mut self, lp: &mut crate::game::ClientTurn, elapsed: Duration) -> Result<bool> {
+    pub fn render_and_flip(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        elapsed: Duration,
+    ) -> Result<bool> {
         let rendered = match self.render(lp) {
             // The callback can fire during this frame; rebuild on
             // the next redraw rather than exiting on its error.
@@ -4000,14 +4202,16 @@ impl crate::game::ClientGame<'_> {
     /// Build the complete frame before handing its borrowed geometry and lighting to
     /// the consumer. Tests use the same boundary as GPU submission.
     pub fn render_with(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         consume: impl FnOnce(&mut Renderer, &Frame<'_>) -> Result<bool>,
     ) -> Result<bool> {
         self.render_with_hooks(lp, |renderer, frame, _| consume(renderer, frame))
     }
 
     fn render_with_hooks(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         consume: impl FnOnce(
             &mut Renderer,
             &Frame<'_>,
@@ -4256,7 +4460,9 @@ impl crate::game::ClientGame<'_> {
             });
         }
         pr.lap("pr_occlusion");
-        let biome = lp.common.lv
+        let biome = lp
+            .common
+            .lv
             .world
             .chunks
             .get(&(block[0] >> 4, block[2] >> 4))
@@ -4344,27 +4550,25 @@ impl crate::game::ClientGame<'_> {
             biome_name.clone_from(&info.name);
             (*temperature, *downfall) = (info.temperature, info.downfall);
             (*frame_rain, *frame_thunder) = (rain, thunder);
-            (*game_time, *day_time) = (
-                lp.common.lv.world.game_time,
-                lp.common.lv.world.day_time,
-            );
+            (*game_time, *day_time) = (lp.common.lv.world.game_time, lp.common.lv.world.day_time);
             *render_distance = effective_render_distance;
             *sky_type = match self.dimension_type(lp).skybox {
                 sunrise_world::dimension_type::Skybox::Overworld => 1,
                 sunrise_world::dimension_type::Skybox::End => 2,
                 sunrise_world::dimension_type::Skybox::None => 0,
             };
-            *player = lp.common.pl
-                .player
-                .as_ref()
-                .map_or(camera.to_array(), |p| {
-                    [p.position.x, p.position.y, p.position.z]
-                });
-            *player_velocity = lp.common.pl
+            *player = lp.common.pl.player.as_ref().map_or(camera.to_array(), |p| {
+                [p.position.x, p.position.y, p.position.z]
+            });
+            *player_velocity = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map_or([0.0; 3], |p| [p.velocity.x, p.velocity.y, p.velocity.z]);
-            *player_on_ground = lp.common.pl
+            *player_on_ground = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.ground.on_ground);
@@ -4580,7 +4784,8 @@ impl crate::game::ClientGame<'_> {
         let vanilla_skin = self.apply_player_skin_override(lp, title);
         // GUI hooks project against this frame's camera, including its bob/spin and FOV.
         let mut hud = sunrise_level::spans::time("hud", || {
-            self.extract_frame_hud(lp, 
+            self.extract_frame_hud(
+                lp,
                 size,
                 reload_overlay,
                 title,
@@ -4610,7 +4815,8 @@ impl crate::game::ClientGame<'_> {
             };
         let mut requested_post_effects =
             std::mem::take(&mut self.client.requested_post_effects_buf);
-        self.sync_requested_post_effects(lp, 
+        self.sync_requested_post_effects(
+            lp,
             &mut requested_post_effects,
             polytone_effects.iter().map(String::as_str),
         );
@@ -4690,7 +4896,14 @@ impl crate::game::ClientGame<'_> {
                 .set(additive.len() / 4);
             let (built, static_sections, visible_static_sections, static_stats) =
                 spans::time("entity_geometry", || {
-                    self.entity_geometry(lp, camera, alpha, billboard_frustum, entities, &mut additive)
+                    self.entity_geometry(
+                        lp,
+                        camera,
+                        alpha,
+                        billboard_frustum,
+                        entities,
+                        &mut additive,
+                    )
                 });
             entities = built;
             static_block_entities = static_sections;
@@ -4726,7 +4939,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             (Vec::new(), Vec::new(), None)
         };
-        self.custom_sky_frame(lp, 
+        self.custom_sky_frame(
+            lp,
             [camera.x, camera.y, camera.z],
             &sky,
             (rain, thunder),
@@ -4754,7 +4968,9 @@ impl crate::game::ClientGame<'_> {
         let screen = if title {
             Vec::new()
         } else {
-            let scale = lp.common.pl
+            let scale = lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:scale").ok())
@@ -4771,7 +4987,8 @@ impl crate::game::ClientGame<'_> {
             self.eye_geometry(lp, camera, &mut entities);
         }
         pr.lap("pr_screen_end");
-        let weather = if !title && self.can_have_weather(lp) && self.client.settings.sunrise.weather {
+        let weather = if !title && self.can_have_weather(lp) && self.client.settings.sunrise.weather
+        {
             sunrise_level::spans::time("weather", || self.weather_geometry(lp, camera, alpha))
         } else {
             Vec::new()
@@ -4812,7 +5029,8 @@ impl crate::game::ClientGame<'_> {
                     depth_far,
                 )
             });
-            self.client_particle_geometry(lp, 
+            self.client_particle_geometry(
+                lp,
                 camera,
                 alpha,
                 fov_degrees,
@@ -5073,7 +5291,8 @@ impl crate::game::ClientGame<'_> {
                     .as_ref()
                     .filter(|_| self.has_world_render_hooks());
                 let mut driver = world_camera.map(|camera| {
-                    native_custom_geometry::GameWorldStageDriver::new(lp, 
+                    native_custom_geometry::GameWorldStageDriver::new(
+                        lp,
                         self,
                         camera,
                         alpha,
@@ -5140,7 +5359,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Dispatch the button to the top screen, not to the gameplay mappings underneath it.
     pub(in crate::game::client_side) fn route_screen_button(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: MouseButton,
         code: i32,
         pressed: bool,
@@ -5355,7 +5575,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Dispatch to the topmost screen only, taking the receiver's own result.
     pub(in crate::game::client_side) fn screen_drag_response(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         overlay: Option<&str>,
         button: MouseButton,
         framebuffer: [u32; 2],
@@ -5401,7 +5622,8 @@ impl crate::game::ClientGame<'_> {
         })
     }
     pub(in crate::game::client_side) fn screen_key_response(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         key: KeyCode,
         pressed: bool,
@@ -5567,7 +5789,8 @@ impl crate::game::ClientGame<'_> {
             && !matches!(self.client.screen, Screen::DebugOptions | Screen::Mod)
     }
     pub(in crate::game::client_side) fn title_screen_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
     ) -> Result<bool> {
@@ -5655,7 +5878,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Sets up the same block-entity scene for both world draw paths.
     pub(in crate::game::client_side) fn with_block_entity_scene(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         partial: f32,
         dynamic_visible: &dyn Fn([i32; 3], u32, glam::DVec3, glam::DVec3) -> bool,
@@ -5663,7 +5887,8 @@ impl crate::game::ClientGame<'_> {
     ) {
         let lid = |p: [i32; 3]| self.chest_lid(p, partial);
         let anim = |p: [i32; 3]| self.block_anim(lp, p, partial);
-        let substitute = |text: &sunrise_game_data::text::Text| self.substitute_inline_images(lp, text);
+        let substitute =
+            |text: &sunrise_game_data::text::Text| self.substitute_inline_images(lp, text);
         let inline_sprite =
             |atlas: &str, sprite: &str| self.client.gui.atlas.inline_sprite(atlas, sprite);
         use block_entity_render::SignOutline;
@@ -5673,9 +5898,10 @@ impl crate::game::ClientGame<'_> {
         {
             SignOutline::FirstPersonScope
         } else {
-            self.camera_subject(lp).map_or(SignOutline::None, |subject| {
-                SignOutline::CameraEntity(glam::DVec3::from_array(subject.camera.position))
-            })
+            self.camera_subject(lp)
+                .map_or(SignOutline::None, |subject| {
+                    SignOutline::CameraEntity(glam::DVec3::from_array(subject.camera.position))
+                })
         };
         let scene = BlockEntityScene {
             camera,

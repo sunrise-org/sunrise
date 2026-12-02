@@ -22,7 +22,8 @@ impl crate::game::ClientGame<'_> {
     /// `draw`'s own: turning it moves what you draw, `render`'s pose moves
     /// the default geometry, and player render state is not exposed.
     pub(in crate::game) fn native_render_hand(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         render: &mut mod_api::HandRender<'_>,
         draw: &mut dyn mod_api::HandDrawContext,
         canceled: &mut bool,
@@ -39,7 +40,8 @@ impl crate::game::ClientGame<'_> {
     /// vertices `out`, cancelled or not, in a run of its own with no rendered
     /// item id, as the arm's.
     pub(in crate::game) fn render_hand_cancelled(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         render: &mut mod_api::HandRender<'_>,
         to_world: glam::Mat4,
         light: u32,
@@ -70,7 +72,8 @@ impl crate::game::ClientGame<'_> {
                 self.entity_quad_capacity(),
                 self.entity_batch_reserved_quads(),
             );
-            self.native_render_hand(lp, 
+            self.native_render_hand(
+                lp,
                 render,
                 &mut crate::game::host::draw::GameBlockEntityDrawContext::new(lp, self, &mut draw),
                 &mut canceled,

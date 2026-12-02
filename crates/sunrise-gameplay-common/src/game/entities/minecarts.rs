@@ -481,7 +481,11 @@ pub fn container_keep(signal: i32, loot_pending: bool, in_water: bool) -> f64 {
 impl crate::game::CommonGame<'_> {
     /// `positionRider` for the mobs in minecarts: each sits on the cart's
     /// passenger attachment, less its own vehicle attachment.
-    pub fn seat_cart_mobs(&mut self, lp: &mut crate::game::CommonTurn, riding: &crate::game::passengers_common::Riders) {
+    pub fn seat_cart_mobs(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        riding: &crate::game::passengers_common::Riders,
+    ) {
         for i in 0..lp.lv.entities.carts.len() {
             let id = lp.lv.entities.carts[i].core.id;
             let Some(js) = riding.get(&id) else {
@@ -515,7 +519,12 @@ impl crate::game::CommonGame<'_> {
         }
     }
     /// Refuse a removed target before carrying its owning slot into a tick clone.
-    pub fn store_cart_back(&mut self, lp: &mut crate::game::CommonTurn, index: usize, cart: Minecart) -> bool {
+    pub fn store_cart_back(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        index: usize,
+        cart: Minecart,
+    ) -> bool {
         !lp.lv
             .persist
             .removals
@@ -547,14 +556,16 @@ impl crate::game::CommonGame<'_> {
             return;
         };
         let items = items.clone();
-        if let Some(i) = lp.lv
+        if let Some(i) = lp
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id as i32 == key.2)
         {
             lp.lv.entities.carts.update(i, |c| c.items = items);
-        } else if let Some(i) = lp.lv
+        } else if let Some(i) = lp
+            .lv
             .entities
             .boats
             .iter()
@@ -896,7 +907,12 @@ use crate::game::cart_rails::CartRailsGameExt1 as _;
 
 pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
     /// `getCurrentBlockPosOrRailBelow`.
-    fn rail_block(&self, lp: &crate::game::Turn<Self::TurnSide>, p: Vec3, improved: bool) -> [i32; 3] {
+    fn rail_block(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        p: Vec3,
+        improved: bool,
+    ) -> [i32; 3] {
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         let below = if improved {
             (p.y - 0.1 - f64::from(1.0e-5_f32)).floor() as i32
@@ -912,7 +928,14 @@ pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
 
     /// `OldMinecartBehavior.getPos`: the point on the rail under (x, y, z), on the track the
     /// rail lays for `cart`.
-    fn rail_pos(&self, lp: &crate::game::Turn<Self::TurnSide>, cart: Option<u32>, x: f64, y: f64, z: f64) -> Option<[f64; 3]> {
+    fn rail_pos(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        cart: Option<u32>,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> Option<[f64; 3]> {
         let [xt, yt, zt] = self.rail_block(lp, Vec3::new(x, y, z), self.minecart_improvements());
         let rail = self.rail(lp, cart, xt, yt, zt)?;
         let (e0, e1) = rail.shape.exits();
@@ -952,7 +975,11 @@ impl<'g, G: crate::game::SideGame<'g>> MinecartRailGameExt<'g> for G {}
 
 pub trait CartDismountGameExt<'g>: crate::game::SideGame<'g> {
     /// Where the cart at `i` lets a player off.
-    fn cart_player_dismount_target(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> Vec3 {
+    fn cart_player_dismount_target(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        i: usize,
+    ) -> Vec3 {
         let c = &lp.common.lv.entities.carts[i];
         let (bx, by, bz) = (
             c.core.position.x.floor() as i32,

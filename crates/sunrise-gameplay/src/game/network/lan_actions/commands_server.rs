@@ -5,7 +5,8 @@ impl crate::game::ServerGame<'_> {
     /// signed (none after an unsigned command packet). The packet's command has no chat slash, and
     /// vanilla parses it as sent: a leading `/` is part of the command (a mod's `//set` is `/set`).
     pub fn guest_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         command: &str,
         signed: Option<Vec<(String, sunrise_sim::lan::hub::chat::ChatMessage)>>,
@@ -103,7 +104,12 @@ impl crate::game::ServerGame<'_> {
             quiet: false,
         });
     }
-    pub fn guest_suggestions(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, payload: &[u8]) {
+    pub fn guest_suggestions(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        payload: &[u8],
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -177,7 +183,8 @@ impl crate::game::ServerGame<'_> {
         // is not offered either (Bukkit hides it; brigadier alone lists every child).
         let ((start, end), mut suggestions) =
             d.client_suggestions(&parse, command.len(), &self.common.ui.registries);
-        self.native_tab_complete(lp, 
+        self.native_tab_complete(
+            lp,
             player_uuid,
             &player_name,
             command,
@@ -224,7 +231,11 @@ impl crate::game::ServerGame<'_> {
     /// the nodes the tree marks `ask_server`.
     /// ServerCommandSuggestionsProvider.tryProcessRequest: answer the latest request if this
     /// tick's answer is free. One client asking a hundred times a tick costs one parse.
-    pub(in crate::game::server_side) fn guest_try_suggestions(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game::server_side) fn guest_try_suggestions(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -240,23 +251,29 @@ impl crate::game::ServerGame<'_> {
     }
     /// One guest's command as that guest, its feedback sent to them; false
     /// when it failed (or the guest is gone).
-    pub fn run_guest_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: GuestCommand) -> bool {
+    pub fn run_guest_command(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: GuestCommand,
+    ) -> bool {
         self.run_guest_command_told(lp, c).is_some_and(|(ok, _)| ok)
     }
     /// `run_guest_command`, with the lines it sent the guest; None when the
     /// guest is gone.
     pub fn run_guest_command_told(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         c: GuestCommand,
     ) -> Option<(bool, Vec<sunrise_game_data::text::Text>)> {
         let (ok, mut lines) = self.with_guest_swap(lp, c.conn, lp.common.lv.dim, |game, lp| {
             game.server.chat_capture = Some(Vec::new());
             let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
-            let ok = match game.perform_native_command(lp, c.conn, c.permission, &c.command, c.quiet) {
-                Some(ok) => ok,
-                None if c.quiet => game.run_command_quietly(lp, &c.command),
-                None => game.run_command(lp, &c.command),
-            };
+            let ok =
+                match game.perform_native_command(lp, c.conn, c.permission, &c.command, c.quiet) {
+                    Some(ok) => ok,
+                    None if c.quiet => game.run_command_quietly(lp, &c.command),
+                    None => game.run_command(lp, &c.command),
+                };
             game.ui.registries.permission = level;
             (ok, game.server.chat_capture.take().unwrap_or_default())
         })?;

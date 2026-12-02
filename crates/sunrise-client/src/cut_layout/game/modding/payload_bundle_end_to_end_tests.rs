@@ -7,10 +7,9 @@
 use std::sync::{Arc, Mutex};
 
 use mod_api::{
-    ConnectionType, Hooks, IPayloadContext, IPayloadHandler, ModEntry, PayloadAccepted,
+    ClientHost, ConnectionType, Hooks, IPayloadContext, IPayloadHandler, ModEntry, PayloadAccepted,
     PayloadBundle, PayloadBytes, PayloadHandleError, PayloadId, Registrar, RegistrationContext,
-    ClientHost, ServerHost, ToClient,
-    prelude::{PayloadsClientHost as _, ServicesServerHost as _},
+    ServerHost, ToClient,
 };
 use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
@@ -118,7 +117,10 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                             assert_eq!(players.len(), 1);
                             let player = players[0];
                             assert_eq!(
-                                player.connection_type(&ServerAtRef { g: &*server, lp: &*lp }),
+                                player.connection_type(&ServerAtRef {
+                                    g: &*server,
+                                    lp: &*lp
+                                }),
                                 Some(ConnectionType::Sunrise)
                             );
 

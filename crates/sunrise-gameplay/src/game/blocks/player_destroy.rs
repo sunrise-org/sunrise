@@ -35,7 +35,8 @@ impl crate::game::ServerGame<'_> {
     /// `Level.removeBlock`) runs with that answer and that copy. Only a survival player's break asks
     /// and wears; a creative break harvests nothing.
     pub(in crate::game) fn player_destroy_block_removal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         facts: &StateFacts,
@@ -60,7 +61,8 @@ impl crate::game::ServerGame<'_> {
             state,
         ) {
             let player = self.native_acting_id(lp);
-            self.native_on_destroyed_by_player(lp, 
+            self.native_on_destroyed_by_player(
+                lp,
                 player,
                 pos,
                 state,
@@ -92,7 +94,8 @@ impl crate::game::ServerGame<'_> {
     /// behaviour library's removal (which adds the particles, the game event and the block
     /// entity's own effects); returns the adjusted state.
     fn player_will_destroy(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         facts: &StateFacts,
@@ -112,7 +115,9 @@ impl crate::game::ServerGame<'_> {
             && let Some(disarmed) = self.common.with_props(state, &[("disarmed", "true")])
         {
             let at = BlockPos::new(pos[0], pos[1], pos[2]);
-            self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, disarmed, 260));
+            self.with_level(lp, |b, level, ticks| {
+                b.set_block(level, ticks, at, disarmed, 260)
+            });
             self.post_block_game_event(lp, "minecraft:shear", pos, self.sculk_actor(), None);
         }
         if creative && storage_common::is_shulker_box(&facts.name) {

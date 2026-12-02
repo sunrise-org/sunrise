@@ -129,7 +129,7 @@ pub(crate) mod on_entity_item_update_tests {
 pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_entity_item_update::on_entity_item_update_tests::rest;
 
     pub(crate) fn counts(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         ids: &[u32],
     ) -> Vec<u32> {

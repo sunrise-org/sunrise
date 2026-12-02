@@ -198,7 +198,8 @@ impl crate::game::ClientGame<'_> {
 
     /// A `sunrise:levels` play payload's data: routed, or the connection closes with the reason.
     pub(in crate::game::client_side) fn viewed_levels_payload(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         data: &[u8],
     ) -> sunrise_gameplay_common::game::Result<()> {
         let Err(error) = self.route_viewed_levels(lp, data) else {
@@ -211,7 +212,8 @@ impl crate::game::ClientGame<'_> {
     /// Its first run holds one vanilla companion; the remaining runs only
     /// hold group data for that same slot and epoch.
     pub(in crate::game::client_side) fn route_viewed_bundle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         runs: &[(&C, &[u8])],
         negotiated: bool,
     ) -> Result<(), RouteError> {
@@ -285,18 +287,24 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
 
-    pub fn route_viewed_levels(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) -> Result<(), RouteError> {
+    pub fn route_viewed_levels(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) -> Result<(), RouteError> {
         // A run's sounds are kept only for a listener: without one they are skipped unread.
         let names = self.viewed_decode_names();
-        self.route_viewed_message(lp, Message::decode_with_names(
-            data,
-            REVISION,
-            super::sounds::listened(),
-            Some(&names),
-        )?)
+        self.route_viewed_message(
+            lp,
+            Message::decode_with_names(data, REVISION, super::sounds::listened(), Some(&names))?,
+        )
     }
 
-    fn route_viewed_message(&mut self, lp: &mut crate::game::ClientTurn, message: Message<'_>) -> Result<(), RouteError> {
+    fn route_viewed_message(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        message: Message<'_>,
+    ) -> Result<(), RouteError> {
         match message {
             Message::Open {
                 level,
@@ -362,7 +370,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn apply_viewed_world_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         level: i32,
         packet: C,
         sections: &[Section],

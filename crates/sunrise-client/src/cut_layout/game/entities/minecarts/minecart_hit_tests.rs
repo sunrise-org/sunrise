@@ -17,7 +17,7 @@ fn game_with_player(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = server_game(resources);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -53,7 +53,7 @@ fn stop_events() {
 fn a_hit_posts_one_entity_damage_from_its_causing_entity() {
     let mut resources = None;
     let mut fixture = game_with_player(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let at = Vec3::new(8.5, 64.0, 8.5);
     game.with_turn(|game, lp| {
         lp.common
@@ -117,7 +117,7 @@ fn a_hit_posts_one_entity_damage_from_its_causing_entity() {
 fn a_broken_cart_drops_its_item_under_its_name() {
     let mut resources = None;
     let mut fixture = game_with_player(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, r#"summon minecart 8.5 64 8.5 {CustomName:"Boat"}"#));
         assert_eq!(lp.common.lv.entities.carts.len(), 1);
@@ -141,7 +141,7 @@ fn a_broken_cart_drops_its_item_under_its_name() {
 
 /// The piglin calm again, before the next case.
 fn calm(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     piglin: usize,
 ) {
@@ -159,7 +159,7 @@ fn calm(
 fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
     let mut resources = None;
     let mut fixture = game_with_player(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(
             lp,

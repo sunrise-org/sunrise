@@ -295,25 +295,25 @@ mod tests {
             let living = game.living(lp, entity).unwrap();
             let assert_refused_visits = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, error| {
                 assert_eq!(
-                    entity.visit_parts(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut |_| panic!("visited parts")),
+                    entity.visit_parts(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }, &mut |_| panic!("visited parts")),
                     Err(error)
                 );
                 assert_eq!(
-                    entity.visit_passengers(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut |_| panic!("visited passengers")),
+                    entity.visit_passengers(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }, &mut |_| panic!("visited passengers")),
                     Err(error)
                 );
                 assert_eq!(
-                    entity.visit_indirect_passengers(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut |_| panic!(
+                    entity.visit_indirect_passengers(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }, &mut |_| panic!(
                         "visited indirect passengers"
                     )),
                     Err(error)
                 );
                 assert_eq!(
-                    entity.visit_fluid_heights(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut |_, _| panic!("visited fluids")),
+                    entity.visit_fluid_heights(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }, &mut |_, _| panic!("visited fluids")),
                     Err(error)
                 );
                 assert_eq!(
-                    living.visit_effects(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut |_| panic!("visited effects")),
+                    living.visit_effects(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }, &mut |_| panic!("visited effects")),
                     Err(error)
                 );
             };
@@ -337,7 +337,7 @@ mod tests {
             assert_eq!(game.level_entity(lp, 410), None);
             assert_eq!(game.level_entity(lp, 411), Some(Target::Mob(411)));
             assert_eq!(
-                game.in_target_level(lp, Target::Mob(410), |game, lp| lp.common.lv.dim),
+                game.in_target_level(lp, Target::Mob(410), |_game, lp| lp.common.lv.dim),
                 Some(Dim::Overworld)
             );
             assert_eq!(lp.common.lv.dim, Dim::Nether);

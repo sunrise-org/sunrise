@@ -17,7 +17,8 @@ impl crate::game::ServerGame<'_> {
     /// registration slot and its answer, the first part to answer winning; none when no part
     /// answers. A type with no subscribed part costs one table lookup. Server-side.
     pub(in crate::game) fn part_shearable(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         player: Option<PlayerRef>,
         shears: &ItemStack,
@@ -41,7 +42,8 @@ impl crate::game::ServerGame<'_> {
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
         let mut shearable = None;
-        let slot = self.native_is_shearable(lp, entity, player, shears_view, &mut shearable, kind)?;
+        let slot =
+            self.native_is_shearable(lp, entity, player, shears_view, &mut shearable, kind)?;
         shearable.map(|answer| (slot, answer))
     }
 
@@ -50,7 +52,8 @@ impl crate::game::ServerGame<'_> {
     /// stands afterwards, nudged by the mob's own random as `Sheep.shear` nudges its wool.
     /// A panicking callback is quarantined and does not count as a successful shearing.
     pub(in crate::game) fn part_shear(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         part: (usize, usize),
         player: Option<PlayerRef>,
@@ -61,7 +64,8 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.entities.mobs[index].core.position,
             std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind),
         );
-        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(shears)) else {
+        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(shears))
+        else {
             return Ok(());
         };
         let project = |metadata| project_stack(shears, metadata).ok();
@@ -78,7 +82,9 @@ impl crate::game::ServerGame<'_> {
                 .collect()
         });
         // The part may have moved or removed the mob: its drops fall where it is now.
-        let index = lp.common.lv
+        let index = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -132,7 +138,11 @@ impl crate::game::ServerGame<'_> {
     /// `Bogged`), and a shearable mob fires `player_shear_entity`. `Some(consumed)` ends the
     /// interaction: a part's refusal (false), the hook's cancel or a part's shearing (true);
     /// none leaves the shearing to the species' own interaction.
-    pub fn player_shear(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut index: usize) -> Option<bool> {
+    pub fn player_shear(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut index: usize,
+    ) -> Option<bool> {
         let shears = self.common.held(&lp.common).cloned()?;
         let player = self.native_acting_player(lp);
         let part = self.part_shearable(lp, index, player, &shears);
@@ -149,10 +159,7 @@ impl crate::game::ServerGame<'_> {
                 _ => false,
             };
         if shearable
-            && let (Some(uuid), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            )
+            && let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
         {
             let mut cancel = false;
             let off_hand = self.common.hand == Hand::Off;
@@ -164,7 +171,9 @@ impl crate::game::ServerGame<'_> {
             // its id, and it must still be there, not removed, with the same
             // shears in hand. Otherwise the click is spent and nothing is
             // sheared.
-            match lp.common.lv
+            match lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -172,7 +181,10 @@ impl crate::game::ServerGame<'_> {
             {
                 Some(now)
                     if !lp.common.lv.entities.mobs[now].removed
-                        && Self::same_item_and_count(self.common.held(&lp.common), Some(&shears)) =>
+                        && Self::same_item_and_count(
+                            self.common.held(&lp.common),
+                            Some(&shears),
+                        ) =>
                 {
                     index = now;
                 }

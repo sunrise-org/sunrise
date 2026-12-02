@@ -12,7 +12,8 @@ impl crate::game::ServerGame<'_> {
     /// guest's, which its moves are checked against, and its body's). Refused for a stale handle,
     /// an entity that isn't a player, and boxes the set refuses; the set there was stays.
     pub(in crate::game) fn entity_set_collision_exclusions(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         boxes: &[[f64; 6]],
     ) -> Result<(), CollisionExclusionsError> {
@@ -21,9 +22,7 @@ impl crate::game::ServerGame<'_> {
             .ok_or(CollisionExclusionsError::Stale)?
         {
             Target::Guest(conn) => conn,
-            Target::Player => lp.pl
-                .lan_acting
-                .ok_or(CollisionExclusionsError::Stale)?,
+            Target::Player => lp.pl.lan_acting.ok_or(CollisionExclusionsError::Stale)?,
             _ => return Err(CollisionExclusionsError::NotAPlayer),
         };
         // During the guest's own turn its body is the game's player.

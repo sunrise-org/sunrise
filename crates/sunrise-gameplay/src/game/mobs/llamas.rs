@@ -9,7 +9,12 @@ use sunrise_sim::mobs::{equine, llama};
 impl ServerGame<'_> {
     /// `Llama.handleEating`: wheat and hay bales heal, age up a baby, raise
     /// the temper and, from a hay bale, put a tame adult in love.
-    pub(in crate::game::server_side) fn feed_llama(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub(in crate::game::server_side) fn feed_llama(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let (age_up, temper, heal) = match item {
             "minecraft:wheat" => (10, 3, 2.0),
             "minecraft:hay_block" => (90, 6, 10.0),
@@ -67,7 +72,11 @@ impl ServerGame<'_> {
         self.consume_held(lp);
         true
     }
-    pub(in crate::game::server_side) fn is_led_by_trader(&self, lp: &crate::game::server_side::ServerTurn, index: usize) -> bool {
+    pub(in crate::game::server_side) fn is_led_by_trader(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        index: usize,
+    ) -> bool {
         let m = &lp.common.lv.entities.mobs[index];
         m.species() == sunrise_sim::mobs::Species::TraderLlama
             && matches!(
@@ -82,7 +91,12 @@ impl ServerGame<'_> {
 impl ServerGame<'_> {
     /// `AbstractChestedHorse.mobInteract` and `AbstractHorse.mobInteract` for
     /// llamas and trader llamas. Returns whether the click was used.
-    pub fn interact_llama(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+    pub fn interact_llama(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        item: &str,
+    ) -> bool {
         let m = &lp.common.lv.entities.mobs[index];
         if !m.alive() || Some(m.core.id) == lp.common.pl.riding {
             return false;
@@ -141,15 +155,14 @@ impl ServerGame<'_> {
                 return true;
             }
             if carpet(item) && m.extra.body_id().is_none() {
-                let held = lp.common.pl.inventory[lp.common.pl.selected]
-                    .clone()
-                    .map(|mut stack| {
-                        stack.count = 1;
-                        stack
-                    });
-                lp.common.lv.entities.mobs[index]
-                    .extra
-                    .set_body_stack(held);
+                let held =
+                    lp.common.pl.inventory[lp.common.pl.selected]
+                        .clone()
+                        .map(|mut stack| {
+                            stack.count = 1;
+                            stack
+                        });
+                lp.common.lv.entities.mobs[index].extra.set_body_stack(held);
                 self.llama_sound(lp, index, "entity.llama.swag", 1.0);
                 self.consume_held(lp);
                 let id = lp.common.lv.entities.mobs[index].core.id;
@@ -177,16 +190,16 @@ impl ServerGame<'_> {
         true
     }
     pub(in crate::game::server_side) fn llama_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         sound: &str,
         volume: f32,
     ) {
         let at = lp.common.lv.entities.mobs[index].center();
-        let pitch = (lp.common.lv.world.random.next_float()
-            - lp.common.lv.world.random.next_float())
-            * 0.2
-            + 1.0;
+        let pitch =
+            (lp.common.lv.world.random.next_float() - lp.common.lv.world.random.next_float()) * 0.2
+                + 1.0;
         self.server_play_sound(&format!("minecraft:{sound}"), at, volume, pitch);
     }
 }

@@ -49,7 +49,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `renderBlockDestroyAnimation`: eligible cells within 32 blocks of the camera,
     /// with each stage sprite's atlas origin. No hook is asked during extraction.
-    pub fn cracks(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3) -> Vec<([i32; 3], [f32; 2])> {
+    pub fn cracks(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+    ) -> Vec<([i32; 3], [f32; 2])> {
         self.crack_stages()
             .into_iter()
             .filter(|(pos, _)| {
@@ -74,7 +78,8 @@ impl crate::game::ClientGame<'_> {
     /// frame and brightness (the renderer keeps their geometry, built once). The bodies fade
     /// with the rain (`rainBrightness = 1 - rainLevel`, their colour's alpha).
     pub(in crate::game::client_side) fn celestial_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         sky: &sunrise_level::environment::Sky,
         rain: f32,
     ) -> (Vec<Vertex>, Vec<CelestialBody>, Option<(glam::Mat4, f32)>) {
@@ -101,7 +106,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `renderPlayerHand`: ask `RenderArmEvent` before submitting the default arm.
     pub(in crate::game::client_side) fn first_person_arm(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         left: bool,
         m: glam::Mat4,
         light: u32,
@@ -131,7 +137,8 @@ impl crate::game::ClientGame<'_> {
                     self.entity_quad_capacity(),
                     self.entity_batch_reserved_quads(),
                 );
-                self.native_render_arm(lp, 
+                self.native_render_arm(
+                    lp,
                     self.own_uuid(lp),
                     self.own_entity_id(lp),
                     left,
@@ -196,7 +203,11 @@ impl crate::game::ClientGame<'_> {
     /// both hands in view space, converted to camera-relative world space,
     /// and where the arm and each item start, with the `currentRenderedItemId`
     /// a shader pack reads for them.
-    pub fn hand_geometry(&mut self, lp: &mut crate::game::ClientTurn, alpha: f64) -> (Vec<Vertex>, Vec<(u32, i32)>) {
+    pub fn hand_geometry(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        alpha: f64,
+    ) -> (Vec<Vertex>, Vec<(u32, i32)>) {
         let mut out = Vec::new();
         let mut runs = Vec::new();
         // F1 hides both; a native HUD mode may keep the hands visible.
@@ -204,7 +215,8 @@ impl crate::game::ClientGame<'_> {
             self.common.spectator(&lp.common),
             self.camera_subject(lp).is_some_and(|c| c.is_sleeping),
             self.client.camera_type.is_first_person(),
-            lp.common.pl
+            lp.common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| !p.health.dead_or_dying()),
@@ -218,8 +230,7 @@ impl crate::game::ClientGame<'_> {
                 .player_model
                 .as_ref()
                 .map_or(lp.common.pl.pitch, |model| {
-                    model.previous_head_pitch
-                        + a * (lp.common.pl.pitch - model.previous_head_pitch)
+                    model.previous_head_pitch + a * (lp.common.pl.pitch - model.previous_head_pitch)
                 });
         // FirstPersonHandsAndItemsRenderer: the swing goes to the hand that
         // swings; each hand has its inverse arm height (the swap scale is 1
@@ -244,7 +255,9 @@ impl crate::game::ClientGame<'_> {
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let shown = self.hands_shown(lp);
         let used_hand = self.common.used_hand(&lp.common);
-        let spinning = lp.common.pl
+        let spinning = lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.auto_spin_attack_ticks > 0);
@@ -289,7 +302,14 @@ impl crate::game::ClientGame<'_> {
             };
             // RenderHandEvent: the mods pose the hand, draw in it or leave vanilla's out.
             if snapshot.is_some()
-                && self.render_hand_cancelled(lp, &mut render, to_world, packed, &mut out, &mut runs)
+                && self.render_hand_cancelled(
+                    lp,
+                    &mut render,
+                    to_world,
+                    packed,
+                    &mut out,
+                    &mut runs,
+                )
             {
                 continue;
             }
@@ -334,7 +354,8 @@ impl crate::game::ClientGame<'_> {
                 }
                 runs.push((out.len() as u32, item_id));
                 match hold {
-                    MapHold::TwoHanded => self.two_handed_map_geometry(lp, 
+                    MapHold::TwoHanded => self.two_handed_map_geometry(
+                        lp,
                         to_world,
                         attack,
                         inverse_height,
@@ -342,7 +363,8 @@ impl crate::game::ClientGame<'_> {
                         packed,
                         &mut out,
                     ),
-                    MapHold::OneHanded => self.held_map(lp, 
+                    MapHold::OneHanded => self.held_map(
+                        lp,
                         to_world * one_handed_map_pose(left, inverse_height, attack),
                         id,
                         packed,
@@ -405,7 +427,9 @@ impl crate::game::ClientGame<'_> {
                 ),
                 _ if spinning => ItemPose::SpinAttack,
                 // ItemInHandRenderer: a STAB swing of this hand jabs.
-                _ if lp.common.pl
+                _ if lp
+                    .common
+                    .pl
                     .swing
                     .current
                     .is_some_and(|c| c.hand == hand && c.animation.kind == 2) =>
@@ -433,14 +457,16 @@ impl crate::game::ClientGame<'_> {
             } else {
                 sunrise_client::cit::Hand::Main
             };
-            let state = self.resolve_item_in_hand(lp, &stack, context, Some(&owner), seed, cit_hand);
+            let state =
+                self.resolve_item_in_hand(lp, &stack, context, Some(&owner), seed, cit_hand);
             runs.push((out.len() as u32, item_id));
             let light = lp.common.lv.world.light(
                 eye[0].floor() as i32,
                 eye[1].floor() as i32,
                 eye[2].floor() as i32,
             );
-            self.submit_item_world(lp, 
+            self.submit_item_world(
+                lp,
                 &state,
                 m,
                 block_entity_render::vertex_light(light),
@@ -457,7 +483,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// WeatherEffectRenderer: rain and snow columns within the weather radius.
     pub(in crate::game::client_side) fn weather_geometry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
     ) -> Vec<sunrise_client::weather::Vertex> {

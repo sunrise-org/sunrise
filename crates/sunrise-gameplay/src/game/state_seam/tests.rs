@@ -114,7 +114,11 @@ fn guest_slot_reacquires_by_identity_and_rejects_reuse() {
     assert_eq!(actor.live_slot(&guests), None);
 }
 
-pub(in crate::game) fn record_arrival_ticket(_game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, changed: bool) {
+pub(in crate::game) fn record_arrival_ticket(
+    _game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    changed: bool,
+) {
     ARRIVAL_TICKETS.with_borrow_mut(|observations| {
         if let Some(observations) = observations {
             let [x, _, z] = END_SPAWN;
@@ -146,7 +150,12 @@ fn correction_order(packets: &[C], sequence: i32, expected: [bool; 2], receipt_f
     }
 }
 
-fn wire_ack(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, out: &impl Fn() -> Vec<C>, sequence: i32) {
+fn wire_ack(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    out: &impl Fn() -> Vec<C>,
+    sequence: i32,
+) {
     let before = out().len();
     game.tick_lan(lp, true);
     let after = out();
@@ -180,7 +189,12 @@ fn add_player(game: &mut ServerGame<'_>, conn: u32) -> impl Fn() -> Vec<C> + use
     }
 }
 
-fn use_on(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], sequence: i32) {
+fn use_on(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    pos: [i32; 3],
+    sequence: i32,
+) {
     let click = play::UseItemOn {
         hand: 0,
         pos,
@@ -340,7 +354,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game_role(fixture_root(), role, |game| {
-          game.with_turn(|game, lp| {
+            game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
             game.server.world_root = scratch.path().to_path_buf();
             if role == ExecutionRole::DedicatedServer {
@@ -700,7 +714,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
-              game.with_turn(|game, lp| {
+                game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
                 game.server.world_root = scratch.path().to_path_buf();
                 game.ensure_datapacks(lp);
@@ -911,52 +925,52 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
 
 fn falling_continuation_in_a_moving_level(level_closes: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
-      game.with_turn(|game, lp| {
-        let scratch = tempfile::tempdir().unwrap();
-        game.server.world_root = scratch.path().to_path_buf();
-        game.native_level_opened(lp, Dim::Overworld);
-        game.server_lifecycle_world_ready(lp);
-        let sand = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:sand")
-            .unwrap();
-        let damage = sunrise_sim::falling_block::Damage::falling("minecraft:sand");
-        let at = sunrise_core::geometry::Vec3::new(4.5, 70.0, 0.5);
-        let id = game
-            .spawn_falling_block_entity(lp, sand, at, Default::default(), true, damage)
-            .unwrap();
-        let join = lp.common.lv.entities.falling[0].core.join;
-        let outcome = game.with_extracted_falling(lp, 0, id, join, |game, lp, owner| {
-            game.enter_level(lp, Dim::Nether).unwrap();
-            if level_closes {
-                game.native_level_closed(lp, Dim::Overworld);
-                game.native_level_opened(lp, Dim::Overworld);
-            }
-            Some((owner, 7))
-        });
-        let home = &game.server.levels.0.parked[&Dim::Overworld]
-            .lv
-            .entities
-            .falling;
-        assert_eq!(lp.common.lv.dim, Dim::Nether);
-        assert!(
-            lp.common.lv.entities.falling.is_empty(),
-            "nothing lands in the installed level"
-        );
-        if level_closes {
-            assert_eq!(outcome, None);
-            assert!(home.is_empty(), "a closed incarnation takes no late write");
-        } else {
-            assert_eq!(outcome, Some(7));
-            assert_eq!(
-                home.iter().map(|f| f.core.id).collect::<Vec<_>>(),
-                [id],
-                "it goes back to the level it was held out of"
+        game.with_turn(|game, lp| {
+            let scratch = tempfile::tempdir().unwrap();
+            game.server.world_root = scratch.path().to_path_buf();
+            game.native_level_opened(lp, Dim::Overworld);
+            game.server_lifecycle_world_ready(lp);
+            let sand = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:sand")
+                .unwrap();
+            let damage = sunrise_sim::falling_block::Damage::falling("minecraft:sand");
+            let at = sunrise_core::geometry::Vec3::new(4.5, 70.0, 0.5);
+            let id = game
+                .spawn_falling_block_entity(lp, sand, at, Default::default(), true, damage)
+                .unwrap();
+            let join = lp.common.lv.entities.falling[0].core.join;
+            let outcome = game.with_extracted_falling(lp, 0, id, join, |game, lp, owner| {
+                game.enter_level(lp, Dim::Nether).unwrap();
+                if level_closes {
+                    game.native_level_closed(lp, Dim::Overworld);
+                    game.native_level_opened(lp, Dim::Overworld);
+                }
+                Some((owner, 7))
+            });
+            let home = &game.server.levels.0.parked[&Dim::Overworld]
+                .lv
+                .entities
+                .falling;
+            assert_eq!(lp.common.lv.dim, Dim::Nether);
+            assert!(
+                lp.common.lv.entities.falling.is_empty(),
+                "nothing lands in the installed level"
             );
-        }
-      });
+            if level_closes {
+                assert_eq!(outcome, None);
+                assert!(home.is_empty(), "a closed incarnation takes no late write");
+            } else {
+                assert_eq!(outcome, Some(7));
+                assert_eq!(
+                    home.iter().map(|f| f.core.id).collect::<Vec<_>>(),
+                    [id],
+                    "it goes back to the level it was held out of"
+                );
+            }
+        });
     });
 }
 
@@ -979,43 +993,47 @@ fn a_falling_block_returns_to_the_level_it_was_held_out_of() {
 
 fn mounted_vehicle_arrival(stale_source: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
-      game.with_turn(|game, lp| {
-        let scratch = tempfile::tempdir().unwrap();
-        game.server.world_root = scratch.path().to_path_buf();
-        game.native_level_opened(lp, Dim::Overworld);
-        game.server_lifecycle_world_ready(lp);
-        let id = game.server.next_entity + 1;
-        game.server.next_entity += 2;
-        lp.common
-            .lv
-            .entities
-            .carts
-            .push(sunrise_gameplay_common::game::minecarts::Minecart::new(
-                id,
-                sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
-                sunrise_core::geometry::Vec3::ZERO,
-            ));
-        let departure = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
-        game.enter_level(lp, Dim::Nether).unwrap();
-        game.native_joins_flush(lp, false, 0);
-        let arrival = LevelId::loaded(lp, game, Dim::Nether).unwrap();
-        if stale_source {
-            game.native_level_closed(lp, Dim::Overworld);
+        game.with_turn(|game, lp| {
+            let scratch = tempfile::tempdir().unwrap();
+            game.server.world_root = scratch.path().to_path_buf();
             game.native_level_opened(lp, Dim::Overworld);
-        }
-        let at = sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5);
-        game.arrive_vehicle(lp, departure, arrival, id, at, 0.0);
-        let arrived = lp.common.lv.entities.carts.iter().any(|cart| cart.core.id == id);
-        assert_eq!(arrived, !stale_source);
-        assert!(
-            game.server.levels.0.parked[&Dim::Overworld]
+            game.server_lifecycle_world_ready(lp);
+            let id = game.server.next_entity + 1;
+            game.server.next_entity += 2;
+            lp.common.lv.entities.carts.push(
+                sunrise_gameplay_common::game::minecarts::Minecart::new(
+                    id,
+                    sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
+                    sunrise_core::geometry::Vec3::ZERO,
+                ),
+            );
+            let departure = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
+            game.enter_level(lp, Dim::Nether).unwrap();
+            game.native_joins_flush(lp, false, 0);
+            let arrival = LevelId::loaded(lp, game, Dim::Nether).unwrap();
+            if stale_source {
+                game.native_level_closed(lp, Dim::Overworld);
+                game.native_level_opened(lp, Dim::Overworld);
+            }
+            let at = sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5);
+            game.arrive_vehicle(lp, departure, arrival, id, at, 0.0);
+            let arrived = lp
+                .common
                 .lv
                 .entities
                 .carts
                 .iter()
-                .all(|cart| cart.core.id != id || stale_source)
-        );
-      });
+                .any(|cart| cart.core.id == id);
+            assert_eq!(arrived, !stale_source);
+            assert!(
+                game.server.levels.0.parked[&Dim::Overworld]
+                    .lv
+                    .entities
+                    .carts
+                    .iter()
+                    .all(|cart| cart.core.id != id || stale_source)
+            );
+        });
     });
 }
 

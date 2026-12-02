@@ -75,7 +75,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn general_run_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         frame: &GeneralDrawFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
@@ -91,7 +92,8 @@ impl crate::game::ClientGame<'_> {
     /// Extracts and submits one shown row from the client's immutable frame state, lit at its
     /// interpolated eye (`EntityRenderer.getPackedLightCoords`, at 0.85 of declared height).
     fn general_entity_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         frame: &GeneralDrawFrame<'_>,
         id: u32,
         row: &RemoteGeneral,
@@ -143,7 +145,8 @@ impl crate::game::ClientGame<'_> {
         let start = out.len();
         self.mark_entity(start, key);
         self.mark_motion(start, 0);
-        self.mod_entity_renderer_geometry(lp, 
+        self.mod_entity_renderer_geometry(
+            lp,
             resolved,
             &entity,
             key,

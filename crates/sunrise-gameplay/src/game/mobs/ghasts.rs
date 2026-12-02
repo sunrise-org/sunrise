@@ -10,10 +10,16 @@ use sunrise_world::registry::BlockStateId;
 
 impl ServerGame<'_> {
     /// Getting off lands on top of it.
-    pub(in crate::game) fn dismount_happy_ghast(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game) fn dismount_happy_ghast(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         // removePassenger: held still for half a second, and with no one
         // aboard the ghast forgets its home.
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -22,12 +28,7 @@ impl ServerGame<'_> {
             m.extra.counter = 10;
             m.ai.clear_home();
         }
-        let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return;
         };
         let top = crate::game::mounts::on_top(m);
@@ -39,7 +40,12 @@ impl ServerGame<'_> {
         let _ = self.handle_mob_events(lp, vec![up]);
     }
     /// `DriedGhastBlock.spawnGhastling`: a ghastling facing the way the block did.
-    pub(in crate::game) fn spawn_ghastling(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: BlockStateId) {
+    pub(in crate::game) fn spawn_ghastling(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) {
         let at = [
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]),
@@ -59,7 +65,9 @@ impl ServerGame<'_> {
             _ => 0.0,
         };
         if let Some(id) = self.spawn_mob_raw(lp, "minecraft:happy_ghast", at, false)
-            && let Some(m) = lp.common.lv
+            && let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

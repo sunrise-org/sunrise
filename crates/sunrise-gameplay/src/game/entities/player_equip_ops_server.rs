@@ -4,11 +4,18 @@ use sunrise_gameplay_common::game::player_equip::ARMOR;
 use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
-    pub(in crate::game) fn server_player_equipped(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: &str, new: Option<&ItemStack>) {
+    pub(in crate::game) fn server_player_equipped(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: &str,
+        new: Option<&ItemStack>,
+    ) {
         if self.common.spectator(&lp.common) {
             return;
         }
-        let Some(at) = lp.common.pl
+        let Some(at) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|_| self.acting_in_level_in_place(lp))

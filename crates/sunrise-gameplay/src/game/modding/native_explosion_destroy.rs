@@ -16,7 +16,8 @@ impl ServerGame<'_> {
     /// loaded, or outside the level's height, are skipped and not counted. The number of blocks
     /// destroyed.
     pub(in crate::game) fn level_explosion_destroy_blocks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         positions: &[[i32; 3]],
         source: Option<EntityRef>,
@@ -46,7 +47,8 @@ impl ServerGame<'_> {
         if let Some((id, target)) = source {
             self.attribute_native_blast(lp, id, target);
         }
-        let destroyed = self.destroy_listed_blocks(lp, positions, center, radius, fire, interaction);
+        let destroyed =
+            self.destroy_listed_blocks(lp, positions, center, radius, fire, interaction);
         self.restore_blast_state(lp, outer);
         Ok(destroyed)
     }
@@ -54,7 +56,8 @@ impl ServerGame<'_> {
     /// The hooks and the block step of `level_explosion_destroy_blocks`, with the blast's state
     /// in place.
     fn destroy_listed_blocks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         positions: &[[i32; 3]],
         center: [f64; 3],
         radius: f32,
@@ -82,7 +85,8 @@ impl ServerGame<'_> {
             // This block-only phase has no entity victims; listeners may remove, add or reorder
             // block positions (`ExplosionEvent.Detonate`), and the resulting list is kept in
             // order with multiplicity intact for `interactWithBlocks` and `createFire`.
-            self.native_explosion_detonate(lp, 
+            self.native_explosion_detonate(
+                lp,
                 lp.common.lv.dim.id(),
                 center,
                 &mut targets,
@@ -90,13 +94,12 @@ impl ServerGame<'_> {
             );
         }
         // Unlike the reference's rays, a mod's list never loads terrain.
-        let (min_y, max_y) = (
-            lp.common.lv.world.bottom_y(),
-            lp.common.lv.world.top_y(),
-        );
+        let (min_y, max_y) = (lp.common.lv.world.bottom_y(), lp.common.lv.world.top_y());
         targets.retain(|p| {
             (min_y..max_y).contains(&p[1])
-                && lp.common.lv
+                && lp
+                    .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(p[0] >> 4, p[2] >> 4))

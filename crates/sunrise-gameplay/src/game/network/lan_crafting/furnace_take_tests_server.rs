@@ -122,7 +122,10 @@ fn with_probe(run: impl FnOnce(&Arc<Mutex<Recorded>>)) {
 /// Place a furnace, cook two raw iron through `tick_furnace` (so `recipes_used`
 /// carries 2 * 0.7 = 1.4 experience, guaranteed >= 1 XP on every seed), and
 /// open its menu for guest 12.
-fn smelt_two_and_open(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> i32 {
+fn smelt_two_and_open(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) -> i32 {
     lp.common
         .lv
         .world
@@ -210,59 +213,59 @@ fn pickup_awards_xp_before_item_smelted_and_keeps_cooking_separate() {
     with_probe(|recorded| {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-            let window = smelt_two_and_open(game, lp);
+                let window = smelt_two_and_open(game, lp);
 
-            // Cooking ticks fired furnace_smelt twice and never item_smelted.
-            {
-                let seen = recorded.lock().unwrap();
-                assert_eq!(seen.cooking_smelts.len(), 2);
-                assert_eq!(
-                    seen.cooking_smelts[0],
-                    (
-                        [FURNACE_POS.0, FURNACE_POS.1, FURNACE_POS.2],
-                        "minecraft:raw_iron".to_owned(),
-                        "minecraft:iron_ingot".to_owned(),
-                    )
-                );
-                assert!(seen.item_smelted.is_empty());
-            }
-            assert!(!recipes_used_empty(lp));
-            let used: Vec<String> = match lp.common.lv.world.block_entities.get(&FURNACE_POS) {
-                Some(BlockEntity::Furnace(furnace)) => {
-                    furnace.recipes_used.keys().cloned().collect()
+                // Cooking ticks fired furnace_smelt twice and never item_smelted.
+                {
+                    let seen = recorded.lock().unwrap();
+                    assert_eq!(seen.cooking_smelts.len(), 2);
+                    assert_eq!(
+                        seen.cooking_smelts[0],
+                        (
+                            [FURNACE_POS.0, FURNACE_POS.1, FURNACE_POS.2],
+                            "minecraft:raw_iron".to_owned(),
+                            "minecraft:iron_ingot".to_owned(),
+                        )
+                    );
+                    assert!(seen.item_smelted.is_empty());
                 }
-                _ => unreachable!(),
-            };
-            assert!(!used.is_empty());
+                assert!(!recipes_used_empty(lp));
+                let used: Vec<String> = match lp.common.lv.world.block_entities.get(&FURNACE_POS) {
+                    Some(BlockEntity::Furnace(furnace)) => {
+                        furnace.recipes_used.keys().cloned().collect()
+                    }
+                    _ => unreachable!(),
+                };
+                assert!(!used.is_empty());
 
-            game.lan_guest_packet(lp, 12, click_result(window, 0, input::PICKUP));
-            // The extracting guest learns what the furnace used (`ServerPlayer.awardRecipes`).
-            let learned = game
-                .as_guest(lp, 12, |g, lp| {
-                    used.iter().all(|id| g.common.level.recipe_book.knows(id))
-                })
-                .unwrap();
-            assert!(learned, "{used:?}");
+                game.lan_guest_packet(lp, 12, click_result(window, 0, input::PICKUP));
+                // The extracting guest learns what the furnace used (`ServerPlayer.awardRecipes`).
+                let learned = game
+                    .as_guest(lp, 12, |g, _lp| {
+                        used.iter().all(|id| g.common.level.recipe_book.knows(id))
+                    })
+                    .unwrap();
+                assert!(learned, "{used:?}");
 
-            let seen = recorded.lock().unwrap();
-            assert_eq!(seen.item_smelted.len(), 1);
-            let call = &seen.item_smelted[0];
-            assert!(!call.is_client);
-            assert_eq!(call.uuid, 12);
-            assert_eq!(call.entity_id, 12);
-            assert_eq!(call.player_name.as_deref(), Some("guest12"));
-            assert_eq!(call.item.as_deref(), Some("minecraft:iron_ingot"));
-            assert_eq!(call.count, 2);
-            assert_eq!(
-                call.projected,
-                Some((Some("minecraft:iron_ingot".to_owned()), 2))
-            );
-            assert_eq!(call.amount_removed, 2);
-            assert!(
-                call.xp_seen >= 1,
-                "experience orbs must already be spawned before item_smelted runs"
-            );
-            assert!(recipes_used_empty(lp));
+                let seen = recorded.lock().unwrap();
+                assert_eq!(seen.item_smelted.len(), 1);
+                let call = &seen.item_smelted[0];
+                assert!(!call.is_client);
+                assert_eq!(call.uuid, 12);
+                assert_eq!(call.entity_id, 12);
+                assert_eq!(call.player_name.as_deref(), Some("guest12"));
+                assert_eq!(call.item.as_deref(), Some("minecraft:iron_ingot"));
+                assert_eq!(call.count, 2);
+                assert_eq!(
+                    call.projected,
+                    Some((Some("minecraft:iron_ingot".to_owned()), 2))
+                );
+                assert_eq!(call.amount_removed, 2);
+                assert!(
+                    call.xp_seen >= 1,
+                    "experience orbs must already be spawned before item_smelted runs"
+                );
+                assert!(recipes_used_empty(lp));
             });
         });
     });
@@ -274,34 +277,34 @@ fn quick_move_fires_item_smelted_once_and_swap_awards_xp_without_event() {
     with_probe(|recorded| {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-            // Shift-click fires item_smelted once (never a second 0-removed call).
-            let window = smelt_two_and_open(game, lp);
-            game.lan_guest_packet(lp, 12, click_result(window, 0, input::QUICK_MOVE));
-            {
-                let mut seen = recorded.lock().unwrap();
-                assert_eq!(seen.item_smelted.len(), 1);
-                assert_eq!(seen.item_smelted[0].amount_removed, 2);
-                assert_eq!(seen.item_smelted[0].count, 2);
-                assert!(seen.item_smelted[0].xp_seen >= 1);
-                seen.item_smelted.clear();
-            }
-            assert!(recipes_used_empty(lp));
+                // Shift-click fires item_smelted once (never a second 0-removed call).
+                let window = smelt_two_and_open(game, lp);
+                game.lan_guest_packet(lp, 12, click_result(window, 0, input::QUICK_MOVE));
+                {
+                    let mut seen = recorded.lock().unwrap();
+                    assert_eq!(seen.item_smelted.len(), 1);
+                    assert_eq!(seen.item_smelted[0].amount_removed, 2);
+                    assert_eq!(seen.item_smelted[0].count, 2);
+                    assert!(seen.item_smelted[0].xp_seen >= 1);
+                    seen.item_smelted.clear();
+                }
+                assert!(recipes_used_empty(lp));
 
-            // Hotbar swap has removeCount == 0: awards XP/recipes without firing item_smelted.
-            let xp_before = total_orb_xp(lp);
-            let window = smelt_two_and_open(game, lp);
-            game.lan_guest_packet(lp, 12, click_result(window, 1, input::SWAP));
+                // Hotbar swap has removeCount == 0: awards XP/recipes without firing item_smelted.
+                let xp_before = total_orb_xp(lp);
+                let window = smelt_two_and_open(game, lp);
+                game.lan_guest_packet(lp, 12, click_result(window, 1, input::SWAP));
 
-            assert!(recorded.lock().unwrap().item_smelted.is_empty());
-            assert!(recipes_used_empty(lp));
-            assert!(
-                total_orb_xp(lp) > xp_before,
-                "hotbar swap must still spawn furnace experience orbs"
-            );
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].inventory[1],
-                Some(ItemStack::new("minecraft:iron_ingot", 2))
-            );
+                assert!(recorded.lock().unwrap().item_smelted.is_empty());
+                assert!(recipes_used_empty(lp));
+                assert!(
+                    total_orb_xp(lp) > xp_before,
+                    "hotbar swap must still spawn furnace experience orbs"
+                );
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().hub.guests[0].inventory[1],
+                    Some(ItemStack::new("minecraft:iron_ingot", 2))
+                );
             });
         });
     });

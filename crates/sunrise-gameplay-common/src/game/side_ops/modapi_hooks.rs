@@ -40,7 +40,11 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_sync_native_setting_ui_row(self, owner, spec, value);
     }
 
-    fn side_ask_swim_eligibility(&self, lp: &crate::game::Turn<Self::TurnSide>, check: SwimmingCheck) -> Option<bool> {
+    fn side_ask_swim_eligibility(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        check: SwimmingCheck,
+    ) -> Option<bool> {
         <Self::State as SideOps>::side_ask_swim_eligibility(lp, self, check)
     }
 
@@ -52,7 +56,10 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_clicker(lp, self)
     }
 
-    fn side_acting_or_local_player(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<PlayerRef> {
+    fn side_acting_or_local_player(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> Option<PlayerRef> {
         <Self::State as SideOps>::side_acting_or_local_player(lp, self)
     }
 
@@ -60,11 +67,19 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_chunks_loaded(lp, self)
     }
 
-    fn side_chunks_unloaded(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, unloaded: &[Arc<Chunk>]) {
+    fn side_chunks_unloaded(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        unloaded: &[Arc<Chunk>],
+    ) {
         <Self::State as SideOps>::side_chunks_unloaded(lp, self, unloaded)
     }
 
-    fn side_apply_after_use_components(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack) {
+    fn side_apply_after_use_components(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+    ) {
         <Self::State as SideOps>::side_apply_after_use_components(lp, self, stack)
     }
 }
@@ -76,7 +91,10 @@ pub trait SideOps: Sized + crate::game::HasTurn {
 
     fn side_has_remote(&self) -> bool;
 
-    fn side_fire_pending_block_entity_loads(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_fire_pending_block_entity_loads(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    );
     fn side_creative_holders(game: &Self::Game<'_>) -> Option<Holders>;
     fn side_creative_catalog<'__side_g>(game: &'__side_g Self::Game<'_>)
     -> &'__side_g Arc<Catalog>;
@@ -88,11 +106,32 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         spec: &mod_api::SettingSpec,
         value: mod_api::SettingValue,
     );
-    fn side_ask_swim_eligibility(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, check: SwimmingCheck) -> Option<bool>;
-    fn side_acting_id(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>) -> u128;
-    fn side_clicker(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>) -> (u128, i32);
-    fn side_acting_or_local_player(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<PlayerRef>;
+    fn side_ask_swim_eligibility(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        check: SwimmingCheck,
+    ) -> Option<bool>;
+    fn side_acting_id(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    ) -> u128;
+    fn side_clicker(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    ) -> (u128, i32);
+    fn side_acting_or_local_player(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<PlayerRef>;
     fn side_chunks_loaded(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_chunks_unloaded(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]);
-    fn side_apply_after_use_components(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, stack: &ItemStack);
+    fn side_chunks_unloaded(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        unloaded: &[Arc<Chunk>],
+    );
+    fn side_apply_after_use_components(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    );
 }

@@ -107,7 +107,11 @@ impl crate::game::ClientGame<'_> {
         r.general.rows.shift_remove(&id);
     }
     /// A `sunrise:general_entity` payload the server sent the window.
-    pub(in crate::game) fn remote_general_entity(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
+    pub(in crate::game) fn remote_general_entity(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) {
         let message = match general_entity::decode(data) {
             Ok(message) => message,
             Err(e) => return log::debug!("Sunrise: a bad general entity spawn: {e}"),
@@ -161,13 +165,15 @@ impl crate::game::ClientGame<'_> {
             ),
         };
         let row = RemoteGeneral::new(type_slot, uuid, position, rotation, render_attachments);
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .uuids
             .insert(id as u32, sunrise_sim::lan::playerdata::uuid_ints(uuid));
         // Tracked: the id-keyed move, position sync, teleport and removal handlers apply.
         // Snapshot any old emitter body before publishing this new row.
-        self.spawn_entity(lp, 
+        self.spawn_entity(
+            lp,
             id,
             &type_key,
             position,
@@ -183,7 +189,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientLevel.tickPassenger` for the general rows in an applied passenger
     /// list. Seat a nested general vehicle before its own general passengers.
     pub(in crate::game) fn position_remote_general_passengers(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mob_index: &HashMap<u32, usize>,
         mob_backed: bool,
     ) {

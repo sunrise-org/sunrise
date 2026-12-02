@@ -169,7 +169,7 @@ fn set(
 
 /// How many of `item` lie dropped.
 fn dropped(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     item: &str,
 ) -> u32 {

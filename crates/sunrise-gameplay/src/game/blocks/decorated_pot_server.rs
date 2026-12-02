@@ -12,7 +12,12 @@ use {
 impl ServerGame<'_> {
     /// `DecoratedPotBlockEntity.loadAdditional`: command edits and BlockInput
     /// loading write back to the same saved tag that live pot interactions use.
-    pub(in crate::game) fn set_pot_data(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], input: &Tag) -> Option<bool> {
+    pub(in crate::game) fn set_pot_data(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        input: &Tag,
+    ) -> Option<bool> {
         let before = self.common.pot_data(&lp.common, pos)?;
         let mut input = input.clone();
         if let Tag::Compound(map) = &mut input {
@@ -31,7 +36,11 @@ impl ServerGame<'_> {
     }
     /// The pot's saved tag at `pos` with its loot unpacked (a new one for a
     /// pot without), or None when no pot is there.
-    pub(in crate::game) fn pot_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<Tag> {
+    pub(in crate::game) fn pot_tag(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<Tag> {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(state).name != "minecraft:decorated_pot" {
             return None;
@@ -58,7 +67,8 @@ impl ServerGame<'_> {
     }
     /// The pot's item or empty-hand method, on the captured block state.
     pub(in crate::game::server_side) fn use_decorated_pot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: sunrise_world::registry::BlockStateId,
         held: Option<&ItemStack>,

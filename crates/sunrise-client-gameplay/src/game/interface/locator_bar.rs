@@ -22,7 +22,10 @@ impl ClientGame<'_> {
     /// `LocalPlayer.setExperienceValues`: a change of progress shows the
     /// experience bar for 100 ticks, except the first one
     /// (`experienceDisplayStartTick` starts at `Integer.MIN_VALUE`).
-    pub(in crate::game::client_side) fn track_experience_display(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn track_experience_display(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let progress = lp.common.pl.experience.progress;
         let (last, seen, _) = &mut self.client.experience_display;
         if progress != *last {
@@ -45,12 +48,18 @@ impl ClientGame<'_> {
     }
     /// `Hud.willPrioritizeExperienceInfo`. A start of 0 is none: the stamps above are at least 1
     /// (a new world under `SUNRISE_STILL` is still at tick 0).
-    pub(in crate::game::client_side) fn experience_recent(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn experience_recent(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         let (_, _, start) = self.client.experience_display;
         start != 0 && start + 100 > self.visual_ticks(lp)
     }
     /// `Hud.nextContextualInfoState`: jump bar reads `LocalPlayer.jumpableVehicle`, not `getCameraPlayer`.
-    pub fn contextual_bar(&self, lp: &crate::game::ClientTurn) -> sunrise_client::locator_bar::ContextualBar {
+    pub fn contextual_bar(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> sunrise_client::locator_bar::ContextualBar {
         sunrise_client::locator_bar::ContextualBar::next(
             self.has_waypoints(),
             self.jumpable_mount(lp).is_some(),
@@ -60,7 +69,10 @@ impl ClientGame<'_> {
         )
     }
     /// `LocalPlayer.jumpableVehicle` as a handle: the mount whose jump bar `contextual_bar` shows.
-    pub(in crate::game) fn jumpable_vehicle(&self, lp: &crate::game::ClientTurn) -> Option<mod_api::EntityRef> {
+    pub(in crate::game) fn jumpable_vehicle(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<mod_api::EntityRef> {
         self.entity(lp, self.jumpable_mount(lp)?)
     }
     /// The local player's jump bar charge.
@@ -72,7 +84,11 @@ impl ClientGame<'_> {
         self.client.waypoints.has_waypoints()
     }
     /// `Vec3iWaypoint.position`: a live client's entity, with `Entity.getEyePosition` at its own partial tick.
-    pub fn waypoint_entity(&self, lp: &crate::game::ClientTurn, uuid: u128) -> Option<([i32; 3], [f64; 3])> {
+    pub fn waypoint_entity(
+        &self,
+        lp: &crate::game::ClientTurn,
+        uuid: u128,
+    ) -> Option<([i32; 3], [f64; 3])> {
         let (position, previous, eye_height, frozen) = if let Some(p) = &lp.common.pl.player
             && self.own_profile_uuid(lp) == Some(uuid)
         {
@@ -110,7 +126,12 @@ impl ClientGame<'_> {
     }
     /// `LocatorBar.extractRenderState`: distance and self-exclusion from the camera entity,
     /// angles and projection from the last frame's render camera.
-    pub fn locator_bar_draws(&self, lp: &crate::game::ClientTurn, gui_width: i32, gui_height: i32) -> Vec<GuiDraw> {
+    pub fn locator_bar_draws(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui_width: i32,
+        gui_height: i32,
+    ) -> Vec<GuiDraw> {
         let Some((camera_pos, yaw, pitch, fov)) = self.client.locator_camera else {
             return Vec::new();
         };

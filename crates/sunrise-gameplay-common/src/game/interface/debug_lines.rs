@@ -46,7 +46,8 @@ impl crate::game::CommonGame<'_> {
     /// The sections holding a mob, an item or an orb
     /// (`EntitySectionStorage.count`).
     pub fn debug_entity_sections(&self, lp: &crate::game::CommonTurn) -> usize {
-        let sections: HashSet<[i32; 3]> = lp.lv
+        let sections: HashSet<[i32; 3]> = lp
+            .lv
             .entities
             .mobs
             .iter()

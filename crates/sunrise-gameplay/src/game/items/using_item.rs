@@ -5,7 +5,11 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     /// `Consumable.startConsuming` on the server for a held consumable.
-    pub fn server_start_eating(&mut self, lp: &mut crate::game::server_side::ServerTurn, info: &sunrise_items::items::ItemInfo) -> bool {
+    pub fn server_start_eating(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        info: &sunrise_items::items::ItemInfo,
+    ) -> bool {
         let Some(stack) = self.common.held(&lp.common).cloned() else {
             return false;
         };
@@ -14,7 +18,8 @@ impl crate::game::ServerGame<'_> {
         };
         if sunrise_sim::item_sync::food(&stack, info.food).is_some()
             && (lp.common.pl.player.is_none()
-                || !self.can_eat(lp, 
+                || !self.can_eat(
+                    lp,
                     Some(&stack),
                     sunrise_sim::item_sync::can_always_eat(&stack, info.can_always_eat),
                 ))
@@ -36,19 +41,28 @@ impl crate::game::ServerGame<'_> {
     /// (`SoundSource.RECORDS`, volume `range / 16`), `INSTRUMENT_PLAY` is
     /// posted, the used statistic counts and the horn is on cooldown as long.
     /// A horn whose instrument is unknown fails, which still ends the click.
-    pub(in crate::game::server_side) fn use_instrument(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(in crate::game::server_side) fn use_instrument(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         let Some(instrument) = self.items().instrument(stack) else {
             return;
         };
         self.start_using_item(lp);
-        self.server_play_player_bound_sound(lp, 
+        self.server_play_player_bound_sound(
+            lp,
             &instrument.sound,
             2,
             instrument.range / 16.0,
             1.0,
             true,
         );
-        self.post_entity_event(lp, "minecraft:instrument_play", sunrise_sim::mobs::Who::Player);
+        self.post_entity_event(
+            lp,
+            "minecraft:instrument_play",
+            sunrise_sim::mobs::Who::Player,
+        );
         if instrument.use_duration > 0.0 {
             let group = sunrise_items::cooldowns::group(stack, None);
             self.add_cooldown(lp, group, instrument.use_ticks());
@@ -61,7 +75,11 @@ impl crate::game::ServerGame<'_> {
             self.server_play_sound("minecraft:item.spyglass.stop_using", at, 1.0, 1.0);
         }
     }
-    pub(in crate::game) fn server_on_start_using_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(in crate::game) fn server_on_start_using_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         self.use_vibration(lp, stack, "minecraft:item_interact_start");
         self.server.crossbow_sounds = [false; 2];
     }
@@ -76,7 +94,10 @@ impl crate::game::ServerGame<'_> {
         self.with_hand(lp, hand, Self::tick_used_item);
     }
     /// `LivingEntity.updatingUsingItem` for the item in use, its hand acting.
-    pub(in crate::game::server_side) fn tick_used_item(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_used_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some((slot, ticks)) = lp.common.pl.using else {
             return;
         };
@@ -91,7 +112,8 @@ impl crate::game::ServerGame<'_> {
         // a refused use stops for the stack it began with, without a release;
         // one that goes on takes the hand's stack as its own (`useItem = held`).
         if let Some(began) = lp.common.pl.use_start.item.take() {
-            if !self.can_continue_using(lp, 
+            if !self.can_continue_using(
+                lp,
                 &began,
                 &stack,
                 Some(self.own_entity_id(lp)),
@@ -139,7 +161,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemStack.onUseTick` and the ordinary item-specific countdown.
     fn tick_used_item_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         slot: usize,
         ticks: u32,
         stack: &ItemStack,
@@ -223,7 +246,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BundleItem.onUseTick`: the first tick and then every second tick
     /// from the 11th on drops a stack. `updateUsingItem` owns completion.
-    pub(in crate::game::server_side) fn tick_bundle(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: usize, ticks: u32) {
+    pub(in crate::game::server_side) fn tick_bundle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: usize,
+        ticks: u32,
+    ) {
         const USE_DURATION: i32 = 200;
         let remaining = item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         if remaining == USE_DURATION || (remaining < USE_DURATION - 10 && remaining % 2 == 0) {
@@ -237,7 +265,8 @@ impl crate::game::ServerGame<'_> {
     /// release follows. A mod's `Stop` may skip the release. `stopUsingItem`
     /// ends the use after it.
     pub(in crate::game::server_side) fn release_used_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         ticks: u32,
         hand_changed: bool,
@@ -245,8 +274,12 @@ impl crate::game::ServerGame<'_> {
         let canceled = !hand_changed && !self.use_item_stopped(lp, stack, ticks);
         let (release, spyglass) = item_use::release_parts(canceled, hand_changed);
         match &*stack.item {
-            "minecraft:bow" if release => self.release_bow(lp, stack, self.ticks_held(lp, stack, ticks)),
-            "minecraft:trident" if release => self.release_trident(lp, self.ticks_held(lp, stack, ticks)),
+            "minecraft:bow" if release => {
+                self.release_bow(lp, stack, self.ticks_held(lp, stack, ticks))
+            }
+            "minecraft:trident" if release => {
+                self.release_trident(lp, self.ticks_held(lp, stack, ticks))
+            }
             "minecraft:spyglass" if spyglass => self.stop_spyglass(lp),
             _ => {}
         }
@@ -260,7 +293,8 @@ impl crate::game::ServerGame<'_> {
     /// the use's slot there is nothing to vibrate, but the use still ends.
     pub fn stop_active_item_use(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         match lp.common.pl.use_start.item.clone().or_else(|| {
-            lp.common.pl
+            lp.common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
                 .cloned()
@@ -279,7 +313,8 @@ impl crate::game::ServerGame<'_> {
     /// vibration, even for air: an emptied hand alone reads as used up.
     /// The stop is for the stack the use began with, whatever the slot holds now.
     pub(in crate::game::server_side) fn stop_use_replaced(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         slot: usize,
         stack: Option<&ItemStack>,
     ) {
@@ -287,7 +322,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let new = stack.map(|s| &s.item);
-        if let Some(item) = lp.common.pl
+        if let Some(item) = lp
+            .common
+            .pl
             .use_start
             .item
             .take_if(|item| Some(&item.item) != new)
@@ -307,7 +344,8 @@ impl crate::game::ServerGame<'_> {
     /// sides: `ItemStack.isSameItem(held, began)`, then the parts of `began`'s
     /// item (`IItemExtension.canContinueUsing`) may answer either way.
     pub(in crate::game) fn can_continue_using(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         began: &ItemStack,
         held: &ItemStack,
         entity: Option<i32>,
@@ -325,7 +363,11 @@ impl crate::game::ServerGame<'_> {
     /// ask for it, `ItemStack.causeUseVibration` sends an `ITEM_INTERACT_FINISH`
     /// game event from the player, at its feet.
     /// Then the parts of `stack`'s item hear `on_stop_using`.
-    pub fn stop_using_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub fn stop_using_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         let hand = item_use_common::hand_of(lp.common.pl.using).unwrap_or(self.common.hand);
         let time_left = lp.common.pl.using.map_or(0, |(_, ticks)| {
             item_use_common::ticks_left(lp.common.pl.use_duration, ticks)
@@ -333,7 +375,13 @@ impl crate::game::ServerGame<'_> {
         self.end_use(lp, stack, hand, time_left);
     }
     /// [`Self::stop_using_item`] for a use in `hand` stopped with `time_left` ticks left.
-    fn end_use(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, hand: Hand, time_left: i32) {
+    fn end_use(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        hand: Hand,
+        time_left: i32,
+    ) {
         lp.common.pl.using = None;
         lp.common.pl.use_start = Default::default();
         self.use_vibration(lp, stack, "minecraft:item_interact_finish");
@@ -343,7 +391,8 @@ impl crate::game::ServerGame<'_> {
     /// id or a mob's) in `hand` cleared `time_left` ticks before its end (0 for a
     /// finished use): only the parts of its item hear it.
     pub(in crate::game) fn stopped_using(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         entity: Option<i32>,
         hand: Hand,
@@ -357,7 +406,12 @@ impl crate::game::ServerGame<'_> {
     /// `event` game event (`ITEM_INTERACT_START` when the use begins,
     /// `ITEM_INTERACT_FINISH` when it ends) from the player, at its feet, when
     /// the stack's use effects ask for interaction vibrations (the default).
-    pub(in crate::game) fn use_vibration(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, event: &'static str) {
+    pub(in crate::game) fn use_vibration(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        event: &'static str,
+    ) {
         if !self.common.is_logical_server() || !self.use_vibrates(stack) {
             return;
         }

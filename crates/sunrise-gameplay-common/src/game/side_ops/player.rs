@@ -8,7 +8,11 @@ use sunrise_world::stepped_interpolation::PosRot;
 
 pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     #[inline(always)]
-    fn side_filtered_command_player_target(&self, lp: &crate::game::Turn<Self::TurnSide>, uuid: [i32; 4]) -> Option<Target> {
+    fn side_filtered_command_player_target(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        uuid: [i32; 4],
+    ) -> Option<Target> {
         <Self::State as SideOps>::side_filtered_command_player_target(lp, self, uuid)
     }
 
@@ -18,7 +22,11 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_wear_glider(lp, self, points)
     }
     #[inline(always)]
-    fn side_on_inventory_item_added(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: &ItemStack) {
+    fn side_on_inventory_item_added(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+    ) {
         <Self::State as SideOps>::side_on_inventory_item_added(lp, self, stack)
     }
     #[inline(always)]
@@ -48,11 +56,18 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_instabuild(lp, self)
     }
     #[inline(always)]
-    fn side_player_info_game_mode(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<GameMode> {
+    fn side_player_info_game_mode(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> Option<GameMode> {
         <Self::State as SideOps>::side_player_info_game_mode(lp, self)
     }
     #[inline(always)]
-    fn side_player_abilities(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerAbilities> {
+    fn side_player_abilities(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<PlayerAbilities> {
         <Self::State as SideOps>::side_player_abilities(lp, self, player)
     }
 
@@ -96,7 +111,10 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_pick_unfiltered(lp, self)
     }
     #[inline(always)]
-    fn side_mob_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+    fn side_mob_hit(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Option<(usize, f64, [f64; 3])> {
         <Self::State as SideOps>::side_mob_hit(lp, self)
     }
     #[inline(always)]
@@ -116,11 +134,17 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_cart_hit(lp, self)
     }
     #[inline(always)]
-    fn side_armor_stand_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64, [f64; 3])> {
+    fn side_armor_stand_hit(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Option<(usize, f64, [f64; 3])> {
         <Self::State as SideOps>::side_armor_stand_hit(lp, self)
     }
     #[inline(always)]
-    fn side_painting_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn side_painting_hit(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Option<(usize, f64)> {
         <Self::State as SideOps>::side_painting_hit(lp, self)
     }
     #[inline(always)]
@@ -136,7 +160,11 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_pick_shares_vehicle(lp, self, id)
     }
     #[inline(always)]
-    fn side_refresh_client_pick(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, partial: f32) {
+    fn side_refresh_client_pick(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        partial: f32,
+    ) {
         <Self::State as SideOps>::side_refresh_client_pick(lp, self, partial)
     }
     #[allow(dead_code)]
@@ -166,23 +194,44 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_client_display_position(self, entity)
     }
     #[inline(always)]
-    fn side_entity_position(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<[f64; 3]> {
+    fn side_entity_position(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]> {
         <Self::State as SideOps>::side_entity_position(lp, self, entity)
     }
     #[inline(always)]
-    fn side_client_copy_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32, position: Vec3, vanilla: Aabb) -> Aabb {
+    fn side_client_copy_box(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        id: u32,
+        position: Vec3,
+        vanilla: Aabb,
+    ) -> Aabb {
         <Self::State as SideOps>::side_client_copy_box(lp, self, id, position, vanilla)
     }
     #[inline(always)]
-    fn side_native_entity_read_target(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<Target> {
+    fn side_native_entity_read_target(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<Target> {
         <Self::State as SideOps>::side_native_entity_read_target(lp, self, entity)
     }
     #[inline(always)]
-    fn side_level(&self, lp: &crate::game::Turn<Self::TurnSide>, dimension: &str) -> Option<LevelRef> {
+    fn side_level(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        dimension: &str,
+    ) -> Option<LevelRef> {
         <Self::State as SideOps>::side_level(lp, self, dimension)
     }
     #[inline(always)]
-    fn side_native_current_level(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<LevelRef> {
+    fn side_native_current_level(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> Option<LevelRef> {
         <Self::State as SideOps>::side_native_current_level(lp, self)
     }
 
@@ -219,56 +268,168 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_command_guest(&self, conn: u32) -> Option<&Guest>;
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion>;
     fn side_command_guest_tick_count(&self, conn: u32) -> Option<i32>;
-    fn side_other_entity_kind<'__side_g>(&self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, id: u32) -> Option<&'__side_g str>;
-    fn side_other_entity_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<[f32; 2]>;
-    fn side_filtered_command_player_target(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, uuid: [i32; 4])
-    -> Option<Target>;
+    fn side_other_entity_kind<'__side_g>(
+        &self,
+        lp: &'__side_g crate::game::Turn<Self::TurnSide>,
+        id: u32,
+    ) -> Option<&'__side_g str>;
+    fn side_other_entity_rotation(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        id: u32,
+    ) -> Option<[f32; 2]>;
+    fn side_filtered_command_player_target(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        uuid: [i32; 4],
+    ) -> Option<Target>;
     fn side_remote_player_name(&self, id: u32) -> Option<&str>;
 
-    fn side_wear_glider(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, points: u32);
-    fn side_on_inventory_item_added(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, stack: &ItemStack);
-    fn side_reset_attack_strength(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_main_hand_attack_speed(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> f64;
-    fn side_known_player_movement(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Vec3;
+    fn side_wear_glider(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        points: u32,
+    );
+    fn side_on_inventory_item_added(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    );
+    fn side_reset_attack_strength(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    );
+    fn side_main_hand_attack_speed(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> f64;
+    fn side_known_player_movement(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Vec3;
     fn side_apply_equipment(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_may_build(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
     fn side_instabuild(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
-    fn side_player_info_game_mode(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<GameMode>;
-    fn side_player_abilities(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, player: PlayerRef) -> Option<PlayerAbilities>;
+    fn side_player_info_game_mode(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<GameMode>;
+    fn side_player_abilities(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        player: PlayerRef,
+    ) -> Option<PlayerAbilities>;
     fn side_own_entity_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> i32;
-    fn side_own_profile_uuid(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u128>;
-    fn side_own_profile_name(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> String;
+    fn side_own_profile_uuid(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<u128>;
+    fn side_own_profile_name(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> String;
     fn side_local_player(game: &Self::Game<'_>) -> Option<PlayerRef>;
-    fn side_remove_local_player_body(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_bind_local_player_residency(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_aim(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<([f64; 3], [f64; 3])>;
+    fn side_remove_local_player_body(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    );
+    fn side_bind_local_player_residency(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    );
+    fn side_aim(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<([f64; 3], [f64; 3])>;
     fn side_pick(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<Hit>;
-    fn side_pick_unfiltered(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<Hit>;
-    fn side_mob_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64, [f64; 3])>;
-    fn side_block_distance(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<f64>;
-    fn side_frame_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;
-    fn side_boat_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;
-    fn side_cart_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;
-    fn side_armor_stand_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64, [f64; 3])>;
-    fn side_painting_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;
-    fn side_dragon_hit(lp: &mut crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(u32, f64)>;
+    fn side_pick_unfiltered(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<Hit>;
+    fn side_mob_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64, [f64; 3])>;
+    fn side_block_distance(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<f64>;
+    fn side_frame_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)>;
+    fn side_boat_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)>;
+    fn side_cart_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)>;
+    fn side_armor_stand_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64, [f64; 3])>;
+    fn side_painting_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(usize, f64)>;
+    fn side_dragon_hit(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<(u32, f64)>;
     fn side_uses_stored_pick(game: &Self::Game<'_>) -> bool;
-    fn side_pick_shares_vehicle(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> bool;
-    fn side_refresh_client_pick(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, partial: f32);
+    fn side_pick_shares_vehicle(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> bool;
+    fn side_refresh_client_pick(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        partial: f32,
+    );
     fn side_release_tick_targets(game: &mut Self::Game<'_>);
     // A default body: this crate can have the feature on while the side crate that implements it does not.
     #[cfg(any(test, feature = "test-support"))]
     fn side_set_test_forced_hit(game: &mut Self::Game<'_>, hit: Option<Hit>) {
         let _ = (game, hit);
     }
-    fn side_reset_client_item_use(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_tick_client_item_use(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_reset_client_item_use(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    );
+    fn side_tick_client_item_use(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+    );
     fn side_client_display_position(game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]>;
-    fn side_entity_position(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]>;
-    fn side_client_copy_box(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32, position: Vec3, vanilla: Aabb) -> Aabb;
-    fn side_native_entity_read_target(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, entity: EntityRef) -> Option<Target>;
-    fn side_level(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, dimension: &str) -> Option<LevelRef>;
-    fn side_native_current_level(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<LevelRef>;
+    fn side_entity_position(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]>;
+    fn side_client_copy_box(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        id: u32,
+        position: Vec3,
+        vanilla: Aabb,
+    ) -> Aabb;
+    fn side_native_entity_read_target(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<Target>;
+    fn side_level(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        dimension: &str,
+    ) -> Option<LevelRef>;
+    fn side_native_current_level(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<LevelRef>;
     fn side_move_remote_interaction(
         game: &mut Self::Game<'_>,
         id: i32,

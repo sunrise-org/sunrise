@@ -108,13 +108,16 @@ impl Flight {
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn record_streaming_work(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         rendered: bool,
         block_entity_work: [u64; 2],
         spans: &[sunrise_level::spans::Span],
     ) {
         if let Some(flight) = self.client.flight.0.as_mut().filter(|flight| flight.raw) {
-            let visited = lp.common.lv
+            let visited = lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .take_column_unload_entries();
@@ -134,7 +137,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Move the camera along the running flight; reply when it ends.
-    pub(in crate::game::client_side) fn advance_flight(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn advance_flight(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let tick_ms = self
             .client
             .integrated
@@ -257,7 +263,11 @@ impl crate::game::ClientGame<'_> {
             culler.reset_stats();
         }
     }
-    pub(in crate::game::client_side) fn poll_control(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl) {
+    pub(in crate::game::client_side) fn poll_control(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+    ) {
         if let Some((deadline, reply, raw)) = self.client.pending_bench.0.take() {
             if Instant::now() >= deadline {
                 let mut summary = self.summary_with_passes();
@@ -303,7 +313,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn answer(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         request: sunrise_sim::control::Request,
         event_loop: &dyn EventLoopCtl,
     ) {
@@ -323,7 +334,8 @@ impl crate::game::ClientGame<'_> {
     pub fn type_into_screen(&mut self, lp: &mut crate::game::ClientTurn, text: &str) -> Result<()> {
         if text == "\\b" {
             let instance = self.client.screen_state.0.screen_instance;
-            if self.mounted_widget_key_pressed(lp, 
+            if self.mounted_widget_key_pressed(
+                lp,
                 KeyCode::Backspace,
                 false,
                 crate::game::client_side::key_codes::glfw_modifiers(self.client.modifiers),
@@ -364,7 +376,11 @@ impl crate::game::ClientGame<'_> {
     /// socket's `type` and a key press's surviving characters (`charTyped`).
     /// Nothing here is a key — the caller drops control characters. `Err` when
     /// no text box of the screen takes them.
-    pub(in crate::game) fn type_chars_into_screen(&mut self, lp: &mut crate::game::ClientTurn, text: &str) -> Result<()> {
+    pub(in crate::game) fn type_chars_into_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        text: &str,
+    ) -> Result<()> {
         if self.client.screen_state.0.widgets.has_focus() {
             return Err("focused mounted widget declined character input".into());
         }
@@ -434,7 +450,9 @@ impl crate::game::ClientGame<'_> {
                 self.recipe_text(Some(text), false)
             }
             // The anvil's rename box, while it has an input to name.
-            Screen::Inventory if self.station_typing(lp) => self.station_text(lp, Some(text), false),
+            Screen::Inventory if self.station_typing(lp) => {
+                self.station_text(lp, Some(text), false)
+            }
             Screen::Creative if self.client.creative_screen.0.tab().search => {
                 // CreativeModeInventoryScreen.charTyped: the chat key that
                 // opened the tab does not type its letter.
@@ -454,7 +472,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn control_command(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         line: &str,
         reply: &Sender<String>,
         event_loop: &dyn EventLoopCtl,
@@ -477,7 +496,12 @@ impl crate::game::ClientGame<'_> {
 
     /// A recorded control line fed back by a replay: not new input, so the
     /// trace does not see it, and its reply has no one waiting.
-    pub fn replay_line(&mut self, lp: &mut crate::game::ClientTurn, line: &str, event_loop: &dyn EventLoopCtl) {
+    pub fn replay_line(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        line: &str,
+        event_loop: &dyn EventLoopCtl,
+    ) {
         let (reply, _) = std::sync::mpsc::channel();
         if let Err(e) = self.control_command(lp, line, &reply, event_loop) {
             log::warn!("Sunrise: replay: {line}: {e}");
@@ -485,7 +509,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn control_command_inner(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         line: &str,
         reply: &Sender<String>,
         event_loop: &dyn EventLoopCtl,
@@ -807,7 +832,8 @@ impl crate::game::ClientGame<'_> {
                     .0
                     .as_ref()
                     .map_or_else(winit::window::WindowId::dummy, |w| w.id());
-                self.handle_window_event(lp, 
+                self.handle_window_event(
+                    lp,
                     event_loop,
                     id,
                     winit::event::WindowEvent::Focused(focused),
@@ -890,7 +916,8 @@ impl crate::game::ClientGame<'_> {
                     let name = arg(1)?;
                     let letter = name.chars().next().filter(|_| name.len() == 1);
                     let shortcut = self.edit_shortcut_for_letter(letter);
-                    if !self.dispatch_screen_key(lp, 
+                    if !self.dispatch_screen_key(
+                        lp,
                         event_loop,
                         physical,
                         true,
@@ -908,7 +935,8 @@ impl crate::game::ClientGame<'_> {
                         self.settle_title_mode(lp);
                         self.finish_control_tap_release(lp, physical);
                     }
-                    if !self.dispatch_screen_key(lp, 
+                    if !self.dispatch_screen_key(
+                        lp,
                         event_loop,
                         physical,
                         false,
@@ -1049,12 +1077,15 @@ impl crate::game::ClientGame<'_> {
                 while given < count {
                     let n = (count - given).min(max);
                     let rest = self
-                        .add_stack_to_inventory(lp, ItemStack {
-                            item: item.as_str().into(),
-                            count: n,
-                            damage: 0,
-                            extra: None,
-                        })
+                        .add_stack_to_inventory(
+                            lp,
+                            ItemStack {
+                                item: item.as_str().into(),
+                                count: n,
+                                damage: 0,
+                                extra: None,
+                            },
+                        )
                         .map_or(0, |r| r.count);
                     given += n - rest;
                     if rest > 0 {
@@ -1117,7 +1148,9 @@ impl crate::game::ClientGame<'_> {
                 self.require_world()?;
                 let radius: f64 = words.get(1).map_or(Ok(64.0), |r| r.parse())?;
                 if let Some(server) = &self.client.integrated {
-                    let center = lp.common.pl
+                    let center = lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .map_or(Vec3::ZERO, |p| p.position);
@@ -1217,7 +1250,8 @@ impl crate::game::ClientGame<'_> {
                 }
                 if text == "\\b" {
                     if self.preset_editor_title(lp).is_some() {
-                        self.dispatch_screen_key(lp, 
+                        self.dispatch_screen_key(
+                            lp,
                             event_loop,
                             KeyCode::Backspace,
                             true,
@@ -1345,7 +1379,8 @@ impl crate::game::ClientGame<'_> {
                 let pitch = words.get(8).map_or(Ok(10.0), |p| p.parse::<f32>())?;
                 let raw = words.get(9) == Some(&"raw");
                 if raw {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .world
                         .block_entities
                         .take_column_unload_entries();
@@ -1548,7 +1583,10 @@ impl crate::game::ClientGame<'_> {
 
     /// The hurts and melee attacks the local player logged since the last call
     /// (`PlayerMotion::hurt_log`, `attack_log`), taken out.
-    pub(in crate::game) fn client_control_hurt_log(&mut self, lp: &mut crate::game::ClientTurn) -> Value {
+    pub(in crate::game) fn client_control_hurt_log(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Value {
         fn drain(
             name: &str,
             hurt_log: &mut Vec<sunrise_sim::health::HurtRecord>,
@@ -1583,7 +1621,10 @@ impl crate::game::ClientGame<'_> {
         json!({ "ok": true, "players": players })
     }
 
-    pub(in crate::game::client_side) fn control_status(&self, lp: &mut crate::game::ClientTurn) -> Value {
+    pub(in crate::game::client_side) fn control_status(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Value {
         let player = lp.common.pl.player.as_ref().map(|p| {
             json!({
                 "position": [p.position.x, p.position.y, p.position.z],
@@ -1600,9 +1641,7 @@ impl crate::game::ClientGame<'_> {
             })
         });
         let target = self.pick(lp).map(|hit| {
-            let state = lp.common.lv
-                .world
-                .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+            let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
             json!({ "pos": hit.pos, "block": &*self.res.facts().get(state).name })
         });
         let renderer = self.client.renderer.0.as_ref().map(|r| {

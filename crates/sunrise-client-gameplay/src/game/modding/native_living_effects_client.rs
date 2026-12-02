@@ -5,7 +5,8 @@ use mod_api::{EffectKey, LivingRef};
 impl ClientGame<'_> {
     /// `LivingEntity.getEffectBlendFactor` for the local player on a client.
     pub(in crate::game) fn living_effect_blend_factor(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         living: LivingRef,
         effect: EffectKey,
         partial: f32,

@@ -65,7 +65,7 @@ mod tests {
                             0.0,
                         ));
                     }
-                    let worn = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    let worn = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                 lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                 index: usize,
                                 slot: Slot| {
@@ -157,7 +157,7 @@ mod tests {
                         .mobs
                         .push(Mob::new(id, kind.clone(), at, 0.0));
                 }
-                let worn = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let worn = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                             lp: &sunrise_gameplay::game::server_side::ServerTurn,
                             index: usize| {
                     [Slot::MainHand, Slot::Head, Slot::Feet]

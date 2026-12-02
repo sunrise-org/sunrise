@@ -97,7 +97,7 @@ fn ints(uuid: &str) -> String {
 fn a_gifted_poppy_is_a_guaranteed_drop() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(
             !game.run_command(
@@ -133,7 +133,7 @@ fn a_gifted_poppy_is_a_guaranteed_drop() {
 fn the_gift_keeps_the_other_slots_chances() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {assert!(holds(
         game,
         lp, CHANCES,
@@ -167,7 +167,7 @@ fn the_gift_keeps_the_other_slots_chances() {
 fn an_antenna_that_holds_an_item_keeps_it_and_its_chance() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         gift_item(game, lp, OCCUPIED, "minecraft:dandelion");
         assert!(game.run_command(
@@ -236,7 +236,7 @@ fn effective(
 fn every_other_slot_keeps_its_effective_chance() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for uuid in [EMPTY, CHANCES] {
             let before = effective(&*game, lp, uuid);

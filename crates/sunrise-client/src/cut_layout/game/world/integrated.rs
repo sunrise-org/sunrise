@@ -23,7 +23,7 @@ use sunrise_gameplay_common::game::integrated_link::Flags;
 use sunrise_gameplay_common::game::owner_link::OwnerRequest;
 #[cfg(all(test, feature = "client"))]
 pub(crate) mod tests {
-    use mod_api::prelude::{EntitiesHost, LivingHost, ServicesClientHost};
+    use mod_api::prelude::{EntitiesHost, ServicesClientHost};
     use std::sync::{Arc, Mutex};
     use sunrise_gameplay_common::game::Dim;
     use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1;
@@ -297,7 +297,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_client_game(|window| {
             window.with_here(|window, lp| {
             window.join_world_rest().unwrap();
-            let mut state = |name| BlockStatesHost::block_state_id(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }, name).unwrap();
+            let mut state = |name| BlockStatesHost::block_state_id(&sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }, name).unwrap();
             let copper = state("minecraft:copper_block");
             let exposed = state("minecraft:exposed_copper");
             let oxidized = state("minecraft:oxidized_copper");
@@ -323,7 +323,7 @@ pub(crate) mod tests {
                     crate::game::profile_resolver,
                 )
                 .unwrap();
-                 server.with_turn(|server, lp2| {let result = server.run_server_lifecycle(lp2, false, |server, lp| {
+                 server.with_turn(|server, lp2| {let result = server.run_server_lifecycle(lp2, false, |server, _lp| {
                     // Model publication at open_world_tables, before later steps can fail.
                     let maps = BlockMaps::from_values(
                         [(
@@ -1138,7 +1138,7 @@ pub(crate) mod tests {
                 lp.common.lv.entities.mobs.update(slot, |m| m.core.position = to);
                 game.entity_section_step(lp, victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
-            let victim_entity = EntitiesHost::entity(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap();
+            let victim_entity = EntitiesHost::entity(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap();
             let living = game.living(lp, victim_entity).unwrap();
             let attacker_level = {
                 use sunrise_gameplay_common::game::SideGame as _;
@@ -1147,7 +1147,7 @@ pub(crate) mod tests {
             };
             assert_eq!(
                 attacker_level,
-                EntitiesHost::level(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Dim::Nether.id())
+                EntitiesHost::level(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Dim::Nether.id())
             );
 
             let block = game

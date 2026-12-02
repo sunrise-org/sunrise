@@ -948,7 +948,7 @@ impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::Serv
         &self,
         stack: &sunrise_items::items::ItemStack,
     ) -> Option<sunrise_items::items::ItemStack> {
-        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(&*self.g, &*self.lp, stack)
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self.g, self.lp, stack)
     }
 }
 
@@ -967,7 +967,8 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_>
         may_pickup: &mut bool,
         max_stack: &mut u32,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(&*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
+            &*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
@@ -984,13 +985,14 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_>
         context: sunrise_sim::menu::SlotContext<'_>,
         allowed: &mut bool,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(&*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
+            &*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
         );
     }
 }
 impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self.g, menu)
     }
 
     fn rule(
@@ -1003,12 +1005,13 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, 
         may_pickup: &mut bool,
         max_stack: &mut u32,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(&*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
+            self.g, self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(self.g, menu)
     }
 
     fn pick_all(
@@ -1020,7 +1023,8 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, 
         context: sunrise_sim::menu::SlotContext<'_>,
         allowed: &mut bool,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(&*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
+            self.g, self.lp, menu, slot, carried, stack, context, allowed,
         );
     }
 }
@@ -1040,7 +1044,8 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         name: &str,
         sync: bool,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(&*self.g, namespace, name, sync,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(
+            &*self.g, namespace, name, sync,
         )
     }
 
@@ -1067,7 +1072,11 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         holder: mod_api::Holder,
         access: mod_api::AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(&mut *self.g, &mut *self.lp, holder, access,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(
+            &mut *self.g,
+            &mut *self.lp,
+            holder,
+            access,
         )
     }
 
@@ -1085,7 +1094,10 @@ pub use server_side::native_guest_turn_tests;
 impl ServerGame<'_> {
     /// Runs `f` with the turn the game holds between turns: the one entry into gameplay for the shell and for tests.
     /// The turn is back in the slot on every exit, also when `f` panics and a caller above goes on to save the world.
-    pub fn with_turn<R>(&mut self, f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R) -> R {
+    pub fn with_turn<R>(
+        &mut self,
+        f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R,
+    ) -> R {
         let mut turn = self
             .server
             .turn

@@ -113,7 +113,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether `conn` still has the exact open, valid mod menu identified by `(window, instance, menu)`.
     pub(in crate::game::server_side) fn mod_book_opening_matches(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         window: i32,
         instance: u64,
@@ -141,7 +142,8 @@ impl crate::game::ServerGame<'_> {
             && open.mod_type.is_some_and(|kind| kind.id == menu)
     }
     pub(in crate::game::server_side) fn server_mod_book_catalogue(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         frame: sync::Frame,
     ) -> Result<(sync::Frame, Vec<u8>), sync::Refusal> {
@@ -240,7 +242,8 @@ impl crate::game::ServerGame<'_> {
             .get(&conn)
             .and_then(|connection| connection.authority.as_ref())
             .is_some_and(|authority| authority.epoch == epoch && authority.contains(book.as_str()));
-        if !same_authority || !self.mod_book_opening_matches(lp, conn, window, instance, menu.as_str())
+        if !same_authority
+            || !self.mod_book_opening_matches(lp, conn, window, instance, menu.as_str())
         {
             return Err(Refusal::Changed);
         }

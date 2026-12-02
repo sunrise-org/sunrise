@@ -54,98 +54,104 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
         return a_world_view_draws_the_name_tag();
     }
     let improved = case == "improved_transparency";
-    with_client_game(|game| game.with_here(|game, lp| {
-        let pack = super::pack_clouds_frame_tests::pack(&TEXT);
-        game.client.gui = UiResources::load(&pack, std::path::Path::new("")).unwrap();
-        let text = &game.client.gui.atlas.text_shaders;
-        assert!(
-            text.world.is_some() && text.oit.is_some(),
-            "the pack's text"
-        );
-        let _event_loop = frame_scene(game, lp);
-        let renderer = game.client.renderer.0.as_mut().unwrap();
-        renderer.improved_transparency = improved;
-        if improved
-            && !renderer
-                .device
-                .features()
-                .contains(wgpu::Features::FLOAT32_BLENDABLE)
-        {
-            // `oit::supported`: Improved Transparency needs blendable float targets.
-            sunrise_client_render::gfx::test_gpu::skip_or_fail(
-                "this adapter lacks Improved Transparency (FLOAT32_BLENDABLE)",
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            let pack = super::pack_clouds_frame_tests::pack(&TEXT);
+            game.client.gui = UiResources::load(&pack, std::path::Path::new("")).unwrap();
+            let text = &game.client.gui.atlas.text_shaders;
+            assert!(
+                text.world.is_some() && text.oit.is_some(),
+                "the pack's text"
             );
-            return;
-        }
-        let sy = lp.common.lv.world.shape.column().section_index(65).unwrap() as i32;
-        game.client.settings.chunk_fade = 0.0;
-        game.client
-            .renderer
-            .0
-            .as_mut()
-            .unwrap()
-            .upload((0, sy, 0), &sunrise_client::mesher::SectionMesh::default());
-        // The world alone (F1): the GUI's text draws nothing anyway.
-        game.client.chat_ui.hide_gui = true;
-        let empty = corner(game, lp, frame);
-        let translucent = if improved { MAGENTA } else { RED };
+            let _event_loop = frame_scene(game, lp);
+            let renderer = game.client.renderer.0.as_mut().unwrap();
+            renderer.improved_transparency = improved;
+            if improved
+                && !renderer
+                    .device
+                    .features()
+                    .contains(wgpu::Features::FLOAT32_BLENDABLE)
+            {
+                // `oit::supported`: Improved Transparency needs blendable float targets.
+                sunrise_client_render::gfx::test_gpu::skip_or_fail(
+                    "this adapter lacks Improved Transparency (FLOAT32_BLENDABLE)",
+                );
+                return;
+            }
+            let sy = lp.common.lv.world.shape.column().section_index(65).unwrap() as i32;
+            game.client.settings.chunk_fade = 0.0;
+            game.client
+                .renderer
+                .0
+                .as_mut()
+                .unwrap()
+                .upload((0, sy, 0), &sunrise_client::mesher::SectionMesh::default());
+            // The world alone (F1): the GUI's text draws nothing anyway.
+            game.client.chat_ui.hide_gui = true;
+            let empty = corner(game, lp, frame);
+            let translucent = if improved { MAGENTA } else { RED };
 
-        // A text display in front of the camera, as a server's would arrive.
-        let mut display = super::text_displays::RemoteTextDisplay::new(
-            super::text_displays::Shows::Text,
-            [0.5, 65.5, 3.5],
-            0.0,
-        );
-        display.metadata(&[(23, 0, Value::Text(Tag::String("W".into())))]);
-        game.client.text_displays.0.insert(1, display);
-        game.tick_text_displays(lp, game.clock.runs_normally());
-        assert_eq!(corner(game, lp, frame), translucent, "a display's background");
+            // A text display in front of the camera, as a server's would arrive.
+            let mut display = super::text_displays::RemoteTextDisplay::new(
+                super::text_displays::Shows::Text,
+                [0.5, 65.5, 3.5],
+                0.0,
+            );
+            display.metadata(&[(23, 0, Value::Text(Tag::String("W".into())))]);
+            game.client.text_displays.0.insert(1, display);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            assert_eq!(
+                corner(game, lp, frame),
+                translucent,
+                "a display's background"
+            );
 
-        // No text and no background: nothing drawn.
-        let display = game.client.text_displays.0.get_mut(&1).unwrap();
-        display.metadata(&[
-            (23, 0, Value::Text(Tag::String("".into()))),
-            (25, 1, Value::Int(0)),
-        ]);
-        game.tick_text_displays(lp, game.clock.runs_normally());
-        assert_eq!(corner(game, lp, frame), empty, "an empty display");
-
-        let display = game.client.text_displays.0.get_mut(&1).unwrap();
-        display.metadata(&[
-            (2, 0, Value::OptText(Some(Tag::String("Tag".into())))),
-            (3, 0, Value::Bool(true)),
-        ]);
-        game.tick_text_displays(lp, game.clock.runs_normally());
-        assert_eq!(corner(game, lp, frame), GREEN, "a name tag");
-
-        let display = game.client.text_displays.0.get_mut(&1).unwrap();
-        display.metadata(&[(0, 0, Value::Byte(0x02))]);
-        game.tick_text_displays(lp, game.clock.runs_normally());
-        let discrete = if improved { MAGENTA } else { WHITE };
-        assert_eq!(corner(game, lp, frame), discrete, "a discrete name tag");
-
-        if !improved {
+            // No text and no background: nothing drawn.
             let display = game.client.text_displays.0.get_mut(&1).unwrap();
             display.metadata(&[
-                (23, 0, Value::Text(Tag::String("W".into()))),
-                (25, 1, Value::Int(0x8000_00FFu32 as i32)),
+                (23, 0, Value::Text(Tag::String("".into()))),
+                (25, 1, Value::Int(0)),
             ]);
             game.tick_text_displays(lp, game.clock.runs_normally());
-            // Half blue over the tag's white glyphs: (0.5, 0.5, 1); a unorm byte rounds 127.5
-            // either way, so one step of tolerance. Drawn the other way round, the background's
-            // nearer depth hides the tag and the frame is half blue over the green text: (0, 128,
-            // 128).
-            let over_the_tag = corner(game, lp, frame);
-            let expected = [128u8, 128, 255];
-            assert!(
-                over_the_tag
-                    .iter()
-                    .zip(expected)
-                    .all(|(got, want)| got.abs_diff(want) <= 1),
-                "name tags before texts: {over_the_tag:?}, expected {expected:?} within 1"
-            );
-        }
-    }));
+            assert_eq!(corner(game, lp, frame), empty, "an empty display");
+
+            let display = game.client.text_displays.0.get_mut(&1).unwrap();
+            display.metadata(&[
+                (2, 0, Value::OptText(Some(Tag::String("Tag".into())))),
+                (3, 0, Value::Bool(true)),
+            ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            assert_eq!(corner(game, lp, frame), GREEN, "a name tag");
+
+            let display = game.client.text_displays.0.get_mut(&1).unwrap();
+            display.metadata(&[(0, 0, Value::Byte(0x02))]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let discrete = if improved { MAGENTA } else { WHITE };
+            assert_eq!(corner(game, lp, frame), discrete, "a discrete name tag");
+
+            if !improved {
+                let display = game.client.text_displays.0.get_mut(&1).unwrap();
+                display.metadata(&[
+                    (23, 0, Value::Text(Tag::String("W".into()))),
+                    (25, 1, Value::Int(0x8000_00FFu32 as i32)),
+                ]);
+                game.tick_text_displays(lp, game.clock.runs_normally());
+                // Half blue over the tag's white glyphs: (0.5, 0.5, 1); a unorm byte rounds 127.5
+                // either way, so one step of tolerance. Drawn the other way round, the background's
+                // nearer depth hides the tag and the frame is half blue over the green text: (0, 128,
+                // 128).
+                let over_the_tag = corner(game, lp, frame);
+                let expected = [128u8, 128, 255];
+                assert!(
+                    over_the_tag
+                        .iter()
+                        .zip(expected)
+                        .all(|(got, want)| got.abs_diff(want) <= 1),
+                    "name tags before texts: {over_the_tag:?}, expected {expected:?} within 1"
+                );
+            }
+        })
+    });
 }
 
 /// An opaque depth-tested name tag without a background can draw as solid.
@@ -210,59 +216,63 @@ fn a_world_view_draws_the_name_tag() {
         render_needs: |_| {},
         world_drawn_hooked: || false,
     });
-    with_client_game(|game| game.with_here(|game, lp| {
-        let pack = super::pack_clouds_frame_tests::pack(&TEXT);
-        game.client.gui = UiResources::load(&pack, std::path::Path::new("")).unwrap();
-        let _event_loop = frame_scene(game, lp);
-        assert!(
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            let pack = super::pack_clouds_frame_tests::pack(&TEXT);
+            game.client.gui = UiResources::load(&pack, std::path::Path::new("")).unwrap();
+            let _event_loop = frame_scene(game, lp);
+            assert!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .draws_pack_world_text()
+            );
+            let sy = lp.common.lv.world.shape.column().section_index(65).unwrap() as i32;
+            game.client.settings.chunk_fade = 0.0;
             game.client
                 .renderer
                 .0
-                .as_ref()
+                .as_mut()
                 .unwrap()
-                .draws_pack_world_text()
-        );
-        let sy = lp.common.lv.world.shape.column().section_index(65).unwrap() as i32;
-        game.client.settings.chunk_fade = 0.0;
-        game.client
-            .renderer
-            .0
-            .as_mut()
-            .unwrap()
-            .upload((0, sy, 0), &sunrise_client::mesher::SectionMesh::default());
-        game.client.chat_ui.hide_gui = true;
-        // The view's picture after a frame.
-        let picture = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
-            *VIEW_PICTURE.lock().unwrap() = None;
-            frame(game, lp).unwrap();
-            game.client.renderer.0.as_mut().unwrap().wait_submissions();
-            let (buffer, device, _) = VIEW_PICTURE.lock().unwrap().take().expect("the view drew");
-            buffer
-                .slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            buffer.slice(..).get_mapped_range().unwrap().to_vec()
-        };
-        // An empty display, with no background: then named.
-        let mut display = super::text_displays::RemoteTextDisplay::new(
-            super::text_displays::Shows::Text,
-            [0.5, 65.5, 3.5],
-            0.0,
-        );
-        display.metadata(&[
-            (23, 0, Value::Text(Tag::String("".into()))),
-            (25, 1, Value::Int(0)),
-        ]);
-        game.client.text_displays.0.insert(1, display);
-        game.tick_text_displays(lp, game.clock.runs_normally());
-        let unnamed = picture(game, lp);
-        let display = game.client.text_displays.0.get_mut(&1).unwrap();
-        display.metadata(&[
-            (2, 0, Value::OptText(Some(Tag::String("Tag".into())))),
-            (3, 0, Value::Bool(true)),
-        ]);
-        game.tick_text_displays(lp, game.clock.runs_normally());
-        let named = picture(game, lp);
-        assert!(named != unnamed, "the view shows the name tag");
-    }));
+                .upload((0, sy, 0), &sunrise_client::mesher::SectionMesh::default());
+            game.client.chat_ui.hide_gui = true;
+            // The view's picture after a frame.
+            let picture = |game: &mut crate::game::ClientGame<'_>,
+                           lp: &mut crate::game::ClientTurn| {
+                *VIEW_PICTURE.lock().unwrap() = None;
+                frame(game, lp).unwrap();
+                game.client.renderer.0.as_mut().unwrap().wait_submissions();
+                let (buffer, device, _) =
+                    VIEW_PICTURE.lock().unwrap().take().expect("the view drew");
+                buffer
+                    .slice(..)
+                    .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                buffer.slice(..).get_mapped_range().unwrap().to_vec()
+            };
+            // An empty display, with no background: then named.
+            let mut display = super::text_displays::RemoteTextDisplay::new(
+                super::text_displays::Shows::Text,
+                [0.5, 65.5, 3.5],
+                0.0,
+            );
+            display.metadata(&[
+                (23, 0, Value::Text(Tag::String("".into()))),
+                (25, 1, Value::Int(0)),
+            ]);
+            game.client.text_displays.0.insert(1, display);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let unnamed = picture(game, lp);
+            let display = game.client.text_displays.0.get_mut(&1).unwrap();
+            display.metadata(&[
+                (2, 0, Value::OptText(Some(Tag::String("Tag".into())))),
+                (3, 0, Value::Bool(true)),
+            ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let named = picture(game, lp);
+            assert!(named != unnamed, "the view shows the name tag");
+        })
+    });
 }

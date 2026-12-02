@@ -7,7 +7,8 @@ use sunrise_world::registry::BlockStateId;
 
 impl ClientGame<'_> {
     pub(in crate::game) fn level_visit_block_shape(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         state: BlockStateId,
         pos: [i32; 3],
@@ -15,7 +16,8 @@ impl ClientGame<'_> {
         visit: &mut dyn FnMut([f64; 6]) -> ControlFlow<()>,
     ) -> Option<ControlFlow<()>> {
         (self.native_client_level() == Some(level)).then(|| {
-            self.visit_state_shape(lp, 
+            self.visit_state_shape(
+                lp,
                 &lp.common.lv.world,
                 &self.client.be_anims.shulkers,
                 state,
@@ -27,11 +29,13 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn outline_edges_iter<'a>(
-        &'a self, lp: &'a crate::game::ClientTurn,
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
         state: BlockStateId,
         pos: [i32; 3],
-    ) -> impl Iterator<Item = [f64; 6]> + '_ {
-        let (outline, offset) = self.selected_outline(lp, 
+    ) -> impl Iterator<Item = [f64; 6]> + 'a {
+        let (outline, offset) = self.selected_outline(
+            lp,
             &lp.common.lv.world,
             state,
             &self.client.be_anims.shulkers,

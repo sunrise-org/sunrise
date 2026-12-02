@@ -110,7 +110,11 @@ fn hanging(id: u32) -> Painting {
 }
 
 /// The vertices one frame of paintings draws for a single entity.
-fn painting_frame(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) -> Vec<Vertex> {
+fn painting_frame(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    id: u32,
+) -> Vec<Vertex> {
     lp.common.lv.entities.paintings.clear();
     lp.common.lv.entities.paintings.push(hanging(id));
     let mut out = Vec::new();
@@ -294,7 +298,12 @@ fn a_painting_registration_resolves_to_the_painting_slot() {
 /// kept once per process.
 fn in_scene(
     test: &str,
-    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, &Arc<Mutex<Heard>>, &Flaky),
+    check: impl FnOnce(
+        &mut crate::game::ClientGame<'_>,
+        &mut crate::game::ClientTurn,
+        &Arc<Mutex<Heard>>,
+        &Flaky,
+    ),
 ) {
     if std::env::var_os("SUNRISE_PAINTING_RENDERERS_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -440,26 +449,28 @@ fn an_unregistered_painting_is_byte_identical_to_the_vanilla_route() {
         assert!(status.success());
         return;
     }
-    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-        game.resolve_entity_renderers(lp);
-        let first = painting_frame(game, lp, 92);
-        assert!(!first.is_empty(), "its vanilla quads");
-        assert!(
-            first.iter().all(|v| above(v) < 2.0),
-            "near the entity: {first:?}"
-        );
-        assert_eq!(
-            verts(&first),
-            verts(&expected_quads(game, lp, &hanging(92), CAMERA)),
-            "matches the independent painting baseline"
-        );
-        let second = painting_frame(game, lp, 92);
-        assert_eq!(
-            verts(&first),
-            verts(&second),
-            "two frames of the same painting match byte for byte"
-        );
-    }));
+    super::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.resolve_entity_renderers(lp);
+            let first = painting_frame(game, lp, 92);
+            assert!(!first.is_empty(), "its vanilla quads");
+            assert!(
+                first.iter().all(|v| above(v) < 2.0),
+                "near the entity: {first:?}"
+            );
+            assert_eq!(
+                verts(&first),
+                verts(&expected_quads(game, lp, &hanging(92), CAMERA)),
+                "matches the independent painting baseline"
+            );
+            let second = painting_frame(game, lp, 92);
+            assert_eq!(
+                verts(&first),
+                verts(&second),
+                "two frames of the same painting match byte for byte"
+            );
+        })
+    });
 }
 
 /// A renderer returning `Err` falls back to the quads for that frame only and stays active for

@@ -14,7 +14,11 @@ impl crate::game::ServerGame<'_> {
     /// `/reload` reloads a server's (`ReloadableServerResources`).
     /// Publish tables before function admission, leaving advancement rewards queued
     /// until the reload's new function store is available.
-    pub fn install_world_tables(&mut self, lp: &mut crate::game::server_side::ServerTurn, prepared: PreparedWorldReload) {
+    pub fn install_world_tables(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        prepared: PreparedWorldReload,
+    ) {
         let PreparedWorldReload {
             structure_spawns,
             tables,
@@ -114,7 +118,10 @@ impl crate::game::ServerGame<'_> {
         self.common.adv.tree = advancements;
         self.common.adv.reset_tree();
         self.refresh_attachment_codec_context(lp);
-        self.announce_data_bound(lp, mod_api::TagsUpdateCause::ServerDataLoad { reload: true });
+        self.announce_data_bound(
+            lp,
+            mod_api::TagsUpdateCause::ServerDataLoad { reload: true },
+        );
         self.announce_data_maps_updated(lp, mod_api::DataMapsUpdateCause::ServerReload);
     }
     /// Build and publish one server snapshot for this world load or reload.
@@ -170,7 +177,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A world open's tables, and the first generation of the registries the mods declared.
     pub fn open_world_tables(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         staged: super::condition_reload_state::StagedWorldTables,
     ) -> Result<()> {
         self.common.world_biomes_base = staged
@@ -311,7 +319,8 @@ impl crate::game::ServerGame<'_> {
     /// Reload the content tables with the world's packs, as
     /// `/reload` reloads a server's (`ReloadableServerResources`).
     pub fn prepare_world_reload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         root: &std::path::Path,
     ) -> Result<PreparedWorldReload> {
@@ -392,14 +401,23 @@ impl crate::game::ServerGame<'_> {
         self.server_resolve_block_paths(lp);
     }
     #[inline(always)]
-    pub(in crate::game) fn server_acting_player_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
+    pub(in crate::game) fn server_acting_player_uuid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<u128> {
         lp.pl.lan_acting_uuid
     }
     #[inline(always)]
-    pub(in crate::game) fn server_clear_random_tick_sections(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_clear_random_tick_sections(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         lp.lv.chunk_ticking.random_tick_sections.clear();
     }
-    pub(in crate::game) fn server_resolve_block_paths(&self, lp: &crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_resolve_block_paths(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
         use mod_api::{HookId, PathComputationType};
         use sunrise_sim::mobs::data::PartAnswers;
         let data = self.common.res.mob_data();
@@ -433,7 +451,8 @@ impl crate::game::ServerGame<'_> {
     /// packs, and `Resources.rest` stays in use). This re-reads the tables,
     /// so it runs once per world open and on `/reload`.
     pub fn stage_world_tables(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         reload: bool,
         root: &std::path::Path,
@@ -1107,7 +1126,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Close guest stonecutter windows before publishing a reloaded recipe generation.
-    pub(in crate::game) fn close_stonecutters_for_reload(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn close_stonecutters_for_reload(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };

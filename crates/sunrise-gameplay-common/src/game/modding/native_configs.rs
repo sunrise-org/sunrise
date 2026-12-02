@@ -170,7 +170,12 @@ impl NativeConfigs {
 
 pub trait NativeConfigsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Loads the installed configs of `kinds` and notifies each registration's owner.
-    fn native_configs_load(&mut self, lp: &crate::game::Turn<Self::TurnSide>, kinds: &[ConfigKind], world: Option<&Path>) {
+    fn native_configs_load(
+        &mut self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        kinds: &[ConfigKind],
+        world: Option<&Path>,
+    ) {
         let configs = registered_configs();
         self.native_configs.started = true;
         // FML `ConfigTracker.loadConfigs` opens one registration, delivers its event, then
@@ -202,7 +207,12 @@ pub trait NativeConfigsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// A server about to open `world`: a dedicated server loads its
     /// `Common` configs too, a single player's server thread only `Server`.
-    fn native_configs_server_start(&mut self, lp: &crate::game::Turn<Self::TurnSide>, world: &Path, dedicated: bool) {
+    fn native_configs_server_start(
+        &mut self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        world: &Path,
+        dedicated: bool,
+    ) {
         use ConfigKind::{Common, Server};
         let kinds: &[ConfigKind] = if dedicated && !self.native_configs.started {
             &[Common, Server]

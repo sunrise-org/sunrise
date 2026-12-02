@@ -9,7 +9,8 @@ pub(in crate::game) fn faces_camera(corners: &[glam::DVec3; 4], normal: glam::DV
 impl crate::game::ClientGame<'_> {
     /// PaintingRenderer: variant on the front, back texture behind and on the edges.
     pub(in crate::game) fn painting_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -74,7 +75,8 @@ impl crate::game::ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(lp, 
+                self.apply_render_state_modifiers(
+                    lp,
                     "minecraft:painting",
                     None,
                     (p.id != 0).then_some(p.id),
@@ -88,7 +90,8 @@ impl crate::game::ClientGame<'_> {
                     );
                     let light = lp.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
                     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-                    if self.mod_entity_renderer_geometry_prepared(lp, 
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
                         &resolved,
                         &entity,
                         "minecraft:painting",

@@ -25,7 +25,8 @@ impl crate::game::ServerGame<'_> {
     /// does while vanilla loads a neutral mob. Returns false only when the
     /// actor cannot yet be represented by a native handle.
     pub(in crate::game::server_side) fn native_restore_loaded_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         uuid: Option<[i32; 4]>,
     ) -> bool {
@@ -38,7 +39,9 @@ impl crate::game::ServerGame<'_> {
                 .player(lp, uuid)
                 .map(|player| player.entity())
                 .or_else(|| {
-                    let target = lp.common.lv
+                    let target = lp
+                        .common
+                        .lv
                         .persist
                         .uuids
                         .iter()
@@ -51,7 +54,8 @@ impl crate::game::ServerGame<'_> {
             let Some(kind) = self.native_entity_target(lp, target.entity()) else {
                 return false;
             };
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -66,7 +70,8 @@ impl crate::game::ServerGame<'_> {
     /// A player target's game mode, liveness, invulnerability (the ability,
     /// the `Invulnerable` flag or its window) and uuid.
     pub(in crate::game::server_side) fn native_player_facts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         target: Target,
     ) -> Option<PlayerFacts> {
         match target {
@@ -97,7 +102,8 @@ impl crate::game::ServerGame<'_> {
                     invulnerable: player.invulnerable
                         || player.health.permanently_invulnerable
                         || player.health.invulnerable_time > 0,
-                    uuid: lp.pl
+                    uuid: lp
+                        .pl
                         .lan_acting_uuid
                         .map(sunrise_sim::lan::playerdata::uuid_ints)
                         .or(self.common.level.player_uuid)
@@ -119,13 +125,20 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.asValidTarget` and the modeled `canAttack` overrides: the game's
     /// own state as the target's facts, through the one rule set
     /// [`Mob::valid_target`] (#1175) a goal tick's view shares.
-    pub fn native_mob_valid_target(&self, lp: &crate::game::server_side::ServerTurn, mob: &Mob, target: Target) -> bool {
+    pub fn native_mob_valid_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: &Mob,
+        target: Target,
+    ) -> bool {
         if mob.species() == Species::Warden {
             return self.warden_valid_target(lp, self.mob_team_of(lp, mob), target);
         }
         match target {
             Target::Mob(id) => {
-                let Some(other) = lp.common.lv
+                let Some(other) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -139,7 +152,7 @@ impl crate::game::ServerGame<'_> {
                     self.items(),
                 )];
                 mob.valid_target(
-                    &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&seen),
+                    &crate::game::server_side::ServerAtRef { g: self, lp }.mob_world_base(&seen),
                     &mobs::goals::TargetFacts::Mob {
                         id,
                         species: other.species(),
@@ -160,7 +173,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 mob.valid_target(
-                    &crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp }.mob_world_base(&[]),
+                    &crate::game::server_side::ServerAtRef { g: self, lp }.mob_world_base(&[]),
                     &mobs::goals::TargetFacts::Player {
                         alive,
                         invulnerable,
@@ -178,7 +191,8 @@ impl crate::game::ServerGame<'_> {
     /// `Warden.getTarget` resolves the stored entity and validates the read;
     /// the brain memory is not changed when that entity becomes invalid.
     pub(in crate::game::server_side) fn warden_attack_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: &Mob,
         scope: Option<(&Mob, &MobWorld<'_>)>,
     ) -> Option<(u32, Target)> {
@@ -217,17 +231,14 @@ impl crate::game::ServerGame<'_> {
 
     /// `Warden.canTargetEntity`, which overrides the usual `Mob.canAttack`.
     pub(in crate::game::server_side) fn warden_valid_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         own_team: Option<&Team>,
         target: Target,
     ) -> bool {
         let (bounds, team) = match target {
             Target::Mob(id) => {
-                let Some(other) = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
+                let Some(other) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)
                 else {
                     return false;
                 };
@@ -284,7 +295,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn warden_target_in_bounds(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         bounds: Aabb,
         own: Option<&Team>,
         other: Option<&Team>,
@@ -304,11 +316,17 @@ impl crate::game::ServerGame<'_> {
     /// unavailable mob or player binding, or a target without a living handle
     /// read as None. The dragon reads what a mod set, while it stays a valid
     /// target (`EnderDragon.canAttack`); its flight never sets one.
-    pub fn mob_target(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
+    pub fn mob_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<LivingRef> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return self.native_dragon_target(lp, mob.entity());
         };
-        let mob = lp.common.lv
+        let mob = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -346,16 +364,16 @@ impl crate::game::ServerGame<'_> {
     /// Invalid targets are refused (false, mob unchanged); vanilla instead
     /// stores `asValidTarget(target)`, clearing the target when it is invalid.
     /// False also means a stale handle, client, or an unavailable mob/player.
-    pub fn mob_set_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, target: Option<LivingRef>) -> bool {
+    pub fn mob_set_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        target: Option<LivingRef>,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return self.native_dragon_set_target(lp, mob.entity(), target);
         };
-        let Some(mob_state) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(mob_state) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return false;
         };
         if mob_state.refuses_set_target() {
@@ -376,12 +394,7 @@ impl crate::game::ServerGame<'_> {
             let Some(kind) = self.native_entity_target(lp, target.entity()) else {
                 return false;
             };
-            let Some(state) = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-            else {
+            let Some(state) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
                 return false;
             };
             if !self.native_mob_valid_target(lp, state, kind) {
@@ -391,7 +404,9 @@ impl crate::game::ServerGame<'_> {
         let Some(who) = self.native_mob_bind_target(lp, id, target) else {
             return false;
         };
-        let Some(mob) = lp.common.lv
+        let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -405,7 +420,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Dispatch a mod-initiated change while the mob remains in the game.
     pub(in crate::game) fn native_mob_target_event(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: MobRef,
         original_target: Option<LivingRef>,
         is_brain: bool,
@@ -434,7 +450,8 @@ impl crate::game::ServerGame<'_> {
     /// another level, or anything else (an armor stand, the dragon, a stale
     /// handle).
     pub(in crate::game) fn native_mob_bind_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         target: Option<LivingRef>,
     ) -> Option<Option<Who>> {
@@ -481,14 +498,17 @@ impl crate::game::ServerGame<'_> {
     /// attack-target brain (`MobRef::set_target` writes those), a stale or
     /// unavailable mob, the dragon, or on a client.
     pub(in crate::game) fn mob_set_brain_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         target: Option<LivingRef>,
     ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -505,7 +525,8 @@ impl crate::game::ServerGame<'_> {
         let Some(who) = self.native_mob_bind_target(lp, id, target) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -517,13 +538,16 @@ impl crate::game::ServerGame<'_> {
 
     /// The mob flag a handle names: a mob's, or the dragon's own.
     pub(in crate::game::server_side) fn native_mob_flag(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: MobRef,
         flag: MobFlag,
     ) -> Option<bool> {
         match self.native_entity_target(lp, mob.entity())? {
             Target::Mob(id) => {
-                let mob = lp.common.lv
+                let mob = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -544,13 +568,16 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn native_mob_set_flag(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         flag: MobFlag,
         value: bool,
     ) -> bool {
         let slot = match self.native_entity_target(lp, mob.entity()) {
-            Some(Target::Mob(id)) => lp.common.lv
+            Some(Target::Mob(id)) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -559,10 +586,13 @@ impl crate::game::ServerGame<'_> {
                     MobFlag::Aggressive => &mut mob.ai.aggressive,
                     MobFlag::Persistent => &mut mob.persistent,
                 }),
-            Some(Target::Dragon(_)) => self.native_dragon_mut(lp, mob.entity()).map(|d| match flag {
-                MobFlag::Aggressive => &mut d.aggressive,
-                MobFlag::Persistent => &mut d.persistent,
-            }),
+            Some(Target::Dragon(_)) => {
+                self.native_dragon_mut(lp, mob.entity())
+                    .map(|d| match flag {
+                        MobFlag::Aggressive => &mut d.aggressive,
+                        MobFlag::Persistent => &mut d.persistent,
+                    })
+            }
             _ => None,
         };
         slot.map(|slot| *slot = value).is_some()
@@ -570,23 +600,38 @@ impl crate::game::ServerGame<'_> {
 
     /// `Mob.isAggressive`, the synced mob flag (the dragon's reaches its
     /// clients as `DATA_MOB_FLAGS_ID`).
-    pub fn mob_is_aggressive(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_is_aggressive(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         self.native_mob_flag(lp, mob, MobFlag::Aggressive)
     }
 
     /// `Mob.setAggressive`. False for an unavailable mob.
-    pub fn mob_set_aggressive(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, value: bool) -> bool {
+    pub fn mob_set_aggressive(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        value: bool,
+    ) -> bool {
         self.native_mob_set_flag(lp, mob, MobFlag::Aggressive, value)
     }
 
     /// `TamableAnimal.isInSittingPose`: the synced pose, which only a sit goal
     /// or this write changes. None for a horse, another mob kind, the dragon,
     /// a stale or removed handle, or a client.
-    pub(in crate::game) fn mob_is_in_sitting_pose(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub(in crate::game) fn mob_is_in_sitting_pose(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = lp.common.lv
+        let mob = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -597,11 +642,18 @@ impl crate::game::ServerGame<'_> {
     /// `TamableAnimal.setInSittingPose`: writes the synced pose and marks the
     /// mob for sync, leaving the saved order alone. False for a horse,
     /// another mob kind, the dragon, a stale or removed handle, or a client.
-    pub(in crate::game) fn mob_set_in_sitting_pose(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, sitting: bool) -> bool {
+    pub(in crate::game) fn mob_set_in_sitting_pose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        sitting: bool,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = lp.common.lv
+        let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -620,13 +672,21 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.isPersistenceRequired`. The dragon never despawns
     /// (`EnderDragon.checkDespawn` is empty), but keeps and saves the flag
     /// (`PersistenceRequired`).
-    pub fn mob_persistence_required(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_persistence_required(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         self.native_mob_flag(lp, mob, MobFlag::Persistent)
     }
 
     /// `Mob.setPersistenceRequired`, which sets the flag and cannot clear it.
     /// False for an unavailable mob.
-    pub fn mob_set_persistence_required(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef) -> bool {
+    pub fn mob_set_persistence_required(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> bool {
         self.native_mob_set_flag(lp, mob, MobFlag::Persistent, true)
     }
 
@@ -634,11 +694,16 @@ impl crate::game::ServerGame<'_> {
     /// leashed mobs and species-specific reasons to stay, such as an enderman
     /// carrying a block. Independent of `PersistenceRequired` and `NoAI`.
     /// None for an unavailable mob or the separately modeled dragon.
-    pub fn mob_requires_custom_persistence(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_requires_custom_persistence(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -650,7 +715,11 @@ impl crate::game::ServerGame<'_> {
     /// while what NoAI keeps running in vanilla (the daylight burn of the
     /// undead, a horse's tail) still does. Saved with it as `NoAI`. None
     /// for anything but a mob.
-    pub fn mob_no_ai(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_no_ai(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
@@ -660,11 +729,17 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.setNoAi`: whether the mob's own AI runs. With no AI the mob
     /// stands (what NoAI keeps in vanilla still runs), and the flag is
     /// saved with it as `NoAI`. False for anything but a mob.
-    pub fn mob_set_no_ai(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, no_ai: bool) -> bool {
+    pub fn mob_set_no_ai(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        no_ai: bool,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -677,12 +752,17 @@ impl crate::game::ServerGame<'_> {
     /// reason to stay (a player near, a hit). Despawning and a raid's
     /// recruiting read it. None for a stale or unavailable mob, the dragon,
     /// or on a client.
-    pub(in crate::game) fn mob_no_action_time(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<i32> {
+    pub(in crate::game) fn mob_no_action_time(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<i32> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -696,11 +776,17 @@ impl crate::game::ServerGame<'_> {
     /// on from (a far-away mob's despawn chance starts past 600). Not saved,
     /// as in vanilla. False for a stale or unavailable mob, the dragon, or
     /// on a client.
-    pub(in crate::game) fn mob_set_no_action_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, ticks: i32) -> bool {
+    pub(in crate::game) fn mob_set_no_action_time(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        ticks: i32,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -715,11 +801,18 @@ impl crate::game::ServerGame<'_> {
     /// babies, such as zombies, keep their non-growing baby state instead.
     /// Leaves `NoAI` and `PersistenceRequired` unchanged. False, with no
     /// changes, for an unavailable mob or a species with no baby form.
-    pub fn mob_set_baby(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, baby: bool) -> bool {
+    pub fn mob_set_baby(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        baby: bool,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = lp.common.lv
+        let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -743,14 +836,20 @@ impl crate::game::ServerGame<'_> {
     /// hold their look control, as in vanilla: the wanted position waits
     /// until it runs again. False for non-finite coordinates, a stale or
     /// unavailable mob, a client, and the dragon.
-    pub fn mob_look_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, at: [f64; 3]) -> bool {
+    pub fn mob_look_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        at: [f64; 3],
+    ) -> bool {
         if at.iter().any(|v| !v.is_finite()) {
             return false;
         }
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -770,7 +869,8 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -785,7 +885,8 @@ impl crate::game::ServerGame<'_> {
     /// unavailable mob, a client, and the dragon.
     #[inline(always)]
     pub fn mob_set_slime_direction(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         yaw: f32,
         aggressive: bool,
@@ -797,7 +898,8 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -811,11 +913,18 @@ impl crate::game::ServerGame<'_> {
     /// while keeping `pos` as the center, `clear_restriction`'s shape. The
     /// area is saved with the mob (`home_pos`, `home_radius`). False for a
     /// stale or unavailable mob, a client, and the dragon.
-    pub fn mob_restrict_to(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, at: [i32; 3], radius: i32) -> bool {
+    pub fn mob_restrict_to(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        at: [i32; 3],
+        radius: i32,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -828,12 +937,17 @@ impl crate::game::ServerGame<'_> {
     /// after `clear_restriction` and after a load (`[0, 0, 0]` for a mob
     /// that never had one, vanilla's `ZERO`). None for a stale or
     /// unavailable mob, a client, and the dragon.
-    pub fn mob_restrict_center(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<[i32; 3]> {
+    pub fn mob_restrict_center(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<[i32; 3]> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -845,12 +959,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `Mob.getRestrictRadius`: `-1` while the mob has no restriction.
     /// None for a stale or unavailable mob, a client, and the dragon.
-    pub fn mob_restrict_radius(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<i32> {
+    pub fn mob_restrict_radius(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<i32> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -863,12 +982,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `Mob.hasRestriction`. None for a stale or unavailable mob, a client,
     /// and the dragon.
-    pub fn mob_has_restriction(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_has_restriction(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -882,11 +1006,16 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.clearRestriction`: the restriction goes, the center stays (its
     /// own goals read no restriction, as vanilla's `-1` radius). False for
     /// a stale or unavailable mob, a client, and the dragon.
-    pub fn mob_clear_restriction(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef) -> bool {
+    pub fn mob_clear_restriction(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -899,12 +1028,18 @@ impl crate::game::ServerGame<'_> {
     /// the home area; a mob without a restriction is within everywhere, as
     /// in vanilla. None for a stale or unavailable mob, a client, and the
     /// dragon.
-    pub fn mob_is_within_restriction(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef, at: [i32; 3]) -> Option<bool> {
+    pub fn mob_is_within_restriction(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        at: [i32; 3],
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -916,12 +1051,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `Mob.isLeftHanded`: whether the mob holds things in its left hand
     /// (the mob flags in its entity data). None for anything but a mob.
-    pub fn mob_left_handed(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_left_handed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -934,11 +1074,17 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.setLeftHanded`: sets the mob flag the players around get with
     /// the mob's next entity data and see in its swing and held items.
     /// Saved with the mob as `LeftHanded`. False for anything but a mob.
-    pub fn mob_set_left_handed(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, left_handed: bool) -> bool {
+    pub fn mob_set_left_handed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        left_handed: bool,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -950,12 +1096,17 @@ impl crate::game::ServerGame<'_> {
     /// `Mob.canPickUpLoot`, with the overrides of an allay (holding
     /// something) and a sulfur cube (with no block). None for anything but
     /// a mob.
-    pub fn mob_can_pick_up_loot(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub fn mob_can_pick_up_loot(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -968,11 +1119,17 @@ impl crate::game::ServerGame<'_> {
     /// (saved with it as `CanPickUpLoot`; clients are not told, as in
     /// vanilla). An allay and a sulfur cube decide for themselves. False
     /// for anything but a mob.
-    pub fn mob_set_can_pick_up_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef, can_pick_up: bool) -> bool {
+    pub fn mob_set_can_pick_up_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: MobRef,
+        can_pick_up: bool,
+    ) -> bool {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()

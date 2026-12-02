@@ -542,7 +542,10 @@ pub enum PendingWorldEntry {
 }
 
 #[cfg(feature = "client")]
-pub(in crate::game) fn write_report(lp: &crate::game::ClientTurn, game: &crate::game::ClientGame<'_>) -> Result<()> {
+pub(in crate::game) fn write_report(
+    lp: &crate::game::ClientTurn,
+    game: &crate::game::ClientGame<'_>,
+) -> Result<()> {
     if let Some(path) = &game.options.report {
         let report = serde_json::json!({
             "frames": game.client.frames,

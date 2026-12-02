@@ -193,7 +193,7 @@ fn no_pickup_without_an_empty_bucket_or_of_a_baby_or_primed_cube() {
 
 /// The filled bucket the click left in the inventory.
 fn filled(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     item: &str,
 ) -> ItemStack {

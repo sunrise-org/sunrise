@@ -27,7 +27,11 @@ impl crate::game::ClientGame<'_> {
         self.recipes_received_now(lp);
     }
     /// The Sunrise hook layers (hidden with F1 by the caller).
-    pub(in crate::game::client_side) fn draw_extras(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_extras(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let mut corners = Corners::new(batch.width, batch.height, self.effect_rows_height(lp));
         // The layers crates registered (`sunrise_hooks::hud`): none, no canvas.
         let layers = sunrise_hooks::hud::engine::all();
@@ -38,7 +42,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// The height the status effect icons take at the top right
     /// (`Hud.extractEffects`: beneficial at y 1, harmful at y 26).
-    pub(in crate::game::client_side) fn effect_rows_height(&self, lp: &crate::game::ClientTurn) -> f32 {
+    pub(in crate::game::client_side) fn effect_rows_height(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> f32 {
         let effects = &lp.common.pl.potion_effects.list;
         if effects.is_empty() || self.client.screen != Screen::Playing {
             return 0.0;

@@ -1557,7 +1557,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             }
                             game.native_removals_flush(lp);
                             let diamonds =
-                                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &sunrise_gameplay::game::server_side::ServerTurn|
                                  -> u32 {
                                     lp.common
@@ -1622,7 +1622,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         game.set_allow_commands(true);
                         set_vehicle_test_attachment(game, lp, &key);
                         let batch = mod_api::AttachmentQueries::capture(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             &key,
                         )
                         .unwrap();
@@ -1682,7 +1682,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                     let command = format!("execute if entity @e[type=minecraft:{kind}]");
                     assert!(game.run_command(lp, &command));
                     set_vehicle_test_attachment(game, lp, &key);
-                    let batch = mod_api::AttachmentQueries::capture(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &key).unwrap();
+                    let batch = mod_api::AttachmentQueries::capture(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &key).unwrap();
                     assert!(
                         batch
                             .query(&key)
@@ -1708,7 +1708,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         Err(mod_api::EntityReadError::Stale)
                     );
                     assert!(!game.run_command(lp, &command));
-                    let batch = mod_api::AttachmentQueries::capture(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &key).unwrap();
+                    let batch = mod_api::AttachmentQueries::capture(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &key).unwrap();
                     assert!(
                         batch
                             .query(&key)
@@ -2248,7 +2248,7 @@ pub(crate) mod trap_scatter_tests {
 
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         // Mounting resolves epoch-scoped resident handles, just as in an open world.
         game.with_turn(|game, lp| {
             game.native_lifecycle
@@ -2312,7 +2312,7 @@ pub(crate) mod trap_scatter_tests {
     fn enchant_item_on_an_empty_slot_draws_nothing() {
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let id = game
                 .spawn_mob_raw(lp, "minecraft:skeleton_horse", [8.5, 64.0, 8.5], false)

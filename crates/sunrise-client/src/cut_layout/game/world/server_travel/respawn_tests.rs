@@ -356,7 +356,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
             assert!(heard.lock().unwrap().is_empty());
             game.tick_guests(lp);
             assert_eq!(
-                game.as_guest(lp, 2, |g, lp| {
+                game.as_guest(lp, 2, |_g, lp| {
                     (
                         lp.common.pl.player.as_ref().unwrap().health.tick_count,
                         lp.pl.destroy_delay,
@@ -604,7 +604,7 @@ fn with_anchor_death(
         mod_platform::testing::with_mods(mods, || {
             let mut resources = None;
             let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             let other = game.with_turn(|game, lp| {
                 light_spawn_chunks(game, lp);
                 *lp.common.lv.world.random = LegacyRandom::new(12345);
@@ -685,7 +685,7 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
         // PlayerList plays the sound even for a forced point. The anchor itself keeps its charge.
         let mut resources = None;
         let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.enter_level(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);

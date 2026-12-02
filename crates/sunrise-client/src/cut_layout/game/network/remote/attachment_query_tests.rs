@@ -46,8 +46,7 @@ fn values(
     lp: &sunrise_client_gameplay::game::ClientTurn,
     key: &AttachmentKey<i32>,
 ) -> Vec<i32> {
-    let host: &dyn Host =
-        &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
+    let host: &dyn Host = &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp };
     let batch = mod_api::AttachmentQueries::capture(host, key).unwrap();
     let query = batch.query(key).unwrap();
     let scope = host.attachment_read_scope().unwrap();
@@ -130,7 +129,7 @@ fn synced_client_queries_follow_replacement_retirement_and_level_changes() {
                 sync(game, lp, Holder::Level, 41);
                 assert_eq!(values(game, lp, &value_key), [41]);
                 let captured = mod_api::AttachmentQueries::capture(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     &value_key,
                 )
                 .unwrap();

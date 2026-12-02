@@ -4,7 +4,8 @@ use mod_api::{MobRef, WantedPositionError};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn mob_set_wanted_position(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         at: [f64; 3],
         speed: f64,
@@ -18,7 +19,9 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return Ok(false);
         };
-        let Some(mob) = lp.common.lv
+        let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -30,12 +33,17 @@ impl crate::game::ServerGame<'_> {
         Ok(true)
     }
 
-    pub(in crate::game) fn mob_wanted_position(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<[f64; 3]> {
+    pub(in crate::game) fn mob_wanted_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<[f64; 3]> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -46,12 +54,17 @@ impl crate::game::ServerGame<'_> {
         )
     }
 
-    pub(in crate::game) fn mob_speed_modifier(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<f64> {
+    pub(in crate::game) fn mob_speed_modifier(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<f64> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
         Some(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()

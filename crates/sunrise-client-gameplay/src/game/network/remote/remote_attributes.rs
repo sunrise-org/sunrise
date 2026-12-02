@@ -70,7 +70,8 @@ impl ClientGame<'_> {
     /// `ClientPacketListener.handleUpdateAttributes` for a mob. The same
     /// packet can target a player, mob or armor stand.
     pub(in crate::game) fn remote_mob_attributes(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         values: &[play::AttributeSnapshot],
     ) {
@@ -120,7 +121,9 @@ impl ClientGame<'_> {
             .mob_index
             .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
         else {
-            if let Some(a) = lp.common.lv
+            if let Some(a) = lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter_mut()

@@ -5,7 +5,8 @@ impl crate::game::ClientGame<'_> {
     /// scale, and the result, which starts as the vanilla interpolation. Not fired for
     /// non-player cameras or first-person spyglass scoping.
     pub(in crate::game) fn native_compute_fov_modifier(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: mod_api::PlayerRef,
         raw: f32,
         effect_scale: f32,

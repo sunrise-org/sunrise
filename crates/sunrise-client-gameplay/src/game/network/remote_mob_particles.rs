@@ -15,8 +15,14 @@ use sunrise_sim::mobs::Species;
 impl ClientGame<'_> {
     /// `Fox.handleEntityEvent(45)`: eight crumbs of the item in its mouth,
     /// thrown from in front of it along `Entity.getLookAngle`.
-    pub(in crate::game::client_side) fn fox_eat_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        let Some(m) = lp.common.lv
+    pub(in crate::game::client_side) fn fox_eat_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -59,8 +65,14 @@ impl ClientGame<'_> {
     /// `Witch.handleEntityEvent(15)`: `nextInt(35) + 10` purple puffs about
     /// half a block over its head; the count is drawn again every pass, as
     /// the Java loop condition does.
-    pub(in crate::game::client_side) fn witch_magic_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        let Some(m) = lp.common.lv
+    pub(in crate::game::client_side) fn witch_magic_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -89,8 +101,14 @@ impl ClientGame<'_> {
     /// `Ravager.handleEntityEvent(69)`: forty puffs of smoke from the middle
     /// of its box, then `applyRoarKnockbackClient`: this client's own player
     /// within 4 blocks is thrown away from it.
-    pub(in crate::game::client_side) fn remote_ravager_roar(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
-        let Some(m) = lp.common.lv
+    pub(in crate::game::client_side) fn remote_ravager_roar(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+    ) {
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

@@ -13,7 +13,8 @@ use sunrise_protocol::packets::play::{self, Serverbound as S};
 impl crate::game::ClientGame<'_> {
     /// The server opened workstation menu `menu` in window `container`.
     pub fn remote_open_station(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         container: i32,
         menu: String,
         kind: Kind,
@@ -29,7 +30,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Window `container` is the server's workstation menu, open here.
-    pub(in crate::game::client_side) fn remote_station_open(&self, lp: &crate::game::ClientTurn, container: i32) -> bool {
+    pub(in crate::game::client_side) fn remote_station_open(
+        &self,
+        lp: &crate::game::ClientTurn,
+        container: i32,
+    ) -> bool {
         lp.common.pl.station.is_some()
             && self
                 .client
@@ -42,7 +47,11 @@ impl crate::game::ClientGame<'_> {
     /// The server set station slot `internal`: the client menu's
     /// `Slot.set` runs its container's `setChanged`, so the loom lists the
     /// patterns its inputs allow and the stonecutter the recipes of its input.
-    pub(in crate::game::client_side) fn remote_station_slot_changed(&mut self, lp: &mut crate::game::ClientTurn, internal: usize) {
+    pub(in crate::game::client_side) fn remote_station_slot_changed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        internal: usize,
+    ) {
         if !lp.common.pl.station.as_ref().is_some_and(|s| {
             matches!(
                 s.kind,
@@ -56,7 +65,9 @@ impl crate::game::ClientGame<'_> {
         }) {
             return;
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil)
@@ -109,7 +120,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `AbstractContainerMenu.setData` from the server.
-    pub(in crate::game::client_side) fn remote_station_data(&mut self, lp: &mut crate::game::ClientTurn, id: usize, value: i16) {
+    pub(in crate::game::client_side) fn remote_station_data(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: usize,
+        value: i16,
+    ) {
         let Some(s) = lp.common.pl.station.as_mut() else {
             return;
         };
@@ -164,7 +180,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `sunrise:anvil_cost`, after the anvil's `ContainerSetData` short: the
     /// signed level cost when that short cannot hold it.
-    pub(in crate::game) fn remote_anvil_wide_cost(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
+    pub(in crate::game) fn remote_anvil_wide_cost(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) {
         let Ok(cost) = sunrise_protocol::anvil_cost::decode(data) else {
             log::debug!("Sunrise: a bad anvil cost payload");
             return;
@@ -182,7 +202,10 @@ impl crate::game::ClientGame<'_> {
     /// `AnvilScreen.onNameChanged` on a server: the rename box's text (blank
     /// when it is the input's own name) goes to the server when the menu's
     /// `setItemName` takes it.
-    pub(in crate::game::client_side) fn remote_anvil_rename(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn remote_anvil_rename(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.client.remote.is_none() {
             return;
         }
@@ -204,7 +227,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `MultiPlayerGameMode.handleInventoryButtonClick`: the screen already
     /// ran `clickMenuButton` on its own menu.
-    pub(in crate::game::client_side) fn remote_station_button(&self, lp: &crate::game::ClientTurn, button: i32) {
+    pub(in crate::game::client_side) fn remote_station_button(
+        &self,
+        lp: &crate::game::ClientTurn,
+        button: i32,
+    ) {
         if let Some((container, _)) = self.client.remote.as_ref().and_then(|r| r.menu.as_ref())
             && self.remote_station_open(lp, *container)
         {

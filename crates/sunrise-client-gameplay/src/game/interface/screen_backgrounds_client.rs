@@ -5,7 +5,8 @@ use crate::game::host::draw::GameDrawContext;
 impl crate::game::ClientGame<'_> {
     /// `LevelExtractor` / `LevelRenderer`: the world border wall this frame.
     pub(in crate::game) fn border_draw(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: [f64; 3],
         partial: f32,
     ) -> Option<sunrise_client::gfx::BorderDraw> {
@@ -52,7 +53,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Draw the presentation retained by the existing load tracker, if one matched at entry.
     pub fn draw_dimension_transition_screen(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         tracker: &sunrise_client::level_loading::LevelLoadTracker,
         progress: Option<f32>,
@@ -104,7 +106,11 @@ impl crate::game::ClientGame<'_> {
     /// Dispatch at the boundary reported by the screen that owns the drawing.
     /// No view or layout is built unless this particular phase has a listener.
     /// A mod's own screen: all of it is what the mods draw in its phases.
-    pub(in crate::game) fn draw_mod_screen(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_mod_screen(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         use sunrise_client::screen_draw::RenderPhase;
         self.draw_screen_phase(lp, batch, RenderPhase::Background);
         self.draw_screen_phase(lp, batch, RenderPhase::Foreground);
@@ -112,7 +118,8 @@ impl crate::game::ClientGame<'_> {
     /// Draw mounted widgets belonging to the topmost active overlay screen
     /// (`overlay_id`) inside that overlay's own draw pass, before tooltips.
     pub(in crate::game) fn draw_overlay_mounted_widgets(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         overlay_id: &'static str,
     ) {
@@ -125,7 +132,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub fn draw_screen_phase(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         phase: sunrise_client::screen_draw::RenderPhase,
     ) {
@@ -162,7 +170,11 @@ impl crate::game::ClientGame<'_> {
     /// (`publish_screen_regions`): empty when Pre cancelled the drawing.
     /// This is a notice; mounted children draw
     /// inside the Pre-guarded contents pass (`draw_screen_phase`).
-    pub(in crate::game) fn draw_screen_with_post_hook(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_screen_with_post_hook(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         if sunrise_client::widgets::is_collecting_widgets() {
             return;
         }
@@ -175,7 +187,11 @@ impl crate::game::ClientGame<'_> {
     /// (`sign_editor`, `book_view`, `book_edit`, `dialog`, `server_pack_prompt`,
     /// `code_of_conduct`, `link_prompt`, `command_prompt`), once a frame after the
     /// overlay has drawn and before context menus and toasts.
-    pub(in crate::game) fn draw_overlay_screen_with_post_hook(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_overlay_screen_with_post_hook(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         if sunrise_client::widgets::is_collecting_widgets() {
             return;
         }
@@ -187,7 +203,8 @@ impl crate::game::ClientGame<'_> {
     /// None when no overlay is active, when no mod listens to `screen_render_post`, or
     /// when a book or sign overlay did not draw (outside a world or behind `Screen::Win`).
     pub(in crate::game::client_side) fn overlay_screen_render_view(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> Option<mod_api::ScreenView<'_>> {
         let id = self.observed_overlay_now()?;
@@ -206,7 +223,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ScreenEvent.Render.Pre` for the open screen: whether it draws.
     /// Background and Foreground are reported by the screen while drawing.
-    pub(in crate::game) fn draw_screen_with_pre_hook(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) -> bool {
+    pub(in crate::game) fn draw_screen_with_pre_hook(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> bool {
         if sunrise_client::widgets::is_collecting_widgets() {
             return true;
         }
@@ -221,7 +242,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `draw_screen_with_post_hook` for the title's own screen, once a frame,
     /// after it has drawn and before the toasts.
-    pub(in crate::game) fn draw_title_screen_with_post_hook(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_title_screen_with_post_hook(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         if sunrise_client::widgets::is_collecting_widgets() {
             return;
         }
@@ -231,7 +256,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `draw_screen_with_pre_hook` for the title's own screens.
-    pub(in crate::game) fn draw_title_screen_with_pre_hook(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) -> bool {
+    pub(in crate::game) fn draw_title_screen_with_pre_hook(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> bool {
         if sunrise_client::widgets::is_collecting_widgets() {
             return true;
         }
@@ -267,7 +296,8 @@ impl crate::game::ClientGame<'_> {
     /// behind an in-game screen (inventory, containers, creative, books, signs, editors),
     /// giving native mods a chance to suppress it (`Flow::Cancel`) or apply menu blur / tiled background.
     pub(in crate::game) fn render_transparent_background(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         screen: &str,
         batch: &mut HudBatch,
     ) {
@@ -300,7 +330,8 @@ impl crate::game::ClientGame<'_> {
     /// covers the open screen, and None with no mod listening to a render hook,
     /// so nothing is built then.
     pub(in crate::game::client_side) fn screen_render_view(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> Option<mod_api::ScreenView<'_>> {
         let screen = self.client.screen;
@@ -322,7 +353,8 @@ impl crate::game::ClientGame<'_> {
     /// active spectated entity's chain, then `extra`. Reuses unchanged `String`
     /// slots in `out` without deduplicating repeated effect IDs.
     pub fn sync_requested_post_effects<'a>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         out: &mut Vec<String>,
         extra: impl IntoIterator<Item = &'a str>,
     ) {
@@ -358,7 +390,11 @@ impl crate::game::ClientGame<'_> {
     /// when a screen of the game's own is over the title (Options draws and
     /// fires its own), nor while a dialog, a prompt or a connect or load
     /// hides it, and None with no mod listening to a render hook.
-    pub fn title_screen_render_view(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> Option<mod_api::ScreenView<'_>> {
+    pub fn title_screen_render_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> Option<mod_api::ScreenView<'_>> {
         if self.client.screen != Screen::Playing
             || self.screen_over_playing()
             || self.remote_loading(lp)

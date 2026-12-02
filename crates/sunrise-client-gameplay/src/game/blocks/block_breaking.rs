@@ -4,7 +4,13 @@
 
 impl crate::game::ClientGame<'_> {
     /// `ClientLevel.destroyBlockProgress`: any stage outside 0..10 clears the breaker.
-    pub fn destroy_block_progress(&mut self, lp: &mut crate::game::ClientTurn, breaker: i32, pos: [i32; 3], progress: i32) {
+    pub fn destroy_block_progress(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        breaker: i32,
+        pos: [i32; 3],
+        progress: i32,
+    ) {
         if (0..10).contains(&progress) {
             let stage = progress as u8;
             if let Some(crack) = self.client.destroying.get_mut(&breaker)

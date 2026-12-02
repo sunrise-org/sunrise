@@ -123,7 +123,7 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
                     "minecraft:dirt",
                 ]
                 .map(|name| registry.default_state(name).unwrap());
-                let is_moving = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let is_moving = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                  x,
                                  z| {
@@ -133,7 +133,7 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
                         .name
                         == "minecraft:moving_piston"
                 };
-                let moved = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let moved = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
                              x,
                              z| {
@@ -173,7 +173,7 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
                     });
                 };
                 let torches =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .lv

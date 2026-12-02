@@ -539,7 +539,7 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
                     let save = tempfile::tempdir().unwrap();
                     open(game, lp, 1);
                     prepare_work(game, lp, save.path());
-                    game.as_guest(lp, 12, |g, lp| {
+                    game.as_guest(lp, 12, |_g, lp| {
                         lp.common.pl.potion_effects.add(EffectInstance::new(
                             "hero_of_the_village",
                             1000,
@@ -561,7 +561,7 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
 
                     tick_work(game, lp);
 
-                    game.as_guest(lp, 12, |g, lp| {
+                    game.as_guest(lp, 12, |_g, lp| {
                         assert_eq!(
                             lp.common.pl.potion_effects.amplifier("hero_of_the_village"),
                             None
@@ -928,7 +928,7 @@ pub(crate) fn speed_modifier_ids(
     let mut live = Vec::new();
     assert_eq!(
         other.visit_attribute_modifiers(
-            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
             SPEED,
             &mut |row| {
                 live.push(row.id.to_owned());

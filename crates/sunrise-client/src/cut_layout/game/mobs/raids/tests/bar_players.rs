@@ -18,7 +18,7 @@ fn raid_bars(
 fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server.world_root =
             std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())

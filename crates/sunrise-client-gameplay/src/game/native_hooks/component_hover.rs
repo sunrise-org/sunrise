@@ -5,7 +5,8 @@ impl crate::game::ClientGame<'_> {
     /// to be drawn at the cursor `x`, `y`. Set `cancel` and the game draws nothing for it.
     /// Client-side.
     pub(in crate::game) fn native_component_hover(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         call: mod_api::__private::ComponentHoverCall<'_>,
     ) {
         self.fire_component_hover(lp, call);

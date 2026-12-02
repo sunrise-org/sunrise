@@ -15,7 +15,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Client-side `setAsInsidePortal`, driving `client_portal_effect`.
-    pub(in crate::game) fn client_inside_nether_portal(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_inside_nether_portal(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if !self.common.player_can_use_portal(&lp.common) {
             return;
         }

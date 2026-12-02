@@ -7,19 +7,29 @@ use mod_api::{EntityRef, MinecartKind, MinecartRef};
 use sunrise_world::registry::BlockStateId;
 
 impl crate::game::ServerGame<'_> {
-    fn native_minecart_index(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<usize> {
+    fn native_minecart_index(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<usize> {
         let Target::Cart(id) = self.native_entity_target(lp, cart.entity())? else {
             return None;
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id)
     }
 
-    fn native_minecart<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<&'a Minecart> {
-        lp.common.lv
+    fn native_minecart<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<&'a Minecart> {
+        lp.common
+            .lv
             .entities
             .carts
             .get(self.native_minecart_index(lp, cart)?)
@@ -28,7 +38,8 @@ impl crate::game::ServerGame<'_> {
     /// Edits a cart, of one kind if `kind` is given. False for another kind
     /// or a handle that no longer resolves, including while held out of storage.
     fn native_minecart_edit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         kind: Option<CartKind>,
         edit: impl FnOnce(&mut Minecart),
@@ -45,13 +56,21 @@ impl crate::game::ServerGame<'_> {
 
     /// Narrows an entity to a minecart of any kind, or None for another kind of
     /// entity, a stale handle, a client, or an entity held out of storage.
-    pub fn minecart(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<MinecartRef> {
+    pub fn minecart(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<MinecartRef> {
         let cart = MinecartRef::new(entity);
         self.native_minecart_index(lp, cart).map(|_| cart)
     }
 
     /// Which `AbstractMinecart` subclass the cart is.
-    pub(in crate::game) fn minecart_kind(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<MinecartKind> {
+    pub(in crate::game) fn minecart_kind(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<MinecartKind> {
         Some(match self.native_minecart(lp, cart)?.kind {
             CartKind::Rideable => MinecartKind::Rideable,
             CartKind::Chest => MinecartKind::Chest,
@@ -67,23 +86,36 @@ impl crate::game::ServerGame<'_> {
     /// 0.4 (0.2 in water), or with the `minecart_improvements` experiment the
     /// `max_minecart_speed` rule over 20 (halved in water). A furnace minecart
     /// takes half of that, three quarters in water (`MinecartFurnace`).
-    pub(in crate::game) fn minecart_max_speed(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<f64> {
+    pub(in crate::game) fn minecart_max_speed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<f64> {
         Some(self.cart_max_speed(self.native_minecart(lp, cart)?))
     }
 
     /// `AbstractMinecart.isOnRails`.
-    pub(in crate::game) fn minecart_is_on_rails(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<bool> {
+    pub(in crate::game) fn minecart_is_on_rails(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<bool> {
         Some(self.native_minecart(lp, cart)?.on_rails)
     }
 
     /// `AbstractMinecart.isFlipped`.
-    pub(in crate::game) fn minecart_flipped(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<bool> {
+    pub(in crate::game) fn minecart_flipped(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<bool> {
         Some(self.native_minecart(lp, cart)?.flipped)
     }
 
     /// `AbstractMinecart.setFlipped`; saved as `FlippedRotation`, not synced.
     pub(in crate::game) fn minecart_set_flipped(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         flipped: bool,
     ) -> bool {
@@ -91,24 +123,38 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `VehicleEntity.getDamage`, the wobble damage (`DATA_ID_DAMAGE`).
-    pub(in crate::game) fn minecart_damage(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<f32> {
+    pub(in crate::game) fn minecart_damage(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<f32> {
         Some(self.native_minecart(lp, cart)?.damage)
     }
 
     /// `VehicleEntity.setDamage`: synced to clients. The tick counts it down
     /// only while positive.
-    pub(in crate::game) fn minecart_set_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, cart: MinecartRef, damage: f32) -> bool {
+    pub(in crate::game) fn minecart_set_damage(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+        damage: f32,
+    ) -> bool {
         self.native_minecart_edit(lp, cart, None, |c| c.damage = damage)
     }
 
     /// `VehicleEntity.getHurtTime`, the wobble ticks (`DATA_ID_HURT`).
-    pub(in crate::game) fn minecart_hurt_time(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<i32> {
+    pub(in crate::game) fn minecart_hurt_time(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<i32> {
         Some(self.native_minecart(lp, cart)?.hurt_time)
     }
 
     /// `VehicleEntity.setHurtTime`: synced to clients.
     pub(in crate::game) fn minecart_set_hurt_time(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         ticks: i32,
     ) -> bool {
@@ -118,7 +164,8 @@ impl crate::game::ServerGame<'_> {
     /// `AbstractMinecart.customDisplayBlockState`: the block the cart shows in
     /// place of its kind's default, None (inner) when it has none.
     pub(in crate::game) fn minecart_custom_display_block(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         cart: MinecartRef,
     ) -> Option<Option<BlockStateId>> {
         let cart = self.native_minecart(lp, cart)?;
@@ -133,7 +180,8 @@ impl crate::game::ServerGame<'_> {
     /// saved as `DisplayState` and synced to clients. False for a state the
     /// registry doesn't know, as the loader drops one that does not decode.
     pub(in crate::game) fn minecart_set_custom_display_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         state: Option<BlockStateId>,
     ) -> bool {
@@ -146,14 +194,19 @@ impl crate::game::ServerGame<'_> {
 
     /// `AbstractMinecart.getDisplayOffset`, in sixteenths of a block: the set
     /// offset, else the kind's default.
-    pub(in crate::game) fn minecart_display_offset(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<i32> {
+    pub(in crate::game) fn minecart_display_offset(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<i32> {
         Some(display_offset(self.native_minecart(lp, cart)?) as i32)
     }
 
     /// `AbstractMinecart.setDisplayOffset`, in sixteenths of a block: saved as
     /// `DisplayOffset` (only off the kind's default) and synced to clients.
     pub(in crate::game) fn minecart_set_display_offset(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         offset: i32,
     ) -> bool {
@@ -161,7 +214,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `MinecartFurnace`'s fuel ticks; None for another kind of cart.
-    pub(in crate::game) fn minecart_fuel(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<i32> {
+    pub(in crate::game) fn minecart_fuel(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<i32> {
         let cart = self.native_minecart(lp, cart)?;
         (cart.kind == CartKind::Furnace).then_some(cart.fuel)
     }
@@ -169,14 +226,23 @@ impl crate::game::ServerGame<'_> {
     /// Sets a furnace minecart's fuel ticks, any int as vanilla's field holds
     /// it (saved as a short, the low 16 bits). False for another kind of cart.
     /// The lit flag (`DATA_ID_FUEL`) follows with fuel above zero.
-    pub(in crate::game) fn minecart_set_fuel(&mut self, lp: &mut crate::game::server_side::ServerTurn, cart: MinecartRef, fuel: i32) -> bool {
+    pub(in crate::game) fn minecart_set_fuel(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+        fuel: i32,
+    ) -> bool {
         self.native_minecart_edit(lp, cart, Some(CartKind::Furnace), |c| c.fuel = fuel)
     }
 
     /// A furnace minecart's push (`MinecartFurnace.push`): the way its fuel drives it on rails,
     /// x and z; its y part stays between ticks and sets the push's length. None for another
     /// kind of cart.
-    pub fn minecart_push(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<[f64; 3]> {
+    pub fn minecart_push(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<[f64; 3]> {
         let cart = self.native_minecart(lp, cart)?;
         (cart.kind == CartKind::Furnace).then_some([cart.push.x, cart.push.y, cart.push.z])
     }
@@ -184,7 +250,12 @@ impl crate::game::ServerGame<'_> {
     /// Sets a furnace minecart's push, as a player's click with fuel sets it toward them
     /// (`MinecartFurnace.interact`): a cart a mod drives runs that way while it has fuel. False
     /// for another kind of cart or a push that isn't finite.
-    pub fn minecart_set_push(&mut self, lp: &mut crate::game::server_side::ServerTurn, cart: MinecartRef, push: [f64; 3]) -> bool {
+    pub fn minecart_set_push(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+        push: [f64; 3],
+    ) -> bool {
         if !push.iter().all(|v| v.is_finite()) {
             return false;
         }
@@ -196,7 +267,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `MinecartTNT`'s fuse ticks, -1 when it is not primed; None for another
     /// kind of cart.
-    pub(in crate::game) fn minecart_fuse(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<i32> {
+    pub(in crate::game) fn minecart_fuse(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<i32> {
         let cart = self.native_minecart(lp, cart)?;
         (cart.kind == CartKind::Tnt).then_some(cart.fuse)
     }
@@ -204,7 +279,11 @@ impl crate::game::ServerGame<'_> {
     /// `MinecartTNT.primeFuse(null)`: an 80 tick fuse, the primed sound and
     /// entity event 70 for clients. False for another kind of cart, or with
     /// the `tnt_explodes` rule off.
-    pub(in crate::game) fn minecart_prime_fuse(&mut self, lp: &mut crate::game::server_side::ServerTurn, cart: MinecartRef) -> bool {
+    pub(in crate::game) fn minecart_prime_fuse(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> bool {
         let Some(index) = self.native_minecart_index(lp, cart) else {
             return false;
         };
@@ -223,14 +302,19 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `MinecartHopper.isEnabled`; None for another kind of cart.
-    pub(in crate::game) fn minecart_hopper_enabled(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<bool> {
+    pub(in crate::game) fn minecart_hopper_enabled(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<bool> {
         let cart = self.native_minecart(lp, cart)?;
         (cart.kind == CartKind::Hopper).then_some(cart.enabled)
     }
 
     /// `MinecartHopper.setEnabled`: saved as `Enabled`, not synced.
     pub(in crate::game) fn minecart_set_hopper_enabled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         enabled: bool,
     ) -> bool {
@@ -239,7 +323,11 @@ impl crate::game::ServerGame<'_> {
 
     /// A command block minecart's command (`MinecartCommandBlock.getCommandBlock().getCommand()`).
     /// None for another kind of cart.
-    pub(in crate::game) fn minecart_command(&self, lp: &crate::game::server_side::ServerTurn, cart: MinecartRef) -> Option<String> {
+    pub(in crate::game) fn minecart_command(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        cart: MinecartRef,
+    ) -> Option<String> {
         let cart = self.native_minecart(lp, cart)?;
         (cart.kind == CartKind::CommandBlock).then(|| cart.command.command.clone())
     }
@@ -250,7 +338,8 @@ impl crate::game::ServerGame<'_> {
     /// output and its tracking are kept, and no chat note is sent. An activator rail then runs
     /// the new command. False for another kind of cart.
     pub(in crate::game) fn minecart_set_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
         command: &str,
     ) -> bool {

@@ -68,7 +68,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
                 .world
                 .set(pos[0], pos[1], pos[2], state(block))
                 .unwrap();
-            let at = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            let at = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                 lp.common.lv.world.block(pos[0], pos[1], pos[2])
             };
             // The preview answers as the action will, and changes nothing.

@@ -6,14 +6,15 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// about to swing `stack` in `hand`, where `LivingEntity.swing` starts.
     /// Set `canceled` and no swing starts: no animation, no packet.
     fn native_on_entity_swing(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         stack: mod_api::ItemStackView<'_>,
         entity: Option<i32>,
         hand: Hand,
         canceled: &mut bool,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_on_entity_swing(
-            self,lp,  stack, entity, hand, canceled,
+            self, lp, stack, entity, hand, canceled,
         );
     }
 }
@@ -23,7 +24,11 @@ pub trait ItemAttackGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// `ItemStack.onEntitySwing` for the player in place swinging `hand`:
     /// true when the item's Part canceled the swing. Nothing runs for a hand
     /// holding nothing or an item without the Part.
-    fn native_entity_swing_event(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, hand: Hand) -> bool {
+    fn native_entity_swing_event(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        hand: Hand,
+    ) -> bool {
         if !mod_api::__private::has_part_hook(mod_api::HookId::OnEntitySwing) {
             return false;
         }

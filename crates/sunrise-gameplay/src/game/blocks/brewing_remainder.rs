@@ -18,7 +18,8 @@ impl BrewingRemainder {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn brewing_fuel_remainder(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: (i32, i32, i32),
     ) -> BrewingRemainder {
         let answer = match lp.common.lv.world.block_entities.get(&pos) {

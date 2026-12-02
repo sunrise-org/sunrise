@@ -18,7 +18,10 @@ impl crate::game::ServerGame<'_> {
     /// the players or the sleepers change, a published or dedicated world
     /// shows everyone "n/m players sleeping", or "Sleeping through this
     /// night" once enough are in bed, on the action bar.
-    pub(in crate::game::server_side) fn announce_sleep_status(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn announce_sleep_status(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let (active, sleeping, _) = self.sleep_counts(lp);
         let (old_active, old_sleeping) = self.server.sleep_seen;
         self.server.sleep_seen = (active, sleeping);
@@ -53,7 +56,8 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::SleepStatusAnnounce) {
             let mut canceled = false;
             let dimension = lp.common.lv.dim.id();
-            self.native_sleep_status_announce(lp, 
+            self.native_sleep_status_announce(
+                lp,
                 dimension,
                 sleeping,
                 active,
@@ -83,7 +87,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerLevel.tick`'s night skip: `SleepStatus.areEnoughSleeping` and
     /// `areEnoughDeepSleeping`, unless a mod's `sleep_skip_night` cancels it for this tick.
-    pub(in crate::game) fn sleep_skips_night(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game) fn sleep_skips_night(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         let (active, sleeping, deep) = self.sleep_counts(lp);
         let needed = self.sleepers_needed(lp, active);
         if sleeping < needed || deep < needed {
@@ -122,7 +129,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.tick`'s sleep counter, and `LivingEntity.tick`'s wake-up of a
     /// sleeper who died or whose bed is gone.
-    pub fn guest_sleep_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, body: bool) {
+    pub fn guest_sleep_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+        body: bool,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -155,7 +167,8 @@ impl crate::game::ServerGame<'_> {
                 let problem = self.sleep_problem(lp, true, true);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
-                    self.native_can_continue_sleeping(lp, 
+                    self.native_can_continue_sleeping(
+                        lp,
                         uuid,
                         name,
                         "minecraft:player",
@@ -170,7 +183,8 @@ impl crate::game::ServerGame<'_> {
                 let problem = self.sleep_problem(lp, bed_exists, false);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
-                    self.native_can_continue_sleeping(lp, 
+                    self.native_can_continue_sleeping(
+                        lp,
                         uuid,
                         name,
                         "minecraft:player",
@@ -216,10 +230,7 @@ impl crate::game::ServerGame<'_> {
             && !lp.pl.lan_acting_fake
             && !self.common.spectator(&lp.common)
         {
-            count(
-                lp.common.pl.sleeping.is_some(),
-                lp.common.pl.sleep_timer,
-            );
+            count(lp.common.pl.sleeping.is_some(), lp.common.pl.sleep_timer);
         }
         if let Some(host) = self.server.lan.as_ref() {
             // A native mod's ignored players count only once in bed.
@@ -235,7 +246,11 @@ impl crate::game::ServerGame<'_> {
         (active, sleeping, deep)
     }
     /// `SleepStatus.sleepersNeeded`, then a mod's `sleepers_needed` (at least 1).
-    pub(in crate::game::server_side) fn sleepers_needed(&self, lp: &crate::game::server_side::ServerTurn, active: i64) -> i64 {
+    pub(in crate::game::server_side) fn sleepers_needed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        active: i64,
+    ) -> i64 {
         let percentage = self
             .common
             .ui
@@ -251,7 +266,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.stopSleepInBed` for guest `gi`, with the caller's flags.
     /// The mods hear it first, while the guest still lies in the bed.
     pub(in crate::game) fn wake_guest(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         wake_immediately: bool,
         update_level: bool,
@@ -286,7 +302,12 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.stopSleeping` and `ServerPlayer.stopSleepInBed` for a
     /// guest who woke up from `head`: stand beside the bed facing it, and
     /// teleport the client there.
-    pub(in crate::game::server_side) fn wake_guest_from(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, head: [i32; 3]) {
+    pub(in crate::game::server_side) fn wake_guest_from(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+        head: [i32; 3],
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };

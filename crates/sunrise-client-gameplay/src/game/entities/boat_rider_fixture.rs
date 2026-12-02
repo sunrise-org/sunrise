@@ -22,7 +22,8 @@ struct Case {
 }
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn run_boat_rider_fixture(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         directory: &Path,
     ) -> Result<()> {
         let cases: Vec<Case> =
@@ -60,7 +61,8 @@ impl crate::game::ClientGame<'_> {
             for first in case.first {
                 self.remote_set_passengers(lp, 3, if first { vec![1, 2] } else { vec![2, 1] });
                 let mut accepts_server_moves = false;
-                self.tick_remote_objects(lp, 
+                self.tick_remote_objects(
+                    lp,
                     |_, p| {
                         accepts_server_moves = true;
                         p
@@ -68,13 +70,16 @@ impl crate::game::ClientGame<'_> {
                     |_, yaw| yaw,
                     |_| false,
                 );
-                self.remote_ride(lp, Keys {
-                    left: case.keys[0],
-                    right: case.keys[1],
-                    forward: case.keys[2],
-                    backward: case.keys[3],
-                    ..Keys::default()
-                });
+                self.remote_ride(
+                    lp,
+                    Keys {
+                        left: case.keys[0],
+                        right: case.keys[1],
+                        forward: case.keys[2],
+                        backward: case.keys[3],
+                        ..Keys::default()
+                    },
+                );
                 let packets = self.remote_vehicle_packets(lp);
                 if case.event != 0 {
                     self.remote_boat_event(lp, 3, case.event);

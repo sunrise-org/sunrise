@@ -114,7 +114,7 @@ fn game_with_fish<'a>(
 }
 
 fn silverfish(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> usize {
     lp.common

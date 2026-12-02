@@ -15,7 +15,8 @@ pub(crate) enum HotbarSource {
 
 impl ClientGame<'_> {
     pub(in crate::game) fn draw_item_hotbar(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         [w, h]: [i32; 2],
         inputs: &HotbarInputs,
@@ -26,7 +27,11 @@ impl ClientGame<'_> {
             batch,
             &self.client.gui.atlas,
             &draws,
-            &mut HotbarItems { game: self, source, lp: &*lp },
+            &mut HotbarItems {
+                game: self,
+                source,
+                lp,
+            },
         );
     }
 }

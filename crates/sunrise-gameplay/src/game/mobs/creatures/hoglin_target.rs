@@ -3,12 +3,15 @@ use super::{Vec3, Who};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn hoglin_attack_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         target: Who,
         player: Option<u32>,
     ) {
-        let places: Vec<(u32, Vec3)> = lp.common.lv
+        let places: Vec<(u32, Vec3)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -24,13 +27,16 @@ impl crate::game::ServerGame<'_> {
             Who::Mob(id) => places.iter().find(|(i, _)| *i == id).map(|(_, p)| *p),
             Who::Player => {
                 let connection = if current { current_player } else { player };
-                let id = u32::try_from(self.player_entity_id_by_connection(lp, connection)?).ok()?;
+                let id =
+                    u32::try_from(self.player_entity_id_by_connection(lp, connection)?).ok()?;
                 let epoch = self.common.native_lifecycle.epoch()?;
                 let p = self.entity_position(lp, mod_api::EntityRef::new(epoch, id))?;
                 Some(Vec3::new(p[0], p[1], p[2]))
             }
         };
-        let proposal = lp.common.lv
+        let proposal = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

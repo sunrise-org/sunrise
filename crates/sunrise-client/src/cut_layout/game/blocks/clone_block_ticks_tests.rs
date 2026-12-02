@@ -65,7 +65,7 @@ fn game(
 
 /// The block ticks queued at `pos`: (block, trigger tick).
 fn ticks_at(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: BlockPos,
 ) -> Vec<(u32, i64)> {
@@ -134,7 +134,7 @@ fn copied_block_ticks_keep_order_priority_and_dedup() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
     game.with_turn(|game, lp| {
-        let queued = |game: &sunrise_gameplay::game::ServerGame<'_>,
+        let queued = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                       lp: &sunrise_gameplay::game::server_side::ServerTurn,
                       pos: BlockPos| {
             lp.common

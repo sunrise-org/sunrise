@@ -74,7 +74,10 @@ impl ServerGame<'_> {
     /// mob's attribute at each push. A worn or held stack is read again only when it changed
     /// (`ItemStack.matches`, as `collectEquipmentChanges` asks), so a tick
     /// with the same gear reads no item data and allocates nothing.
-    pub fn refresh_gear_knockback_resistance(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn refresh_gear_knockback_resistance(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let items = self.common.res.items();
         for m in &mut lp.common.lv.entities.mobs {
             let worn = GEAR.map(|(slot, _)| m.extra.slot_stack(slot));

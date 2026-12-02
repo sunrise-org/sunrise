@@ -115,7 +115,7 @@ pub(crate) mod command_damage_listener_tests {
     use {sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress};
 
     fn selected(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         key: (i32, i32, i32),
     ) -> Option<(Info, i64)> {

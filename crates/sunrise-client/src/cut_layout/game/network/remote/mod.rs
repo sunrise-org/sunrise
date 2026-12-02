@@ -691,7 +691,7 @@ pub(crate) mod tests {
                     "prediction is dry"
                 );
             }
-            drop(client);
+            let _ = client;
             std::fs::remove_dir_all(root).unwrap();
         });
     }

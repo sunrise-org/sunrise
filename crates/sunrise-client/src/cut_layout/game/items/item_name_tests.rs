@@ -1,9 +1,9 @@
 //! `ItemPart::item_name` (`Item.getName(ItemStack)`) behind every place the game names a stack.
 use super::integrated_pair::{IntegratedPair, with_integrated_pair_at};
-use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::{Hooks, ItemNameEvent, ItemPart, LoopContext, Registrar, RegistrationContext};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::ServerGame;
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_items::items::ItemStack;
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
@@ -265,7 +265,10 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             let killed = run(pair, &format!(r#"kill @e[type=item,name="{KEY}"]"#));
             assert!(killed.contains(KEY), "{killed}");
             assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped.len()), 1);
-            assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped[0].stack.count), 1);
+            assert_eq!(
+                pair.call(|_, lp| lp.common.lv.entities.dropped[0].stack.count),
+                1
+            );
             let killed = run(pair, r#"kill @e[type=item,name="Paper"]"#);
             assert!(killed.contains("Paper"), "{killed}");
             assert!(pair.call(|_, lp| lp.common.lv.entities.dropped.is_empty()));
@@ -286,32 +289,27 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             pair.call({
                 let named = named.clone();
                 move |game, lp| {
-                    {
-                        with_command_player(game, lp, |game, lp| {
-                            let zombie = lp
-                                .common
-                                .lv
-                                .entities
-                                .mobs
-                                .iter_mut()
-                                .find(|m| m.kind.id == "minecraft:zombie")
-                                .expect("the summoned zombie");
-                            zombie.extra.set_main_hand_stack(Some(named.clone()));
-                            let refusal = game
-                                .execute_line(
-                                    lp,
-                                    "enchant @e[type=zombie,limit=1] minecraft:sharpness",
-                                    game.player_source(lp),
-                                )
-                                .unwrap_err();
-                            let message = refusal.message.component();
-                            assert_eq!(
-                                message["translate"],
-                                "commands.enchant.failed.incompatible"
-                            );
-                            assert!(refusal.message.plain().contains(KEY), "{message}");
-                        });
-                    }
+                    with_command_player(game, lp, |game, lp| {
+                        let zombie = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter_mut()
+                            .find(|m| m.kind.id == "minecraft:zombie")
+                            .expect("the summoned zombie");
+                        zombie.extra.set_main_hand_stack(Some(named.clone()));
+                        let refusal = game
+                            .execute_line(
+                                lp,
+                                "enchant @e[type=zombie,limit=1] minecraft:sharpness",
+                                game.player_source(lp),
+                            )
+                            .unwrap_err();
+                        let message = refusal.message.component();
+                        assert_eq!(message["translate"], "commands.enchant.failed.incompatible");
+                        assert!(refusal.message.plain().contains(KEY), "{message}");
+                    });
                 }
             });
             run(pair, "kill @e[type=zombie]");
@@ -370,7 +368,7 @@ fn a_client_anvil_click_fills_the_rename_box_with_the_parts_name() {
                         assert!(game.remote_menu_ops(lp, &[(Some(INPUT), 0, Input::Pickup)]));
                     };
                 let input =
-                    |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                    |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
                      lp: &sunrise_client_gameplay::game::ClientTurn| {
                         lp.common.pl.station.as_ref().unwrap().inputs[0].clone()
                     };

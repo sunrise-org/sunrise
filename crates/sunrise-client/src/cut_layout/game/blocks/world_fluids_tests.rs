@@ -44,7 +44,7 @@ fn key(id: &str) -> mod_api::FluidKey {
 }
 
 fn block(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> BlockStateId {
     lp.common.lv.world.block(AT[0], AT[1], AT[2])
@@ -1242,7 +1242,10 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
             let ice_id = game.res.behaviours().block(ice);
             let water_tick = TickTypeId(FluidKind::Water.tick_id());
             let water = key("minecraft:water");
-            let queued = |lp: &sunrise_gameplay::game::server_side::ServerTurn, game: &Game<'_>, place: [i32; 3]| -> Vec<ScheduledTick> {
+            let queued = |lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                          _game: &Game<'_>,
+                          place: [i32; 3]|
+             -> Vec<ScheduledTick> {
                 lp.common
                     .lv
                     .block_ticks
@@ -1253,7 +1256,9 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                     .collect()
             };
             // The positions the block ticks due at `time` run at, in run order.
-            let run_order = |lp: &mut sunrise_gameplay::game::server_side::ServerTurn, time: i64| -> Vec<BlockPos> {
+            let run_order = |lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                             time: i64|
+             -> Vec<BlockPos> {
                 let mut order = Vec::new();
                 lp.common
                     .lv

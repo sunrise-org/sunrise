@@ -80,7 +80,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
                     },
                 );
             });
-            game.as_guest(lp, CONN, |guest, lp| {
+            game.as_guest(lp, CONN, |_guest, lp| {
                 lp.common
                     .pl
                     .player
@@ -97,7 +97,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
     });
 }
 
-fn emeralds(game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+fn emeralds(_game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
     lp.common.lv.world.block_entities[&KEY]
         .slots()
         .iter()

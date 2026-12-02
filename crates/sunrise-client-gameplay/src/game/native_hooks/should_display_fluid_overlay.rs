@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
     /// vanilla's `HalfTransparentBlock`/`LeavesBlock` test); asked for every state and fluid
     /// where `refresh_render_visibility` resolves its tables. Client-side.
     pub(in crate::game) fn native_should_display_fluid_overlay(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: BlockStateId,
         fluid: mod_api::FluidState,
         overlay: &mut bool,

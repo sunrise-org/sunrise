@@ -83,7 +83,8 @@ fn click(
     *game.held_mut(&mut lp.common) = Some(stack);
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
-    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit))).unwrap();
+    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit)))
+        .unwrap();
 }
 
 /// The same click as a LAN guest's `UseItemOn` packet: the server acts for one
@@ -100,12 +101,13 @@ fn click_as_guest(
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
-    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit))).unwrap();
+    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit)))
+        .unwrap();
     game.server.guest_use = None;
 }
 
 fn state(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: [i32; 3],
 ) -> BlockStateId {
@@ -127,7 +129,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
     let Some(mut fixture) = game(&mut resources) else {
         return;
     };
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.set_mode(lp, GameMode::Adventure);
 
@@ -220,7 +222,13 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // ShearsItem.useOn: crop a growing plant's head to its top age.
         let vines = [8, 4, 3];
-        let young = place(game, &mut lp.common, vines, "minecraft:weeping_vines", &[("age", "0")]);
+        let young = place(
+            game,
+            &mut lp.common,
+            vines,
+            "minecraft:weeping_vines",
+            &[("age", "0")],
+        );
         click(game, lp, vines, ItemStack::new("minecraft:shears", 1));
         assert_eq!(state(&*game, lp, vines), young, "the shears cropped");
         let grown = {
@@ -311,7 +319,7 @@ fn a_builder_use_on_is_unaffected() {
     let Some(mut fixture) = game(&mut resources) else {
         return;
     };
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.set_mode(lp, GameMode::Survival);
 
@@ -347,7 +355,13 @@ fn a_builder_use_on_is_unaffected() {
         );
 
         let vines = [8, 4, 3];
-        let young = place(game, &mut lp.common, vines, "minecraft:weeping_vines", &[("age", "0")]);
+        let young = place(
+            game,
+            &mut lp.common,
+            vines,
+            "minecraft:weeping_vines",
+            &[("age", "0")],
+        );
         click(game, lp, vines, ItemStack::new("minecraft:shears", 1));
         assert_ne!(state(&*game, lp, vines), young, "the shears crop");
 

@@ -22,10 +22,7 @@ pub(super) fn view_proj() -> Mat4 {
 }
 
 /// The game's camera at [`CAMERA`]'s facing: south, first person.
-pub(super) fn face_south(
-    game: &mut crate::game::ClientGame<'_>,
-    lp: &mut crate::game::ClientTurn,
-) {
+pub(super) fn face_south(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
     lp.common.pl.yaw = 0.0;
     lp.common.pl.pitch = 0.0;
     game.client.posed_rotation = None;
@@ -223,7 +220,8 @@ fn a_label_hides_behind_a_wall_unless_it_is_see_through() {
                 "hidden behind the wall"
             );
 
-            let (ok, [world, through]) = labels(game, lp, at, &text, NameTagOptions::new(true, true, 0xF0));
+            let (ok, [world, through]) =
+                labels(game, lp, at, &text, NameTagOptions::new(true, true, 0xF0));
             assert_eq!(ok, Ok(()));
             assert!(!world.is_empty() && !through.is_empty());
             let behind = [wall, world].concat();
@@ -379,10 +377,12 @@ fn the_text_background_opacity_sets_the_backdrop_and_the_faded_text() {
             game.client.settings.text_background_opacity = 0.5;
             let text = Text::literal("Label");
             let at = [0.5, 70.0, 0.5];
-            let (ok, [world, _]) = labels(game, lp, at, &text, NameTagOptions::new(false, true, 0xF0));
+            let (ok, [world, _]) =
+                labels(game, lp, at, &text, NameTagOptions::new(false, true, 0xF0));
             assert_eq!(ok, Ok(()));
             assert_eq!(alphas(&world), (vec![159], vec![127]));
-            let (ok, [world, through]) = labels(game, lp, at, &text, NameTagOptions::new(true, true, 0xF0));
+            let (ok, [world, through]) =
+                labels(game, lp, at, &text, NameTagOptions::new(true, true, 0xF0));
             assert_eq!(ok, Ok(()));
             assert_eq!(alphas(&world), (vec![0xFF], vec![]));
             assert_eq!(alphas(&through), (vec![159], vec![127]));
@@ -391,7 +391,8 @@ fn the_text_background_opacity_sets_the_backdrop_and_the_faded_text() {
                 .settings
                 .file
                 .set("backgroundForChatOnly", V::Bool(true));
-            let (_, [world, _]) = labels(game, lp, at, &text, NameTagOptions::new(false, true, 0xF0));
+            let (_, [world, _]) =
+                labels(game, lp, at, &text, NameTagOptions::new(false, true, 0xF0));
             assert_eq!(alphas(&world), (vec![0x7F], vec![0x3F]));
         });
     });
@@ -504,7 +505,8 @@ fn labels_grow_past_initial_quad_hint_and_upload_glyphs() {
 fn a_label_keeps_the_name_tag_styles() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            let mut drawn = |game: &mut crate::game::ClientGame<'_>, style: mod_api::text::TextStyle| {
+            let mut drawn = |game: &mut crate::game::ClientGame<'_>,
+                             style: mod_api::text::TextStyle| {
                 let text = Text::literal("Bold").with_style(style);
                 let options = NameTagOptions::new(false, false, 0xF0);
                 let (ok, [world, _]) = labels(game, lp, [0.5, 70.0, 0.5], &text, options);
@@ -551,7 +553,8 @@ fn labels_four_times_as_far_are_a_quarter_the_size_on_screen() {
             let mut width = |game: &mut crate::game::ClientGame<'_>, z: f64| {
                 // The anchor is 0.5 below the label; the label `z` blocks ahead of the camera.
                 let at = [CAMERA[0], CAMERA[1] - 0.5, CAMERA[2] + z];
-                let (ok, [world, _]) = labels(game, lp, at, &text, NameTagOptions::new(false, false, 0xF0));
+                let (ok, [world, _]) =
+                    labels(game, lp, at, &text, NameTagOptions::new(false, false, 0xF0));
                 assert_eq!(ok, Ok(()));
                 let xs = world
                     .iter()

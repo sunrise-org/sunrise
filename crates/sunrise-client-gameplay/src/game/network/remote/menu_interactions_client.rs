@@ -4,7 +4,8 @@ use super::*;
 impl crate::game::ClientGame<'_> {
     /// Change the active menu without losing window 0's cursor or state counter.
     pub fn remote_set_menu(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         menu: Option<(i32, String)>,
         title: Option<sunrise_game_data::text::Text>,
     ) {
@@ -94,7 +95,10 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn close_creative_menu(&self, lp: &crate::game::ClientTurn) {
         self.send(lp, S::ContainerClose(play::ContainerClose { container: 0 }));
     }
-    pub(in crate::game::client_side) fn creative_drop_features(&self, lp: &crate::game::ClientTurn) -> Option<&Arc<[String]>> {
+    pub(in crate::game::client_side) fn creative_drop_features(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<&Arc<[String]>> {
         // Screen::Inventory covers the non-creative AbstractContainerScreens.
         (lp.common.pl.creative
             && self.client.remote.is_some()
@@ -103,7 +107,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The creative screen calls `Player.drop` before `handleCreativeModeItemDrop`;
     /// its predicted swing is not conditional on whether a packet can go out.
-    pub(in crate::game) fn creative_screen_drop(&mut self, lp: &mut crate::game::ClientTurn, thrown: ItemStack) {
+    pub(in crate::game) fn creative_screen_drop(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        thrown: ItemStack,
+    ) {
         if !thrown.is_empty() {
             self.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
         }
@@ -156,17 +164,21 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        self.send(lp, S::ContainerButtonClick(play::ContainerButtonClick {
-            container,
-            button,
-        }));
+        self.send(
+            lp,
+            S::ContainerButtonClick(play::ContainerButtonClick { container, button }),
+        );
         true
     }
     /// `CreativeModeInventoryScreen.slotClicked` outside the window: the server knows nothing of
     /// a stack picked from the creative screen, so the carried stack (an item tab's right click:
     /// one of it) is dropped through `handleCreativeModeItemDrop`, a SetCreativeModeSlot to slot
     /// -1, and the hand swings as `Player.drop` predicts.
-    pub(in crate::game::client_side) fn remote_creative_drop(&mut self, lp: &mut crate::game::ClientTurn, right: bool) {
+    pub(in crate::game::client_side) fn remote_creative_drop(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) {
         if !self.client.drop_spam_throttler.is_under_threshold() {
             return;
         }
@@ -212,7 +224,11 @@ impl crate::game::ClientGame<'_> {
     /// after it; the server corrects anything it sees differently. A menu the
     /// engine doesn't model sends the clicks unpredicted. False when the batch
     /// cannot be submitted.
-    pub fn remote_menu_ops(&mut self, lp: &mut crate::game::ClientTurn, ops: &[(Option<usize>, i32, Input)]) -> bool {
+    pub fn remote_menu_ops(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ops: &[(Option<usize>, i32, Input)],
+    ) -> bool {
         // A displayed native screen whose server menu was already closed stays
         // visible until removed, but cannot submit clicks to window 0.
         if self.shown_native_screen(lp).is_some() && self.active_native_screen().is_none() {
@@ -244,7 +260,9 @@ impl crate::game::ClientGame<'_> {
         }
         let mut prepared = None;
         let mut threw = false;
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == crate::game::stations::Kind::Anvil)
@@ -317,7 +335,11 @@ impl crate::game::ClientGame<'_> {
         self.client.remote.as_ref()?.menu_title.clone()
     }
     /// ClientboundMerchantOffersPacket.
-    pub(in crate::game) fn remote_merchant_offers(&mut self, lp: &mut crate::game::ClientTurn, p: play::MerchantOffers) {
+    pub(in crate::game) fn remote_merchant_offers(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::MerchantOffers,
+    ) {
         if self.open_menu_name(p.container) != "minecraft:merchant" {
             return;
         }
@@ -351,7 +373,9 @@ impl crate::game::ClientGame<'_> {
                 Some(offer)
             })
             .collect();
-        if let Some(m) = lp.common.pl
+        if let Some(m) = lp
+            .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -364,12 +388,14 @@ impl crate::game::ClientGame<'_> {
     }
     /// A server's trading window (MerchantScreen over a ClientSideMerchant).
     pub fn remote_open_merchant(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         container: i32,
         title: String,
         text: sunrise_game_data::text::Text,
     ) {
-        self.remote_set_menu(lp, 
+        self.remote_set_menu(
+            lp,
             Some((container, "minecraft:merchant".to_owned())),
             Some(text.clone()),
         );
@@ -380,7 +406,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleMountScreenOpen`: only horses and nautiluses
     /// open a menu. A missing or different entity leaves the current menu alone.
     pub(in crate::game::client_side) fn remote_open_mount(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::MountScreenOpen,
     ) -> Result<()> {
         use sunrise_gameplay_common::game::inventory_slots::MOD_MENU_SLOT_BASE;
@@ -398,14 +425,18 @@ impl crate::game::ClientGame<'_> {
         }
         let columns = usize::try_from(p.columns).unwrap_or(0);
         if columns > (MOD_MENU_SLOT_BASE - CHEST) / 3 {
-            return self.refuse_remote_input(lp, "the mount menu's chest does not fit its slot range");
+            return self
+                .refuse_remote_input(lp, "the mount menu's chest does not fit its slot range");
         }
         let mut items = Vec::new();
         if items.try_reserve_exact(size as usize).is_err() {
-            return self.refuse_remote_input(lp, "the mount menu's chest does not fit its slot range");
+            return self
+                .refuse_remote_input(lp, "the mount menu's chest does not fit its slot range");
         }
         let entity = p.entity as u32;
-        let Some(species) = lp.common.lv
+        let Some(species) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -429,12 +460,20 @@ impl crate::game::ClientGame<'_> {
         let columns = if chest == 0 { 0 } else { columns };
         // Install the window before opening its screen, including when a mod
         // replaces the requested screen with the player's own inventory.
-        self.remote_set_menu(lp, Some((p.container, format!("{MOUNT_MENU}{columns}"))), None);
+        self.remote_set_menu(
+            lp,
+            Some((p.container, format!("{MOUNT_MENU}{columns}"))),
+            None,
+        );
         self.open_remote_mount_menu(lp, entity, species, items);
         Ok(())
     }
     /// ClientboundOpenScreenPacket for the menus Sunrise draws.
-    pub(in crate::game::client_side) fn remote_open_screen(&mut self, lp: &mut crate::game::ClientTurn, p: play::OpenScreen) {
+    pub(in crate::game::client_side) fn remote_open_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::OpenScreen,
+    ) {
         let menu = self
             .client
             .remote
@@ -579,7 +618,8 @@ impl crate::game::ClientGame<'_> {
             _ => {
                 // Unsupported menu: tell the server we closed it.
                 self.remote_reject_container(lp, p.container);
-                self.add_chat_line(lp, 
+                self.add_chat_line(
+                    lp,
                     sunrise_game_data::text::Text::literal(format!(
                         "(Sunrise cannot show {menu} screens yet)"
                     )),
@@ -631,14 +671,17 @@ impl crate::game::ClientGame<'_> {
     /// A Shift double click on a server (`AbstractContainerScreen.mouseReleased`):
     /// a predicted QUICK_MOVE for every slot the engine moves, each sent.
     pub(in crate::game::client_side) fn remote_quick_move_all(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         slot: usize,
         moved: &ItemStack,
     ) {
         let (container, _) = self.remote_menu();
         let mut sent: Vec<Predicted> = Vec::new();
         let mut prepared = None;
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == crate::game::stations::Kind::Anvil)
@@ -698,7 +741,8 @@ impl crate::game::ClientGame<'_> {
             Some(Ok(packets)) => self.send_clicks(lp, sent, packets),
             Some(Err(error)) => {
                 log::warn!("Sending quick moves without prediction: {error}");
-                self.send_unpredicted_clicks(lp, 
+                self.send_unpredicted_clicks(
+                    lp,
                     container,
                     sent.into_iter()
                         .map(|(slot, button, input, ..)| (slot, button, input)),
@@ -725,7 +769,8 @@ impl crate::game::ClientGame<'_> {
     /// Returns `None` when the open menu is not modeled by `sunrise_client::menu` (or an engine
     /// step throws), letting `remote_menu_ops` fall back to unpredicted clicks.
     pub(in crate::game::client_side) fn remote_stacked_menu_ops(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         container: i32,
         clicks: &[(i16, i32, Input)],
     ) -> Option<bool> {
@@ -789,10 +834,11 @@ impl crate::game::ClientGame<'_> {
                     let (carried, resolved_slot, primary) =
                         (frozen.carried.clone(), frozen.slot, frozen.primary);
                     let mut step_result: Option<(Vec<Predicted>, bool)> = None;
-                    let pickup = game.stacked_pickup(lp, 
+                    let pickup = game.stacked_pickup(
+                        lp,
                         local_pickup_id(),
                         frozen.clone(),
-                        move |game, lp| (lp.common.pl.carried == carried).then(|| frozen.clone()),
+                        move |_game, lp| (lp.common.pl.carried == carried).then(|| frozen.clone()),
                         |game, lp, carried, clicked| {
                             let mut took = false;
                             let _ = game.menu_session(lp, |menu, env, _| {
@@ -916,7 +962,8 @@ impl crate::game::ClientGame<'_> {
     /// `MultiPlayerGameMode.handleContainerInput` (the carried stack after
     /// `doClick`; the server drops the stack and swings the hand).
     pub(in crate::game::client_side) fn remote_throw(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         right: bool,
         input: sunrise_sim::menu::Input,
     ) {
@@ -951,15 +998,18 @@ impl crate::game::ClientGame<'_> {
             self.swing_arm(lp);
         }
         let state = self.client.remote.as_ref().map_or(0, |r| r.state_id);
-        self.send(lp, S::ContainerClick(play::ContainerClick {
-            container,
-            state,
-            slot: -999,
-            button: i8::from(right),
-            input: if input == Input::Throw { 4 } else { 0 },
-            changed: Vec::new(),
-            carried,
-        }));
+        self.send(
+            lp,
+            S::ContainerClick(play::ContainerClick {
+                container,
+                state,
+                slot: -999,
+                button: i8::from(right),
+                input: if input == Input::Throw { 4 } else { 0 },
+                changed: Vec::new(),
+                carried,
+            }),
+        );
     }
     pub(in crate::game) fn remove_remote_menu_screen(&mut self, lp: &mut crate::game::ClientTurn) {
         // `Gui.setScreen` clears the focus of the screen it takes down: the
@@ -989,7 +1039,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn send_clicks(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         clicks: Vec<Predicted>,
         packets: Vec<play::ContainerClick>,
     ) {
@@ -1014,7 +1065,8 @@ impl crate::game::ClientGame<'_> {
     /// Don't publish an unhashable local prediction. The server runs the click
     /// normally and broadcasts changed slots; an unhashable cursor claims no match.
     pub(in crate::game::client_side) fn send_unpredicted_clicks(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         container: i32,
         clicks: impl IntoIterator<Item = (i16, i32, Input)>,
     ) {
@@ -1027,22 +1079,26 @@ impl crate::game::ClientGame<'_> {
             }
         };
         for (slot, button, input) in clicks {
-            self.send(lp, S::ContainerClick(play::ContainerClick {
-                container,
-                state,
-                slot,
-                button: button as i8,
-                input: input_ordinal(input),
-                changed: Vec::new(),
-                carried: carried.clone(),
-            }));
+            self.send(
+                lp,
+                S::ContainerClick(play::ContainerClick {
+                    container,
+                    state,
+                    slot,
+                    button: button as i8,
+                    input: input_ordinal(input),
+                    changed: Vec::new(),
+                    carried: carried.clone(),
+                }),
+            );
         }
     }
     /// Single admission path for `MultiPlayerGameMode.handleCreativeModeItemDrop`:
     /// resolves mode/screen/feature checks, `client_packet_send`, and transport acceptance
     /// before charging `drop_spam_throttler`.
     pub(in crate::game::client_side) fn try_send_creative_drop_packet(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         thrown: &ItemStack,
     ) -> bool {
         let Some(flags) = self.creative_drop_features(lp) else {
@@ -1061,10 +1117,13 @@ impl crate::game::ClientGame<'_> {
         let Some(item) = self.to_network(&Some(thrown.clone())) else {
             return false;
         };
-        self.send_play(lp, S::SetCreativeModeSlot(play::SetCreativeModeSlot {
-            slot: -1,
-            item: Some(item),
-        })) == crate::game::native_net::PlaySend::Admitted
+        self.send_play(
+            lp,
+            S::SetCreativeModeSlot(play::SetCreativeModeSlot {
+                slot: -1,
+                item: Some(item),
+            }),
+        ) == crate::game::native_net::PlaySend::Admitted
     }
 
     pub fn remote_close_container(&mut self, lp: &mut crate::game::ClientTurn) {
@@ -1074,7 +1133,10 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .and_then(|r| r.menu.as_ref().map(|m| m.0))
             .unwrap_or(0);
-        self.send(lp, S::ContainerClose(play::ContainerClose { container: id }));
+        self.send(
+            lp,
+            S::ContainerClose(play::ContainerClose { container: id }),
+        );
         self.remote_close_local(lp);
     }
 

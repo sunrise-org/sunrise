@@ -24,7 +24,8 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Ask `entity_size` for an entity whose vanilla size in `pose` is `vanilla`, unless
     /// `previous` was already asked for both. `None`: nothing to ask, keep `previous`.
     fn ask_entity_size(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         pose: Pose,
         vanilla: [f32; 3],
@@ -49,7 +50,8 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// A body's pose or size changed since it was last asked: ask, and size it by the answer.
     fn ask_body_size(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         body: &sunrise_sim::motion::PlayerMotion,
     ) -> Option<SizeAnswer> {
@@ -64,7 +66,8 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Snapshot only the three candidate boxes the shared pose fit test asks about.
     fn body_fit_sizes(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
         body: &sunrise_sim::motion::PlayerMotion,
         previous: Option<SizeAnswer>,

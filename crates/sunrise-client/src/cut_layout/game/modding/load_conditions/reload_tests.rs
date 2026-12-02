@@ -149,7 +149,7 @@ fn reload_conditions_read_candidate_registries_and_bound_tags() {
                                      lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                      tag: mod_api::TagKey| {
                         mod_api::Tags::items(
-                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                             tag.typed(),
                         )
                     };
@@ -205,7 +205,7 @@ fn reload_conditions_read_candidate_registries_and_bound_tags() {
                                 level.visit_datapack_entries(
                                     &sunrise_gameplay::game::server_side::ServerAtRef {
                                         g: game,
-                                        lp: &*lp
+                                        lp
                                     },
                                     &registry,
                                     &mut |id| {
@@ -225,10 +225,7 @@ fn reload_conditions_read_candidate_registries_and_bound_tags() {
                             );
                             let mut value = None;
                             let read = level.datapack_read(
-                                &sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp,
-                                },
+                                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                                 &registry,
                                 &entry,
                                 &mut |decoded| {

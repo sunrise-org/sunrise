@@ -66,7 +66,11 @@ impl crate::game::ClientGame<'_> {
                 (176.0, 166.0),
                 (ox, oy),
             );
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
             let fuel_len = if total_fuel > 0 {
                 ((18 * fuel + total_fuel - 1) / total_fuel).clamp(0, 18)
             } else {
@@ -107,14 +111,13 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             let default = self.translate_with_fallback("container.brewing", "Brewing Stand");
-            let title =
-                self.remote_menu_title().unwrap_or_else(|| {
-                    let named =
-                        lp.common.pl.station.as_ref().and_then(|s| {
-                            self.common.block_name_plain(&lp.common, (s.pos[0], s.pos[1], s.pos[2]))
-                        });
-                    Text::literal(named.unwrap_or(default)).resolve_legacy()
+            let title = self.remote_menu_title().unwrap_or_else(|| {
+                let named = lp.common.pl.station.as_ref().and_then(|s| {
+                    self.common
+                        .block_name_plain(&lp.common, (s.pos[0], s.pos[1], s.pos[2]))
                 });
+                Text::literal(named.unwrap_or(default)).resolve_legacy()
+            });
             crate::game::screen_info::name_container(|| title.plain());
             let tw = atlas.font.width_text(&title);
             batch.text_styled(
@@ -159,7 +162,11 @@ impl crate::game::ClientGame<'_> {
                     (176.0, 166.0),
                     (ox, oy),
                 );
-                self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+                self.draw_screen_phase(
+                    lp,
+                    batch,
+                    sunrise_client::screen_draw::RenderPhase::Background,
+                );
                 let (tx, ty) = kind.title_pos();
                 batch.text_styled(atlas, &title, ox + tx, oy + ty, GREY, false);
                 batch.text(atlas, &inventory_label, ox + 8.0, oy + 72.0, GREY, false);
@@ -429,7 +436,8 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 Kind::Smithing => {
-                    self.draw_smithing_armor_stand(lp, 
+                    self.draw_smithing_armor_stand(
+                        lp,
                         batch,
                         s.result.as_ref(),
                         [ox + 121.0, oy + 20.0, ox + 161.0, oy + 80.0],
@@ -606,7 +614,11 @@ impl crate::game::ClientGame<'_> {
             None
         };
         let browser_tip = self.draw_mod_browser(lp, batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if lp.common.pl.carried.is_some() {
             self.draw_carried(lp, batch);
         }
@@ -616,11 +628,23 @@ impl crate::game::ClientGame<'_> {
             .filter(|s| self.tooltip_with_carried(lp, s))
             .or(recipe_tooltip)
         {
-            self.draw_stack_tooltip(lp, batch, &stack, self.client.cursor.0, self.client.cursor.1);
+            self.draw_stack_tooltip(
+                lp,
+                batch,
+                &stack,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         } else if lp.common.pl.carried.is_none()
             && let Some(lines) = tooltip
         {
-            self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+            self.draw_tooltip_lines(
+                lp,
+                batch,
+                &lines,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
         if let Some(tooltip) = browser_tip {
             self.draw_mod_browser_tooltip(lp, batch, tooltip);

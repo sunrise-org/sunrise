@@ -10,7 +10,11 @@ impl ClientGame<'_> {
 
     /// `ClientboundRemoveEntitiesPacket`: a packet's ids go together, the big
     /// entity lists filtered once (#13007), each id's own cleanup in order.
-    pub(in crate::game::client_side) fn remove_entities(&mut self, lp: &mut crate::game::ClientTurn, ids: &[i32]) {
+    pub(in crate::game::client_side) fn remove_entities(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ids: &[i32],
+    ) {
         let removed: sunrise_level::fast_hash::FxHashSet<u32> =
             ids.iter().map(|&id| id as u32).collect();
         let mut vehicles = sunrise_level::fast_hash::FxHashSet::default();
@@ -41,7 +45,8 @@ impl ClientGame<'_> {
             .values()
             .filter_map(|d| d.vehicle)
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -49,7 +54,8 @@ impl ClientGame<'_> {
             )
             .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -77,10 +83,7 @@ impl ClientGame<'_> {
             }
             // Before the crystals go: the dragon's beam index follows them.
             self.remove_remote_dragon(lp, id);
-            lp.common.lv
-                .entities
-                .crystals
-                .retain(|c| c.id != id as u32);
+            lp.common.lv.entities.crystals.retain(|c| c.id != id as u32);
             self.remove_remote_object(lp, id as u32);
             self.remove_remote_small_projectiles(lp, id as u32);
             lp.common.lv.persist.uuids.remove(&(id as u32));
@@ -137,7 +140,8 @@ impl ClientGame<'_> {
     /// Fire client-side `entity_leave_level` for every tracked remote entity being dropped with
     /// `dimension` (after clearing `r.entities`), in ascending entity ID order.
     pub(in crate::game::client_side) fn notify_all_remote_entities_leave(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         dimension: &str,
     ) {
         if !mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel) {
@@ -217,17 +221,20 @@ mod client_entity_leave_level_tests {
                                id: i32,
                                kind_name: &str| {
                         let kind_id = entity_type_id(game, kind_name);
-                        game.handle_packet(lp, C::AddEntity(play::AddEntity {
-                            id,
-                            uuid: id as u128,
-                            kind: kind_id,
-                            position: [0.0, 64.0, 0.0],
-                            velocity: [0.0; 3],
-                            pitch: 0,
-                            yaw: 0,
-                            head_yaw: 0,
-                            data: 0,
-                        }))
+                        game.handle_packet(
+                            lp,
+                            C::AddEntity(play::AddEntity {
+                                id,
+                                uuid: id as u128,
+                                kind: kind_id,
+                                position: [0.0, 64.0, 0.0],
+                                velocity: [0.0; 3],
+                                pitch: 0,
+                                yaw: 0,
+                                head_yaw: 0,
+                                data: 0,
+                            }),
+                        )
                         .unwrap();
                     };
 
@@ -236,9 +243,12 @@ mod client_entity_leave_level_tests {
                     add(game, lp, 41, "minecraft:zombie");
                     add(game, lp, 42, "minecraft:item");
                     add(game, lp, 43, "minecraft:arrow");
-                    game.handle_packet(lp, C::RemoveEntities(play::RemoveEntities {
-                        ids: vec![41, 42, 43],
-                    }))
+                    game.handle_packet(
+                        lp,
+                        C::RemoveEntities(play::RemoveEntities {
+                            ids: vec![41, 42, 43],
+                        }),
+                    )
                     .unwrap();
                     let remote = game.client.remote.as_ref().unwrap();
                     assert!(!remote.entities.contains_key(&41));
@@ -272,21 +282,24 @@ mod client_entity_leave_level_tests {
                     //    entity_leave_level for entities left behind in the old dimension.
                     log.lock().unwrap().clear();
                     add(game, lp, 44, "minecraft:cow");
-                    game.handle_packet(lp, C::Respawn(play::Respawn {
-                        spawn: play::SpawnInfo {
-                            dimension_type: 0,
-                            dimension: "minecraft:the_nether".into(),
-                            seed: 0,
-                            game_type: 0,
-                            previous_game_type: None,
-                            debug: false,
-                            flat: false,
-                            last_death: None,
-                            portal_cooldown: 0,
-                            sea_level: 63,
-                        },
-                        keep: 0,
-                    }))
+                    game.handle_packet(
+                        lp,
+                        C::Respawn(play::Respawn {
+                            spawn: play::SpawnInfo {
+                                dimension_type: 0,
+                                dimension: "minecraft:the_nether".into(),
+                                seed: 0,
+                                game_type: 0,
+                                previous_game_type: None,
+                                debug: false,
+                                flat: false,
+                                last_death: None,
+                                portal_cooldown: 0,
+                                sea_level: 63,
+                            },
+                            keep: 0,
+                        }),
+                    )
                     .unwrap();
                     assert_eq!(
                         *log.lock().unwrap(),

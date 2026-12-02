@@ -803,17 +803,14 @@ pub(crate) mod tests {
                 let chest = game.block_entity(lp, level, [0, 64, 0]).unwrap();
                 let sensor = game.block_entity(lp, level, [2, 64, 0]).unwrap();
                 let stick = "{Items:[{Slot:3b,id:\"minecraft:stick\",count:3}]}";
-                let slot3 = |game: &sunrise_gameplay::game::ServerGame<'_>,
-                             lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
-                    .common
-                    .lv
-                    .world
-                    .block_entities
-                    .get(&(0, 64, 0))
-                {
-                    Some(BlockEntity::Chest(items)) => items[3].as_ref().map(|s| s.count),
-                    _ => panic!("chest block entity missing"),
-                };
+                let slot3 =
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                        match lp.common.lv.world.block_entities.get(&(0, 64, 0)) {
+                            Some(BlockEntity::Chest(items)) => items[3].as_ref().map(|s| s.count),
+                            _ => panic!("chest block entity missing"),
+                        }
+                    };
 
                 // A merge loads the data, ignores the identity keys and keeps the rest.
                 assert!(
@@ -827,9 +824,7 @@ pub(crate) mod tests {
                 assert_eq!(slot3(game, lp), Some(3));
                 let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(
-                    chest
-                        .kind(&at)
-                        .and_then(|kind| kind.id(&at)),
+                    chest.kind(&at).and_then(|kind| kind.id(&at)),
                     Some("minecraft:chest")
                 );
                 assert_eq!(
@@ -1140,9 +1135,7 @@ pub(crate) mod tests {
     fn a_level_hook_set_block_replaces_whole_states_and_their_block_entities() {
         use super::super::native_entity_refs::tests::with_game;
         use mod_api::{BlockUpdateFlags, LevelWriteHost};
-        use sunrise_gameplay_common::game::{
-            GameGameExt1 as _, SideGame, mod_api_host::LevelTicks,
-        };
+        use sunrise_gameplay_common::game::{GameGameExt1 as _, mod_api_host::LevelTicks};
         use sunrise_world::chunk::BlockState;
 
         fn write(

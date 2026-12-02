@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// Let listeners inspect and remove the live rocket, preserving its identity
     /// across the detached tick. Refuse a stale hit after writes.
     pub(in crate::game::server_side) fn rocket_impact(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         r: Rocket,
         hit: ProjectileHit,
@@ -31,7 +32,9 @@ impl crate::game::ServerGame<'_> {
         let canceled =
             self.native_separate_projectile_impact(lp, id, "minecraft:firework_rocket", owner, hit);
         let at = lp.common.lv.entities.rockets.locate(join)?;
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .persist
             .removals
             .contains(&super::super::commands::Target::Rocket(id))

@@ -21,7 +21,8 @@ impl crate::game::ServerGame<'_> {
     /// A pickup the mods listen to is frozen, decided and then run inside the decision's
     /// savepoint; a refused one changes nothing and gives `None`, as does a guest who is gone.
     pub(in crate::game) fn guest_menu_op_decided<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         click: Option<Click>,
@@ -36,7 +37,8 @@ impl crate::game::ServerGame<'_> {
     /// what `op` returned, and runs right after `op`, inside the decision's savepoint when there
     /// is one, so an outer abort restores the storage together with the cursor and the slots.
     pub(in crate::game::server_side) fn guest_menu_op_settled<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         click: Option<Click>,
@@ -54,7 +56,8 @@ impl crate::game::ServerGame<'_> {
     /// Run an authoritative menu action, deciding a pickup click first when a mod listens.
     /// The action can release the menu's `Env` between takes and continue inside the savepoint.
     pub(in crate::game) fn guest_menu_action<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         click: Option<Click>,
@@ -106,7 +109,8 @@ impl crate::game::ServerGame<'_> {
             frozen.primary,
         );
         let mut probe = copy.clone();
-        let pickup = self.stacked_pickup(lp, 
+        let pickup = self.stacked_pickup(
+            lp,
             route,
             frozen,
             move |game, _| {
@@ -148,7 +152,8 @@ impl crate::game::ServerGame<'_> {
     /// it, and say which menu slots the click changed (`None` when the guest is gone or the click
     /// was refused).
     pub(in crate::game::server_side) fn guest_menu_click(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         p: &play::ContainerClick,
@@ -156,7 +161,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Vec<usize>> {
         let (slot, button, mode) = click_of(p);
         let prepare: &dyn Fn(&mut Menu, &Env) = &prepare;
-        self.guest_menu_op_decided(lp, 
+        self.guest_menu_op_decided(
+            lp,
             gi,
             menu,
             Some((slot, button, mode)),

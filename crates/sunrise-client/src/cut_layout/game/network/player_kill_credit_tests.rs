@@ -41,7 +41,7 @@ fn game<'a>(
     resources: &'a mut Option<Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
@@ -104,7 +104,7 @@ fn game<'a>(
             [22.5, 100.0, 9.5],
         ));
     });
-    drop(game);
+    let _ = game;
     fixture
 }
 
@@ -226,7 +226,7 @@ fn a_player_killing_another_player_credits_the_kill() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         add_objectives(game);
         let host_team = game.score.board.add_team("host");
@@ -281,7 +281,7 @@ fn a_local_player_sweep_credits_the_secondary_kill() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         add_objectives(game);
         add_guest_killer(game);
@@ -344,7 +344,7 @@ fn a_guest_killing_another_guest_credits_the_kill() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         add_guest_killer(game);
         add_objectives(game);
@@ -415,7 +415,7 @@ fn a_guest_killing_another_guest_while_displaced_credits_the_kill() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             add_guest_killer(game);
             add_objectives(game);
@@ -466,7 +466,7 @@ fn a_displaced_archer_receives_resistance_credit() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {add_guest_killer(game);
     assert!(game.run_command(lp, "summon pig 7.5 100 6.5 {NoAI:1b,NoGravity:1b}"));
     assert!(
@@ -563,7 +563,7 @@ fn surviving_mob_hit_awards_resistance_before_pre_and_post() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             assert!(game.run_command(lp, "summon pig 7.5 100 6.5 {NoAI:1b,NoGravity:1b}"));
             assert!(game.run_command(
@@ -626,11 +626,11 @@ fn a_stat_award_listener_reads_the_killers_pre_award_count() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             add_guest_killer(game);
             add_objectives(game);
-            game.as_guest(lp, KILLER_CONN, |g, lp| {
+            game.as_guest(lp, KILLER_CONN, |_g, lp| {
                 lp.common.pl.stats.custom("player_kills", 7)
             })
             .unwrap();
@@ -676,7 +676,7 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
     const TRIGGER: &str = "minecraft:entity_killed_player";
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {add_guest_killer(game);
     game.score.board.add_team("killers");
     assert!(game.score.board.add_to_team(PLAYER_NAME, "killers"));
@@ -750,7 +750,7 @@ fn self_kills_and_uncredited_deaths_award_no_kill_score() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         add_objectives(game);
         let (attacker, ty, killed_by_player) = match std::env::var(FRESH).unwrap().as_str() {
@@ -791,7 +791,7 @@ fn a_wither_killing_a_player_leaves_a_rose() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         add_objectives(game);
         assert!(game.run_command(
@@ -834,7 +834,7 @@ fn a_wither_killing_a_player_without_mob_griefing_drops_the_rose() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // Experience to drop: `dropAllDeathLoot` drops it before the rose.
     game.with_turn(|game, lp| {
         game.server

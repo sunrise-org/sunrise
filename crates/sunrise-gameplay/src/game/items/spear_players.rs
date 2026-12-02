@@ -128,7 +128,8 @@ impl crate::game::ServerGame<'_> {
     /// The attacker's side of `Player.stabAttack` on the player `target`
     /// (an index in `stab_players`), queued to land once the hub is back.
     pub(in crate::game::server_side) fn queue_player_stab(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: usize,
         contact: usize,
         base_damage: f32,
@@ -137,11 +138,14 @@ impl crate::game::ServerGame<'_> {
         dismounts: bool,
     ) -> Option<PlayerStab> {
         let victim = self.server.stab_players.get(target)?.conn;
-        let from = lp.common.pl
+        let from = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])?;
-        let magic_boost = self.enchant_damage_bonus(lp, 
+        let magic_boost = self.enchant_damage_bonus(
+            lp,
             "minecraft:player",
             Some(self.server.stab_players[target].entity_id as u32),
         );
@@ -162,13 +166,15 @@ impl crate::game::ServerGame<'_> {
         let (xd, zd) = self.extra_knockback_direction(lp);
         let strength = if deals_knockback {
             // causeExtraKnockback: the attacker stops sprinting.
-            let (strength, _) = self.extra_knockback(lp, 
+            let (strength, _) = self.extra_knockback(
+                lp,
                 "minecraft:player",
                 self.server.stab_players[target].entity_id as u32,
                 0.0,
                 Some("minecraft:spear"),
             );
-            self.common.stop_sprint_after_extra_knockback(&mut lp.common);
+            self.common
+                .stop_sprint_after_extra_knockback(&mut lp.common);
             strength
         } else {
             0.0
@@ -199,7 +205,8 @@ impl crate::game::ServerGame<'_> {
     /// Keeps a guest's charge tick's or jab's stabs on players: they land
     /// once the guest's turn ends and the hub is back (`land_player_stabs`).
     pub(in crate::game::server_side) fn keep_player_stabs(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kinetic: Kinetic,
         charge: bool,
         last_mob: Option<usize>,
@@ -219,18 +226,28 @@ impl crate::game::ServerGame<'_> {
 
     /// The queued stabs on players landing, each then followed by the
     /// attacker's side of a stab that affected its victim.
-    pub(in crate::game::server_side) fn land_player_stabs(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn land_player_stabs(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for batch in std::mem::take(&mut self.server.player_stabs) {
             let landed: Vec<Landed> = (batch.stabs.iter())
                 .filter_map(|s| self.land_player_stab(lp, batch.attacker, s))
                 .collect();
-            self.as_guest(lp, batch.attacker, |g, lp| g.after_player_stabs(lp, &batch, &landed));
+            self.as_guest(lp, batch.attacker, |g, lp| {
+                g.after_player_stabs(lp, &batch, &landed)
+            });
         }
     }
 
     /// `stabAttack`'s hurt, pushes and dismount on the victim, then
     /// `awardKillScore` and the victim's thorns. None when the victim has gone.
-    fn land_player_stab(&mut self, lp: &mut crate::game::server_side::ServerTurn, attacker: u32, s: &PlayerStab) -> Option<Landed> {
+    fn land_player_stab(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        attacker: u32,
+        s: &PlayerStab,
+    ) -> Option<Landed> {
         let host = self.server.lan.as_ref()?;
         let g = host.hub.guest(s.victim).filter(|g| !g.dead)?;
         let id = g.entity_id;
@@ -242,24 +259,42 @@ impl crate::game::ServerGame<'_> {
         let land = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             g.with_attack(lp, attack.clone(), |g, lp| {
                 lp.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
-                g.note_player_attacker(lp, 
+                g.note_player_attacker(
+                    lp,
                     "minecraft:spear",
                     attacker_id as u32,
                     attacker_name.clone(),
                     s.item.clone(),
                 );
-                let health = |_g: &Self, lp: &crate::game::server_side::ServerTurn| lp.common.pl.player.as_ref().map_or(0.0, |p| p.health.health());
+                let health = |_g: &Self, lp: &crate::game::server_side::ServerTurn| {
+                    lp.common
+                        .pl
+                        .player
+                        .as_ref()
+                        .map_or(0.0, |p| p.health.health())
+                };
                 let old_health = health(g, lp);
-                let hurt =
-                    s.deals_damage && { g.mob_hits_player(lp, s.amount, s.from, "minecraft:spear") };
+                let hurt = s.deals_damage && {
+                    g.mob_hits_player(lp, s.amount, s.from, "minecraft:spear")
+                };
                 lp.pl.combat.0.player_attacker = None;
                 // causeExtraKnockback: a push of 0.4, then the weapon's Knockback,
                 // whether or not the hurt went through.
                 let (strength, xd, zd) = s.knockback;
                 if s.deals_knockback {
-                    g.knock_back_player_full(lp, 0.4, xd, zd, SPEAR_SOURCE, &attack, s.amount, false);
+                    g.knock_back_player_full(
+                        lp,
+                        0.4,
+                        xd,
+                        zd,
+                        SPEAR_SOURCE,
+                        &attack,
+                        s.amount,
+                        false,
+                    );
                     if strength > 0.0 {
-                        g.knock_back_player_full(lp, 
+                        g.knock_back_player_full(
+                            lp,
                             f64::from(strength),
                             xd,
                             zd,
@@ -281,13 +316,17 @@ impl crate::game::ServerGame<'_> {
                     g.stop_riding(lp);
                 }
                 let (feet, width, height) =
-                    lp.common.pl.player.as_ref().map_or(([0.0; 3], 0.6, 1.8), |p| {
-                        (
-                            [p.position.x, p.position.y, p.position.z],
-                            f64::from(p.dimensions.width),
-                            f64::from(p.dimensions.height),
-                        )
-                    });
+                    lp.common
+                        .pl
+                        .player
+                        .as_ref()
+                        .map_or(([0.0; 3], 0.6, 1.8), |p| {
+                            (
+                                [p.position.x, p.position.y, p.position.z],
+                                f64::from(p.dimensions.width),
+                                f64::from(p.dimensions.height),
+                            )
+                        });
                 Landed {
                     contact: s.contact,
                     hurt,
@@ -308,20 +347,18 @@ impl crate::game::ServerGame<'_> {
     /// (`stabAttack` past its hurt), then the charge's hit feedback
     /// (`broadcastEntityEvent(player, 2)`) or the jab's hit sound when no
     /// mob's stab gave it already.
-    fn after_player_stabs(&mut self, lp: &mut crate::game::server_side::ServerTurn, batch: &StabBatch, landed: &[Landed]) {
+    fn after_player_stabs(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        batch: &StabBatch,
+        landed: &[Landed],
+    ) {
         let mut affected = false;
         for l in landed.iter().filter(|l| l.affected) {
             affected = true;
             // attackVisualEffects: no attack sound, the enchantments' magic crit.
             if l.magic {
-                self.critical_hit(lp, 
-                    lp.pl.lan_acting,
-                    l.id,
-                    l.feet,
-                    l.width,
-                    l.height,
-                    true,
-                );
+                self.critical_hit(lp, lp.pl.lan_acting, l.id, l.feet, l.width, l.height, true);
             }
             // setLastHurtMob at this stab's own tail: a mob contact that came later
             // in the same use already wrote the record during the turn.
@@ -333,7 +370,8 @@ impl crate::game::ServerGame<'_> {
             if let Some(stack) = self.common.held(&lp.common).cloned() {
                 self.award_stat(lp, "used", &stack.item, 1);
                 if l.hurt {
-                    self.post_player_melee(lp, 
+                    self.post_player_melee(
+                        lp,
                         l.id as u32,
                         "minecraft:player",
                         "minecraft:spear",

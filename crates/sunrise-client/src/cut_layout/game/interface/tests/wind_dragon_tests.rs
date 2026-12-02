@@ -40,7 +40,7 @@ fn end_game<'a>(
 fn a_wind_burst_pushes_the_dragon_without_damage() {
     let mut resources = None;
     let mut fixture = end_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.spawn_dragon_spawned(
             lp,
@@ -73,7 +73,7 @@ fn a_wind_burst_pushes_the_dragon_without_damage() {
 fn a_wind_burst_scales_the_dragons_push_by_its_multiplier() {
     let mut resources = None;
     let mut fixture = end_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.spawn_dragon_spawned(
             lp,

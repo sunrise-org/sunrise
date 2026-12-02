@@ -7,13 +7,15 @@ use sunrise_world::registry::BlockStateId;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_player_destroy_progress(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<f32> {
-        if self.native_level_world(lp, level).is_none() || level.dimension() != lp.common.lv.dim.key()
+        if self.native_level_world(lp, level).is_none()
+            || level.dimension() != lp.common.lv.dim.key()
         {
             return None;
         }
@@ -25,13 +27,15 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_player_has_correct_tool_for_drops(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<bool> {
-        if self.native_level_world(lp, level).is_none() || level.dimension() != lp.common.lv.dim.key()
+        if self.native_level_world(lp, level).is_none()
+            || level.dimension() != lp.common.lv.dim.key()
         {
             return None;
         }

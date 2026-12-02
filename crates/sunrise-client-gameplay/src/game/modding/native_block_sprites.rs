@@ -59,7 +59,8 @@ impl ClientGame<'_> {
     }
     /// `ClientLevel.getBlockTint(pos, resolver)`, without consulting block or fluid tint sources.
     pub(in crate::game) fn biome_tint(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         resolver: ColorResolver,
     ) -> Result<u32, LevelReadError> {
@@ -83,7 +84,8 @@ impl ClientGame<'_> {
     /// mesher gives it (`MeshTables::water_tint`, the packs' water colormap included). Both read the
     /// mesher's current biome colours, including after `refresh_biome_colors`.
     pub(in crate::game) fn block_tint_color(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         state: BlockStateId,
         tint_index: i32,
         pos: [i32; 3],
@@ -123,11 +125,16 @@ impl ClientGame<'_> {
     }
 
     /// The mesher's 3×3 chunk region centred on the chunk that contains `pos`.
-    fn tint_region<'a>(&self, lp: &'a crate::game::ClientTurn, [x, _, z]: [i32; 3]) -> [[Option<&'a Chunk>; 3]; 3] {
+    fn tint_region<'a>(
+        &self,
+        lp: &'a crate::game::ClientTurn,
+        [x, _, z]: [i32; 3],
+    ) -> [[Option<&'a Chunk>; 3]; 3] {
         let (cx, cz) = (x >> 4, z >> 4);
         std::array::from_fn(|dz| {
             std::array::from_fn(|dx| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .get(&(cx + dx as i32 - 1, cz + dz as i32 - 1))
@@ -611,7 +618,8 @@ mod block_tint_color_tests {
                 let water = registry.default_state("minecraft:water").unwrap();
                 use std::sync::Arc;
                 use sunrise_assets::resource_source::{ResourceRoot, ResourceSource};
-                static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                static NEXT: std::sync::atomic::AtomicUsize =
+                    std::sync::atomic::AtomicUsize::new(0);
                 let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../../.local")
                     .join(format!(
@@ -668,7 +676,8 @@ mod block_tint_color_tests {
                     br#"{"biome_colors":{"water":"test:water"}}"#,
                 );
                 let biomes = Arc::new(
-                    sunrise_level::biome::Biomes::load(&ResourceRoot::directory(root.clone())).unwrap(),
+                    sunrise_level::biome::Biomes::load(&ResourceRoot::directory(root.clone()))
+                        .unwrap(),
                 );
                 let source = ResourceSource::directory(root.clone());
                 let old = &game.client.client_pack.context;
@@ -676,7 +685,8 @@ mod block_tint_color_tests {
                     &old.chunk.assets,
                     &old.mesh.render,
                     game.res.facts(),
-                    sunrise_client::models::load_visibility(&game.options.resources, registry).unwrap(),
+                    sunrise_client::models::load_visibility(&game.options.resources, registry)
+                        .unwrap(),
                     None,
                 )
                 .unwrap()
@@ -709,12 +719,22 @@ mod block_tint_color_tests {
                                     }
                                 }
                             }
-                            lp.common.lv.world.chunks.insert((cx + dx, dz), Arc::new(chunk));
+                            lp.common
+                                .lv
+                                .world
+                                .chunks
+                                .insert((cx + dx, dz), Arc::new(chunk));
                         }
                     }
                 }
-                assert_eq!(game.block_tint_color(lp, grass, 0, [8, 64, 8]), Some(0x123456));
-                assert_eq!(game.block_tint_color(lp, grass, 0, [72, 64, 8]), Some(0xABCDEF));
+                assert_eq!(
+                    game.block_tint_color(lp, grass, 0, [8, 64, 8]),
+                    Some(0x123456)
+                );
+                assert_eq!(
+                    game.block_tint_color(lp, grass, 0, [72, 64, 8]),
+                    Some(0xABCDEF)
+                );
                 for pos in [[8, 64, 8], [72, 64, 8]] {
                     assert_eq!(game.block_tint_color(lp, water, 0, pos), Some(0x2468AC));
                     assert_eq!(game.block_tint_color(lp, grass, -1, pos), None);

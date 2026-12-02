@@ -110,7 +110,10 @@ pub(in crate::game::server_side) fn chunk_send_census(hub: &Hub) -> ChunkSend {
 
 impl ServerGame<'_> {
     /// Copy one Arc per column, not its sections or block data.
-    pub(in crate::game) fn census_chunks(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Arc<Chunk>> {
+    pub(in crate::game) fn census_chunks(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<Arc<Chunk>> {
         std::iter::once(&lp.common.lv.world)
             .chain(self.server.levels.0.parked_worlds())
             .flat_map(|w| w.chunks.values().cloned())
@@ -118,7 +121,10 @@ impl ServerGame<'_> {
     }
 
     /// The entities of every level by type; a record's bytes are its struct and the buffers its fields own.
-    pub(in crate::game::server_side) fn entity_census(&self, lp: &crate::game::server_side::ServerTurn) -> Entities {
+    pub(in crate::game::server_side) fn entity_census(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Entities {
         let record = [
             size_of::<sunrise_sim::entities::ItemEntity>(),
             size_of::<sunrise_sim::entities::ExperienceOrb>(),
@@ -186,7 +192,10 @@ impl ServerGame<'_> {
     }
 
     /// This game's own server parts: it is a dedicated server, or the single-player server thread.
-    pub(in crate::game::server_side) fn server_side(&self, lp: &crate::game::server_side::ServerTurn) -> ServerSide {
+    pub(in crate::game::server_side) fn server_side(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> ServerSide {
         let (players, chunk_send) = match &self.server.lan {
             Some(host) => (player_census(&host.hub), chunk_send_census(&host.hub)),
             None => (Players::default(), ChunkSend::default()),
@@ -218,14 +227,20 @@ impl ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn server_memory_inputs(&self, lp: &crate::game::server_side::ServerTurn) -> MemoryInputs {
+    pub(in crate::game) fn server_memory_inputs(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> MemoryInputs {
         MemoryInputs {
             render_distance: lp.lv.streaming.radius,
             client: None,
         }
     }
 
-    pub(in crate::game) fn server_memory_report(&self, lp: &crate::game::server_side::ServerTurn) -> MemoryReport {
+    pub(in crate::game) fn server_memory_report(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> MemoryReport {
         self.server_memory_inputs(lp)
             .report(Some(self.server_side(lp)), || true, || None)
             .expect("a manual census cannot be canceled")

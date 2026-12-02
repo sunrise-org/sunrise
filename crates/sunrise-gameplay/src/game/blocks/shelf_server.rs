@@ -9,7 +9,12 @@ fn accepts(limit: Option<u32>, stack: Option<&sunrise_items::items::ItemStack>) 
 
 impl crate::game::ServerGame<'_> {
     /// `SideChainPartBlock.getAllBlocksConnectedTo`: left to right, at most three.
-    fn shelf_chain(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3], facing: Direction) -> Vec<[i32; 3]> {
+    fn shelf_chain(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        facing: Direction,
+    ) -> Vec<[i32; 3]> {
         let left = match facing {
             Direction::North => Direction::East,
             Direction::East => Direction::South,
@@ -64,7 +69,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ShelfBlock.useItemOn`: a single swap, or a connected hotbar swap while powered.
-    pub(in crate::game) fn use_shelf(&mut self, lp: &mut crate::game::server_side::ServerTurn, hit: &Hit) -> Option<bool> {
+    pub(in crate::game) fn use_shelf(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        hit: &Hit,
+    ) -> Option<bool> {
         use mod_api::Hand;
         if self.common.hand != Hand::Main {
             return None;
@@ -93,8 +102,7 @@ impl crate::game::ServerGame<'_> {
                     if !accepts(limit, lp.common.pl.inventory[index].as_ref()) {
                         continue;
                     }
-                    swapped |=
-                        lp.common.pl.inventory[index].is_some() || shelf.items[n].is_some();
+                    swapped |= lp.common.pl.inventory[index].is_some() || shelf.items[n].is_some();
                     std::mem::swap(&mut lp.common.pl.inventory[index], &mut shelf.items[n]);
                 }
                 self.container_changed(lp, key);
@@ -114,10 +122,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             let held = lp.common.pl.inventory[lp.common.pl.selected].clone();
             let key = (pos[0], pos[1], pos[2]);
-            if !accepts(
-                lp.common.lv.world.container_stack_limit(key),
-                held.as_ref(),
-            ) {
+            if !accepts(lp.common.lv.world.container_stack_limit(key), held.as_ref()) {
                 return Some(false);
             }
             let Some(BlockEntity::Shelf(shelf)) = lp.common.lv.world.block_entities.get_mut(&key)
@@ -160,7 +165,8 @@ impl crate::game::ServerGame<'_> {
                         })
                 });
             if vibrations {
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:item_interact_finish",
                     pos,
                     None,

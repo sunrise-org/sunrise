@@ -39,7 +39,8 @@ impl crate::game::ServerGame<'_> {
     // ---- /forceload ----------------------------------------------------------
 
     pub(in crate::game::server_side) fn column_arg(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
     ) -> R<[i32; 2]> {
@@ -51,7 +52,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ForceLoadCommand.changeForceLoad`: update and load each newly forced column in order.
     pub(in crate::game::server_side) fn cmd_forceload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
@@ -60,10 +62,14 @@ impl crate::game::ServerGame<'_> {
             "forceload.query" if ctx.get("pos").is_none() => {
                 let count = lp.lv.streaming.commanded().len();
                 if count == 0 {
-                    self.command_failure(lp, Text::translate("commands.forceload.added.none", &[dim]));
+                    self.command_failure(
+                        lp,
+                        Text::translate("commands.forceload.added.none", &[dim]),
+                    );
                     return Ok(0);
                 }
-                let list = lp.lv
+                let list = lp
+                    .lv
                     .streaming
                     .commanded_in_order()
                     .map(|(x, z)| format!("[{x}, {z}]"))
@@ -87,10 +93,13 @@ impl crate::game::ServerGame<'_> {
                 let [x, z] = self.column_arg(lp, ctx, "pos")?;
                 let key = (x >> 4, z >> 4);
                 if lp.lv.streaming.commanded().contains(&key) {
-                    self.feedback(lp, Text::translate(
-                        "commands.forceload.query.success",
-                        &[chunk_text(key.0, key.1), dim],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate(
+                            "commands.forceload.query.success",
+                            &[chunk_text(key.0, key.1), dim],
+                        ),
+                    );
                     Ok(1)
                 } else {
                     Err(err(
@@ -101,7 +110,10 @@ impl crate::game::ServerGame<'_> {
             }
             "forceload.remove.all" => {
                 lp.lv.streaming.clear_forced();
-                self.feedback(lp, Text::translate("commands.forceload.removed.all", &[dim]));
+                self.feedback(
+                    lp,
+                    Text::translate("commands.forceload.removed.all", &[dim]),
+                );
                 Ok(0)
             }
             _ => {
@@ -129,12 +141,10 @@ impl crate::game::ServerGame<'_> {
                 let mut tracker = Tracker::default();
                 for x in cx0..=cx1 {
                     for z in cz0..=cz1 {
-                        let changed = lp.lv.streaming.set_forced_loaded(
-                            &mut lp.common.lv.world,
-                            x,
-                            z,
-                            add,
-                        );
+                        let changed =
+                            lp.lv
+                                .streaming
+                                .set_forced_loaded(&mut lp.common.lv.world, x, z, add);
                         tracker.track(&holder(chunk_text(x, z)), i32::from(changed));
                     }
                 }
@@ -164,7 +174,11 @@ impl crate::game::ServerGame<'_> {
 
     // ---- /fillbiome ----------------------------------------------------------------
 
-    pub(in crate::game::server_side) fn cmd_fillbiome(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_fillbiome(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let Some(Arg::Resource(biome)) = ctx.get("biome").cloned() else {
             return Ok(0);
         };
@@ -255,18 +269,21 @@ impl crate::game::ServerGame<'_> {
             .filter(|key| touched.contains(key))
             .collect();
         self.commit_biome_columns(lp, &touched, &columns);
-        self.feedback(lp, Text::translate(
-            "commands.fillbiome.success.count",
-            &[
-                num(changed),
-                num(lo[0]),
-                num(lo[1]),
-                num(lo[2]),
-                num(hi[0]),
-                num(hi[1]),
-                num(hi[2]),
-            ],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.fillbiome.success.count",
+                &[
+                    num(changed),
+                    num(lo[0]),
+                    num(lo[1]),
+                    num(lo[2]),
+                    num(hi[0]),
+                    num(hi[1]),
+                    num(hi[2]),
+                ],
+            ),
+        );
         Ok(changed)
     }
 
@@ -275,17 +292,15 @@ impl crate::game::ServerGame<'_> {
     /// the order the columns were gathered (z, then x). Shared by `/fillbiome` and
     /// `level_set_biome`.
     pub(in crate::game) fn commit_biome_columns(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         touched: &std::collections::HashSet<(i32, i32)>,
         columns: &[(i32, i32)],
     ) {
         for key in touched {
             lp.common.lv.world.modified.insert(*key);
             for sy in 0..lp.common.lv.world.layout().sections() as i32 {
-                lp.common.lv
-                    .world
-                    .dirty_sections
-                    .insert((key.0, sy, key.1));
+                lp.common.lv.world.dirty_sections.insert((key.0, sy, key.1));
             }
         }
         if let Some(host) = self.server.lan.as_mut() {
@@ -299,7 +314,12 @@ impl crate::game::ServerGame<'_> {
     /// Tentative reads see the new cells inside a transaction. Abort restores the cells
     /// without publishing. Saving, remeshing and resending wait for the outermost commit,
     /// once per column. Outside a transaction they run immediately.
-    pub(in crate::game) fn set_biome_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], biome: &str) -> bool {
+    pub(in crate::game) fn set_biome_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        biome: &str,
+    ) -> bool {
         let Some(target) = world_biomes!(self)
             .list
             .iter()
@@ -324,16 +344,18 @@ impl crate::game::ServerGame<'_> {
             let chunk = std::sync::Arc::make_mut(chunk);
             chunk.set_biome_cell((pos[0] & 15) >> 2, qy, (pos[2] & 15) >> 2, target as u16);
         }
-        self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::Biome(
-            key,
-        ));
+        self.after_commit(
+            lp,
+            sunrise_gameplay_common::game::transactions::After::Biome(key),
+        );
         true
     }
 
     // ---- /worldborder -----------------------------------------------------------------------
 
     pub(in crate::game::server_side) fn cmd_worldborder(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
@@ -351,10 +373,13 @@ impl crate::game::ServerGame<'_> {
         match id {
             "worldborder.get" => {
                 let size = lp.common.lv.border.size();
-                self.feedback(lp, Text::translate(
-                    "commands.worldborder.get",
-                    &[Text::literal(super::percent_f(size, 0))],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        "commands.worldborder.get",
+                        &[Text::literal(super::percent_f(size, 0))],
+                    ),
+                );
                 Ok((size + 0.5).floor() as i32)
             }
             "worldborder.set" | "worldborder.add" => {
@@ -391,15 +416,15 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         "commands.worldborder.set.shrink"
                     };
-                    self.feedback(lp, Text::translate(
-                        key,
-                        &[shown, Text::literal(ticks_to_seconds(ticks))],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate(key, &[shown, Text::literal(ticks_to_seconds(ticks))]),
+                    );
                 } else {
-                    self.feedback(lp, Text::translate(
-                        "commands.worldborder.set.immediate",
-                        &[shown],
-                    ));
+                    self.feedback(
+                        lp,
+                        Text::translate("commands.worldborder.set.immediate", &[shown]),
+                    );
                 }
                 Ok((distance - current) as i32)
             }
@@ -418,10 +443,13 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 self.set_border_center(lp, target, [x, z]).map_err(failed)?;
-                self.feedback(lp, Text::translate(
-                    "commands.worldborder.center.success",
-                    &[Text::literal(float2(x)), Text::literal(float2(z))],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        "commands.worldborder.center.success",
+                        &[Text::literal(float2(x)), Text::literal(float2(z))],
+                    ),
+                );
                 Ok(0)
             }
             "worldborder.damage.amount" | "worldborder.damage.buffer" => {
@@ -451,14 +479,17 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     Self::set_border_safe_zone(&mut border, value);
                 }
-                self.feedback(lp, Text::translate(
-                    if amount {
-                        "commands.worldborder.damage.amount.success"
-                    } else {
-                        "commands.worldborder.damage.buffer.success"
-                    },
-                    &[Text::literal(float2(value))],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        if amount {
+                            "commands.worldborder.damage.amount.success"
+                        } else {
+                            "commands.worldborder.damage.buffer.success"
+                        },
+                        &[Text::literal(float2(value))],
+                    ),
+                );
                 Ok(value as i32)
             }
             "worldborder.warning.distance" => {
@@ -469,11 +500,14 @@ impl crate::game::ServerGame<'_> {
                 if lp.common.lv.border.warning_distance == d {
                     return Err(err("commands.worldborder.warning.distance.failed", &[]));
                 }
-                Self::set_border_warning_blocks(&mut self.border_mut(lp, target).map_err(failed)?, d);
-                self.feedback(lp, Text::translate(
-                    "commands.worldborder.warning.distance.success",
-                    &[num(d)],
-                ));
+                Self::set_border_warning_blocks(
+                    &mut self.border_mut(lp, target).map_err(failed)?,
+                    d,
+                );
+                self.feedback(
+                    lp,
+                    Text::translate("commands.worldborder.warning.distance.success", &[num(d)]),
+                );
                 Ok(d)
             }
             _ => {
@@ -484,11 +518,17 @@ impl crate::game::ServerGame<'_> {
                 if lp.common.lv.border.warning_time == ticks {
                     return Err(err("commands.worldborder.warning.time.failed", &[]));
                 }
-                Self::set_border_warning_time(&mut self.border_mut(lp, target).map_err(failed)?, ticks);
-                self.feedback(lp, Text::translate(
-                    "commands.worldborder.warning.time.success",
-                    &[Text::literal(ticks_to_seconds(i64::from(ticks)))],
-                ));
+                Self::set_border_warning_time(
+                    &mut self.border_mut(lp, target).map_err(failed)?,
+                    ticks,
+                );
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        "commands.worldborder.warning.time.success",
+                        &[Text::literal(ticks_to_seconds(i64::from(ticks)))],
+                    ),
+                );
                 Ok(ticks)
             }
         }

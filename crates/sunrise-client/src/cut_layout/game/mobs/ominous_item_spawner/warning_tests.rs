@@ -103,7 +103,7 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
         "the explicit warning source must not change later event-family inference"
     );
     game.stop_audio_capture();
-    drop(game);
+    let _ = game;
     std::fs::remove_dir_all(scratch).unwrap();});
 }
 
@@ -235,7 +235,7 @@ fn lifecycle_spawner_commands_unload_park_and_remote_metadata() {
             })
         },
         |game| {
-            game.with_here(|game, lp| {
+            game.with_here(|_game, lp| {
                 lp.common
                     .lv
                     .entities
@@ -325,9 +325,12 @@ fn residency_command_positions_and_client_spawner_clock() {
 
 #[cfg(feature = "client")]
 fn with_spawner_client(
-    server: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _server: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>, &mut sunrise_client_gameplay::game::ClientTurn),
+    test: impl FnOnce(
+        &mut sunrise_client_gameplay::game::ClientGame<'_>,
+        &mut sunrise_client_gameplay::game::ClientTurn,
+    ),
 ) {
     crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
         client.with_here(|client, lp2| {

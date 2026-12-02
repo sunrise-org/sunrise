@@ -57,7 +57,7 @@ fn game(
 /// The fluid ticks queued in chunk `key`, or None when the chunk has no
 /// fluid tick container.
 fn fluid_ticks(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     key: (i32, i32),
 ) -> Option<usize> {

@@ -21,7 +21,8 @@ impl ServerGame<'_> {
     /// changed the dispenser's slots while it emptied is refused and undone:
     /// the slots stay as they were and the dispenser fails.
     pub fn dispense_filled_bucket(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -51,7 +52,10 @@ impl ServerGame<'_> {
             Ok(None) => self.empty_bucket_contents(lp, target, &stack)?,
         };
         if !emptied {
-            return Ok((self.dispense_default_in_level(lp, pos, facing, stack), CLICK));
+            return Ok((
+                self.dispense_default_in_level(lp, pos, facing, stack),
+                CLICK,
+            ));
         }
         let bucket = ItemStack::new("minecraft:bucket", 1);
         Ok((
@@ -63,7 +67,12 @@ impl ServerGame<'_> {
     /// Vanilla's emptying of `stack` into `target`: the fluid or block, the
     /// evaporation smoke and the bucket's mob. False when nothing was placed,
     /// or `stack` holds no contents vanilla knows.
-    fn empty_bucket_contents(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Pos, stack: &ItemStack) -> Result<bool> {
+    fn empty_bucket_contents(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Pos,
+        stack: &ItemStack,
+    ) -> Result<bool> {
         let Some((content, sound, mob)) = sunrise_items::items::bucket_contents(&stack.item) else {
             return Ok(false);
         };
@@ -89,7 +98,8 @@ impl ServerGame<'_> {
             if let Some(id) = self.spawn_mob_at(lp, kind, target, true) {
                 self.mob_placed(lp, id, stack)?;
             }
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:entity_place",
                 [target.0, target.1, target.2],
                 None,

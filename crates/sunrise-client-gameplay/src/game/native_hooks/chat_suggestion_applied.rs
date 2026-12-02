@@ -6,7 +6,8 @@ impl crate::game::ClientGame<'_> {
     /// `input` is the resulting length-limited field value. Client-side,
     /// read-only.
     pub(in crate::game) fn native_chat_suggestion_applied(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         original: &str,
         start: usize,
         end: usize,

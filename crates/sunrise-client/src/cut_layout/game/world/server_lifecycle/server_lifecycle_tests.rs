@@ -145,7 +145,7 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
                     .unwrap();
 
                 // An Err here reaches the client through Integrated::stop and makes quitting fatal.
-                game.run_server_lifecycle(lp, false, |_, lp| Ok(ServerRunOutcome::Orderly))
+                game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
                     .unwrap();
                 assert!(game.server.session_lock.0.is_none());
                 let disk = open();
@@ -213,7 +213,7 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
                     std::fs::create_dir(&blocked).unwrap();
                     let expected = std::fs::write(&blocked, b"test").unwrap_err();
                     let error = game
-                        .run_server_lifecycle(lp, false, |_, lp| Ok(ServerRunOutcome::Orderly))
+                        .run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
                         .unwrap_err();
                     assert_eq!(
                         error.downcast_ref::<std::io::Error>().unwrap().kind(),
@@ -808,7 +808,7 @@ fn world_save_start_panic_during_shutdown() {
                         .block_state_id("minecraft:iron_block")
                         .unwrap();
 
-                    game.run_server_lifecycle(lp, false, |_, lp| Ok(ServerRunOutcome::Orderly))
+                    game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
                         .unwrap();
 
                     assert_eq!(
@@ -934,7 +934,7 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 if interrupted {
                     game.server.interrupted_turns.push(12);
                 }
-                game.run_server_lifecycle(lp, false, |_, lp| Ok(ServerRunOutcome::Orderly))
+                game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
                     .unwrap();
 
                 let saved = Level::read(dir).unwrap();
@@ -1047,7 +1047,7 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                     game.server.world_adopted = true;
                     game.level = level;
                     game.level.name = "after shutdown".into();
-                    game.run_server_lifecycle(lp, false, |_, lp| Ok(ServerRunOutcome::Orderly))
+                    game.run_server_lifecycle(lp, false, |_, _lp| Ok(ServerRunOutcome::Orderly))
                         .unwrap();
 
                     assert_eq!(std::fs::read(&failed_path).unwrap(), prior);

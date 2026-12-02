@@ -17,7 +17,7 @@ fn cauldron_game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.creative = false;
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
@@ -77,7 +77,7 @@ fn emptying_a_filled_bucket_counts_as_used() {
         None,
         ItemStack::new("minecraft:water_bucket", 1),
     );
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let hit = game.server.forced_hit.unwrap();
         assert!(game.use_hand(lp, Some(&hit)).unwrap(), "the bucket empties");
@@ -109,7 +109,7 @@ fn pouring_a_bucket_into_a_cauldron_counts_both() {
         None,
         ItemStack::new("minecraft:water_bucket", 1),
     );
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let hit = game.server.forced_hit.unwrap();
         assert!(
@@ -137,7 +137,7 @@ fn filling_a_bucket_from_a_cauldron_counts_both() {
         Some(3),
         ItemStack::new("minecraft:bucket", 1),
     );
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let hit = game.server.forced_hit.unwrap();
         assert!(
@@ -168,7 +168,7 @@ fn a_glass_bottle_used_on_a_cauldron_counts_as_used() {
         Some(3),
         ItemStack::new("minecraft:glass_bottle", 1),
     );
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let hit = game.server.forced_hit.unwrap();
         assert!(
@@ -195,7 +195,7 @@ fn a_water_potion_used_on_a_cauldron_counts_as_used() {
         None,
         ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
     );
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let hit = game.server.forced_hit.unwrap();
         assert!(
@@ -226,7 +226,7 @@ fn washing_a_shulker_box_is_not_an_item_used() {
         Some(3),
         ItemStack::new("minecraft:white_shulker_box", 1),
     );
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let hit = game.server.forced_hit.unwrap();
         assert!(

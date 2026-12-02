@@ -136,7 +136,7 @@ fn a_mod_shortens_the_right_click_delay_of_a_held_use() {
         game.with_here(|game, lp| {
             assert_eq!(
                 ClientInputClientHost::right_click_delay(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ),
                 None
             );
@@ -162,7 +162,7 @@ fn a_mod_shortens_the_right_click_delay_of_a_held_use() {
             assert_eq!(sent(packets), ["minecraft:use_item"]);
             assert_eq!(
                 ClientInputClientHost::right_click_delay(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ),
                 Some(4)
             );
@@ -176,7 +176,7 @@ fn a_mod_shortens_the_right_click_delay_of_a_held_use() {
             ));
             assert_eq!(
                 ClientInputClientHost::right_click_delay(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ),
                 Some(0)
             );
@@ -184,7 +184,7 @@ fn a_mod_shortens_the_right_click_delay_of_a_held_use() {
             assert_eq!(sent(packets), ["minecraft:use_item"]);
             assert_eq!(
                 ClientInputClientHost::right_click_delay(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ),
                 Some(4)
             );
@@ -197,7 +197,7 @@ fn a_mod_shortens_the_right_click_delay_of_a_held_use() {
             assert_eq!(sent(packets), Vec::<String>::new());
             assert_eq!(
                 ClientInputClientHost::right_click_delay(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ),
                 Some(20)
             );
@@ -322,7 +322,7 @@ fn the_host_presses_by_name_and_refuses_the_others() {
     with_pressing_game(|game, packets, _| {
         game.with_here(|game, lp| {
             let hotbar = ClientInputClientHost::vanilla_key_mapping(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 "key.hotbar.3",
             )
             .unwrap();
@@ -347,7 +347,7 @@ fn the_host_presses_by_name_and_refuses_the_others() {
             for key in ["nope", ""] {
                 assert_eq!(
                     ClientInputClientHost::vanilla_key_mapping(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         key
                     ),
                     Err(MappingError::Unknown { key: key.into() })

@@ -10,7 +10,7 @@ use sunrise_sim::motion::PlayerMotion;
 fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.options.dedicated = None;
     lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,

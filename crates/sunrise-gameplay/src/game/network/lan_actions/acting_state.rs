@@ -34,7 +34,10 @@ pub(in crate::game) struct ServerPendingGuestUi {
 
 impl ServerGame<'_> {
     #[inline(always)]
-    pub(in crate::game) fn server_acting_sneak(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game) fn server_acting_sneak(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         assert!(
             self.is_logical_server(),
             "server_acting_sneak called on Client role"
@@ -43,7 +46,10 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game) fn server_acting_attack(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game) fn server_acting_attack(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         assert!(
             self.is_logical_server(),
             "server_acting_attack called on Client role"
@@ -52,7 +58,10 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game::server_side) fn server_acting_use(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn server_acting_use(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         assert!(
             self.is_logical_server(),
             "server_acting_use called on Client role"
@@ -61,7 +70,10 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game::server_side) fn server_acting_sprint(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn server_acting_sprint(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         assert!(
             self.is_logical_server(),
             "server_acting_sprint called on Client role"
@@ -71,7 +83,8 @@ impl ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game::server_side) fn server_set_acting_input(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         input: ServerActingInput,
     ) {
         assert!(
@@ -82,7 +95,11 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub fn server_set_acting_sneak(&mut self, lp: &mut crate::game::server_side::ServerTurn, held: bool) {
+    pub fn server_set_acting_sneak(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        held: bool,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_set_acting_sneak called on Client role"
@@ -91,7 +108,11 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game) fn server_set_acting_attack(&mut self, lp: &mut crate::game::server_side::ServerTurn, held: bool) {
+    pub(in crate::game) fn server_set_acting_attack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        held: bool,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_set_acting_attack called on Client role"
@@ -100,7 +121,11 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub fn server_set_acting_use(&mut self, lp: &mut crate::game::server_side::ServerTurn, held: bool) {
+    pub fn server_set_acting_use(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        held: bool,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_set_acting_use called on Client role"
@@ -110,7 +135,11 @@ impl ServerGame<'_> {
 
     #[allow(dead_code)]
     #[inline(always)]
-    pub(in crate::game) fn server_set_acting_sprint(&mut self, lp: &mut crate::game::server_side::ServerTurn, held: bool) {
+    pub(in crate::game) fn server_set_acting_sprint(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        held: bool,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_set_acting_sprint called on Client role"
@@ -119,7 +148,10 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game::server_side) fn server_clear_acting_input(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn server_clear_acting_input(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_clear_acting_input called on Client role"
@@ -129,7 +161,10 @@ impl ServerGame<'_> {
 
     #[allow(dead_code)]
     #[inline(always)]
-    pub(in crate::game) fn server_take_pending_guest_ui(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> ServerPendingGuestUi {
+    pub(in crate::game) fn server_take_pending_guest_ui(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> ServerPendingGuestUi {
         assert!(
             self.is_logical_server(),
             "server_take_pending_guest_ui called on Client role"
@@ -139,7 +174,8 @@ impl ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game::server_side) fn server_replace_pending_guest_ui(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         next: ServerPendingGuestUi,
     ) -> ServerPendingGuestUi {
         assert!(
@@ -154,7 +190,8 @@ impl ServerGame<'_> {
     /// and notifies `PlayerOpenSign`. Authoritative `allowed_editor` UUID is assigned
     /// in `lan_open_sign_editor` at turn drain right before sending `OpenSignEditor`.
     pub(in crate::game) fn server_request_sign_editor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: (i32, i32, i32),
         front: bool,
     ) {
@@ -172,7 +209,11 @@ impl ServerGame<'_> {
 
     /// `LecternBlock.openScreen` on a server-role game: validates lectern has a book,
     /// awards `interact_with_lectern`, records pending open, and clears turn input.
-    pub(in crate::game) fn server_request_lectern(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
+    pub(in crate::game) fn server_request_lectern(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
         assert!(
             self.is_logical_server(),
             "server_request_lectern called on Client role"
@@ -194,7 +235,11 @@ impl ServerGame<'_> {
     /// `Player.openCommandBlock` on a server-role game: validates block entity and
     /// authoritative world block state directly via `pack.assets.registry` (never calls
     /// client-private `block_state_at`), records pending open, and clears turn input.
-    pub(in crate::game) fn server_request_command_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) {
+    pub(in crate::game) fn server_request_command_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+    ) {
         assert!(
             self.is_logical_server(),
             "server_request_command_block called on Client role"
@@ -211,7 +256,11 @@ impl ServerGame<'_> {
     }
 
     /// `AbstractHorse.openCustomInventoryScreen` on a server-role game.
-    pub(in crate::game::server_side) fn server_request_mount_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    pub(in crate::game::server_side) fn server_request_mount_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         assert!(
             self.is_logical_server(),
             "server_request_mount_menu called on Client role"
@@ -233,7 +282,10 @@ impl ServerGame<'_> {
     /// `ServerboundPlayerCommandPacket::OPEN_INVENTORY` while riding a mount.
     /// Uses `m.extra.tame && m.alive()` so an invalid mount returns `false` and
     /// preserves the chest-boat fallback in `packets_server.rs:606-607`.
-    pub(in crate::game::server_side) fn server_open_ridden_mount_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn server_open_ridden_mount_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         assert!(
             self.is_logical_server(),
             "server_open_ridden_mount_menu called on Client role"
@@ -241,7 +293,9 @@ impl ServerGame<'_> {
         let Some(id) = lp.common.pl.riding else {
             return false;
         };
-        let Some(index) = lp.common.lv
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

@@ -332,7 +332,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
 
                 // 4. HolderSet membership for list, custom tag, and single block.
                 let key = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, id: &str| {
-                    <dyn mod_api::Host>::block_key(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, id).unwrap()
+                    <dyn mod_api::Host>::block_key(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }, id).unwrap()
                 };
                 assert_eq!(
                     spread_sources.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:grass_block")),
@@ -699,7 +699,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         <dyn mod_api::Host>::block_key(
                             &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                 g: game,
-                                lp: &*lp,
+                                lp,
                             },
                             id,
                         )

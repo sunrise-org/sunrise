@@ -3,7 +3,11 @@ use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// Connecting / loading screens; true when it covered the frame.
-    pub fn remote_overlay(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) -> bool {
+    pub fn remote_overlay(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> bool {
         if !self.remote_screen_up(lp) {
             return false;
         }
@@ -50,7 +54,8 @@ impl crate::game::ClientGame<'_> {
             };
             begin_loading_screen();
             if r.level_load.transition_screen().is_some() {
-                if self.draw_dimension_transition_screen(lp, 
+                if self.draw_dimension_transition_screen(
+                    lp,
                     batch,
                     &r.level_load,
                     progress.map(|_| self.client.loading_progress),
@@ -117,7 +122,11 @@ impl crate::game::ClientGame<'_> {
     /// hit has no attacker side; but `RemotePlayer.hurtClient` is true, so a
     /// hit on another player runs the attacker's side: a critical hit's
     /// particles and `causeExtraKnockback` (`remote_attacker_knockback`).
-    pub(in crate::game) fn remote_player_attack(&mut self, lp: &mut crate::game::ClientTurn, mob: usize) {
+    pub(in crate::game) fn remote_player_attack(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mob: usize,
+    ) {
         // Java dispatches this through the target's RemotePlayer type. The
         // level_players map is profile bookkeeping and can lag the entity;
         // mobs must stay out because their hurtClient returns false.
@@ -130,7 +139,8 @@ impl crate::game::ClientGame<'_> {
         // after baseDamageScaleFactor runs LocalPlayer.crit, this client's
         // own CRIT emitter beside the one the server's Animate brings.
         // magicBoost is 0 on a client, so no ENCHANTED_HIT one.
-        if damage * (0.2 + strength * strength * 0.8) > 0.0 && self.common.critical_attack(&lp.common, strength)
+        if damage * (0.2 + strength * strength * 0.8) > 0.0
+            && self.common.critical_attack(&lp.common, strength)
         {
             use sunrise_level::particle_options::{ParticleOptions, ParticleType};
             let m = &lp.common.lv.entities.mobs[mob];
@@ -146,11 +156,14 @@ impl crate::game::ClientGame<'_> {
     /// The inventory key when the vehicle owns its screen.
     pub(in crate::game) fn remote_request_mount_inventory(&self, lp: &crate::game::ClientTurn) {
         if let Some(r) = &self.client.remote {
-            self.send(lp, S::PlayerCommand(play::PlayerCommand {
-                id: r.entity_id,
-                action: 5,
-                data: 0,
-            }));
+            self.send(
+                lp,
+                S::PlayerCommand(play::PlayerCommand {
+                    id: r.entity_id,
+                    action: 5,
+                    data: 0,
+                }),
+            );
         }
     }
 }

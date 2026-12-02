@@ -40,7 +40,8 @@ impl ServerGame<'_> {
     /// in `debug_stick_state` (the first property when none is selected yet).
     /// `Some` is the vanilla result (`SUCCESS`/`FAIL`), `None` another item.
     pub(in crate::game::server_side) fn debug_stick_use_on(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> Result<Option<bool>> {
         if !self.common.held(&lp.common).is_some_and(is_debug_stick) {
@@ -51,7 +52,11 @@ impl ServerGame<'_> {
 
     /// `DebugStickItem.canDestroyBlock`: a left click selects the next
     /// property and never destroys the block.
-    pub(in crate::game) fn debug_stick_can_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<bool> {
+    pub(in crate::game) fn debug_stick_can_destroy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Result<bool> {
         if !self.common.held(&lp.common).is_some_and(is_debug_stick) {
             return Ok(true);
         }
@@ -60,7 +65,12 @@ impl ServerGame<'_> {
     }
 
     /// `DebugStickItem.handleInteraction`: whether the interaction succeeded.
-    fn debug_stick_interact(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], cycle: bool) -> Result<bool> {
+    fn debug_stick_interact(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        cycle: bool,
+    ) -> Result<bool> {
         // `Player.canUseGameMasterBlocks`: creative with game-master commands.
         if !self.common.can_use_game_master_blocks(&lp.common) {
             return Ok(false);
@@ -70,10 +80,10 @@ impl ServerGame<'_> {
             return Ok(false);
         };
         if state.properties.is_empty() {
-            self.server_send_overlay_message(lp, text(
-                "item.minecraft.debug_stick.empty",
-                &[state.name.as_str()],
-            ));
+            self.server_send_overlay_message(
+                lp,
+                text("item.minecraft.debug_stick.empty", &[state.name.as_str()]),
+            );
             return Ok(false);
         }
 
@@ -125,10 +135,13 @@ impl ServerGame<'_> {
                 );
             });
             self.server_process_level_events(lp)?;
-            self.server_send_overlay_message(lp, text(
-                "item.minecraft.debug_stick.update",
-                &[property.as_str(), value.as_str()],
-            ));
+            self.server_send_overlay_message(
+                lp,
+                text(
+                    "item.minecraft.debug_stick.update",
+                    &[property.as_str(), value.as_str()],
+                ),
+            );
         } else {
             // `getRelative(properties, property, backward)`; the property list
             // is sorted, so its key order is vanilla's.
@@ -139,16 +152,24 @@ impl ServerGame<'_> {
             let property = keys[relative_index(keys.len(), current, backward)].clone();
             let value = state.properties.get(&property).cloned().unwrap_or_default();
             self.set_debug_stick_property(lp, &state.name, &property);
-            self.server_send_overlay_message(lp, text(
-                "item.minecraft.debug_stick.select",
-                &[property.as_str(), value.as_str()],
-            ));
+            self.server_send_overlay_message(
+                lp,
+                text(
+                    "item.minecraft.debug_stick.select",
+                    &[property.as_str(), value.as_str()],
+                ),
+            );
         }
         Ok(true)
     }
 
     /// `DebugStickState.withProperty(block, property)` on the acting hand.
-    fn set_debug_stick_property(&mut self, lp: &mut crate::game::server_side::ServerTurn, block: &str, property: &str) {
+    fn set_debug_stick_property(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        block: &str,
+        property: &str,
+    ) {
         self.edit_block_use_stack(lp, |slot| {
             if let Some(stack) = slot.as_mut() {
                 stack.data_mut().set_debug_stick_property(block, property);

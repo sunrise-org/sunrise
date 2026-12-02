@@ -7,8 +7,13 @@ impl ServerGame<'_> {
     /// EnderEyeItem.use: findNearestMapStructure over the stronghold rings,
     /// then an EyeOfEnder signalled towards it. Without a stronghold (other
     /// dimensions) nothing is thrown.
-    pub(in crate::game::server_side) fn throw_ender_eye(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let rings = lp.common.lv
+    pub(in crate::game::server_side) fn throw_ender_eye(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let rings = lp
+            .common
+            .lv
             .end
             .locator
             .lock()
@@ -57,7 +62,8 @@ impl ServerGame<'_> {
         let survive = lp.common.lv.world.random.next_int_bound(5).unwrap_or(0) > 0;
         let at = [p.position.x, p.position.y, p.position.z];
         let ctx = self.player_context(lp, None);
-        self.post_game_event(lp, 
+        self.post_game_event(
+            lp,
             "minecraft:projectile_shoot",
             [start.x, start.y, start.z],
             ctx,
@@ -86,16 +92,14 @@ impl ServerGame<'_> {
         self.swing_arm(lp);
     }
     /// EyeOfEnder.tick: fly, then drop (4 in 5) or shatter after 80 ticks.
-    pub(in crate::game::server_side) fn tick_eyes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_eyes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let (_save_lease, shattered) = self.with_lifted_eyes(lp, |game, lp, eyes| {
             let mut shattered = Vec::new();
             eyes.retain_mut(|eye| {
-                crate::game::record_turn!(
-                    lp.common.lv.dim,
-                    eye.id,
-                    "minecraft:eye_of_ender",
-                    None
-                );
+                crate::game::record_turn!(lp.common.lv.dim, eye.id, "minecraft:eye_of_ender", None);
                 eye.previous = eye.position;
                 let next = eye.position + eye.velocity;
                 eye.velocity = EyeOfEnder::update_delta(eye.velocity, next, eye.target);
@@ -139,8 +143,13 @@ impl ServerGame<'_> {
 
     #[inline(always)]
     fn with_lifted_eyes<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
-        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Vec<EyeOfEnder>) -> R,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        work: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+            &mut Vec<EyeOfEnder>,
+        ) -> R,
     ) -> (sunrise_sim::join_seq::visibility::PassLease, R) {
         let lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut eyes = std::mem::take(&mut self.common.end.eyes);

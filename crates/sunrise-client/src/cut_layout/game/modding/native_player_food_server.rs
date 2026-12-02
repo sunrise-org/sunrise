@@ -43,7 +43,7 @@ mod tests {
                     Some(0)
                 );
                 let damage =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.pl.inventory[lp.common.pl.selected]
                             .as_ref()

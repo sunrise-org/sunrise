@@ -458,7 +458,7 @@ pub(crate) fn unchanged<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     );
 }
 pub(crate) fn bottles(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> u32 {
     lp.common

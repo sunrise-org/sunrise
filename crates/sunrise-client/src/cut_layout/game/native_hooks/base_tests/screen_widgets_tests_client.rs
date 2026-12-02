@@ -1,5 +1,3 @@
-use mod_api::prelude::ScreensClientHost as _;
-use sunrise_gameplay_common::game::SideGame as _;
 use crate::game::native_hooks::base::screen_widgets_tests::DropCounter;
 use crate::game::native_hooks::base::screen_widgets_tests::NoLoop;
 use crate::game::native_hooks::base::screen_widgets_tests::move_mouse;
@@ -9,6 +7,7 @@ use crate::game::native_hooks::base::screen_widgets_tests::send_scroll;
 use crate::game::native_hooks::base::screen_widgets_tests::take_log;
 use mod_api::ScreenOpening;
 use mod_api::client::widgets::{Button, ButtonSprites, TextField, WidgetTooltip};
+use mod_api::prelude::ScreensClientHost as _;
 use mod_api::{
     ClientHost, DrawContext, Flow, Hooks, ModEntry, ScreenCharTypedPostEvent,
     ScreenCharTypedPreEvent, ScreenClosingEvent, ScreenInitPostEvent, ScreenInitPreEvent,
@@ -27,6 +26,7 @@ use std::sync::{
 use sunrise_client::hud::HudBatch;
 use sunrise_client_gameplay::input_trace::InputOrigin;
 use sunrise_gameplay_common::game::Screen;
+use sunrise_gameplay_common::game::SideGame as _;
 use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
@@ -2079,7 +2079,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
             // Two mounted fields at identical bounds still have distinct focus identities.
             game.set_screen(lp, Screen::Chat);
-            game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+            game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                 game.client.link_prompt = Some("https://example.com".into())
             });
             assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(0));
@@ -2115,7 +2115,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
             // Closing a confirmation exposes the Chat child before any intervening frame.
             game.set_screen(lp, Screen::Chat);
-            game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+            game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                 game.client.link_prompt = Some("https://example.com".into())
             });
             let prompt = game.client.screen_state.0.widgets.focused_id();
@@ -4932,7 +4932,8 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                     .unwrap()
                     .id;
                 assert!(
-                    game.at(lp).screen_widgets()
+                    game.at(lp)
+                        .screen_widgets()
                         .unwrap()
                         .set_message(pause_opt_id, ApiText::literal("Renamed"))
                 );
@@ -5250,24 +5251,28 @@ fn callback_clear_and_replace_does_not_overwrite_replacement_slot() {
                 let rep_presses = replacement_presses.clone();
                 let rep_id_slot = replacement_id.clone();
 
-                let first_id = game.at(lp).screen_widgets().unwrap().add_button(Button::new(
-                    [16.0, 16.0, 120.0, 20.0],
-                    ApiText::literal("ReplaceMe"),
-                    move |_state, host| {
-                        let _ = &first_drop_guard;
-                        let widgets = host.screen_widgets().expect("active screen widgets");
-                        widgets.clear();
-                        let presses = rep_presses.clone();
-                        let new_id = widgets.add_button(Button::new(
-                            [16.0, 16.0, 120.0, 20.0],
-                            ApiText::literal("Replacement"),
-                            move |_state, _host| {
-                                presses.fetch_add(1, Ordering::SeqCst);
-                            },
-                        ));
-                        *rep_id_slot.lock().unwrap() = Some(new_id);
-                    },
-                ));
+                let first_id = game
+                    .at(lp)
+                    .screen_widgets()
+                    .unwrap()
+                    .add_button(Button::new(
+                        [16.0, 16.0, 120.0, 20.0],
+                        ApiText::literal("ReplaceMe"),
+                        move |_state, host| {
+                            let _ = &first_drop_guard;
+                            let widgets = host.screen_widgets().expect("active screen widgets");
+                            widgets.clear();
+                            let presses = rep_presses.clone();
+                            let new_id = widgets.add_button(Button::new(
+                                [16.0, 16.0, 120.0, 20.0],
+                                ApiText::literal("Replacement"),
+                                move |_state, _host| {
+                                    presses.fetch_add(1, Ordering::SeqCst);
+                                },
+                            ));
+                            *rep_id_slot.lock().unwrap() = Some(new_id);
+                        },
+                    ));
 
                 // Click the first button: its callback clears and adds a replacement at slot 0.
                 move_mouse(game, lp, win_id, 40.0, 26.0);

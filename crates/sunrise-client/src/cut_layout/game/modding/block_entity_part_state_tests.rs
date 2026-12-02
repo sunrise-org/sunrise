@@ -916,7 +916,7 @@ fn indexed(
 ) -> Option<i32> {
     use mod_api::AttachmentQueries;
     let host: &dyn mod_api::Host =
-        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     host.query(progress)
         .unwrap()
         .get(
@@ -953,7 +953,14 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
             let tentative = game.storage_scope(lp, |game, lp, _| {
                 game.journal_remove_block_entity(lp, pos);
                 assert_eq!(
-                    press_part.state(&sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }, a, Clone::clone),
+                    press_part.state(
+                        &sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        },
+                        a,
+                        Clone::clone
+                    ),
                     Err(PartStateError::Stale)
                 );
                 assert_eq!(
@@ -963,7 +970,14 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
                 );
                 let tentative = press(game, lp, pos);
                 assert_eq!(
-                    press_part.edit_state(&mut sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, tentative, |_, _tx, n| *n = 5),
+                    press_part.edit_state(
+                        &mut sunrise_gameplay::game::server_side::ServerAt {
+                            g: &mut *game,
+                            lp: &mut *lp
+                        },
+                        tentative,
+                        |_, _tx, n| *n = 5
+                    ),
                     Ok(())
                 );
                 (tentative, false)
@@ -1135,7 +1149,14 @@ fn one_position_replaced_twice_in_an_aborted_transaction_gets_its_original_back(
                     game.journal_remove_block_entity(lp, pos);
                     let replacement = press(game, lp, pos);
                     assert_eq!(
-                        press_part.edit_state(&mut sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, replacement, |_, _tx, n| *n = value),
+                        press_part.edit_state(
+                            &mut sunrise_gameplay::game::server_side::ServerAt {
+                                g: &mut *game,
+                                lp: &mut *lp
+                            },
+                            replacement,
+                            |_, _tx, n| *n = value
+                        ),
                         Ok(())
                     );
                     tentative.push(replacement);
@@ -1187,7 +1208,7 @@ impl Hooks for NativeFixture {
 
 /// The fixture's value at `pos`, read from its saved form.
 fn saved_value(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: (i32, i32, i32),
     name: &str,

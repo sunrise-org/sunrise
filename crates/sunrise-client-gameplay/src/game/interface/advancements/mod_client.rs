@@ -17,7 +17,8 @@ impl ClientGame<'_> {
     /// The `AdvancementToast` or `RecipeToast` in its slot at `y`; the rectangle drawn,
     /// `[x, y, width, height]`.
     pub fn draw_advancement_toast(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         t: &Toast,
         y: f32,
@@ -82,7 +83,11 @@ impl ClientGame<'_> {
         rect
     }
     /// `ClientAdvancements.update`: update the tree before applying progress.
-    pub fn remote_advancements(&mut self, lp: &mut crate::game::ClientTurn, p: sunrise_protocol::packets::play::UpdateAdvancements) {
+    pub fn remote_advancements(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: sunrise_protocol::packets::play::UpdateAdvancements,
+    ) {
         if p.reset {
             lp.common.pl.adv_progress = Progress::default();
         }
@@ -110,16 +115,19 @@ impl ClientGame<'_> {
                 && lp.common.pl.adv_progress.done(a)
                 && let Some(d) = a.display.as_ref().filter(|d| d.show_toast)
             {
-                self.add_advancement_toast(lp, Toast {
-                    icon: d.icon.clone(),
-                    frame: d.frame,
-                    title: Text::translate(toast_label(d.frame).0, &[]),
-                    description: Some(text_of(&d.title)),
-                    slide: Slide::default(),
-                    recipes: Vec::new(),
-                    changed: false,
-                    last_changed: 0,
-                });
+                self.add_advancement_toast(
+                    lp,
+                    Toast {
+                        icon: d.icon.clone(),
+                        frame: d.frame,
+                        title: Text::translate(toast_label(d.frame).0, &[]),
+                        description: Some(text_of(&d.title)),
+                        slide: Slide::default(),
+                        recipes: Vec::new(),
+                        changed: false,
+                        last_changed: 0,
+                    },
+                );
             }
         }
         self.remote_advancement_tabs_updated(lp, p.reset);
@@ -315,7 +323,8 @@ pub(in crate::game) mod tests {
                 }
                 let mods: mod_api::Mods = vec![ModEntry::new("toasts", Box::new(Listener))].into();
                 mod_platform::testing::with_mods(mods, || {
-                    super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+                    super::super::native_entity_refs::tests::with_client_game(|game| {
+                        game.with_here(|game, lp| {
                         let advancement = |name: &str| Toast {
                             icon: ItemStack::new("minecraft:stone", 1),
                             frame: Frame::Challenge,
@@ -459,7 +468,8 @@ pub(in crate::game) mod tests {
                             (Some(false), false),
                             "the first visibility change wins, even while another family slides in"
                         );
-                    }));
+                    })
+                    });
                 });
             },
         );

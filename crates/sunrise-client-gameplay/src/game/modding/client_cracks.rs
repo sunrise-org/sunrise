@@ -29,13 +29,17 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn reset_client_world(&mut self, lp: &mut crate::game::ClientTurn, seed: i64) {
-        self.install_client_world(lp, sunrise_gameplay_common::game::world_for_mods(
-            self.common.res.facts().air,
-            seed,
-        ));
+        self.install_client_world(
+            lp,
+            sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, seed),
+        );
     }
 
-    pub(in crate::game) fn install_client_world(&mut self, lp: &mut crate::game::ClientTurn, world: sunrise_level::world::World) {
+    pub(in crate::game) fn install_client_world(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        world: sunrise_level::world::World,
+    ) {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
@@ -45,7 +49,8 @@ impl crate::game::ClientGame<'_> {
     /// Preserve the stage's stored display answer across prediction updates.
     pub fn set_client_mining(&mut self, lp: &mut crate::game::ClientTurn, mining: Option<Mining>) {
         let keep = mining.as_ref().is_some_and(|next| {
-            lp.common.pl
+            lp.common
+                .pl
                 .mining
                 .as_ref()
                 .is_some_and(|old| old.pos == next.pos)
@@ -58,7 +63,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn update_local_crack(&mut self, lp: &mut crate::game::ClientTurn) {
-        let Some((pos, stage)) = lp.common.pl
+        let Some((pos, stage)) = lp
+            .common
+            .pl
             .mining
             .as_ref()
             .and_then(|mining| Some((mining.pos, mining.stage()?)))

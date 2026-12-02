@@ -12,11 +12,17 @@ impl ClientGame<'_> {
     /// `LocalPlayer.startRiding` on a happy ghast or an `AbstractNautilus`:
     /// its riding sound (a minecart's are `start_cart_sounds`'). Then what the
     /// instance reads about the mob the player rides.
-    pub(in crate::game::client_side) fn start_riding_sound(&mut self, lp: &mut crate::game::ClientTurn) -> Option<RiddenSound> {
-        let ridden = lp.common.pl
+    pub(in crate::game::client_side) fn start_riding_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<RiddenSound> {
+        let ridden = lp
+            .common
+            .pl
             .riding
             .and_then(|id| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -63,7 +69,10 @@ impl ClientGame<'_> {
     /// Start the buzz of each bee that has none (or whose anger changed, which
     /// swaps the flying loop for the aggressive one and back), forget the mobs
     /// that are gone, and read what the instances follow.
-    pub(in crate::game::client_side) fn start_mob_sounds(&mut self, lp: &mut crate::game::ClientTurn) -> Vec<MobSound> {
+    pub(in crate::game::client_side) fn start_mob_sounds(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Vec<MobSound> {
         let game_time = lp.common.lv.world.game_time;
         let mut mobs = Vec::new();
         let mut bee_indices = Vec::new();
@@ -119,7 +128,11 @@ impl ClientGame<'_> {
 
     /// `ClientPacketListener.handleEntityEvent` 21 starts a fresh instance
     /// for every guardian attack event, even while an earlier one plays.
-    pub(in crate::game::client_side) fn start_guardian_sound(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+    pub(in crate::game::client_side) fn start_guardian_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
         let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| {
             m.core.id == id
                 && !m.removed
@@ -144,8 +157,14 @@ impl ClientGame<'_> {
 
     /// `ClientPacketListener.handleEntityEvent` 63: a sniffer's digging
     /// sound loop starts (`SnifferSoundInstance`).
-    pub(in crate::game::client_side) fn start_sniffer_digging_sound(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        let Some(m) = lp.common.lv
+    pub(in crate::game::client_side) fn start_sniffer_digging_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

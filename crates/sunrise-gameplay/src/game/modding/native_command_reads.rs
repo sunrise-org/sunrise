@@ -15,7 +15,8 @@ impl ServerGame<'_> {
     /// the entity it executes as (after `execute as/on`). The entity is the leaf source's own:
     /// one that no longer resolves is None, never the player in place.
     pub(in crate::game) fn native_invocation(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         literals: Vec<String>,
         arguments: Vec<CommandArgument>,
     ) -> CommandInvocation {
@@ -40,7 +41,11 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.getGameProfile`: the name `player_name` reads, and the properties the
     /// player logged in with. None for a stale or unavailable player.
-    pub(in crate::game) fn player_profile<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<GameProfile<'a>> {
+    pub(in crate::game) fn player_profile<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<GameProfile<'a>> {
         let name = self.player_name(lp, player)?;
         let properties = self
             .online_player_record(lp, player)

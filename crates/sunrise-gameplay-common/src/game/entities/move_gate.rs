@@ -35,7 +35,13 @@ pub trait MoveGateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// the movement the gate decided (`delta`), and skips it when the gate
     /// says so. A pusher arms before its own restrictions — the piston limit
     /// included — so a cancelled move spends none of them.
-    fn entity_move(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, who: MoveWho, cause: MoverType, delta: Vec3) -> MoveGate {
+    fn entity_move(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        who: MoveWho,
+        cause: MoverType,
+        delta: Vec3,
+    ) -> MoveGate {
         let entity = self.move_who_id(lp, who);
         let client_controlled = match who {
             MoveWho::Player | MoveWho::Guest(_) => true,
@@ -62,7 +68,12 @@ pub trait MoveGateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The entity id a move is for; the player window's own id for it.
     fn move_who_id(&self, lp: &crate::game::Turn<Self::TurnSide>, who: MoveWho) -> u32 {
         match who {
-            MoveWho::Player => lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id as u32),
+            MoveWho::Player => lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .map_or(0, |p| p.entity_id as u32),
             MoveWho::Guest(conn) => self.side_move_guest_entity_id(conn).unwrap_or(0),
             MoveWho::Entity(handle) => with_entity!(lp.common, handle, entity => entity.id()),
         }

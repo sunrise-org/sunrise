@@ -82,7 +82,12 @@ impl crate::game::ServerGame<'_> {
     /// to the level, then runs `applyOnProjectileSpawned` with `stack`, the
     /// item it was made from (the held or dispensed stack, an arrow's ammo).
     /// The projectile's id.
-    pub fn spawn_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, projectile: Projectile, stack: &ItemStack) -> Option<u32> {
+    pub fn spawn_projectile(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        projectile: Projectile,
+        stack: &ItemStack,
+    ) -> Option<u32> {
         let id = self.add_fresh_projectile(lp, projectile)?;
         self.apply_on_projectile_spawned(lp, id, stack);
         Some(id)
@@ -92,7 +97,11 @@ impl crate::game::ServerGame<'_> {
     /// ammo, the mobs' other projectiles from fresh stacks with no
     /// enchantments. `Projectile.tick` posts on the first tick, through the
     /// shared arrow-state continuation for ordinary arrows and tridents.
-    pub fn spawn_mob_projectile(&mut self, lp: &mut crate::game::server_side::ServerTurn, projectile: Projectile) {
+    pub fn spawn_mob_projectile(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        projectile: Projectile,
+    ) {
         let ammo = projectile.arrow.as_ref().map(|a| a.pickup_item.clone());
         let id = self.add_fresh_projectile(lp, projectile);
         if let (Some(id), Some(ammo)) = (id, ammo) {
@@ -105,7 +114,8 @@ impl crate::game::ServerGame<'_> {
     /// it was fired from (its own copy, `AbstractArrow.getWeaponItem`) when
     /// that is another item than `stack`.
     pub(in crate::game::server_side) fn apply_on_projectile_spawned(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         stack: &ItemStack,
     ) {
@@ -162,7 +172,8 @@ impl crate::game::ServerGame<'_> {
     /// with the level's random (the loot context has no seed of its own); an
     /// effect draws from the projectile's own random.
     pub(in crate::game::server_side) fn on_projectile_spawned(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         stack: &ItemStack,
     ) {
@@ -206,9 +217,10 @@ impl crate::game::ServerGame<'_> {
                     items: Some(server_world_items!(self)),
                     ..Default::default()
                 };
-                if conditional.get("requirements").is_none_or(|r| {
-                    table.condition(r, level, &ctx, &mut lp.common.lv.world.random)
-                }) {
+                if conditional
+                    .get("requirements")
+                    .is_none_or(|r| table.condition(r, level, &ctx, &mut lp.common.lv.world.random))
+                {
                     if let Some(bound) = bound {
                         let invocation = EntityEffectUse {
                             stack,
@@ -219,9 +231,14 @@ impl crate::game::ServerGame<'_> {
                             position: Some(position),
                             attack: None,
                         };
-                        self.apply_bound_entity_effect(lp, bound, &invocation, &mut |game, lp, effect| {
-                            game.apply_spawned_effect(lp, id, effect, level)
-                        });
+                        self.apply_bound_entity_effect(
+                            lp,
+                            bound,
+                            &invocation,
+                            &mut |game, lp, effect| {
+                                game.apply_spawned_effect(lp, id, effect, level)
+                            },
+                        );
                     } else {
                         self.apply_spawned_effect(lp, id, &conditional["effect"], level);
                     }
@@ -230,8 +247,13 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game::server_side) fn spawned_projectile<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, id: u32) -> Option<&'a Projectile> {
-        lp.common.lv
+    pub(in crate::game::server_side) fn spawned_projectile<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<&'a Projectile> {
+        lp.common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -241,7 +263,8 @@ impl crate::game::ServerGame<'_> {
     /// `EnchantmentEntityEffect.apply` on the new projectile `id`, at its
     /// position.
     pub(in crate::game::server_side) fn apply_spawned_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         effect: &Value,
         level: u32,
@@ -255,7 +278,9 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        let Some(index) = lp.common.lv
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -263,7 +288,9 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let sound = lp.common.lv
+        let sound = lp
+            .common
+            .lv
             .entities
             .projectiles
             .update(index, |p| match kind {

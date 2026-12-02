@@ -1,10 +1,10 @@
 //! Explicit living consume effects reach real native listeners, including nested kinds.
 #![cfg(test)]
+use mod_api::prelude::ScoreboardServerHost as _;
 use mod_api::{
     __private::{HookPanicReport, game::CallbackOwner, take_hook_panics},
     ConsumeEffectEvent, Hooks, HostTransaction, ModEntry, ObjectiveRenderType, ServerHost, Text,
 };
-use mod_api::prelude::ScoreboardServerHost as _;
 use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
 use sunrise_items::items::{ConsumeEffect, ConsumeSound, ItemStack, parse_consumable};
@@ -501,7 +501,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
                 }))
                 .unwrap();
                 for (conn, seed) in [(12, 29), (13, 13)] {
-                    game.as_guest(lp, conn, |game, lp| {
+                    game.as_guest(lp, conn, |_game, lp| {
                         lp.common.pl.player.as_mut().unwrap().random.set_seed(seed)
                     })
                     .unwrap();
@@ -892,7 +892,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                         game.for_player(
                             lp,
                             sunrise_gameplay_common::game::commands_common::Target::Guest(13),
-                            |game, lp| {
+                            |_game, lp| {
                                 lp.common
                                     .lv
                                     .entities

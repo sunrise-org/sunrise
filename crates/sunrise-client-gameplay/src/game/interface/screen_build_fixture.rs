@@ -25,12 +25,17 @@ const POS: (i32, i32, i32) = (0, 0, 0);
 
 impl crate::game::ClientGame<'_> {
     /// Run every case of `spec` ("CASES,OUTPUT") and write the results.
-    pub(in crate::game::client_side) fn screen_build_fixture(&mut self, lp: &mut crate::game::ClientTurn, spec: &str) -> Result<()> {
+    pub(in crate::game::client_side) fn screen_build_fixture(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        spec: &str,
+    ) -> Result<()> {
         let (input, output) = spec
             .split_once(',')
             .ok_or("SUNRISE_SCREEN_BUILD_FIXTURE=CASES,OUTPUT")?;
         // The container screens read their panel from the block at POS.
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
@@ -49,7 +54,11 @@ impl crate::game::ClientGame<'_> {
     /// One case's screen state (`kind`, rows, recipe book, window, scale) and
     /// the build that shows it: the panel, the origin, the slot boxes and the
     /// slot each cursor point hovers, as `VanillaScreenBuildOracle` prints them.
-    fn screen_build_case(&mut self, lp: &mut crate::game::ClientTurn, case: &Value) -> Result<Value> {
+    fn screen_build_case(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        case: &Value,
+    ) -> Result<Value> {
         let kind = case["kind"].as_str().ok_or("kind")?;
         let rows = case["rows"].as_u64().unwrap_or(3);
         let book = case["book"].as_bool().unwrap_or(false);

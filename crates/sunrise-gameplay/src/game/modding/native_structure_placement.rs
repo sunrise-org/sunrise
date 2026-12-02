@@ -23,7 +23,8 @@ impl crate::game::ServerGame<'_> {
     /// Blocks, block-entity data and the template's own entities come through
     /// vanilla's placement.
     pub(in crate::game) fn level_place_template(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         source: &StructureTemplateSource,
         at: [i32; 3],
@@ -34,7 +35,8 @@ impl crate::game::ServerGame<'_> {
         let rotation =
             engine_rotation(rotation).ok_or(StructureTemplateError::UnsupportedTransform)?;
         let mirror = engine_mirror(mirror).ok_or(StructureTemplateError::UnsupportedTransform)?;
-        self.with_server_level_mut(lp, 
+        self.with_server_level_mut(
+            lp,
             level,
             StructureTemplateError::Unavailable,
             StructureTemplateError::Stale,
@@ -94,7 +96,8 @@ impl crate::game::ServerGame<'_> {
                     pivot: local_pivot,
                     ..settings
                 };
-                if !game.place_template_object(lp, 
+                if !game.place_template_object(
+                    lp,
                     &template,
                     BlockPos::new(at[0], at[1], at[2]),
                     settings,
@@ -370,7 +373,10 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 ready_chunked_game(game, lp);
-                let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), lp.common.lv.dim.key());
+                let level = game.level_ref(
+                    game.native_lifecycle.epoch().unwrap(),
+                    lp.common.lv.dim.key(),
+                );
                 let registry = game.pack.assets.registry;
                 let at = [2, 64, 2];
                 let placed = game.level_place_template(
@@ -409,7 +415,8 @@ mod tests {
                     "minecraft:air"
                 );
                 // The block entity came with the block, its data with it.
-                let entity = lp.common
+                let entity = lp
+                    .common
                     .lv
                     .world
                     .block_entities
@@ -423,7 +430,8 @@ mod tests {
                 // And the template's own entity is in the level, where vanilla's
                 // placement of a relative (0.5, 0, 0.5) puts it.
                 assert!(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -442,7 +450,10 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 ready_chunked_game(game, lp);
-                let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), lp.common.lv.dim.key());
+                let level = game.level_ref(
+                    game.native_lifecycle.epoch().unwrap(),
+                    lp.common.lv.dim.key(),
+                );
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 // A 17x1x1 box from `at`: its first column is in chunk (0, 0), which

@@ -21,7 +21,12 @@ pub(in crate::game) use sunrise_gameplay_common::painting_variants::{
 /// that `normal` points to.
 impl crate::game::ServerGame<'_> {
     /// `HangingEntityItem.useOn` for a painting against `hit`'s face.
-    pub fn place_painting(&mut self, lp: &mut crate::game::server_side::ServerTurn, hit: &Hit, stack: &ItemStack) -> bool {
+    pub fn place_painting(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        hit: &Hit,
+        stack: &ItemStack,
+    ) -> bool {
         if &*stack.item != "minecraft:painting" {
             return false;
         }
@@ -125,7 +130,8 @@ impl crate::game::ServerGame<'_> {
         let ctx = self.player_context(lp, None);
         self.post_game_event(lp, "minecraft:entity_place", at, ctx);
         lp.common.lv.entities.paintings.push(candidate);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -140,11 +146,13 @@ impl crate::game::ServerGame<'_> {
     /// `BlockAttachedEntity.hurtServer` -> `kill` and `dropItem`. False when a mod kept it
     /// (`native_hanging_break`): it stays at `index`.
     pub(in crate::game::server_side) fn break_painting(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         by_player: bool,
     ) -> bool {
-        self.break_painting_by(lp, 
+        self.break_painting_by(
+            lp,
             index,
             by_player,
             by_player.then_some(super::commands::Target::Player),
@@ -152,7 +160,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BlockAttachedEntity.kill`: `ENTITY_DIE` at the painting, then `dropItem`.
     pub fn break_painting_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         by_player: bool,
         source: Option<super::commands::Target>,
@@ -164,9 +173,7 @@ impl crate::game::ServerGame<'_> {
         self.entity_killed_event_by(lp, at, source);
         let creative = match source {
             Some(super::commands::Target::Player) => lp.common.pl.creative,
-            Some(super::commands::Target::Guest(conn))
-                if lp.pl.lan_acting == Some(conn) =>
-            {
+            Some(super::commands::Target::Guest(conn)) if lp.pl.lan_acting == Some(conn) => {
                 lp.common.pl.creative
             }
             Some(super::commands::Target::Guest(conn)) => {
@@ -179,7 +186,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BlockAttachedEntity.tick`: a painting whose `survives()` failed is
     /// `discard()`ed and drops its item, with no game event.
-    pub(in crate::game::server_side) fn discard_painting(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) -> bool {
+    pub(in crate::game::server_side) fn discard_painting(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) -> bool {
         let Some((p, at)) = self.remove_painting(lp, index, false) else {
             return false;
         };
@@ -187,7 +198,13 @@ impl crate::game::ServerGame<'_> {
         true
     }
     /// `Painting.dropItem`: break sound, then item unless drops off or creative.
-    pub(in crate::game) fn drop_painting(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: Painting, at: [f64; 3], creative: bool) {
+    pub(in crate::game) fn drop_painting(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: Painting,
+        at: [f64; 3],
+        creative: bool,
+    ) {
         if !self
             .common
             .ui
@@ -206,7 +223,8 @@ impl crate::game::ServerGame<'_> {
             damage: 0,
             extra: None,
         };
-        self.spawn_item(lp, 
+        self.spawn_item(
+            lp,
             stack,
             super::frames::hanging_drop_position(at, p.step()),
             [0.0; 3],
@@ -216,7 +234,8 @@ impl crate::game::ServerGame<'_> {
     /// The removal `kill` and `discard` share: the mod hook, the entity, its
     /// chunk's save mark and the centre of its box.
     pub(in crate::game::server_side) fn remove_painting(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         by_player: bool,
     ) -> Option<(Painting, [f64; 3])> {
@@ -228,7 +247,9 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         // Found again by id after the listener: gone, nothing is removed.
-        let index = lp.common.lv
+        let index = lp
+            .common
+            .lv
             .entities
             .paintings
             .iter()
@@ -241,7 +262,8 @@ impl crate::game::ServerGame<'_> {
             (lo[1] + hi[1]) / 2.0,
             (lo[2] + hi[2]) / 2.0,
         ];
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((p.pos[0] >> 4, p.pos[2] >> 4));
@@ -257,7 +279,8 @@ impl crate::game::ServerGame<'_> {
         // EntityTickList copy-on-iterate: while a listener may remove paintings, the round visits
         // the paintings that were there when it began, each found again by its join.
         let joins: Option<Vec<_>> = round.told_listening().then(|| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -299,13 +322,17 @@ impl crate::game::ServerGame<'_> {
                 i += 1;
                 continue;
             }
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .entities
                 .paintings
                 .get(i)
                 .is_none_or(|p| p.id != id)
             {
-                let Some(now) = lp.common.lv
+                let Some(now) = lp
+                    .common
+                    .lv
                     .entities
                     .paintings
                     .iter()

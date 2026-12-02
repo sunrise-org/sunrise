@@ -229,7 +229,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
                     )
                     .unwrap();
                 let blocks =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         std::iter::once(POS)
                             .chain(Direction::ALL.map(|face| {
@@ -475,7 +475,7 @@ fn can_survive_reads_unplaced_states_and_dispatches_parts_without_writing() {
                     .unwrap();
                 let support = POS.offset(0, -1, 0);
                 let snapshot =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         (
                             lp.common.lv.world.block(POS.x, POS.y, POS.z),

@@ -13,7 +13,7 @@ use sunrise_world::food::Difficulty;
 fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for (difficulty, poison_ticks) in [(Difficulty::Normal, 200), (Difficulty::Hard, 360)] {
             lp.common.lv.entities.mobs.clear();
@@ -78,7 +78,7 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
 fn a_refused_sting_leaves_the_bee_alone() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         lp.common.lv.world.health_rules.difficulty = Difficulty::Normal;
         // `Invulnerable:1b`: `hurtServer` reports no hurt.

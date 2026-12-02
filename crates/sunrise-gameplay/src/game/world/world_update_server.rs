@@ -8,7 +8,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Forced idle eviction waits for writes before retiring columns.
-    pub(in crate::game) fn server_update_world_with_eviction(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
+    pub(in crate::game) fn server_update_world_with_eviction(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) -> Result<()> {
         let dim = lp.common.lv.dim;
         self.ask_edited_light_emission(lp, dim);
         sunrise_level::spans::time("tick_pregen", || self.tick_pregen(lp));
@@ -24,15 +28,14 @@ impl crate::game::ServerGame<'_> {
         self.update_world_server(lp, dim);
         lp.lv.streaming.hold_unknown_tickets();
         let mut plan = sunrise_level::spans::time("streaming_plan", || {
-            let mut step = lp.lv
-                .streaming
-                .begin_plan_update(&mut lp.common.lv.world);
+            let mut step = lp.lv.streaming.begin_plan_update(&mut lp.common.lv.world);
             loop {
                 match step {
                     sunrise_level::chunk_streamer::ChunkPlanStep::Ready(plan) => break plan,
                     sunrise_level::chunk_streamer::ChunkPlanStep::Save { chunk, resume } => {
                         self.save_late_full_chunk(lp, chunk);
-                        step = lp.lv
+                        step = lp
+                            .lv
                             .streaming
                             .resume_plan_update(&mut lp.common.lv.world, resume);
                     }
@@ -41,9 +44,7 @@ impl crate::game::ServerGame<'_> {
         });
         if wait {
             // Do not replace stored entities while their load is pending.
-            plan.retain_unloading_columns(|key| {
-                !lp.common.lv.world.entities_pending.contains(key)
-            });
+            plan.retain_unloading_columns(|key| !lp.common.lv.world.entities_pending.contains(key));
         }
         let saved = (|| -> Result<_> {
             let keys = plan.unloading_columns();
@@ -51,7 +52,8 @@ impl crate::game::ServerGame<'_> {
                 return Ok((Vec::new(), HashSet::new()));
             }
             self.admit_level_save(lp)?;
-            let chunks = self.with_entities(lp, 
+            let chunks = self.with_entities(
+                lp,
                 keys.iter()
                     .filter(|key| lp.common.lv.world.modified.contains(key))
                     .filter_map(|key| lp.common.lv.world.chunks.get(key)),
@@ -95,7 +97,8 @@ impl crate::game::ServerGame<'_> {
             plan.keep_columns();
             lp.lv.streaming.force_unload_sweep();
         }
-        let (commit, protos) = lp.lv
+        let (commit, protos) = lp
+            .lv
             .streaming
             .prepare_commit(&mut lp.common.lv.world, &mut plan);
         let unloaded_columns = plan.unloading_columns();
@@ -135,7 +138,8 @@ impl crate::game::ServerGame<'_> {
                     lp.common.lv.world.block_entities.unload_column(column);
                 }
             });
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_names
                 .retain(|p, _| !unloaded_columns.contains(&(p.0 >> 4, p.2 >> 4)));
@@ -144,7 +148,11 @@ impl crate::game::ServerGame<'_> {
         saved.map(|_| ())
     }
     #[inline(always)]
-    pub(in crate::game::server_side) fn update_world_server(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game::server_side) fn update_world_server(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         // The configuration connection is not a guest and owns no player area.
         // `extra` finishes chunks through radius + 1, even with no players.
         lp.lv.streaming.extra.extend(
@@ -160,12 +168,7 @@ impl crate::game::ServerGame<'_> {
                     .lan
                     .configuration_tasks
                     .loading_spawns(dim.id())
-                    .filter(|&center| {
-                        !lp.lv
-                            .chunk_ticking
-                            .tickets
-                            .holds_player_spawn(center)
-                    })
+                    .filter(|&center| !lp.lv.chunk_ticking.tickets.holds_player_spawn(center))
                     .map(|center| (center, sunrise_sim::ticket_levels::PLAYER_SPAWN_RADIUS - 1)),
             );
         }

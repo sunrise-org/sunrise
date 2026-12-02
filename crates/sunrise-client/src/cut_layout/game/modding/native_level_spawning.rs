@@ -788,10 +788,7 @@ mod tests {
             is_mob: true,
             persistent: false,
         }];
-        let at = sunrise_gameplay::game::server_side::ServerAtRef {
-            g: &*game,
-            lp: &*lp,
-        };
+        let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
         let level = at.natural_level();
         let state =
             game.natural_spawn_state(lp, &level, 289, player(), Default::default(), &zombie);

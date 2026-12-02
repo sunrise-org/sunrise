@@ -58,7 +58,8 @@ pub(in crate::game) fn path_of(dimension: &str) -> &str {
 impl crate::game::ServerGame<'_> {
     /// `outputPlayerCoordinates`.
     pub(in crate::game::server_side) fn output_player_coordinates(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         test_dimensions: &[String],
     ) {
         let Some(player) = lp.common.pl.player.as_ref() else {
@@ -102,7 +103,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `TestCommand.createNewStructure`.
-    pub(in crate::game) fn test_create(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game) fn test_create(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let int = |name: &str, default: i32| match ctx.get(name) {
             Some(Arg::Int(v)) => *v,
             _ => default,
@@ -139,7 +144,8 @@ impl crate::game::ServerGame<'_> {
         if bedrock.is_some() {
             for x in low[0]..low[0] + size[0] {
                 for z in low[2]..low[2] + size[2] {
-                    self.set_test_block_state(lp, 
+                    self.set_test_block_state(
+                        lp,
                         (x, low[1], z),
                         "minecraft:bedrock",
                         sunrise_world::level::flags::UPDATE_ALL,
@@ -156,7 +162,8 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// `StructureUtils.createNewEmptyTest`.
     pub(in crate::game::server_side) fn create_empty_test(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: &str,
         at: Pos,
         size: [i32; 3],
@@ -170,7 +177,8 @@ impl crate::game::ServerGame<'_> {
             [0, 1, 2].map(|i| corner[i] + size[i] - 1),
         );
         self.clear_test_space(lp, &area);
-        self.set_test_block_state(lp, 
+        self.set_test_block_state(
+            lp,
             at,
             "minecraft:test_instance_block",
             sunrise_world::level::flags::UPDATE_ALL,

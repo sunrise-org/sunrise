@@ -11,7 +11,12 @@ use sunrise_level::containers::BlockEntity;
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
     /// Level event 1010: the song from the jukebox, and the "Now Playing" overlay.
-    pub(in crate::game::client_side) fn start_song(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], song: &str) {
+    pub(in crate::game::client_side) fn start_song(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        song: &str,
+    ) {
         assert!(
             !self.is_logical_server(),
             "start_song called on server role"
@@ -20,7 +25,12 @@ impl ClientGame<'_> {
         self.play_song(lp, pos, definition);
     }
 
-    fn play_song(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], definition: Option<Song>) {
+    fn play_song(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        definition: Option<Song>,
+    ) {
         self.stop_sound(pos);
         let Some(s) = definition else {
             return;
@@ -38,7 +48,12 @@ impl ClientGame<'_> {
     }
 
     /// `LevelEventHandler` 1010 on a client of a server.
-    pub(in crate::game) fn jukebox_song_event(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], data: i32) {
+    pub(in crate::game) fn jukebox_song_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        data: i32,
+    ) {
         let Some(registries) = self.client.remote.as_ref().map(|r| r.registries.clone()) else {
             return;
         };
@@ -56,9 +71,14 @@ impl ClientGame<'_> {
     }
 
     /// `LevelEventHandler` 1011: `stopJukeboxSongAndNotifyNearby`.
-    pub(in crate::game) fn jukebox_stop_event(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn jukebox_stop_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) {
         self.stop_sound(pos);
-        self.common.notify_record_playing(&mut lp.common, pos, false);
+        self.common
+            .notify_record_playing(&mut lp.common, pos, false);
     }
 
     pub(in crate::game) fn stop_sound(&mut self, pos: [i32; 3]) {
@@ -72,7 +92,10 @@ impl ClientGame<'_> {
     }
 
     /// Let go of songs that ended or whose jukebox stopped.
-    pub(in crate::game::client_side) fn update_song_volumes(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn update_song_volumes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         assert!(
             !self.is_logical_server(),
             "update_song_volumes called on server role"
@@ -132,57 +155,62 @@ pub(in crate::game) mod tests {
     #[test]
     #[ignore = "daily"]
     fn level_event_1010_plays_the_servers_synchronized_song() {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(lp, client, "jukebox-song-client").unwrap();
-            let definition = Tag::compound([
-                (
-                    "sound_event",
-                    Tag::String("minecraft:music_disc.cat".into()),
-                ),
-                ("description", Tag::String("Test Disc".into())),
-                ("length_in_seconds", Tag::Float(10.0_f32.to_bits())),
-                ("comparator_output", Tag::Int(4)),
-            ]);
-            let mut registries = Dynamic::default();
-            registries.registries.insert(
-                "minecraft:jukebox_song".into(),
-                vec![("test:disc".to_owned(), Some(definition))],
-            );
-            game.client.remote.as_mut().unwrap().registries = std::sync::Arc::new(registries);
-            assert!(!game.items().songs.contains_key("test:disc"));
-            game.jukebox_song_event(lp, [0, 64, 0], 0);
-            assert!(game.client.jukebox_sounds.contains_key(&(0, 64, 0)));
-            assert_eq!(
-                game.client.titles.overlay,
-                Some(Text::translate(
-                    "record.nowPlaying",
-                    &[Text::literal("Test Disc")]
-                ))
-            );
-            // An id past the registry does nothing (`Registry.get(int)` is empty).
-            game.jukebox_song_event(lp, [1, 64, 0], 1);
-            assert!(!game.client.jukebox_sounds.contains_key(&(1, 64, 0)));
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "jukebox-song-client")
+                    .unwrap();
+                let definition = Tag::compound([
+                    (
+                        "sound_event",
+                        Tag::String("minecraft:music_disc.cat".into()),
+                    ),
+                    ("description", Tag::String("Test Disc".into())),
+                    ("length_in_seconds", Tag::Float(10.0_f32.to_bits())),
+                    ("comparator_output", Tag::Int(4)),
+                ]);
+                let mut registries = Dynamic::default();
+                registries.registries.insert(
+                    "minecraft:jukebox_song".into(),
+                    vec![("test:disc".to_owned(), Some(definition))],
+                );
+                game.client.remote.as_mut().unwrap().registries = std::sync::Arc::new(registries);
+                assert!(!game.items().songs.contains_key("test:disc"));
+                game.jukebox_song_event(lp, [0, 64, 0], 0);
+                assert!(game.client.jukebox_sounds.contains_key(&(0, 64, 0)));
+                assert_eq!(
+                    game.client.titles.overlay,
+                    Some(Text::translate(
+                        "record.nowPlaying",
+                        &[Text::literal("Test Disc")]
+                    ))
+                );
+                // An id past the registry does nothing (`Registry.get(int)` is empty).
+                game.jukebox_song_event(lp, [1, 64, 0], 1);
+                assert!(!game.client.jukebox_sounds.contains_key(&(1, 64, 0)));
+            })
+        });
     }
 
     /// A known-pack entry the server sent without data plays the client's built-in song.
     #[test]
     #[ignore = "daily"]
     fn level_event_1010_plays_a_data_less_entry_from_the_clients_built_in_song() {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(lp, client, "jukebox-built-in-client")
-                .unwrap();
-            let mut registries = Dynamic::default();
-            registries.registries.insert(
-                "minecraft:jukebox_song".into(),
-                vec![("minecraft:cat".to_owned(), None)],
-            );
-            game.client.remote.as_mut().unwrap().registries = std::sync::Arc::new(registries);
-            assert!(game.items().songs.contains_key("minecraft:cat"));
-            game.jukebox_song_event(lp, [0, 64, 0], 0);
-            assert!(game.client.jukebox_sounds.contains_key(&(0, 64, 0)));
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "jukebox-built-in-client")
+                    .unwrap();
+                let mut registries = Dynamic::default();
+                registries.registries.insert(
+                    "minecraft:jukebox_song".into(),
+                    vec![("minecraft:cat".to_owned(), None)],
+                );
+                game.client.remote.as_mut().unwrap().registries = std::sync::Arc::new(registries);
+                assert!(game.items().songs.contains_key("minecraft:cat"));
+                game.jukebox_song_event(lp, [0, 64, 0], 0);
+                assert!(game.client.jukebox_sounds.contains_key(&(0, 64, 0)));
+            })
+        });
     }
 }

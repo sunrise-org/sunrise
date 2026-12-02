@@ -119,15 +119,19 @@ impl ClientGame<'_> {
     }
 
     fn send_perf(&self, lp: &crate::game::ClientTurn, request: &Request) {
-        self.send(lp, S::CustomPayload(CustomPayload {
-            channel: CHANNEL.into(),
-            data: request.encode(),
-        }));
+        self.send(
+            lp,
+            S::CustomPayload(CustomPayload {
+                channel: CHANNEL.into(),
+                data: request.encode(),
+            }),
+        );
     }
 
     /// `profile server start` on a server: the answer comes back through `reply`.
     pub(in crate::game::client_side) fn start_remote_only(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         options: &StartOptions,
         reply: &Sender<String>,
     ) -> Result<Option<serde_json::Value>> {
@@ -150,7 +154,11 @@ impl ClientGame<'_> {
     }
 
     /// A window capture on a server also asks the server for its side; a refusal is a warning in the file.
-    pub(in crate::game::client_side) fn join_remote_server(&mut self, lp: &mut crate::game::ClientTurn, options: &StartOptions) {
+    pub(in crate::game::client_side) fn join_remote_server(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        options: &StartOptions,
+    ) {
         if !self.profiles_remote_server() {
             return;
         }
@@ -172,7 +180,8 @@ impl ClientGame<'_> {
 
     /// `profile server stop` on a server: the file's name comes back through `reply`.
     pub(in crate::game::client_side) fn stop_remote_only(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         reply: &Sender<String>,
     ) -> Result<()> {
         self.client
@@ -186,7 +195,10 @@ impl ClientGame<'_> {
     }
 
     /// The window capture ends: so does the server's side that asked with it.
-    pub(in crate::game::client_side) fn stop_joined_server(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn stop_joined_server(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.client.profile.server_joined
             && self.client.profile.server_link.stop(Instant::now()).is_ok()
         {
@@ -195,7 +207,11 @@ impl ClientGame<'_> {
     }
 
     /// A `sunrise:perf` payload from the server.
-    pub(in crate::game::client_side) fn remote_perf_reply(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
+    pub(in crate::game::client_side) fn remote_perf_reply(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) {
         let Ok(reply) = Reply::decode(data) else {
             log::debug!("Sunrise: a bad server profile reply");
             return;

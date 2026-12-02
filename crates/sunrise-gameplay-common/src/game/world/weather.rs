@@ -95,7 +95,8 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn can_have_weather(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .shape
             .can_have_weather(lp.common.lv.dim == Dim::End)
@@ -112,7 +113,12 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Level.getSkyDarken`: the same dimension, time and weather calculation used by gameplay.
-    fn sky_darken_in(&self, lp: &crate::game::Turn<Self::TurnSide>, world: &World, dimension: Dim) -> i32 {
+    fn sky_darken_in(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        world: &World,
+        dimension: Dim,
+    ) -> i32 {
         // A client of a server has the environment its server's type made for the level it is
         // in; a parked level keeps the client's own for its dimension.
         let environment = match self

@@ -605,7 +605,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 spawn(game, lp);
                 let read_at =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         let m = &lp.common.lv.entities.mobs[0];
                         let gear = m.extra.gear_knockback.as_deref();

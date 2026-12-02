@@ -189,7 +189,7 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
                 .core
                 .id;
             let health =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

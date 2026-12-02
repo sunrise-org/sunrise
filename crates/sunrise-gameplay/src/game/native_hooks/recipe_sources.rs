@@ -1,6 +1,7 @@
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn native_recipe_sources(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         menu: &str,
         pos: [i32; 3],

@@ -35,7 +35,7 @@ mod tests {
         mob: MobRef,
         id: &str,
     ) -> bool {
-        mob.goals(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+        mob.goals(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
             .unwrap()
             .iter()
             .any(|e| e.id == id)

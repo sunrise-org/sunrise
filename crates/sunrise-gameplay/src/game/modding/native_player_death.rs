@@ -7,7 +7,10 @@ pub mod tests {
     use mod_api::PlayerRef;
 
     /// Opens the game to a LAN host with one placed guest (UUID 123, conn 1).
-    pub fn add_guest(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> PlayerRef {
+    pub fn add_guest(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> PlayerRef {
         use sunrise_sim::lan::{NetConfig, hub::HubConfig};
 
         let settings = super::super::lan::LanSettings {

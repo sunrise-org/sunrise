@@ -52,7 +52,7 @@ fn item(id: u32, at: Vec3) -> ItemEntity {
 fn items_past_the_simulation_distance_enter_no_end_gateway() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         lp.common.lv.dim = Dim::End;
         game.server.settings.simulation_distance = 4;
@@ -115,7 +115,7 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
     use sunrise_level::containers::BlockEntity;
     let mut game_resources = None;
     let mut fixture = server_game(&mut game_resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
@@ -138,7 +138,8 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
         game.update_chunk_tickets(lp);
         assert!(game.block_ticking_area(lp)(40, 8));
         // What `/data get block` and the chunk save encode (`TheEndGatewayBlockEntity.saveAdditional`).
-        let age = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
+        let age = |_game: &sunrise_gameplay::game::ServerGame<'_>,
+                   lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
             .common
             .lv
             .world

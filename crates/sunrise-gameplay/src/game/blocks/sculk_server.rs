@@ -249,7 +249,8 @@ pub(in crate::game::server_side) fn dist_sqr(a: [i32; 3], b: (i32, i32, i32)) ->
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_post_block_game_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [i32; 3],
         actor: Option<Who>,
@@ -260,7 +261,8 @@ impl crate::game::ServerGame<'_> {
 
     #[allow(dead_code)]
     pub(in crate::game) fn server_post_game_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [f64; 3],
         ctx: Context,
@@ -275,7 +277,8 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.gameEvent(event, attributedTo)` at `at`, attributed to `source`
     /// (a LAN guest posts as that player), else to the entity itself.
     pub(in crate::game) fn entity_event_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         at: [f64; 3],
         source: Option<super::commands::Target>,
@@ -312,11 +315,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// `GameEvent.Context.of(entity, state)` for a non-living entity.
     pub(in crate::game) fn entity_event_context(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
         state: Option<BlockStateId>,
     ) -> Context {
-        let dampens = lp.common.lv
+        let dampens = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -337,7 +343,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `GameEvent.Context.of(player, state)`.
-    pub(in crate::game) fn player_context(&self, lp: &crate::game::server_side::ServerTurn, state: Option<BlockStateId>) -> Context {
+    pub(in crate::game) fn player_context(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        state: Option<BlockStateId>,
+    ) -> Context {
         let (dead, creative) = lp.common.pl.player.as_ref().map_or((true, true), |p| {
             (p.health.dead_or_dying(), lp.common.pl.creative)
         });
@@ -357,7 +367,13 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `Level.gameEvent`: tell the listeners within reach.
-    pub fn post_game_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, event: &'static str, pos: [f64; 3], ctx: Context) {
+    pub fn post_game_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        event: &'static str,
+        pos: [f64; 3],
+        ctx: Context,
+    ) {
         #[cfg(any(test, feature = "test-support"))]
         TEST_POSTED_EVENTS.with(|events| {
             if let Some(events) = events.borrow_mut().as_mut() {
@@ -392,7 +408,8 @@ impl crate::game::ServerGame<'_> {
     /// listeners registered in the sections around it): most of a server's
     /// mobs are near none. A subscribed mod hook still hears every event first.
     pub(in crate::game) fn post_game_event_with(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [f64; 3],
         mut make_ctx: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> Context,
@@ -413,7 +430,8 @@ impl crate::game::ServerGame<'_> {
             let ctx = make_ctx(self, lp);
             let cause = event_cause(ctx.source, lp.pl.lan_acting_entity);
             let mut cancel = false;
-            self.native_vanilla_game_event(lp, 
+            self.native_vanilla_game_event(
+                lp,
                 lp.common.lv.dim.id(),
                 event,
                 pos,
@@ -488,15 +506,15 @@ impl crate::game::ServerGame<'_> {
     /// guest's projectile posts as theirs, or with no owner once they have left
     /// (`Projectile.getOwner`), as its shot does.
     pub(in crate::game) fn projectile_own_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         owner: Option<Who>,
         guest: Option<u32>,
         at: [f64; 3],
         state: Option<BlockStateId>,
     ) {
-        if let Some(conn) =
-            guest.filter(|conn| owner.is_some() && lp.pl.lan_acting != Some(*conn))
+        if let Some(conn) = guest.filter(|conn| owner.is_some() && lp.pl.lan_acting != Some(*conn))
         {
             let posted = self
                 .as_guest(lp, conn, |g, lp| {
@@ -518,11 +536,16 @@ impl crate::game::ServerGame<'_> {
     }
     /// Events from entities moving, getting hurt and dying, derived from what
     /// changed this tick.
-    pub(in crate::game) fn tick_entity_events(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn tick_entity_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.tick_player_sculk_events(lp);
         self.tick_mob_sculk_events(lp);
         if !self.server.sculk.falling_items.is_empty() {
-            let present: std::collections::HashSet<u32> = lp.common.lv
+            let present: std::collections::HashSet<u32> = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -536,7 +559,9 @@ impl crate::game::ServerGame<'_> {
         // Dropped items are entities too: Entity.applyEffectsFromBlocks, from
         // ItemEntity.tick, so only for the items in entity-ticking chunks.
         let ticking = self.entity_ticking_area(lp);
-        let items: Vec<[f64; 3]> = lp.common.lv
+        let items: Vec<[f64; 3]> = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -564,7 +589,9 @@ impl crate::game::ServerGame<'_> {
             Option<u32>,
             u32,
             bool,
-        )> = lp.common.lv
+        )> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -587,7 +614,9 @@ impl crate::game::ServerGame<'_> {
         for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
             by_id.entry(m.core.id).or_insert(i);
         }
-        let listeners = lp.common.lv
+        let listeners = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -637,7 +666,8 @@ impl crate::game::ServerGame<'_> {
                 }
             } else if emits {
                 let warden = species == Species::Warden;
-                self.entity_motion_events(lp, 
+                self.entity_motion_events(
+                    lp,
                     Who::Mob(id),
                     at,
                     on_ground,
@@ -668,7 +698,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.server.sculk.mob_slots = None;
-        let alive: FxHashSet<u32> = lp.common.lv
+        let alive: FxHashSet<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -681,7 +713,10 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// Entity.move emits on the authoritative server too, for each ServerPlayer.
-    pub(in crate::game) fn tick_player_sculk_events(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn tick_player_sculk_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         // The player.
         let player = lp.common.pl.player.as_ref().map(|p| {
             (
@@ -698,7 +733,8 @@ impl crate::game::ServerGame<'_> {
             }
             self.mount_events(lp, Who::Player, lp.common.pl.riding, true);
             let in_water = self.in_water_at(lp, at);
-            self.entity_motion_events(lp, 
+            self.entity_motion_events(
+                lp,
                 Who::Player,
                 at,
                 on_ground,
@@ -717,7 +753,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The block entity phase for sculk: vibration tickers and catalysts, in
     /// the order the block entities were added (`Level.tickBlockEntities`).
-    pub(in crate::game::server_side) fn tick_sculk_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game::server_side) fn tick_sculk_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         self.sculk_prepare(lp);
         self.sculk_sync_index(lp);
         // `ServerLevel.shouldTickBlocksAt` in a block-ticking chunk, from
@@ -739,7 +778,8 @@ impl crate::game::ServerGame<'_> {
         // are passed over here (a vibration scheduled during these ticks is
         // chosen on the next tick at the earliest, as in vanilla).
         let entities = &lp.common.lv.world.block_entities;
-        let due: Vec<((i32, i32, i32), bool)> = lp.lv
+        let due: Vec<((i32, i32, i32), bool)> = lp
+            .lv
             .sculk
             .index
             .iter()
@@ -767,7 +807,8 @@ impl crate::game::ServerGame<'_> {
     /// `finalizeSpawn` plays its agitated sound), which is discarded when
     /// `checkSpawnObstruction` fails.
     pub(in crate::game) fn try_summon_warden(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         warning: i32,
     ) -> bool {
@@ -820,7 +861,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Run `f` with the player as the cause of the block changes it makes.
-    pub fn with_player_actor<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
+    pub fn with_player_actor<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> T {
         let prior = self.server.sculk.actor.replace(Who::Player);
         let out = f(self, lp);
         self.server.sculk.actor = prior;
@@ -829,7 +874,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The `sculk` control command: listeners and their vibrations, or a
     /// test charge for the nearest catalyst.
-    pub(in crate::game) fn sculk_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, words: &[&str]) -> Result<serde_json::Value> {
+    pub(in crate::game) fn sculk_command(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        words: &[&str],
+    ) -> Result<serde_json::Value> {
         match words.get(1).copied() {
             Some("charge") => {
                 let num = |i: usize| -> Result<f64> {
@@ -842,7 +891,9 @@ impl crate::game::ServerGame<'_> {
             }
             Some("dig") => {
                 // Let every warden's minute of calm run out.
-                for m in lp.common.lv
+                for m in lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -861,8 +912,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The `sculk` control command's listing.
-    pub(in crate::game::server_side) fn sculk_status(&self, lp: &crate::game::server_side::ServerTurn) -> serde_json::Value {
-        let listeners: Vec<serde_json::Value> = lp.lv
+    pub(in crate::game::server_side) fn sculk_status(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> serde_json::Value {
+        let listeners: Vec<serde_json::Value> = lp
+            .lv
             .sculk
             .index
             .iter()
@@ -889,7 +944,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `WardenSpawnTrackerCommand`: clear the player's tracker or set its
     /// warning level.
-    pub(in crate::game::server_side) fn cmd_warden_spawn_tracker(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Option<i32>) {
+    pub(in crate::game::server_side) fn cmd_warden_spawn_tracker(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: Option<i32>,
+    ) {
         use sunrise_game_data::text::Text;
         let key = match level {
             Some(level) => {
@@ -907,10 +966,10 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SEND_COMMAND_FEEDBACK)
         {
-            self.server_system_message(lp, Text::translate(
-                key,
-                &[Text::literal(super::chat_common::PLAYER_NAME)],
-            ));
+            self.server_system_message(
+                lp,
+                Text::translate(key, &[Text::literal(super::chat_common::PLAYER_NAME)]),
+            );
         }
     }
     /// `ServerPlayer`'s `warden_spawn_tracker` from the player data.
@@ -1063,21 +1122,14 @@ impl crate::game::ServerGame<'_> {
         {
             self.server.sculk.known_revision = Some(revision);
             let loaded: HashSet<(i32, i32)> = lp.common.lv.world.chunks.keys().copied().collect();
-            let arrived: Vec<(i32, i32)> = loaded
-                .difference(&lp.lv.sculk.known)
-                .copied()
-                .collect();
+            let arrived: Vec<(i32, i32)> = loaded.difference(&lp.lv.sculk.known).copied().collect();
             for key in arrived {
                 self.sculk_scan_chunk(lp, key);
             }
             // The blocks of every chunk that left, in one pass: a player
             // leaving unloads thousands of chunks at once.
-            let gone: HashSet<(i32, i32)> = lp.lv
-                .sculk
-                .known
-                .difference(&loaded)
-                .copied()
-                .collect();
+            let gone: HashSet<(i32, i32)> =
+                lp.lv.sculk.known.difference(&loaded).copied().collect();
             if !gone.is_empty() {
                 lp.lv
                     .sculk
@@ -1091,7 +1143,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `LevelChunk.setBlockState`: finish sculk placement before a command
     /// or `BlockItem.updateCustomBlockEntityTag` loads saved entity fields.
-    pub(in crate::game) fn sculk_place_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: BlockStateId) -> bool {
+    pub(in crate::game) fn sculk_place_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        state: BlockStateId,
+    ) -> bool {
         self.sculk_prepare(lp);
         if self.kind_of_state(state.0) == 0 {
             return false;
@@ -1102,11 +1158,18 @@ impl crate::game::ServerGame<'_> {
 
     /// `LevelChunk.removeGameEventListener`: unregister a sculk block entity's
     /// game-event listener when its block entity is removed.
-    pub(super) fn sculk_unregister_listener(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
+    pub(super) fn sculk_unregister_listener(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) {
         lp.lv.sculk.index.remove(&key);
     }
 
-    pub(in crate::game::server_side) fn sculk_sync_writes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn sculk_sync_writes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let writes = std::mem::take(&mut lp.common.lv.world.watched_writes);
         for (key, old, new) in writes {
             let (old_kind, new_kind) = (self.kind_of_state(old), self.kind_of_state(new));
@@ -1129,7 +1192,8 @@ impl crate::game::ServerGame<'_> {
             }
             lp.lv.sculk.index.remove(&key);
             if let Some(e) = Self::entity_for_kind(new_kind) {
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Sculk(Box::new(e)));
@@ -1137,7 +1201,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game::server_side) fn sculk_scan_chunk(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32)) {
+    pub(in crate::game::server_side) fn sculk_scan_chunk(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32),
+    ) {
         let Some(chunk) = lp.common.lv.world.chunks.get(&key).cloned() else {
             return;
         };
@@ -1174,7 +1242,8 @@ impl crate::game::ServerGame<'_> {
                 Some(BlockEntity::Sculk(_))
             ) && let Some(e) = Self::entity_for_kind(self.kind_of_state(state))
             {
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .block_entities
                     .insert(pos, BlockEntity::Sculk(Box::new(e)));
@@ -1183,7 +1252,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn sculk_entity<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
     ) -> Option<&'a mut SculkEntity> {
         match lp.common.lv.world.block_entities.get_mut(&key) {
@@ -1198,17 +1268,30 @@ impl crate::game::ServerGame<'_> {
         state.is_some_and(|s| self.state_is(&self.server.sculk.tables.dampens, s))
     }
     /// `GameEvent.Context.of(mob, state)`.
-    pub(in crate::game) fn mob_context(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, state: Option<BlockStateId>) -> Context {
-        let mob = self.mob_slot(lp, id).map(|i| &lp.common.lv.entities.mobs[i]);
+    pub(in crate::game) fn mob_context(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        state: Option<BlockStateId>,
+    ) -> Context {
+        let mob = self
+            .mob_slot(lp, id)
+            .map(|i| &lp.common.lv.entities.mobs[i]);
         self.context_of_mob(mob, id, state)
     }
     /// The slot of the first mob with this id, from the slots taken for the
     /// mobs' events while the mob is still there (mobs are only appended
     /// meanwhile), else from the mob index (as a scan finds it).
-    pub(in crate::game) fn mob_slot(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> Option<usize> {
+    pub(in crate::game) fn mob_slot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<usize> {
         if let Some(slots) = &self.server.sculk.mob_slots
             && let Some(&i) = slots.by_id.get(&id)
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .get(i)
@@ -1216,9 +1299,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(i);
         }
-        self.common
-            .mob_index
-            .find(&lp.common.lv.entities.mobs, id)
+        self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
     }
     pub(in crate::game::server_side) fn context_of_mob(
         &self,
@@ -1242,7 +1323,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game) fn who_context(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         who: Option<Who>,
         state: Option<BlockStateId>,
     ) -> Context {
@@ -1258,7 +1340,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn event_source_context(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: Option<EventSource>,
         state: Option<BlockStateId>,
     ) -> Context {
@@ -1269,7 +1352,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingEntity.onEquipItem`'s game event for a mob: EQUIP when the new
     /// stack is equippable in that slot, UNEQUIP when the slot is emptied.
-    pub(in crate::game) fn mob_equip_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, at: [f64; 3], equip: bool) {
+    pub(in crate::game) fn mob_equip_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        at: [f64; 3],
+        equip: bool,
+    ) {
         let event = if equip {
             "minecraft:equip"
         } else {
@@ -1286,14 +1375,19 @@ impl crate::game::ServerGame<'_> {
     /// over the list misses the cache once per mob, and a busy server posts
     /// hundreds of such events a tick: one walk serves until the list is next
     /// written to ([`ListStamp`]).
-    pub(in crate::game) fn listener_slots(&mut self, lp: &mut crate::game::server_side::ServerTurn, stamp: ListStamp) -> Vec<u32> {
+    pub(in crate::game) fn listener_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stamp: ListStamp,
+    ) -> Vec<u32> {
         let mut slots = std::mem::take(&mut self.server.sculk.listeners);
         // Taken: an event a listener posts while it hears this one finds none
         // and walks the list itself.
         if self.server.sculk.listeners_of.take() != Some(stamp) {
             slots.clear();
             slots.extend(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1307,7 +1401,11 @@ impl crate::game::ServerGame<'_> {
     /// The context with the saved identities of its source and owner, as
     /// `VibrationInfo`'s constructor takes them from the entities when the
     /// event is heard. Only what the context already names is filled.
-    pub(in crate::game) fn with_vibration_uuids(&self, lp: &crate::game::server_side::ServerTurn, mut ctx: Context) -> Context {
+    pub(in crate::game) fn with_vibration_uuids(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mut ctx: Context,
+    ) -> Context {
         if ctx.source_uuid.is_none() {
             ctx.source_uuid = match ctx.source {
                 Some(EventSource::Entity(id)) => lp.common.lv.persist.uuid_of(id),
@@ -1323,7 +1421,8 @@ impl crate::game::ServerGame<'_> {
     /// `save_who_uuid`. `Who::Player` stays `None`: on a server it can be the
     /// acting guest as well as the host, so it names no single entity here.
     pub(in crate::game::server_side) fn vibration_uuid(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         who: Option<Who>,
     ) -> Option<[i32; 4]> {
         match who {
@@ -1333,7 +1432,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The mob at `index` hears a game event, if it is a warden or an allay.
     pub(in crate::game) fn mob_listen(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         event: &'static str,
         pos: [f64; 3],
@@ -1365,7 +1465,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A game event at a block (`Level.gameEvent(source, event, pos)`).
     pub(in crate::game) fn post_block_game_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [i32; 3],
         who: Option<Who>,
@@ -1376,7 +1477,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingEntity.actuallyHurt`'s damage vibration, heard as the hit lands;
     /// the end-of-tick scan then knows this damage.
-    pub(in crate::game) fn mob_damage_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game) fn mob_damage_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         if let Some(t) = self
             .common
             .mob_index
@@ -1388,9 +1493,16 @@ impl crate::game::ServerGame<'_> {
         self.post_entity_event(lp, "minecraft:entity_damage", Who::Mob(id));
     }
     /// A game event of an entity at its position.
-    pub(in crate::game) fn post_entity_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, event: &'static str, who: Who) {
+    pub(in crate::game) fn post_entity_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        event: &'static str,
+        who: Who,
+    ) {
         let at = match who {
-            Who::Player => lp.common.pl
+            Who::Player => lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]),
@@ -1405,7 +1517,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LevelEvent::GameEvent` from the block behaviour library.
     pub(in crate::game) fn sculk_level_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         event: &'static str,
         state: Option<BlockStateId>,
@@ -1414,7 +1527,12 @@ impl crate::game::ServerGame<'_> {
         self.post_block_game_event(lp, event, [pos.x, pos.y, pos.z], who, state);
     }
 
-    pub(in crate::game::server_side) fn occluded(&self, lp: &crate::game::server_side::ServerTurn, origin: [f64; 3], dest: [f64; 3]) -> bool {
+    pub(in crate::game::server_side) fn occluded(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        origin: [f64; 3],
+        dest: [f64; 3],
+    ) -> bool {
         sculk::is_occluded(origin, dest, |p| {
             self.state_is(
                 &self.server.sculk.tables.occludes,
@@ -1424,7 +1542,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `VibrationSystem.Listener.handleGameEvent` for a sculk block.
     pub(in crate::game) fn sculk_listen(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         event: &'static str,
         pos: [f64; 3],
@@ -1515,7 +1634,11 @@ impl crate::game::ServerGame<'_> {
             );
         }
     }
-    pub(in crate::game::server_side) fn calibrated_signal(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) -> i32 {
+    pub(in crate::game::server_side) fn calibrated_signal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) -> i32 {
         let pos = BlockPos::new(key.0, key.1, key.2);
         let mut value = 0;
         self.with_level(lp, |b, level, ticks| {
@@ -1538,7 +1661,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Warden.VibrationUser`: accept a vibration for the warden at `index`.
     pub(in crate::game::server_side) fn warden_listen(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         event: &'static str,
         pos: [f64; 3],
@@ -1574,7 +1698,8 @@ impl crate::game::ServerGame<'_> {
     /// `VibrationSystem.Listener.handleGameEvent` for the allay at `index`
     /// (`Allay.VibrationUser`).
     pub(in crate::game::server_side) fn allay_listen(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         event: &'static str,
         pos: [f64; 3],
@@ -1625,7 +1750,8 @@ impl crate::game::ServerGame<'_> {
         laps.lap("sculk_entity_events");
     }
     pub(in crate::game) fn tick_sculk_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         adjacent: bool,
     ) -> Result<()> {
@@ -1691,7 +1817,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `onReceiveVibration` of a sensor or a shrieker.
     pub(in crate::game::server_side) fn sculk_receive(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         info: Info,
     ) -> Result<()> {
@@ -1708,7 +1835,8 @@ impl crate::game::ServerGame<'_> {
             SculkKind::Catalyst => "minecraft:sculk_catalyst",
         };
         let mut cancel = false;
-        self.native_block_receive_game(lp, 
+        self.native_block_receive_game(
+            lp,
             lp.common.lv.dim.id(),
             [key.0, key.1, key.2],
             block,
@@ -1737,7 +1865,8 @@ impl crate::game::ServerGame<'_> {
             }
             SculkKind::Shrieker => {
                 let by_player = info.owner.or(info.source.and_then(EventSource::actor));
-                self.try_shriek(lp, 
+                self.try_shriek(
+                    lp,
                     key,
                     by_player == Some(Who::Player) || self.rides_player(lp, by_player),
                 )?;
@@ -1746,31 +1875,37 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(())
     }
-    pub(in crate::game) fn rides_player(&self, lp: &crate::game::server_side::ServerTurn, who: Option<Who>) -> bool {
+    pub(in crate::game) fn rides_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        who: Option<Who>,
+    ) -> bool {
         matches!(who, Some(Who::Mob(id)) if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.rider.is_some()))
     }
     /// `SculkSensorBlock.activate`.
     pub(in crate::game::server_side) fn activate_sensor(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         source: Option<EventSource>,
         power: i32,
         frequency: i32,
     ) -> Result<()> {
         let pos = BlockPos::new(key.0, key.1, key.2);
-        self.with_level(lp, |b, level, ticks| b.sculk_sensor_activate(level, ticks, pos, power));
+        self.with_level(lp, |b, level, ticks| {
+            b.sculk_sensor_activate(level, ticks, pos, power)
+        });
         self.server_process_level_events(lp)?;
         // tryResonateVibration.
         if (1..=15).contains(&frequency) {
             for direction in Direction::ALL {
                 let n = direction.normal();
                 let relative = (key.0 + n[0], key.1 + n[1], key.2 + n[2]);
-                let state = lp.common.lv
-                    .world
-                    .block(relative.0, relative.1, relative.2);
+                let state = lp.common.lv.world.block(relative.0, relative.1, relative.2);
                 if self.state_is(&self.server.sculk.tables.resonator, state) {
                     let ctx = self.event_source_context(lp, source, Some(state));
-                    self.post_game_event(lp, 
+                    self.post_game_event(
+                        lp,
                         sculk::RESONANCE[frequency as usize - 1],
                         center(relative),
                         ctx,
@@ -1786,12 +1921,17 @@ impl crate::game::ServerGame<'_> {
         }
         let ctx = self.event_source_context(lp, source, None);
         self.post_game_event(lp, sculk::TENDRILS_CLICKING, center(key), ctx);
-        self.with_level(lp, |b, level, ticks| b.sculk_sensor_click(level, ticks, pos));
+        self.with_level(lp, |b, level, ticks| {
+            b.sculk_sensor_click(level, ticks, pos)
+        });
         self.server_process_level_events(lp)
     }
     /// `SculkSensorBlock.stepOn` and `SculkShriekerBlock.stepOn`: standing on
     /// them is heard (or seen) every tick.
-    pub(in crate::game::server_side) fn sculk_step_on(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn sculk_step_on(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.sculk_step_on_player(lp);
         let mut standing: Vec<(Who, [f64; 3])> = Vec::new();
         for m in &lp.common.lv.entities.mobs {
@@ -1806,7 +1946,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// `stepOn` for the player in place: the host, or a guest swapped in
     /// (`guest_server_tick`), as a server has no player of its own.
-    pub(in crate::game) fn sculk_step_on_player(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn sculk_step_on_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if let Some(p) = lp.common.pl.player.as_ref()
             && p.ground.on_ground
         {
@@ -1814,7 +1957,11 @@ impl crate::game::ServerGame<'_> {
             self.sculk_stand_on(lp, vec![(Who::Player, at)]);
         }
     }
-    pub(in crate::game::server_side) fn sculk_stand_on(&mut self, lp: &mut crate::game::server_side::ServerTurn, standing: Vec<(Who, [f64; 3])>) {
+    pub(in crate::game::server_side) fn sculk_stand_on(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        standing: Vec<(Who, [f64; 3])>,
+    ) {
         for (who, at) in standing {
             // getOnPosLegacy: 0.2 below the feet.
             let key = (
@@ -1879,7 +2026,11 @@ impl crate::game::ServerGame<'_> {
 
     // ---- shriekers ----
 
-    pub(in crate::game::server_side) fn can_respond(&self, lp: &crate::game::server_side::ServerTurn, state: BlockStateId) -> bool {
+    pub(in crate::game::server_side) fn can_respond(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        state: BlockStateId,
+    ) -> bool {
         use sunrise_world::food::Difficulty;
         self.state_property(state, "can_summon") == Some("true")
             && lp.common.lv.world.health_rules.difficulty != Difficulty::Peaceful
@@ -1891,7 +2042,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SculkShriekerBlockEntity.tryShriek`.
     pub(in crate::game::server_side) fn try_shriek(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         by_player: bool,
     ) -> Result<()> {
@@ -1911,7 +2063,11 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     /// `WardenSpawnTracker.tryWarn` for the one player.
-    pub(in crate::game::server_side) fn try_to_warn(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) -> bool {
+    pub(in crate::game::server_side) fn try_to_warn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) -> bool {
         let c = center(key);
         let warden_nearby = lp.common.lv.entities.mobs.iter().any(|m| {
             m.species() == Species::Warden
@@ -1935,9 +2091,15 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `SculkShriekerBlockEntity.shriek`.
-    pub(in crate::game::server_side) fn shriek(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) -> Result<()> {
+    pub(in crate::game::server_side) fn shriek(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) -> Result<()> {
         let pos = BlockPos::new(key.0, key.1, key.2);
-        self.with_level(lp, |b, level, ticks| b.sculk_shrieker_shriek(level, ticks, pos));
+        self.with_level(lp, |b, level, ticks| {
+            b.sculk_shrieker_shriek(level, ticks, pos)
+        });
         self.server_process_level_events(lp)?;
         let ctx = self.player_context(lp, None);
         self.post_game_event(lp, sculk::SHRIEK, center(key), ctx);
@@ -1945,7 +2107,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The shriek ended (or the block went away while shrieking).
     pub(in crate::game::server_side) fn shrieker_respond(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         state: BlockStateId,
         warning: i32,
@@ -1959,13 +2122,19 @@ impl crate::game::ServerGame<'_> {
         self.apply_darkness(lp, center(key), 40.0);
     }
     /// A `shrieker_respond` block event.
-    pub(in crate::game) fn shrieker_block_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos, state: BlockStateId) {
+    pub(in crate::game) fn shrieker_block_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+        state: BlockStateId,
+    ) {
         let key = (pos.x, pos.y, pos.z);
         let warning = self.sculk_entity(lp, key).map_or(0, |e| e.warning_level);
         self.shrieker_respond(lp, key, state, warning);
     }
     pub(in crate::game::server_side) fn warden_reply_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         warning: i32,
     ) {
@@ -1987,7 +2156,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SpawnUtil.moveToPossibleSpawnPosition` with `ON_TOP_OF_COLLIDER`.
     pub(in crate::game) fn spawn_position(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         x: i32,
         y: i32,
         z: i32,
@@ -2011,14 +2181,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Warden.checkSpawnObstruction`: no liquid in its box, no living entity
     /// in the way (`isUnobstructed`), and no block collision.
-    pub(in crate::game) fn warden_fits(&self, lp: &mut crate::game::server_side::ServerTurn, mob: &Mob) -> bool {
+    pub(in crate::game) fn warden_fits(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: &Mob,
+    ) -> bool {
         let bounds = mob.bounds();
         let player_blocks = self
             .level_players(lp)
             .iter()
             .any(|p| p.alive && !p.spectator && p.bounds.intersects(bounds));
         if player_blocks
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -2027,7 +2203,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let others: Vec<sunrise_sim::mobs::Seen> = Vec::new();
-        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let mob_at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
         let w = mob_at.mob_world_base(&others);
         let min = bounds.min_position();
         let max = bounds.max_position();
@@ -2045,10 +2221,20 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Warden.applyDarknessAround` / `MobEffectUtil.addEffectToPlayersAround`.
-    pub(in crate::game) fn apply_darkness(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], radius: f64) {
+    pub(in crate::game) fn apply_darkness(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        radius: f64,
+    ) {
         self.for_each_player(lp, |g, lp| g.darkness_on_player(lp, at, radius));
     }
-    pub(in crate::game::server_side) fn darkness_on_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], radius: f64) {
+    pub(in crate::game::server_side) fn darkness_on_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        radius: f64,
+    ) {
         if lp.common.pl.creative || self.common.spectator(&lp.common) {
             return;
         }
@@ -2082,7 +2268,8 @@ impl crate::game::ServerGame<'_> {
     /// death of a mob: the nearest catalyst within 8 blocks takes its
     /// experience. Returns whether it was consumed.
     pub(in crate::game) fn catalyst_takes_experience(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         experience: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> u32,
     ) -> bool {
@@ -2122,9 +2309,15 @@ impl crate::game::ServerGame<'_> {
         self.catalyst_bloom(lp, key);
         true
     }
-    pub(in crate::game::server_side) fn catalyst_bloom(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
+    pub(in crate::game::server_side) fn catalyst_bloom(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) {
         let pos = BlockPos::new(key.0, key.1, key.2);
-        self.with_level(lp, |b, level, ticks| b.sculk_catalyst_bloom(level, ticks, pos));
+        self.with_level(lp, |b, level, ticks| {
+            b.sculk_catalyst_bloom(level, ticks, pos)
+        });
         self.native_sculk_bloom(lp, lp.common.lv.dim.id(), [key.0, key.1, key.2]);
         let _ = self.server_process_level_events(lp);
         let c = center(key);
@@ -2146,7 +2339,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerLevel.sendParticles(new VibrationParticleOption(...))` from `VibrationSystem.Ticker`.
     pub(in crate::game::server_side) fn vibration_particle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: PositionSource,
         from: [f64; 3],
         _to: [f64; 3],
@@ -2165,7 +2359,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A vibration travelling to a warden or allay (`MobEvent::Vibration`).
     pub(in crate::game) fn mob_vibration_particle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: sunrise_protocol::entity_data::PositionSource,
         from: [f64; 3],
         to: [f64; 3],
@@ -2180,7 +2375,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Projectile.shoot` / `onHit`: a projectile of `owner` at a position.
     pub(in crate::game) fn projectile_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         owner: Option<Who>,
         at: [f64; 3],
@@ -2198,7 +2394,8 @@ impl crate::game::ServerGame<'_> {
     /// Retain the projectile as the landing event source and the
     /// shooter as its owner, even when the projectile is held out for ticking.
     pub(in crate::game) fn projectile_landed_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         owner: Option<Who>,
         at: [f64; 3],
@@ -2214,7 +2411,8 @@ impl crate::game::ServerGame<'_> {
     /// `Projectile.onHit`: entity hits post at the ray point with no affected state;
     /// block hits post at the block center with the post-callback block state.
     pub(in crate::game) fn projectile_hit_landed_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         owner: Option<Who>,
         hit: sunrise_sim::projectiles::Hit,
@@ -2231,7 +2429,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Projectile.onHit` on a block: `PROJECTILE_LAND` at block center with post-callback state.
     pub(in crate::game) fn projectile_block_landed_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         owner: Option<Who>,
         pos: [i32; 3],
@@ -2255,18 +2454,28 @@ impl crate::game::ServerGame<'_> {
     /// The state HIT_GROUND names for an entity of `bounds` landing at
     /// `position` (`Entity.checkFallDamage`): its supporting block's
     /// (`mainSupportingBlockPos`), else the block at `getOnPosLegacy`.
-    pub(in crate::game) fn landing_state(&self, lp: &crate::game::server_side::ServerTurn, position: Vec3, bounds: Aabb) -> BlockStateId {
-        let p = self.supporting_block(lp, position, bounds).unwrap_or_else(|| {
-            BlockPos::new(
-                position.x.floor() as i32,
-                (position.y - 0.2).floor() as i32,
-                position.z.floor() as i32,
-            )
-        });
+    pub(in crate::game) fn landing_state(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        position: Vec3,
+        bounds: Aabb,
+    ) -> BlockStateId {
+        let p = self
+            .supporting_block(lp, position, bounds)
+            .unwrap_or_else(|| {
+                BlockPos::new(
+                    position.x.floor() as i32,
+                    (position.y - 0.2).floor() as i32,
+                    position.z.floor() as i32,
+                )
+            });
         lp.common.lv.world.block(p.x, p.y, p.z)
     }
     /// The player shot or threw something.
-    pub(in crate::game::server_side) fn player_projectile_shot(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn player_projectile_shot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if let Some(p) = lp.common.pl.player.as_ref() {
             let at = [
                 p.position.x,
@@ -2280,7 +2489,8 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.checkFallDamage` for item movement: retain a fall across an
     /// exact-height contact, without changing the saved fall-distance getter.
     pub(in crate::game::server_side) fn item_landing_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         previous: Vec3,
         position: Vec3,
@@ -2306,7 +2516,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.checkFallDamage` emits HIT_GROUND after the block's fallOn.
     pub(in crate::game) fn post_landing_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         position: Vec3,
         bounds: Aabb,
         living: bool,
@@ -2318,7 +2529,8 @@ impl crate::game::ServerGame<'_> {
         let state = self.landing_state(lp, position, bounds);
         let mut context = self.who_context(lp, None, Some(state));
         context.living = living;
-        self.post_game_event(lp, 
+        self.post_game_event(
+            lp,
             "minecraft:hit_ground",
             [position.x, position.y, position.z],
             context,
@@ -2327,7 +2539,12 @@ impl crate::game::ServerGame<'_> {
 
     /// `RedStoneOreBlock.stepOn`: standing on the ore lights it, unless the
     /// entity is stepping carefully (`attack_block` only lights an unlit ore).
-    pub(in crate::game) fn step_on_redstone_ore(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], carefully: bool) {
+    pub(in crate::game) fn step_on_redstone_ore(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        carefully: bool,
+    ) {
         if carefully {
             return;
         }
@@ -2350,7 +2567,8 @@ impl crate::game::ServerGame<'_> {
     /// first (`interact`, with neighbour updates), so the gate reads the level as
     /// that left it.
     pub(in crate::game::server_side) fn use_redstone_ore(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hit: &super::Hit,
         held: Option<&sunrise_items::items::ItemStack>,
     ) -> Result<Option<mod_api::InteractionResult>> {
@@ -2362,7 +2580,8 @@ impl crate::game::ServerGame<'_> {
             return Ok(None);
         }
         self.attack_block(lp, hit.pos)?;
-        let passes = self.redstone_ore_passes_to_placement(lp, hit, held, self.server_acting_sneak(lp));
+        let passes =
+            self.redstone_ore_passes_to_placement(lp, hit, held, self.server_acting_sneak(lp));
         Ok(Some(if passes {
             Answer::Pass
         } else {
@@ -2371,25 +2590,20 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Where the vehicle `id` stands: a mob, boat, minecart or cushion.
-    pub(in crate::game::server_side) fn vehicle_position(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> Option<[f64; 3]> {
+    pub(in crate::game::server_side) fn vehicle_position(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<[f64; 3]> {
         let p = if let Some(i) = self.mob_slot(lp, id) {
             lp.common.lv.entities.mobs[i].core.position
-        } else if let Some(b) = lp.common.lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id)
-        {
+        } else if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
             b.core.position
-        } else if let Some(c) = lp.common.lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id)
-        {
+        } else if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             c.core.position
         } else {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .cushions
                 .iter()
@@ -2402,7 +2616,13 @@ impl crate::game::ServerGame<'_> {
     /// vehicle and `entity_dismount` at the old one, derived from the vehicle
     /// the rider has now and the one it had last tick. `announce` is false
     /// for a rider first seen riding.
-    pub(in crate::game) fn mount_events(&mut self, lp: &mut crate::game::server_side::ServerTurn, who: Who, vehicle: Option<u32>, announce: bool) {
+    pub(in crate::game) fn mount_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        who: Who,
+        vehicle: Option<u32>,
+        announce: bool,
+    ) {
         let last = self.server.sculk.mounts.get(&who).copied();
         // Riding nothing, as last tick: nothing to tell or keep.
         if vehicle.is_none() && last.is_none() {
@@ -2430,7 +2650,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game) fn in_water_at(&self, lp: &crate::game::server_side::ServerTurn, at: [f64; 3]) -> bool {
+    pub(in crate::game) fn in_water_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+    ) -> bool {
         let (x, y, z) = (
             at[0].floor() as i32,
             at[1].floor() as i32,
@@ -2446,7 +2670,8 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.checkSupportingBlock`: the block under this box closest to the
     /// entity. Everything but the player works it out when it asks (Breeze ground dust too).
     pub(in crate::game) fn supporting_block(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         position: Vec3,
         bounds: Aabb,
     ) -> Option<BlockPos> {
@@ -2471,7 +2696,11 @@ impl crate::game::ServerGame<'_> {
         .flatten()
     }
     /// `Entity.mainSupportingBlockPos` of a player or mob on the ground.
-    pub(in crate::game::server_side) fn main_support(&mut self, lp: &mut crate::game::server_side::ServerTurn, who: Who) -> Option<BlockPos> {
+    pub(in crate::game::server_side) fn main_support(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        who: Who,
+    ) -> Option<BlockPos> {
         match who {
             Who::Player => lp.common.pl.player.as_ref()?.ground.supporting_block,
             Who::Mob(id) => {
@@ -2480,7 +2709,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game) fn motion_steps_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, who: Who) -> Option<&'a mut Option<Steps>> {
+    pub(in crate::game) fn motion_steps_mut<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        who: Who,
+    ) -> Option<&'a mut Option<Steps>> {
         match who {
             Who::Player => Some(&mut lp.pl.sculk_steps),
             Who::Mob(id) => {
@@ -2492,7 +2725,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.move`'s emission: footsteps, swimming, landing and splashes.
     pub(in crate::game) fn entity_motion_events(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         who: Who,
         at: [f64; 3],
         on_ground: bool,
@@ -2606,9 +2840,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingEntity.die` with the catalyst's reach: a death event at the
     /// mob's position.
-    pub(in crate::game) fn sculk_mob_died(&mut self, lp: &mut crate::game::server_side::ServerTurn, m: &Mob) {
+    pub(in crate::game) fn sculk_mob_died(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &Mob,
+    ) {
         let ctx = self.context_of_mob(Some(m), m.core.id, None);
-        self.post_game_event(lp, 
+        self.post_game_event(
+            lp,
             "minecraft:entity_die",
             [m.core.position.x, m.core.position.y, m.core.position.z],
             ctx,
@@ -2620,12 +2859,18 @@ impl crate::game::ServerGame<'_> {
     /// the entity's position. `by_player`: the player's hit killed it, so the
     /// player is the source. Nonliving self sources retain their entity id
     /// even though they have no Who handle.
-    pub(in crate::game) fn entity_killed_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], by_player: bool) {
+    pub(in crate::game) fn entity_killed_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        by_player: bool,
+    ) {
         self.entity_killed_event_by(lp, at, by_player.then_some(super::commands::Target::Player));
     }
     /// `BlockAttachedEntity.kill` / `ArmorStand.kill` with DamageSource.getEntity.
     pub(in crate::game) fn entity_killed_event_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         source: Option<super::commands::Target>,
     ) {
@@ -2678,66 +2923,68 @@ pub(in crate::game) mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_level::chunk::Chunk;
 
-        with_game(|game| game.with_turn(|game, lp| {
-            game.options.dedicated = Some(Vec::new());
-            game.sculk_prepare(lp);
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let sensor = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:sculk_sensor")
-                .unwrap();
-            lp.common.lv.world.set(1, 64, 1, sensor).unwrap();
-            game.sculk_sync_index(lp);
-            game.spawn_item(
-                lp,
-                ItemStack::new("minecraft:white_wool", 1),
-                [3.5, 64.0, 1.5],
-                [0.0; 3],
-                0,
-            );
-            let id = lp.common.lv.entities.dropped[0].core.id;
-            let entity = game.entity(lp, id).unwrap();
-            assert!(game.entity_game_event(lp, entity, "minecraft:step"));
-            assert!(
-                game.sculk_entity(lp, (1, 64, 1))
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                game.sculk_prepare(lp);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let sensor = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:sculk_sensor")
+                    .unwrap();
+                lp.common.lv.world.set(1, 64, 1, sensor).unwrap();
+                game.sculk_sync_index(lp);
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:white_wool", 1),
+                    [3.5, 64.0, 1.5],
+                    [0.0; 3],
+                    0,
+                );
+                let id = lp.common.lv.entities.dropped[0].core.id;
+                let entity = game.entity(lp, id).unwrap();
+                assert!(game.entity_game_event(lp, entity, "minecraft:step"));
+                assert!(
+                    game.sculk_entity(lp, (1, 64, 1))
+                        .unwrap()
+                        .vibration
+                        .selector
+                        .current
+                        .is_none()
+                );
+                lp.common.lv.entities.dropped[0].stack = ItemStack::new("minecraft:stone", 1);
+                assert!(game.entity_game_event(lp, entity, "minecraft:step"));
+                let (info, _) = game
+                    .sculk_entity(lp, (1, 64, 1))
                     .unwrap()
                     .vibration
                     .selector
                     .current
-                    .is_none()
-            );
-            lp.common.lv.entities.dropped[0].stack = ItemStack::new("minecraft:stone", 1);
-            assert!(game.entity_game_event(lp, entity, "minecraft:step"));
-            let (info, _) = game
-                .sculk_entity(lp, (1, 64, 1))
-                .unwrap()
-                .vibration
-                .selector
-                .current
-                .unwrap();
-            assert_eq!(info.source, Some(EventSource::Entity(id)));
-            game.sculk_entity(lp, (1, 64, 1))
-                .unwrap()
-                .vibration
-                .selector
-                .current = None;
-            game.projectile_landed_event(lp, 123, Some(Who::Player), [3.5, 64.0, 1.5]);
-            let (info, _) = game
-                .sculk_entity(lp, (1, 64, 1))
-                .unwrap()
-                .vibration
-                .selector
-                .current
-                .unwrap();
-            assert_eq!(info.source, Some(EventSource::Entity(123)));
-            assert_eq!(info.owner, Some(Who::Player));
-        }));
+                    .unwrap();
+                assert_eq!(info.source, Some(EventSource::Entity(id)));
+                game.sculk_entity(lp, (1, 64, 1))
+                    .unwrap()
+                    .vibration
+                    .selector
+                    .current = None;
+                game.projectile_landed_event(lp, 123, Some(Who::Player), [3.5, 64.0, 1.5]);
+                let (info, _) = game
+                    .sculk_entity(lp, (1, 64, 1))
+                    .unwrap()
+                    .vibration
+                    .selector
+                    .current
+                    .unwrap();
+                assert_eq!(info.source, Some(EventSource::Entity(123)));
+                assert_eq!(info.owner, Some(Who::Player));
+            })
+        });
     }
 
     /// `vanilla_game_event` hears `GameEvent.Context.affectedState`: the state a context
@@ -2775,13 +3022,15 @@ pub(in crate::game) mod tests {
         let heard = Arc::new(Mutex::new(Vec::new()));
         let mods = vec![ModEntry::new("heard", Box::new(Heard(heard.clone())))].into();
         with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                let state = BlockStateId(3);
-                let placed = game.player_context(lp, Some(state));
-                game.post_game_event(lp, "minecraft:block_place", [0.5, 64.0, 0.5], placed);
-                let stepped = game.who_context(lp, None, None);
-                game.post_game_event(lp, "minecraft:step", [0.5, 64.0, 0.5], stepped);
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    let state = BlockStateId(3);
+                    let placed = game.player_context(lp, Some(state));
+                    game.post_game_event(lp, "minecraft:block_place", [0.5, 64.0, 0.5], placed);
+                    let stepped = game.who_context(lp, None, None);
+                    game.post_game_event(lp, "minecraft:step", [0.5, 64.0, 0.5], stepped);
+                })
+            });
         });
         assert_eq!(*heard.lock().unwrap(), vec![Some(BlockStateId(3)), None]);
     }

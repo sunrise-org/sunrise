@@ -29,11 +29,16 @@ pub(in crate::game::server_side) fn biome_or_plains(name: Option<String>) -> Str
 
 impl FinalizeGame<'_, '_> {
     /// The biome id at a block, when its chunk is loaded.
-    fn biome_name(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<String> {
+    fn biome_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<String> {
         // `LevelReader.getBiome`: the noise cell the biome zoom picks, perhaps in a neighbouring chunk.
         let game: &crate::game::ServerGame<'_> = &*self.game;
         let biome =
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .biome_at(lp.lv.streaming.biome_zoom, pos[0], pos[1], pos[2])?;
         Some(world_biomes!(game).get(biome).name.clone())
@@ -88,14 +93,18 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         self.game.spawning_monsters()
     }
     fn no_collision(&self, bounds: Aabb) -> bool {
-        self.game
-            .no_spawn_collision(self.lp, bounds, |query| self.game.live_spawn_mob_collision(self.lp, query))
+        self.game.no_spawn_collision(self.lp, bounds, |query| {
+            self.game.live_spawn_mob_collision(self.lp, query)
+        })
     }
     fn free_chicken(&self, bounds: Aabb) -> Option<u32> {
         self.game.finalize_free_chicken(self.lp, bounds)
     }
     fn ride_chicken(&mut self, chicken: u32, rider: u32) {
-        if let Some(c) = self.lp.common.lv
+        if let Some(c) = self
+            .lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -114,7 +123,8 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     /// `EntityType.create(level, reason)` over the live level: a new id and
     /// the type's own table entry, or None where the type cannot exist.
     fn spawn_event(&mut self, mob: &mut Mob, reason: Reason) -> finalize::SpawnEvent {
-        self.game.finalize_spawn_event_result(&*self.lp, mob, reason)
+        self.game
+            .finalize_spawn_event_result(&*self.lp, mob, reason)
     }
     fn create(&mut self, kind: &str, _: Reason) -> Option<Mob> {
         let t = self.game.res.mob_types().get(kind)?;
@@ -134,21 +144,28 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
 
 impl ServerGame<'_> {
     /// `DimensionType.moonPhase` at the level's day time.
-    pub(in crate::game::server_side) fn finalize_moon_phase(&self, lp: &crate::game::server_side::ServerTurn) -> usize {
-        (lp.common.lv
-            .world
-            .day_time
-            .div_euclid(24000)
-            .rem_euclid(8)) as usize
+    pub(in crate::game::server_side) fn finalize_moon_phase(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> usize {
+        (lp.common.lv.world.day_time.div_euclid(24000).rem_euclid(8)) as usize
     }
     /// The level's game time (`Level.getDayTime`).
-    pub(in crate::game::server_side) fn finalize_game_time(&self, lp: &crate::game::server_side::ServerTurn) -> i64 {
+    pub(in crate::game::server_side) fn finalize_game_time(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> i64 {
         lp.common.lv.world.day_time
     }
     /// The first free chicken a jockey can take: alive, unhindered, inside
     /// the bounds.
-    pub(in crate::game::server_side) fn finalize_free_chicken(&self, lp: &crate::game::server_side::ServerTurn, bounds: Aabb) -> Option<u32> {
-        lp.common.lv
+    pub(in crate::game::server_side) fn finalize_free_chicken(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        bounds: Aabb,
+    ) -> Option<u32> {
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -194,20 +211,23 @@ impl ServerGame<'_> {
     /// The mod event half of a finalizeSpawn, mapped to the `Ctx`'s outcome:
     /// the level decides, and the game carries it out.
     pub(in crate::game::server_side) fn finalize_spawn_event_result(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         reason: Reason,
     ) -> finalize::SpawnEvent {
         // A mob finalization makes starts without group data, and the
         // finalization that follows reads none.
-        self.finalize_spawn_event(lp, mob, reason, None, &mut None).0
+        self.finalize_spawn_event(lp, mob, reason, None, &mut None)
+            .0
     }
     /// The game's own finalization of a mob, with no event: the same
     /// `finalize::Ctx` world generation runs, over the live level, with the
     /// level's random (`world.random`). Mobs the call made (jockeys and
     /// mounts) join the level beside it.
     pub fn finalize_plain(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         difficulty: &spawning::LocalDifficulty,
         reason: Reason,
@@ -217,14 +237,18 @@ impl ServerGame<'_> {
     /// [`Game::finalize_plain`] with the pack's group data, as a listener of
     /// `finalize_spawn` left it.
     pub(in crate::game) fn finalize_grouped(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         difficulty: &spawning::LocalDifficulty,
         reason: Reason,
         group: Option<finalize::Group>,
     ) {
         let mut random = lp.common.lv.world.random.clone();
-        let mut level = FinalizeGame { game: self, lp: &mut *lp };
+        let mut level = FinalizeGame {
+            game: self,
+            lp: &mut *lp,
+        };
         let mut cx = finalize::Ctx {
             level: &mut level,
             random: &mut random,

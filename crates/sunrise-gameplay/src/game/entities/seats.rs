@@ -38,11 +38,17 @@ pub(in crate::game::server_side) fn saves_with_chunk(kind: &str) -> bool {
 
 impl crate::game::ServerGame<'_> {
     /// A non-steerable general row, armor stand or kept entity as a vehicle.
-    pub(in crate::game) fn seat(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Seat> {
+    pub(in crate::game) fn seat(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<Seat> {
         if let Some(seat) = self.general_seat(lp, id, false) {
             return Some(seat);
         }
-        if let Some(a) = lp.common.lv
+        if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -79,7 +85,12 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn general_seat(&self, lp: &crate::game::server_side::ServerTurn, id: u32, _previous: bool) -> Option<Seat> {
+    pub(in crate::game) fn general_seat(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+        _previous: bool,
+    ) -> Option<Seat> {
         let row = self.common.general_row(&lp.common, id)?;
         Some(Seat::general(
             row.type_slot,
@@ -90,7 +101,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Seats the player in place on such a vehicle; `start_riding` tells its client
     /// (`ServerPlayer.startRiding`: at once, as a teleport).
-    pub(in crate::game::server_side) fn board_seat(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, seat: Seat) {
+    pub(in crate::game::server_side) fn board_seat(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        seat: Seat,
+    ) {
         let at = seat.player_seat();
         if let Some(player) = lp.common.pl.player.as_mut() {
             player.position = at;
@@ -103,7 +119,10 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.stopRiding` off such a vehicle: `dismountVehicle` on top of it. A vehicle that is
     /// gone lets the rider go where it is.
-    pub(in crate::game::server_side) fn get_off_seat(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn get_off_seat(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(id) = lp.common.pl.riding else {
             return;
         };
@@ -125,7 +144,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `Player.rideTick` on such a vehicle: keep the seat (the vehicle may have been moved), get off on
     /// sneak. The seat, or None once off.
-    pub(in crate::game::server_side) fn tick_seat_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, keys: Keys) -> Option<Vec3> {
+    pub(in crate::game::server_side) fn tick_seat_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        keys: Keys,
+    ) -> Option<Vec3> {
         let vehicle = lp.common.pl.riding?;
         let seat = self.seat(lp, vehicle)?;
         if keys.shift {
@@ -137,7 +160,12 @@ impl crate::game::ServerGame<'_> {
             .common
             .general_row(&lp.common, vehicle)
             .and_then(|row| {
-                self.rider_position_override(lp, row.type_slot, vehicle, self.own_entity_id(lp) as u32)
+                self.rider_position_override(
+                    lp,
+                    row.type_slot,
+                    vehicle,
+                    self.own_entity_id(lp) as u32,
+                )
             })
             .unwrap_or_else(|| seat.player_seat());
         if let Some(p) = lp.common.pl.player.as_mut() {
@@ -153,7 +181,8 @@ impl crate::game::ServerGame<'_> {
     /// rider's own vehicle attachment. A server sends no position for a passenger, so every client seats
     /// it here.
     pub(in crate::game) fn seat_static_mobs(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         riding: &sunrise_gameplay_common::game::passengers_common::Riders,
     ) {
         for (&vehicle, js) in riding {

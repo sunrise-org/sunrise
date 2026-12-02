@@ -13,7 +13,8 @@ use sunrise_world::moving_colliders::{self, Prepared, Shove};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn server_shove_pass(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         start: &Prepared,
         steps: &StepHeights,
         riders: &[Rider],
@@ -65,7 +66,8 @@ impl crate::game::ServerGame<'_> {
                             current.clone(),
                         );
                         let _shove = Shove::enter(selected.id, source);
-                        self.move_pushed_body(lp, 
+                        self.move_pushed_body(
+                            lp,
                             MoverType::Carried,
                             target,
                             body,

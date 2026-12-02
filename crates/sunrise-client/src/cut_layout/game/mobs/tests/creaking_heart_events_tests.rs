@@ -108,7 +108,7 @@ fn heart_with_a_creaking(
 fn a_heart_spawn_posts_entity_place_and_the_poof() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.start_audio_capture();
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
@@ -167,7 +167,7 @@ fn a_heart_spawn_posts_entity_place_and_the_poof() {
 fn each_resin_clump_posts_block_place() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let (id, _) = heart_with_a_creaking(game, lp);
         let heart = lp.common.lv.world.block(0, 202, 0);
@@ -211,7 +211,7 @@ fn each_resin_clump_posts_block_place() {
 fn shearing_a_copper_golem_posts_shear_at_the_golem() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(
             lp,

@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// `vanilla`, the entity's own rule, unless the block's parts answer otherwise on a
     /// logical server. A panicking part is contained with a warning, and `vanilla` stands.
     pub(in crate::game) fn entity_may_destroy(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: u32,
         pos: [i32; 3],
         vanilla: bool,
@@ -34,11 +35,18 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingDestroyBlockEvent` for the mob `id` about to destroy the block at
     /// `pos`: false when a mod canceled. Nothing is built when no mod is loaded.
-    pub(in crate::game) fn mob_may_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, pos: [i32; 3]) -> bool {
+    pub(in crate::game) fn mob_may_destroy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        pos: [i32; 3],
+    ) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::LivingDestroyBlock) {
             return true;
         }
-        let Some(kind) = lp.common.lv
+        let Some(kind) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -50,7 +58,13 @@ impl crate::game::ServerGame<'_> {
         self.may_destroy(lp, id, &kind, pos)
     }
     /// Asks the mods whether the entity `id` of type `kind` may destroy the block at `pos`.
-    pub(in crate::game) fn may_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str, pos: [i32; 3]) -> bool {
+    pub(in crate::game) fn may_destroy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+        pos: [i32; 3],
+    ) -> bool {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut cancel = false;
         self.native_living_destroy_block(lp, id, kind, pos, state, &mut cancel);

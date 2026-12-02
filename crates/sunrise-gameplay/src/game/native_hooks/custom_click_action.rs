@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// clicks are reported: one sent during configuration (no player yet) is not. The
     /// player is not swapped in. Server-side.
     pub(in crate::game) fn native_custom_click_action(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         name: &str,

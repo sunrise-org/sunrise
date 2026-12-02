@@ -45,13 +45,13 @@ impl EntityInitialization {
 }
 
 impl crate::game::CommonGame<'_> {
-    pub fn forget_entity_initialization(&mut self, lp: &mut crate::game::CommonTurn, holder: Holder) {
+    pub fn forget_entity_initialization(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        holder: Holder,
+    ) {
         if let Holder::Entity(id) = holder
-            && let Some(mob) = lp.lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|mob| mob.core.id == id)
+            && let Some(mob) = lp.lv.entities.mobs.iter_mut().find(|mob| mob.core.id == id)
         {
             mob.accepted_hit = None;
         }
@@ -61,14 +61,24 @@ impl crate::game::CommonGame<'_> {
 
 pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Tell the listeners about a new entity of type `kind`, unless it was already told.
-    fn initialize_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, holder: Holder, kind: &str) {
+    fn initialize_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        holder: Holder,
+        kind: &str,
+    ) {
         if matches!(holder, Holder::Entity(_) | Holder::Player(_)) {
             self.initialize_construction(lp, Construction::Holder(holder), kind);
         }
     }
 
     /// Mark before dispatch so a listener's attachment access doesn't tell the same object again.
-    fn initialize_construction(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, object: Construction, kind: &str) {
+    fn initialize_construction(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        object: Construction,
+        kind: &str,
+    ) {
         let holder = object.holder();
         if !mod_api::__private::listened(mod_api::HookId::EntityConstructing)
             || !self.entity_initialization.initialized.insert(holder)
@@ -92,7 +102,11 @@ pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
     }
 
     /// `initialize_entity` for a holder whose attachments are about to be read.
-    fn initialize_entity_on_access(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, holder: Holder) {
+    fn initialize_entity_on_access(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        holder: Holder,
+    ) {
         if !mod_api::__private::listened(mod_api::HookId::EntityConstructing) {
             return;
         }

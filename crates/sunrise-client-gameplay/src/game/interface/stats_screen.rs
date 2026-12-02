@@ -323,9 +323,12 @@ impl crate::game::ClientGame<'_> {
     pub fn open_stats(&mut self, lp: &mut crate::game::ClientTurn) {
         // StatsScreen.init: a server's client asks for its statistics.
         if self.client.remote.is_some() {
-            self.send(lp, sunrise_protocol::packets::play::Serverbound::ClientCommand(
-                sunrise_protocol::packets::play::ClientCommand { action: 1 },
-            ));
+            self.send(
+                lp,
+                sunrise_protocol::packets::play::Serverbound::ClientCommand(
+                    sunrise_protocol::packets::play::ClientCommand { action: 1 },
+                ),
+            );
         }
         self.client.stats_ui = StatsUi::default();
         self.set_screen(lp, Screen::Stats);
@@ -451,7 +454,11 @@ impl crate::game::ClientGame<'_> {
         );
         (name, k, b, colors)
     }
-    pub(in crate::game::client_side) fn draw_stats(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_stats(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         sunrise_client::widgets::begin_screen(|| {
             sunrise_client::widgets::ScreenInfo::new(
                 "stats",
@@ -463,7 +470,11 @@ impl crate::game::ClientGame<'_> {
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
         let (top, bottom) = (TAB_H, h - FOOTER);
         ui::separators(batch, atlas, top, bottom, true);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         // The tab bar.
         let mut tab_tip = false;
         let (x0, tw) = tabs(w);
@@ -552,9 +563,7 @@ impl crate::game::ClientGame<'_> {
                     .iter()
                     .map(|(k, f)| {
                         let label = Text::translate(&format!("stat.minecraft.{k}"), &[]);
-                        let v = lp.common.pl
-                            .stats
-                            .get("custom", &format!("minecraft:{k}"));
+                        let v = lp.common.pl.stats.get("custom", &format!("minecraft:{k}"));
                         (label, format(*f, v))
                     })
                     .collect();
@@ -586,7 +595,8 @@ impl crate::game::ClientGame<'_> {
                 let items = self.stat_items(lp);
                 if items.is_empty() {
                     self.draw_stats_footer(batch, w, h);
-                    self.draw_screen_phase(lp, 
+                    self.draw_screen_phase(
+                        lp,
                         batch,
                         sunrise_client::screen_draw::RenderPhase::Foreground,
                     );
@@ -779,7 +789,11 @@ impl crate::game::ClientGame<'_> {
             self.client.stats_ui.scroll.amount,
         );
         self.draw_stats_footer(batch, w, h);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if let Some((stack, x, y)) = tip {
             self.draw_stack_tooltip(lp, batch, &stack, x, y);
         }
@@ -816,7 +830,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Directly activate the selected Stats child by its bound native action tag without
     /// coordinate re-hit-testing (never touching the scrollbar or sibling controls).
-    pub(in crate::game) fn stats_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
+    pub(in crate::game) fn stats_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> bool {
         let kind = tag >> 32;
         let payload = (tag & 0xFFFF_FFFF) as usize;
         match kind {
@@ -850,8 +868,16 @@ impl crate::game::ClientGame<'_> {
     /// `StatsScreen.keyPressed`: the tab bar sees the key first
     /// (`MenuTabBar.keyPressed`), and the rest of `Screen.keyPressed` is
     /// Escape, which the screens' keys already handle.
-    pub(in crate::game::client_side) fn stats_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> bool {
-        let active = [true, self.stats_tab_active(lp, 1), self.stats_tab_active(lp, 2)];
+    pub(in crate::game::client_side) fn stats_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+    ) -> bool {
+        let active = [
+            true,
+            self.stats_tab_active(lp, 1),
+            self.stats_tab_active(lp, 2),
+        ];
         let ctrl = self.has_control_down_with_quirk();
         let shift = self.has_shift_down();
         let before = self.client.stats_ui.tab;
@@ -862,7 +888,11 @@ impl crate::game::ClientGame<'_> {
         }
         handled
     }
-    pub(in crate::game::client_side) fn stats_click(&mut self, lp: &mut crate::game::ClientTurn, size: [u32; 2]) -> bool {
+    pub(in crate::game::client_side) fn stats_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        size: [u32; 2],
+    ) -> bool {
         // A press on the scrollbar holds it and clicks nothing else.
         if self.stats_press_scrollbar(lp, size) {
             return true;
@@ -912,7 +942,11 @@ impl crate::game::ClientGame<'_> {
         }
         handled
     }
-    pub(in crate::game::client_side) fn stats_scroll(&mut self, lp: &mut crate::game::ClientTurn, amount: f32) -> bool {
+    pub(in crate::game::client_side) fn stats_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        amount: f32,
+    ) -> bool {
         let (row_h, _) = self.stats_rows(lp);
         let h = self.gui_size().1;
         if !(TAB_H..h - FOOTER).contains(&self.client.cursor.1) {
@@ -927,7 +961,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// A press on the statistics list's scrollbar holds it
     /// (`AbstractSelectionList.updateScrolling`).
-    pub(in crate::game::client_side) fn stats_press_scrollbar(&mut self, lp: &mut crate::game::ClientTurn, size: [u32; 2]) -> bool {
+    pub(in crate::game::client_side) fn stats_press_scrollbar(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        size: [u32; 2],
+    ) -> bool {
         let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let (w, h) = (b.width, b.height);
         let content = self.stats_content(lp);
@@ -940,7 +978,10 @@ impl crate::game::ClientGame<'_> {
         )
     }
     /// The pointer moved while the scrollbar is held.
-    pub(in crate::game::client_side) fn stats_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn stats_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         if !self.client.stats_ui.scroll.held() {
             return false;
         }

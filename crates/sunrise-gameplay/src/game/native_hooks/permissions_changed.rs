@@ -11,7 +11,8 @@ impl crate::game::ServerGame<'_> {
     /// the list (`operators/clear`) is not a call to either, as in vanilla. Dedicated
     /// servers only; a single-player world has no operator list. Server-side.
     pub(in crate::game) fn native_permissions_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: Option<i32>,
         name: &str,

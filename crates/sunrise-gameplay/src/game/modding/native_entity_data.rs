@@ -17,7 +17,11 @@ impl crate::game::ServerGame<'_> {
     /// The entity's data as `/data get entity` shows it
     /// (`Entity.saveWithoutId`): its compound without `id`. An entity with no
     /// UUID yet gets the one it will be saved with. API 386.
-    pub fn entity_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<Compound> {
+    pub fn entity_nbt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<Compound> {
         if !self.common.is_logical_server() {
             return None;
         }
@@ -38,7 +42,12 @@ impl crate::game::ServerGame<'_> {
     /// arrow, spectral arrow or trident reloads as `AbstractArrow.readAdditionalSaveData` reads
     /// it (`life`, `inGround`, `pickup`, ...); other projectiles take only their position,
     /// motion, rotation and flags. API 386.
-    pub(in crate::game) fn entity_merge_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, nbt: Compound) -> bool {
+    pub(in crate::game) fn entity_merge_nbt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        nbt: Compound,
+    ) -> bool {
         if !self.common.is_logical_server() {
             return false;
         }
@@ -57,7 +66,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// Borrow the entity's scoreboard tags (`Entity.entityTags()`) without the
     /// lossy conversion used by `/tag <entity> list`.
-    pub(in crate::game) fn entity_tags<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<EntityTags<'a>> {
+    pub(in crate::game) fn entity_tags<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<EntityTags<'a>> {
         if !self.common.is_logical_server() {
             return None;
         }
@@ -65,7 +78,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Adds tag `tag` (`Entity.addTag`): false when it has it already, holds
     /// 1024, its kind can't store tags yet, or the handle is stale. API 386.
-    pub(in crate::game) fn entity_add_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, tag: &str) -> bool {
+    pub(in crate::game) fn entity_add_tag(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        tag: &str,
+    ) -> bool {
         if !self.common.is_logical_server() {
             return false;
         }
@@ -83,7 +101,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Removes tag `tag` (`Entity.removeTag`): false when it didn't have it.
     /// API 386.
-    pub(in crate::game) fn entity_remove_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, tag: &str) -> bool {
+    pub(in crate::game) fn entity_remove_tag(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        tag: &str,
+    ) -> bool {
         if !self.common.is_logical_server() {
             return false;
         }
@@ -102,7 +125,8 @@ impl crate::game::ServerGame<'_> {
     /// dragon and crystals, primed TNT, falling blocks, experience orbs,
     /// ominous item spawners), a stale handle or on a client.
     pub(in crate::game) fn entity_set_custom_name(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         name: Option<Text>,
     ) -> bool {
@@ -110,7 +134,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let saved = name.as_ref().map(|n| json_to_tag(&n.component()));
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -118,14 +144,18 @@ impl crate::game::ServerGame<'_> {
         {
             m.custom_name = name.as_ref().map(Text::plain);
             m.custom_name_text = name;
-        } else if let Some(a) = lp.common.lv
+        } else if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
             .find(|a| a.core.id == id)
         {
             a.custom_name = name;
-        } else if let Some(f) = lp.common.lv
+        } else if let Some(f) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter_mut()
@@ -133,7 +163,8 @@ impl crate::game::ServerGame<'_> {
         {
             f.custom_name = saved.clone();
         } else if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .bolts
                 .update(i, |b| b.custom_name = saved.clone());
@@ -147,23 +178,33 @@ impl crate::game::ServerGame<'_> {
     }
     /// Whether the entity's name shows over it at any distance
     /// (`Entity.isCustomNameVisible`); false for the kinds that keep no name.
-    pub(in crate::game) fn entity_custom_name_visible(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_custom_name_visible(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         let t = self.native_entity_target(lp, entity)?;
         let Some(id) = named_id(t) else {
             return Some(false);
         };
         Some(match t {
-            Target::Mob(_) => lp.common.lv
+            Target::Mob(_) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == id && m.name_visible),
-            Target::Stand(_) => lp.common.lv
+            Target::Stand(_) => lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|a| a.core.id == id && a.name_visible),
-            Target::General(_) => lp.common.lv
+            Target::General(_) => lp
+                .common
+                .lv
                 .entities
                 .general
                 .row(id)
@@ -178,21 +219,26 @@ impl crate::game::ServerGame<'_> {
     /// (`Entity.setCustomNameVisible`): saved, and sent to the players
     /// tracking a mob or an armor stand. False where `set_custom_name` is.
     pub(in crate::game) fn entity_set_custom_name_visible(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         visible: bool,
     ) -> bool {
         let Some(id) = self.name_holder(lp, entity) else {
             return false;
         };
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == id)
         {
             m.name_visible = visible;
-        } else if let Some(a) = lp.common.lv
+        } else if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -210,10 +256,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// The category of the entity's type (`EntityType.getCategory`): a mob's
     /// from its type, `Monster` for the dragon, `Misc` for every other kind.
-    pub(in crate::game) fn entity_classification(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<MobCategory> {
+    pub(in crate::game) fn entity_classification(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<MobCategory> {
         Some(match self.native_entity_target(lp, entity)? {
             Target::Mob(id) => mob_category(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -248,7 +299,11 @@ impl crate::game::ServerGame<'_> {
     /// tell (displays, markers, interactions, evoker fangs, area effect
     /// clouds, ominous item spawners), are in it while the handle names them.
     /// False for a stale handle or on a client.
-    pub(in crate::game) fn entity_added_to_level(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
+    pub(in crate::game) fn entity_added_to_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> bool {
         match self.native_entity_target(lp, entity) {
             None => false,
             Some(
@@ -260,7 +315,9 @@ impl crate::game::ServerGame<'_> {
                 | Target::Bolt(_)
                 | Target::Spawner(_),
             ) => true,
-            Some(_) => lp.common.lv
+            Some(_) => lp
+                .common
+                .lv
                 .persist
                 .live
                 .binary_search_by_key(&entity.id(), |l| l.0)
@@ -269,14 +326,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// The id of the entity a custom-name write changes, or None for a kind
     /// that keeps no name, a stale handle or on a client.
-    fn name_holder(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<u32> {
+    fn name_holder(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<u32> {
         if !self.common.is_logical_server() {
             return None;
         }
         named_id(self.native_entity_target(lp, entity)?)
     }
     /// Sets (or with `None` removes) `key` in entity `id`'s saved compound.
-    pub fn put_saved(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, key: &str, value: Option<Tag>) {
+    pub fn put_saved(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        key: &str,
+        value: Option<Tag>,
+    ) {
         match value {
             Some(v) => {
                 let raw = (lp.common.lv.persist.raw)

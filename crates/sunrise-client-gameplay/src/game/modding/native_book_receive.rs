@@ -83,7 +83,11 @@ impl crate::game::ClientGame<'_> {
         })?;
         Ok(index)
     }
-    pub fn remote_mod_book_placement(&mut self, lp: &mut crate::game::ClientTurn, frame: sync::Frame) {
+    pub fn remote_mod_book_placement(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        frame: sync::Frame,
+    ) {
         match frame {
             sync::Frame::Ready { epoch, schema } => {
                 if self.common.native_net.placement.client.ready(epoch, schema) {

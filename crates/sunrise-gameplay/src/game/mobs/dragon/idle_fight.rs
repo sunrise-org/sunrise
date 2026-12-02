@@ -15,7 +15,12 @@ impl crate::game::ServerGame<'_> {
     /// tick's own pass over it, idle or not: a level holding a ticket that
     /// keeps a dimension active (`chunkSource.hasActiveTickets()`) resets it,
     /// and a tick that `runs` counts it up. Nothing for another level.
-    pub(in crate::game) fn count_fight_empty_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Dim, runs: bool) {
+    pub(in crate::game) fn count_fight_empty_time(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: Dim,
+        runs: bool,
+    ) {
         if !self.owns_fight(level) {
             return;
         }
@@ -74,7 +79,11 @@ impl crate::game::ServerGame<'_> {
     /// and the player scan every 20 ticks. The rest of the fight works on the
     /// level's chunks and entities, which Sunrise does not tick in an idle
     /// level.
-    pub(in crate::game) fn tick_idle_fight(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Dim) {
+    pub(in crate::game) fn tick_idle_fight(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: Dim,
+    ) {
         if !self.owns_fight(level) || !self.server.fight.loaded || !self.fight_ticks() {
             return;
         }
@@ -84,7 +93,11 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel`'s constructor: a level whose type has the fight
     /// initializes it as the level opens, so it ticks from the server's
     /// start. `level` is in place.
-    pub(in crate::game) fn open_level_fight(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: Dim) {
+    pub(in crate::game) fn open_level_fight(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: Dim,
+    ) {
         if self.owns_fight(level) && level == lp.common.lv.dim {
             self.load_fight(lp);
         }

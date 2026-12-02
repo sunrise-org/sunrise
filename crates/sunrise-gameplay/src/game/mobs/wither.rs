@@ -15,7 +15,11 @@ impl ServerGame<'_> {
     /// `LivingEntity.createWitherRose`: a mob a wither killed leaves a wither
     /// rose where it stood (with mobGriefing, on air that can hold it), else
     /// drops one.
-    pub(in crate::game) fn create_wither_rose(&mut self, lp: &mut crate::game::server_side::ServerTurn, m: &sunrise_sim::mobs::Mob) {
+    pub(in crate::game) fn create_wither_rose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &sunrise_sim::mobs::Mob,
+    ) {
         // getKillCredit: the player who last hurt it, else the last mob (kept
         // for 100 ticks).
         let wither = match m.ai.last_hurt_by {
@@ -34,7 +38,8 @@ impl ServerGame<'_> {
     /// `LivingEntity.createWitherRose` for a dying player (`ServerPlayer.die`),
     /// whose kill credit is `killer`.
     pub(in crate::game::server_side) fn create_wither_rose_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         position: [f64; 3],
         killer: Option<u32>,
     ) {
@@ -43,13 +48,19 @@ impl ServerGame<'_> {
     }
     /// `getKillCredit` naming a wither that is still in the level.
     fn is_wither(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
             .any(|o| o.core.id == id && o.alive() && o.species() == Species::Wither)
     }
-    fn create_wither_rose_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, position: [f64; 3], wither: Option<u32>) {
+    fn create_wither_rose_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        position: [f64; 3],
+        wither: Option<u32>,
+    ) {
         let Some(wither) = wither else {
             return;
         };
@@ -88,7 +99,8 @@ impl ServerGame<'_> {
     /// skeleton skull, '#' a summon base block, '~' air. `at_origin` can
     /// substitute a proposed state without putting it in the world.
     pub(in crate::game::server_side) fn find_wither_pattern(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pattern: BlockPattern,
         pos: [i32; 3],
         at_origin: BlockStateId,
@@ -115,7 +127,8 @@ impl ServerGame<'_> {
 
     /// The same spawn eligibility for an actual or proposed skull placement.
     pub(in crate::game) fn wither_spawn_pattern(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         placed: [i32; 3],
         state: BlockStateId,
     ) -> Option<(PatternMatch, Vec<[i32; 3]>)> {
@@ -136,7 +149,8 @@ impl ServerGame<'_> {
     /// `WitherSkullBlock.checkSpawn`: the T of three skulls on four soul sand
     /// or soul soil, built in any orientation, becomes a wither.
     pub(in crate::game) fn check_wither_spawn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         placed: [i32; 3],
     ) -> sunrise_game_data::Result<()> {
         // A chosen placement captures the pattern clears in its savepoint. Other
@@ -151,7 +165,8 @@ impl ServerGame<'_> {
         };
         if staged {
             self.clear_pattern_blocks(lp, &cells)?;
-            self.after_commit(lp, 
+            self.after_commit(
+                lp,
                 sunrise_gameplay_common::game::transactions::After::WitherPattern(found, cells),
             );
             return Ok(());
@@ -168,7 +183,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn finish_wither_pattern(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         found: PatternMatch,
         cells: &[[i32; 3]],
     ) -> sunrise_game_data::Result<()> {
@@ -187,7 +203,8 @@ impl ServerGame<'_> {
         };
         let id = self.create_triggered(lp, "minecraft:wither", at, yaw);
         if let Some(m) = id.and_then(|id| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -205,7 +222,8 @@ impl ServerGame<'_> {
     /// `magic`, withering on a living target that took it (10 seconds on
     /// Normal, 40 on Hard, none on Easy), then a power 1 blast.
     pub fn wither_skull_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: &Projectile,
         hit: sunrise_sim::projectiles::Hit,
         at: [f64; 3],
@@ -273,7 +291,8 @@ impl ServerGame<'_> {
                     "minecraft:magic"
                 };
                 let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-                    game.hit_special_full(lp, 
+                    game.hit_special_full(
+                        lp,
                         id,
                         amount,
                         live_owner,
@@ -307,26 +326,24 @@ impl ServerGame<'_> {
                     attacker_species: owner_species,
                 };
                 let mut survived_hit = false;
-                let killed = match self
-                    .common
-                    .mob_index
-                    .find(&lp.common.lv.entities.mobs, id)
-                {
+                let killed = match self.common.mob_index.find(&lp.common.lv.entities.mobs, id) {
                     Some(index) => {
-                        let plan = self.prepare_knockback_credit(lp, 
+                        let plan = self.prepare_knockback_credit(
+                            lp,
                             id as i32,
                             source.attacker,
                             lp.pl.combat.0.attack(),
                         );
                         // The hit's causing entity, lent to its listeners beside the victim.
                         let causing = self.causer_id(lp, source.attacker);
-                        let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
+                        let decision =
+                            crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                        let (victim, lend) = crate::game::entity_server::victim_and_causer!(lp; 
+                        let (victim, lend) = crate::game::entity_server::victim_and_causer!(lp;
                             self, index, causing, decision
                         );
                         let hit = victim.damage(
-                            crate::game::entity_server::damage_level_of!(lp; 
+                            crate::game::entity_server::damage_level_of!(lp;
                                 self,
                                 lp.pl.combat.0.attack(),
                                 &mut credit,
@@ -339,7 +356,9 @@ impl ServerGame<'_> {
                             return Ok(());
                         };
                         self.finish_mob_damage_at(lp, index);
-                        let alive = lp.common.lv
+                        let alive = lp
+                            .common
+                            .lv
                             .entities
                             .mobs
                             .get(index)
@@ -363,7 +382,8 @@ impl ServerGame<'_> {
                 };
                 self.settle_mob_hurt(lp, id);
                 if survived_hit && live_owner.is_some() {
-                    self.mob_post_attack(lp, 
+                    self.mob_post_attack(
+                        lp,
                         id,
                         live_owner,
                         Some((p.core.id, "minecraft:wither_skull")),
@@ -377,7 +397,8 @@ impl ServerGame<'_> {
                         None => None,
                     }
                     .or_else(|| self.entity(lp, p.core.id));
-                    self.add_mob_effect(lp, 
+                    self.add_mob_effect(
+                        lp,
                         id,
                         sunrise_level::effects::EffectInstance::new("wither", wither_ticks, 1),
                         effect_source,
@@ -436,13 +457,16 @@ impl ServerGame<'_> {
     /// it. The row returns under its own id and join (`push` keeps a numbered
     /// join), and leaves again afterwards.
     fn with_impacting_projectile<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: &Projectile,
         blast: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
         lp.common.lv.entities.projectiles.push(p.clone());
         let result = blast(self, lp);
-        let row = lp.common.lv
+        let row = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -454,10 +478,17 @@ impl ServerGame<'_> {
     }
     /// `livingOwner.heal(5.0F)` after the skull killed: `LivingEntity.heal`
     /// does nothing to an owner at no health.
-    fn heal_skull_owner(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &Projectile, owner: Option<Who>) {
+    fn heal_skull_owner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &Projectile,
+        owner: Option<Who>,
+    ) {
         match owner {
             Some(Who::Mob(id)) => {
-                if let Some(w) = lp.common.lv
+                if let Some(w) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()

@@ -91,7 +91,10 @@ impl PlayerSectionScope {
 }
 
 pub trait PlayerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn player_section_scope(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<PlayerSectionScope> {
+    fn player_section_scope(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> Option<PlayerSectionScope> {
         let scope = self.entity_section_scope(lp)?;
         let id = u32::try_from(self.own_entity_id(lp))
             .ok()

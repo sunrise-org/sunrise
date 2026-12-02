@@ -54,7 +54,7 @@ mod tests {
     }
 
     fn mob<'a>(
-        game: &'a sunrise_gameplay::game::ServerGame<'_>,
+        _game: &'a sunrise_gameplay::game::ServerGame<'_>,
         lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
     ) -> &'a Mob {
@@ -69,7 +69,7 @@ mod tests {
     }
 
     fn mob_mut<'a>(
-        game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+        _game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
     ) -> &'a mut Mob {

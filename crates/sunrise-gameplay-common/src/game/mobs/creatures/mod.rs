@@ -390,7 +390,12 @@ impl crate::game::CommonGame<'_> {
         let center = lp.pl.player.as_ref().map_or(Vec3::ZERO, |p| p.position);
         self.control_mobs_at(lp, radius, center)
     }
-    pub fn control_mobs_at(&self, lp: &crate::game::CommonTurn, radius: f64, center: Vec3) -> serde_json::Value {
+    pub fn control_mobs_at(
+        &self,
+        lp: &crate::game::CommonTurn,
+        radius: f64,
+        center: Vec3,
+    ) -> serde_json::Value {
         let list: Vec<serde_json::Value> = lp.lv.entities.mobs
             .iter()
             .filter(|m| m.distance_sqr(center) <= radius * radius)
@@ -482,13 +487,22 @@ impl crate::game::CommonGame<'_> {
         world.bottom_y()
     }
     /// `ServerLevel.getCurrentDifficultyAt` in the level in place.
-    pub fn local_difficulty(&self, lp: &crate::game::CommonTurn, at: [f64; 3]) -> spawning::LocalDifficulty {
+    pub fn local_difficulty(
+        &self,
+        lp: &crate::game::CommonTurn,
+        at: [f64; 3],
+    ) -> spawning::LocalDifficulty {
         local_difficulty_in(&lp.lv.world, at)
     }
 
     /// `Entity.igniteForSeconds`: `seconds * 20` ticks of fire, scaled by the
     /// target's burning-time attribute.
-    pub fn ignite_entity(&mut self, lp: &mut crate::game::CommonTurn, target: Who, seconds: i32) -> Result<()> {
+    pub fn ignite_entity(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        target: Who,
+        seconds: i32,
+    ) -> Result<()> {
         match target {
             Who::Player => {
                 if !lp.pl.creative
@@ -542,7 +556,8 @@ impl crate::game::CommonGame<'_> {
 
     /// The level as arrows see it, parameterized by side-owned hooks and owner table.
     pub fn arrow_scene_with<'s>(
-        &'s self, lp: &'s crate::game::CommonTurn,
+        &'s self,
+        lp: &'s crate::game::CommonTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
         mob_hooks: Option<&'s dyn sunrise_sim::mobs::MobHooks>,
         owners: &'s dyn sunrise_sim::entities::arrows::OwnerLookup,
@@ -569,7 +584,11 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Re-insert a projectile that remains alive after entity hit dispatch, preserving tick order.
-    pub fn reinsert_continuing_projectile(&mut self, lp: &mut crate::game::CommonTurn, projectile: Projectile) {
+    pub fn reinsert_continuing_projectile(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        projectile: Projectile,
+    ) {
         let followers = self
             .creatures
             .bounced_followers
@@ -587,7 +606,12 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// Whether `contact` is the attacker's latest affected spear contact applied this tick.
-    pub fn latest_stab_contact(&mut self, lp: &mut crate::game::CommonTurn, attacker: u32, contact: usize) -> bool {
+    pub fn latest_stab_contact(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        attacker: u32,
+        contact: usize,
+    ) -> bool {
         let now = lp.lv.world.game_time;
         let (at, latest) = &mut self.creatures.stab_memory;
         if *at != now {
@@ -613,16 +637,27 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn handle_mob_events(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, mut events: Vec<MobEvent>) -> Result<()> {
+    fn handle_mob_events(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        mut events: Vec<MobEvent>,
+    ) -> Result<()> {
         self.handle_mob_events_reusable(lp, &mut events)
     }
 
-    fn handle_mob_events_reusable(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, events: &mut Vec<MobEvent>) -> Result<()> {
+    fn handle_mob_events_reusable(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        events: &mut Vec<MobEvent>,
+    ) -> Result<()> {
         self.side_handle_mob_events_reusable(lp, events)
     }
 
     /// `Level.isRainingAt` for arrows.
-    fn arrow_rain<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> impl Fn(BlockPos) -> bool + 'a {
+    fn arrow_rain<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+    ) -> impl Fn(BlockPos) -> bool + 'a {
         move |p: BlockPos| self.raining_at(lp, p)
     }
 
@@ -656,24 +691,30 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// The mob a normal interaction can reach: a packet's exact validated ID,
     /// or the crosshair's mob before its blocking shape.
-    fn mob_interaction_target(&self, lp: &mut crate::game::Turn<Self::TurnSide>, target: Option<InteractTarget>) -> Option<usize> {
+    fn mob_interaction_target(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        target: Option<InteractTarget>,
+    ) -> Option<usize> {
         let (index, distance, _) = (match target {
             // The id the packet named, under the filters the crosshair pick
             // applies (`mob_hit`): a mob in its death animation is not clicked
             // by either path, so naming one in a packet must not reach the
             // feed, shear, leash or name paths either.
             Some(t) => {
-                crate::game::item_actions::named_entity(&lp.common.lv.entities.mobs, t.id, |m| m.core.id)
-                    .filter(|&i| {
-                        let m = &lp.common.lv.entities.mobs[i];
-                        named_mob_pickable(
-                            m.alive(),
-                            m.core.id,
-                            lp.common.pl.riding,
-                            self.side_live_remote_camera_id(),
-                        ) && !self.side_is_pick_camera(lp, m.core.id)
-                    })
-                    .map(|i| (i, 0.0, [0.0; 3]))
+                crate::game::item_actions::named_entity(&lp.common.lv.entities.mobs, t.id, |m| {
+                    m.core.id
+                })
+                .filter(|&i| {
+                    let m = &lp.common.lv.entities.mobs[i];
+                    named_mob_pickable(
+                        m.alive(),
+                        m.core.id,
+                        lp.common.pl.riding,
+                        self.side_live_remote_camera_id(),
+                    ) && !self.side_is_pick_camera(lp, m.core.id)
+                })
+                .map(|i| (i, 0.0, [0.0; 3]))
             }
             None => self.mob_hit(lp),
         })?;

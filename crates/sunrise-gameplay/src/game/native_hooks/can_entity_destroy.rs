@@ -7,7 +7,8 @@ impl crate::game::ServerGame<'_> {
     /// `entity` may destroy it. The host is read-only.
     #[inline(always)]
     pub(in crate::game) fn native_can_entity_destroy(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: BlockPos,
         state: BlockStateId,
         entity: EntityRef,

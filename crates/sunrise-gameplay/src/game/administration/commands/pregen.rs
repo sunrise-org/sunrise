@@ -78,7 +78,8 @@ pub(in crate::game) fn duration(seconds: f64) -> String {
 impl crate::game::ServerGame<'_> {
     /// The console and the player who started the task get the progress.
     pub(in crate::game::server_side) fn pregen_report(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         owner: Option<u32>,
         message: Text,
     ) {

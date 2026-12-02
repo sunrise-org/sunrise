@@ -39,7 +39,7 @@ fn game(
 fn summoned_drowned_hold_shells_as_guaranteed_drops() {
     let mut game_resources = None;
     let mut fixture = game(&mut game_resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for index in 0..400 {
             let (x, z) = (f64::from(index % 20) - 9.5, f64::from(index / 20) - 9.5);
@@ -99,7 +99,7 @@ fn only_an_empty_offhand_drowned_draws_for_the_shell() {
     use sunrise_sim::mobs::drops::{DEFAULT_DROP_CHANCE, SLOTS, drop_chance};
     let mut game_resources = None;
     let mut fixture = game(&mut game_resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for command in [
             "summon drowned 0.5 100 0.5 {NoAI:1b}",
@@ -109,7 +109,7 @@ fn only_an_empty_offhand_drowned_draws_for_the_shell() {
             assert!(game.run_command(lp, command), "{command}");
         }
         let difficulty = game.local_difficulty(&lp.common, [0.5, 100.0, 0.5]);
-        let base = |game: &sunrise_gameplay::game::ServerGame<'_>,
+        let base = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                     lp: &sunrise_gameplay::game::server_side::ServerTurn,
                     kind: &str| {
             let m = lp

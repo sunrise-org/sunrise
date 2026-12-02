@@ -11,7 +11,8 @@ impl crate::game::ClientGame<'_> {
     /// the platform scan code, stable within a platform only). `action` is what it did, and the modifier bits
     /// the screen hooks' GLFW encoding. Not cancellable.
     pub(in crate::game) fn native_input_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: &str,
         layout_key: Option<&str>,
         raw_code: u32,

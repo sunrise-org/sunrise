@@ -15,7 +15,8 @@ impl ServerGame<'_> {
     /// `Mob.doHurtTarget(level, target)` for `mob` on a player or a mob of its level, with each
     /// species' override and no swing: vanilla's `wasHurt`.
     pub(in crate::game) fn mob_do_hurt_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         target: EntityRef,
     ) -> Result<bool, AttackRefused> {
@@ -61,7 +62,9 @@ impl ServerGame<'_> {
             // The player whose turn runs now.
             Some(Target::Player) => return Err(AttackRefused::Busy),
             Some(_) => return Err(AttackRefused::Unsupported),
-            None if self.entity_level(lp, target).is_some() => return Err(AttackRefused::OtherLevel),
+            None if self.entity_level(lp, target).is_some() => {
+                return Err(AttackRefused::OtherLevel);
+            }
             None => return Err(AttackRefused::Stale),
         };
         // Players are server-wide records: the guest must stand in the mob's level.
@@ -77,7 +80,12 @@ impl ServerGame<'_> {
     /// Mob `id`'s strike on guest `conn`: it sees the guest as its player, and what it does to
     /// them runs as theirs, as the mob tick routes it (game/network/lan_mobs.rs), its other
     /// events first.
-    fn mob_strike_on_guest(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, conn: u32) -> Result<bool, AttackRefused> {
+    fn mob_strike_on_guest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        conn: u32,
+    ) -> Result<bool, AttackRefused> {
         let _acting = Acting::start(&self.server.fake_action.0);
         let (events, answer) = self
             .as_guest(lp, conn, |g, lp| g.mob_strike(lp, id, Who::Player))
@@ -98,23 +106,36 @@ impl ServerGame<'_> {
     /// Mob `id`'s `doHurtTarget` on `who`, with the level lent as a goal's tick lends it: the
     /// events the strike made, and vanilla's answer when no hit decides it (a creeper's). None
     /// for a mob no longer here.
-    fn mob_strike(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, who: Who) -> Option<(Vec<MobEvent>, Option<bool>)> {
-        let index = lp.common.lv
+    fn mob_strike(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        who: Who,
+    ) -> Option<(Vec<MobEvent>, Option<bool>)> {
+        let index = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id && !m.removed)?;
-        let snapshot: Vec<_> = lp.common.lv
+        let snapshot: Vec<_> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .map(|m| seen(m, self.common.level.player_uuid, self.items()))
             .collect();
-        let (events, answer) = self.with_lifted_mobs(lp, 
+        let (events, answer) = self.with_lifted_mobs(
+            lp,
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, lifted| {
                 let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
-                let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                let mob_at = crate::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let mut w = mob_at.mob_world_base(&snapshot);
                 let pos = lifted[index].core.position;
                 w.difficulty = game.local_difficulty(&lp.common, [pos.x, pos.y, pos.z]);

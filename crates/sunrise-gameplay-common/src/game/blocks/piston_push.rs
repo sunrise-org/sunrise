@@ -104,7 +104,12 @@ impl crate::game::CommonGame<'_> {
     /// The collision view of the moving piston at `pos` takes the progress
     /// its tick gave it. One no longer moving keeps its entry until
     /// `sync_moving_pistons`.
-    pub fn advance_piston_collision(&mut self, lp: &mut crate::game::CommonTurn, pos: BlockPos, index: &PistonIndex) {
+    pub fn advance_piston_collision(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        pos: BlockPos,
+        index: &PistonIndex,
+    ) {
         let ticked = &lp.lv.block_ticks.moving_pistons;
         // The index holds while the pushes leave both lists as they were;
         // otherwise the first match is searched for, as before.
@@ -133,7 +138,8 @@ impl crate::game::CommonGame<'_> {
     /// Whether a shulker's lid leaves a body it meets where it is, given the
     /// already-resolved root vehicle ids of the shulker and the target.
     pub fn lid_spares_with_root(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         lid: Lid,
         root: Option<u32>,
         target: MoveWho,
@@ -141,11 +147,17 @@ impl crate::game::CommonGame<'_> {
         no_physics: bool,
     ) -> bool {
         lid.shulker().is_some()
-            && (no_physics || self.pushed_shulker(lp, target) || root.is_some() && target_root == root)
+            && (no_physics
+                || self.pushed_shulker(lp, target)
+                || root.is_some() && target_root == root)
     }
 
     /// Whether a pushed body is a shulker, which a shulker's lid leaves out.
-    pub(in crate::game) fn pushed_shulker(&self, lp: &crate::game::CommonTurn, target: MoveWho) -> bool {
+    pub(in crate::game) fn pushed_shulker(
+        &self,
+        lp: &crate::game::CommonTurn,
+        target: MoveWho,
+    ) -> bool {
         matches!(target, MoveWho::Entity(EntityHandle::Mob(i)) if lp.lv.entities.mobs[i].species() == Species::Shulker)
     }
 
@@ -163,7 +175,12 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// What a move needs from a listed entity.
-    pub fn listed_body(&self, lp: &crate::game::CommonTurn, handle: EntityHandle, pos: Option<BlockPos>) -> Body {
+    pub fn listed_body(
+        &self,
+        lp: &crate::game::CommonTurn,
+        handle: EntityHandle,
+        pos: Option<BlockPos>,
+    ) -> Body {
         with_entity!(lp, handle, entity => Body {
             bounds: Entity::bounds(entity),
             position: entity.position(),
@@ -176,7 +193,12 @@ impl crate::game::CommonGame<'_> {
 
     /// `Entity.limitPistonMovement` for a listed entity: each axis may travel at most 0.51
     /// blocks per game tick, shared across engine piston passes and mod `move_by` on both sides.
-    pub fn limit_listed_piston(&mut self, lp: &mut crate::game::CommonTurn, handle: EntityHandle, movement: Vec3) -> Option<Vec3> {
+    pub fn limit_listed_piston(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        handle: EntityHandle,
+        movement: Vec3,
+    ) -> Option<Vec3> {
         let time = lp.lv.world.game_time;
         let limit = |state: &mut PistonMovement| state.limit(movement, || Ok::<i64, ()>(time)).ok();
         match handle {
@@ -184,7 +206,8 @@ impl crate::game::CommonGame<'_> {
             _ => {
                 let (id, join) =
                     with_entity!(lp, handle, entity => (entity.id(), entity.join_seq()));
-                let entry = lp.lv
+                let entry = lp
+                    .lv
                     .persist
                     .piston_movement
                     .entry(id)
@@ -226,7 +249,8 @@ impl crate::game::CommonGame<'_> {
 pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.move(mover, …)` for the local player in place, dispatched by role.
     fn move_local_player(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         mover: MoverType,
         movement: Vec3,
         auto_jump: bool,
@@ -235,13 +259,21 @@ pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Push whatever this tick's moving pistons ran into, dispatched by role.
-    fn push_piston_entities(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pushes: Vec<Push>) {
+    fn push_piston_entities(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pushes: Vec<Push>,
+    ) {
         self.side_push_piston_entities(lp, pushes);
     }
 
     /// `Entity.collide`'s `getEntityCollisions` for a body a piston or a
     /// shulker lid pushes.
-    fn pushed_entity_colliders(&self, lp: &crate::game::Turn<Self::TurnSide>, target: MoveWho) -> Vec<Aabb> {
+    fn pushed_entity_colliders(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        target: MoveWho,
+    ) -> Vec<Aabb> {
         match target {
             MoveWho::Entity(EntityHandle::Boat(_) | EntityHandle::Cart(_)) => Vec::new(),
             MoveWho::Entity(handle) => {
@@ -255,7 +287,8 @@ pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn pushed_living_collision<'__loan>(
-        &'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>,
+        &'__loan self,
+        lp: &'__loan crate::game::Turn<Self::TurnSide>,
         target: MoveWho,
     ) -> Option<(
         CollisionContext<'__loan>,
@@ -266,7 +299,8 @@ pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     {
         match target {
             MoveWho::Entity(EntityHandle::Mob(i)) => Some(
-                lp.common.lv.entities.mobs[i].support_collision(Some(&self.items().entity_type_tags)),
+                lp.common.lv.entities.mobs[i]
+                    .support_collision(Some(&self.items().entity_type_tags)),
             ),
             MoveWho::Entity(EntityHandle::ArmorStand(i)) => {
                 Some(lp.common.lv.entities.armor_stands[i].support_collision())

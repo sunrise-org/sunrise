@@ -31,8 +31,13 @@ impl ServerGame<'_> {
     /// world, so it leaves them pending (an enderman's tries in `counter2`, a
     /// shulker's flags); a hurt the game layer deals runs them here, right
     /// after it, not on the mob's next AI step.
-    pub fn settle_hurt_teleports(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
-        let pending: Vec<u32> = lp.common.lv
+    pub fn settle_hurt_teleports(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
+        let pending: Vec<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -46,7 +51,9 @@ impl ServerGame<'_> {
             // What `LivingEntity.hurtServer` raised comes first, where the
             // mob was hurt and from its random's next draws: the hurt
             // sound, `InfestedMobEffect.onMobHurt`'s silverfish.
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -58,7 +65,9 @@ impl ServerGame<'_> {
             if !hurt.is_empty() {
                 self.handle_mob_events(lp, hurt)?;
             }
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -72,7 +81,8 @@ impl ServerGame<'_> {
             // in its own tick; an enderman's reads only blocks.
             let uuid = self.common.level.player_uuid;
             let others: Vec<_> = if shulker {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -89,7 +99,10 @@ impl ServerGame<'_> {
             // `hitByShulkerBullet` draws its crowding check from the level's random.
             let mut level_random = lp.common.lv.world.random.clone();
             {
-                let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let mob_at = crate::game::server_side::ServerAtRef {
+                    g: &*self,
+                    lp: &*lp,
+                };
                 let world = mob_at.mob_world_base(&others);
                 if shulker {
                     sunrise_sim::mobs::shulker::run_pending_teleports(
@@ -120,7 +133,8 @@ impl ServerGame<'_> {
     /// `EndermanLeaveBlockGoal.tick`: normalize, check, place, post
     /// BLOCK_PLACE with the enderman and the placed state, then clear.
     pub fn enderman_place_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         pos: [i32; 3],
         carried: BlockStateId,
@@ -185,7 +199,9 @@ impl ServerGame<'_> {
         }
         // A listener can change the candidate's blocks or the mob. Refuse that
         // stale attempt instead of overwriting its writes or normalizing twice.
-        let kind = lp.common.lv
+        let kind = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -213,7 +229,8 @@ impl ServerGame<'_> {
         let changed = self.with_level(lp, |b, level, ticks| {
             b.set_block(level, ticks, at, candidate.state, flags::UPDATE_ALL)
         });
-        self.post_block_game_event(lp, 
+        self.post_block_game_event(
+            lp,
             "minecraft:block_place",
             pos,
             Some(sunrise_sim::mobs::Who::Mob(mob)),
@@ -245,7 +262,9 @@ impl ServerGame<'_> {
             )
         };
         let spectator = self.common.spectator(&lp.common);
-        let player = lp.common.pl
+        let player = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|_| !spectator)
@@ -268,28 +287,32 @@ impl ServerGame<'_> {
             .into_iter()
             .chain(self.lan_block_trigger_boxes().into_iter().map(boxed))
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
                     .map(|f| boxed(f.bounds())),
             )
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .paintings
                     .iter()
                     .map(|p| boxed(p.bounds())),
             )
             .chain(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .crystals
                     .iter()
                     .map(sunrise_gameplay_common::game::dragon_common::Crystal::bounds),
             )
             .chain(
-                lp.common.pl
+                lp.common
+                    .pl
                     .hook
                     .iter()
                     .map(sunrise_gameplay_common::game::fishing_common::Hook::bounds),

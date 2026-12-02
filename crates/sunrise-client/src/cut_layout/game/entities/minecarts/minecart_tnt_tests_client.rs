@@ -9,7 +9,7 @@ fn flint_and_steel_passes_on_a_tnt_cart_without_lighting_it() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         tnt_cart(game, lp, 42, false);
         let selected = lp.common.pl.selected;

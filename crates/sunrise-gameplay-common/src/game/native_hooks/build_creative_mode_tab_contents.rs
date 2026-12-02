@@ -62,14 +62,16 @@ pub struct CreativeCache {
 pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// Lend the live tab output after the generator and before feature filtering.
     fn native_build_creative_mode_tab_contents(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         tab: &str,
         features: &[String],
         permissions: mod_api::CreativeTabPermissions,
         output: &mut dyn mod_api::CreativeTabOutput,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_build_creative_mode_tab_contents(
-            self,lp, 
+            self,
+            lp,
             tab,
             features,
             permissions,
@@ -77,7 +79,10 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
         );
     }
 
-    fn creative_permissions(&self, lp: &crate::game::Turn<Self::TurnSide>) -> CreativeTabPermissions {
+    fn creative_permissions(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> CreativeTabPermissions {
         if self.can_use_game_master_blocks(&lp.common)
             && crate::game::Side::operator_items_tab(self.side_state())
         {
@@ -88,7 +93,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn build_creative(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         permissions: CreativeTabPermissions,
     ) -> Result<Contents, CreativeTabReadError> {
         // A connection may exist in configuration without a live world provider.
@@ -145,7 +151,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
                         .as_mut()
                         .expect("active creative build");
                     active.partial = Arc::from(partial);
-                    self.native_build_creative_mode_tab_contents(lp, 
+                    self.native_build_creative_mode_tab_contents(
+                        lp,
                         &tab.id,
                         &key.features,
                         permissions,
@@ -191,7 +198,10 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The search tab's canonical display list (not the client-only UI additions).
-    fn creative_search_items(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Vec<ItemStack> {
+    fn creative_search_items(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+    ) -> Vec<ItemStack> {
         if self.native_lifecycle.epoch().is_none() {
             return Vec::new();
         }
@@ -230,7 +240,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn creative_tabs(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         permissions: CreativeTabPermissions,
     ) -> Result<Arc<CreativeModeTabs>, CreativeTabReadError> {
         if self.native_lifecycle.epoch().is_none() {

@@ -82,7 +82,7 @@ pub(in crate::game) fn group(
 pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
     let mut resources = None;
     let (mut fixture, _rx) = scene(&mut resources);
-    let mut g = fixture.game_mut();
+    let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         for _ in 0..2 {
             g.tick_boats(lp);
@@ -174,7 +174,7 @@ fn boat_tick_uses_stopped_players_known_movement() {
 fn walking_then_still_tick_end_preserves_the_accepted_displacement() {
     let mut resources = None;
     let (mut fixture, _rx) = scene(&mut resources);
-    let mut g = fixture.game_mut();
+    let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         let id = lp.common.lv.entities.boats[0].core.id;
         group(

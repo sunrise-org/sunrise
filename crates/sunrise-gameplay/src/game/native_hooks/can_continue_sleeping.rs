@@ -12,7 +12,8 @@ impl crate::game::ServerGame<'_> {
     /// set it `Some(true)` to keep them asleep, `Some(false)` to wake them. The player's state is not swapped in
     /// on a guest tick.
     pub(in crate::game) fn native_can_continue_sleeping(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u128,
         name: &str,
         kind: &str,

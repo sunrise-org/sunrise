@@ -358,7 +358,8 @@ impl crate::game::CommonGame<'_> {}
 
 pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn level_friction(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -382,7 +383,7 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             side: &GameSide {
                 dim: Dim::from_id(level.dimension_id()),
                 level: Some(level),
-                ..game_side!(lp.common; 
+                ..game_side!(lp.common;
                     self,
                     crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, lp)
                 )
@@ -408,7 +409,14 @@ use crate::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
     /// The friction of `state` at `pos` under the boat `b` (`AbstractBoat.getGroundFriction`,
     /// `Leashable.angularFriction`), from `own`, the block's value.
-    fn boat_friction(&self, lp: &crate::game::Turn<Self::TurnSide>, b: &Boat, pos: BlockPos, state: BlockStateId, own: f32) -> f32 {
+    fn boat_friction(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        b: &Boat,
+        pos: BlockPos,
+        state: BlockStateId,
+        own: f32,
+    ) -> f32 {
         if !block_state::block_listens(mod_api::HookId::Friction, state) {
             return own;
         }
@@ -417,7 +425,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
             world: &lp.common.lv.world,
             registry: self.pack.assets.registry,
             context: &self.loop_context,
-            side: &game_side!(lp.common; 
+            side: &game_side!(lp.common;
                 self,
                 crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, lp)
             ),

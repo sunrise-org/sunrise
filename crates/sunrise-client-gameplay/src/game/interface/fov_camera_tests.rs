@@ -133,18 +133,21 @@ fn sync_spectated_movement_speed(game: &mut Game<'_>, lp: &mut crate::game::Clie
         .id("minecraft:movement_speed")
         .unwrap()
         .registry_id();
-    game.handle_packet(lp, C::UpdateAttributes(play::UpdateAttributes {
-        id: 31,
-        values: vec![play::AttributeSnapshot {
-            attribute,
-            base: 0.1,
-            modifiers: vec![play::AttributeModifier {
-                id: "test:movement_bonus".into(),
-                amount: 0.1,
-                operation: 0,
+    game.handle_packet(
+        lp,
+        C::UpdateAttributes(play::UpdateAttributes {
+            id: 31,
+            values: vec![play::AttributeSnapshot {
+                attribute,
+                base: 0.1,
+                modifiers: vec![play::AttributeModifier {
+                    id: "test:movement_bonus".into(),
+                    amount: 0.1,
+                    operation: 0,
+                }],
             }],
-        }],
-    }))
+        }),
+    )
     .unwrap();
 }
 

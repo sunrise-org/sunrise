@@ -864,7 +864,7 @@ mod baby_modifier_mutation_tests {
         });
     }
     fn zombie(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1175,7 +1175,7 @@ mod attribute_instance_save_tests {
         });
     }
     fn mob(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1396,7 +1396,7 @@ mod mob_inventory_merge_tests {
         });
     }
     fn mob(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> usize {
@@ -1414,7 +1414,7 @@ mod mob_inventory_merge_tests {
     }
     /// The live inventory: (item, count, custom_data h138) per stack, in order.
     fn live(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         i: usize,
     ) -> Vec<(String, u32, Option<i32>)> {
@@ -1600,7 +1600,7 @@ mod invalid_passenger_tests {
     }
     /// The mob in the level with UUID `n`.
     fn mob(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> u32 {
@@ -1617,7 +1617,7 @@ mod invalid_passenger_tests {
         ids[0]
     }
     fn mount(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<u32> {
@@ -2289,7 +2289,7 @@ mod sulfur_body_attribute_tests {
                     lp, "summon minecraft:sulfur_cube 4.5 200 8.5 {UUID:[I;192,0,0,9],NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Size:1}"
                 ));
             let sel = "@e[type=minecraft:sulfur_cube,nbt={UUID:[I;192,0,0,9]},limit=1]";
-            let cached = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            let cached = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                 let m = lp.common.lv
                     .entities
                     .mobs
@@ -2405,7 +2405,7 @@ mod sulfur_body_attribute_tests {
                     )));
             }
             game.tick_world(lp, true).unwrap();
-            let cached = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
+            let cached = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
                 lp.common.lv
                     .entities
                     .mobs
@@ -2543,7 +2543,7 @@ mod summoned_knot_tests {
         test(&mut game);
     }
     fn knot_id(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> u32 {
@@ -3030,7 +3030,7 @@ mod mob_hurt_cooldown_tests {
     /// The pig with `[I;0,248,0,n]`: its health and its hurt cooldown state
     /// (`invulnerableTime`, `lastHurt`).
     fn pig(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> (f32, i32, f32) {
@@ -3394,7 +3394,7 @@ mod trader_llama_discard_tests {
                     2 + 3 * n
                 )));
             }
-            let present = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| -> [bool; 4] {
+            let present = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| -> [bool; 4] {
                 [1, 2, 3, 4].map(|n| {
                     lp.common.lv.entities.mobs.iter().any(|m| {
                         lp.common.lv.persist.uuid_of(m.core.id) == Some([0, 182, 0, n])

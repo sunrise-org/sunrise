@@ -60,7 +60,10 @@ pub(in crate::game) struct PlayerEntityState<'a> {
 }
 
 /// The game's world for predicates.
-pub struct View<'a, 'g>(pub &'a crate::game::ServerGame<'g>, pub &'a crate::game::server_side::ServerTurn,);
+pub struct View<'a, 'g>(
+    pub &'a crate::game::ServerGame<'g>,
+    pub &'a crate::game::server_side::ServerTurn,
+);
 impl adv::World for View<'_, '_> {
     fn is_loaded(&self, [x, y, z]: [i32; 3]) -> bool {
         self.1.common.lv.world.is_loaded_at(x, y, z)
@@ -77,7 +80,9 @@ impl adv::World for View<'_, '_> {
         (f64::from(rain) > 0.2, f64::from(thunder) > 0.9)
     }
     fn biome(&self, p: [i32; 3]) -> String {
-        self.1.common.lv
+        self.1
+            .common
+            .lv
             .world
             .chunks
             .get(&(p[0] >> 4, p[2] >> 4))
@@ -139,7 +144,10 @@ impl adv::World for View<'_, '_> {
     /// `Level.canSeeSky`: sky light 15 at the position, whatever stands
     /// above it, as `MobWorld` reads it for the spawn rules.
     fn can_see_sky(&self, p: [i32; 3]) -> bool {
-        let view = crate::game::server_side::ServerAtRef { g: self.0, lp: self.1 };
+        let view = crate::game::server_side::ServerAtRef {
+            g: self.0,
+            lp: self.1,
+        };
         view.mob_world_base(&[]).can_see_sky(p[0], p[1], p[2])
     }
     fn light(&self, p: [i32; 3]) -> i32 {
@@ -148,14 +156,20 @@ impl adv::World for View<'_, '_> {
     }
     /// `CampfireBlock.isSmokeyPos`: share the beehive smoke test.
     fn smokey(&self, p: [i32; 3]) -> bool {
-        let view = crate::game::server_side::ServerAtRef { g: self.0, lp: self.1 };
+        let view = crate::game::server_side::ServerAtRef {
+            g: self.0,
+            lp: self.1,
+        };
         sunrise_sim::beehive::smokey(&view.mob_world_base(&[]), p)
     }
     /// The same `saveWithFullMetadata` a loot roll's `match_block` reads: the live block
     /// entity over the NBT it was loaded from, else its saved row.
     fn block_entity_nbt(&self, p: [i32; 3]) -> Option<sunrise_core::nbt::Tag> {
         self.0.block_entity_nbt(self.1, p).or_else(|| {
-            sunrise_gameplay_common::game::spill_common::saved_full_metadata(&self.1.common.lv.world, p)
+            sunrise_gameplay_common::game::spill_common::saved_full_metadata(
+                &self.1.common.lv.world,
+                p,
+            )
         })
     }
     fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
@@ -177,13 +191,19 @@ pub(in crate::game::server_side) fn now_text() -> String {
 }
 impl crate::game::ServerGame<'_> {
     /// `ItemPredicate.test` (the `item_filter` of a filtered item modifier).
-    pub fn loot_item_filter(&self, lp: &crate::game::server_side::ServerTurn, predicate: &Value, s: &ItemStack) -> bool {
-        adv::item(predicate, &item_view(s), &View(self, &*lp))
+    pub fn loot_item_filter(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        predicate: &Value,
+        s: &ItemStack,
+    ) -> bool {
+        adv::item(predicate, &item_view(s), &View(self, lp))
     }
     /// `BaseContainerBlockEntity.canOpen`: whether the `lock` of the block
     /// entity at `key` keeps a player with this main hand out (`LockCode`).
     pub(in crate::game) fn container_locked_for(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         spectator: bool,
         hand: Option<&ItemStack>,
@@ -193,7 +213,7 @@ impl crate::game::ServerGame<'_> {
         };
         let lock = sunrise_sim::item_models::tag_json(lock);
         let hand = hand.map(item_view);
-        !adv::can_unlock(&lock, spectator, hand.as_ref(), &View(self, &*lp))
+        !adv::can_unlock(&lock, spectator, hand.as_ref(), &View(self, lp))
     }
 }
 /// `MinMaxBounds.Doubles.matchesSqr`: `sqr` against the bounds squared
@@ -235,7 +255,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// A server with no player of its own and nobody it acts for: there is
     /// no player for advancements and statistics.
-    pub(in crate::game::server_side) fn no_player_here(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn no_player_here(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
         self.common.options.dedicated.is_some() && lp.pl.lan_acting.is_none()
     }
     /// Load the local tree once; an empty server tree is still authoritative.
@@ -283,7 +306,10 @@ impl crate::game::ServerGame<'_> {
         self.common.adv.inventory_index = Some((tree, index.clone()));
         index
     }
-    pub(in crate::game) fn load_advancements(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn load_advancements(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.common.pl.adv_loaded || self.no_player_here(lp) {
             return;
         }
@@ -304,17 +330,16 @@ impl crate::game::ServerGame<'_> {
     pub fn save_advancements(&self, lp: &crate::game::server_side::ServerTurn) {
         if !lp.common.pl.adv_loaded
             || self.no_player_here(lp)
-            || self
-                .server
-                .crash_save
-                .holds_interrupted(lp.pl.lan_acting)
+            || self.server.crash_save.holds_interrupted(lp.pl.lan_acting)
         {
             return;
         }
         let Some(path) = self.adv_path() else {
             return;
         };
-        let json = lp.common.pl
+        let json = lp
+            .common
+            .pl
             .adv_progress
             .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
         if let Ok(text) = serde_json::to_string_pretty(&json) {
@@ -323,11 +348,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// The player as predicates see it.
     /// The predicate view of a command target.
-    pub fn entity_view_of(&self, lp: &crate::game::server_side::ServerTurn, t: super::commands::Target) -> EntityView {
+    pub fn entity_view_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: super::commands::Target,
+    ) -> EntityView {
         use super::commands::Target;
         match t {
             Target::Player => self.player_entity(lp),
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -369,8 +400,15 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// A `ContextAwarePredicate` for `this` at `origin`.
-    pub fn conditions_hold(&self, lp: &crate::game::server_side::ServerTurn, v: &Value, this: Option<&EntityView>, origin: [f64; 3]) -> bool {
-        self.conditions_hold_in(lp, 
+    pub fn conditions_hold(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        v: &Value,
+        this: Option<&EntityView>,
+        origin: [f64; 3],
+    ) -> bool {
+        self.conditions_hold_in(
+            lp,
             v,
             &adv::Entities {
                 this,
@@ -385,16 +423,18 @@ impl crate::game::ServerGame<'_> {
     /// A `ContextAwarePredicate` in a loot context that may also carry
     /// `target_entity` and `interacting_entity`.
     pub(in crate::game::server_side) fn conditions_hold_in(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         v: &Value,
         entities: &adv::Entities,
     ) -> bool {
-        adv::conditions(v, entities, &View(self, &*lp))
+        adv::conditions(v, entities, &View(self, lp))
     }
     /// `ExecuteCommand.checkCustomPredicate`: no seed/sequence override;
     /// reached literal chance leaves use this active level's random source.
     pub(in crate::game::server_side) fn command_conditions_hold(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         v: &Value,
         this: Option<&EntityView>,
         origin: [f64; 3],
@@ -417,7 +457,10 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// The player as a command's predicates see it: with what it looks at.
-    pub(in crate::game::server_side) fn player_entity(&self, lp: &crate::game::server_side::ServerTurn) -> EntityView {
+    pub(in crate::game::server_side) fn player_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> EntityView {
         self.player_entity_looking(lp, true)
     }
     /// [`Self::entity_view_of`] for testing `predicate` (a predicate, a list
@@ -425,7 +468,8 @@ impl crate::game::ServerGame<'_> {
     /// statistics, advancements and recipes it may ask for, and nothing
     /// copied when it asks for none.
     pub(in crate::game::server_side) fn entity_view_asked(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: super::commands::Target,
         predicate: &Value,
     ) -> EntityView {
@@ -435,7 +479,8 @@ impl crate::game::ServerGame<'_> {
     /// `entity_scores`. A target without a holder name has an empty score map;
     /// reading it does not assign an identity.
     pub(in crate::game::server_side) fn entity_view_scored(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: super::commands::Target,
         predicate: &Value,
     ) -> EntityView {
@@ -454,7 +499,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::entity_view_of`] with the player's records `asked` names.
     pub(in crate::game::server_side) fn entity_view_asking(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: super::commands::Target,
         asked: adv::FactsAsked,
     ) -> EntityView {
@@ -471,7 +517,8 @@ impl crate::game::ServerGame<'_> {
     /// (selectors leave out the one in place): its own records, kept on the
     /// hub while another acts.
     pub(in crate::game::server_side) fn guest_facts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         asked: adv::FactsAsked,
     ) -> adv::PlayerFacts {
@@ -502,7 +549,11 @@ impl crate::game::ServerGame<'_> {
     /// when one of them may ask (a ray against every entity and copies of
     /// the player's records otherwise), and its compound only when one of
     /// them may test `nbt`.
-    pub(in crate::game) fn player_entity_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, trigger: &str) -> EntityView {
+    pub(in crate::game) fn player_entity_for(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        trigger: &str,
+    ) -> EntityView {
         let mut me = self.player_entity_for_any(lp, &[trigger]);
         if self.common.adv.tree.may_test_nbt(trigger) {
             me.nbt = self.player_nbt(lp);
@@ -511,7 +562,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::player_entity_for`] for the criteria of several triggers,
     /// without the player's compound (building it needs `&mut self`).
-    pub(in crate::game) fn player_entity_for_any(&self, lp: &mut crate::game::server_side::ServerTurn, triggers: &[&str]) -> EntityView {
+    pub(in crate::game) fn player_entity_for_any(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        triggers: &[&str],
+    ) -> EntityView {
         let tree = &self.common.adv.tree;
         let mut me = self.player_entity_looking(lp, triggers.iter().any(|t| tree.may_look(t)));
         let asked = (triggers.iter()).fold(adv::FactsAsked::default(), |all, t| {
@@ -523,7 +578,8 @@ impl crate::game::ServerGame<'_> {
     /// `KilledTrigger` takes the actual killer, not the player borrowing the acting slot:
     /// the player a nested turn put aside `depth` turns out.
     pub(in crate::game::server_side) fn displaced_player_entity_for(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         depth: usize,
         trigger: &str,
     ) -> Option<EntityView> {
@@ -543,25 +599,28 @@ impl crate::game::ServerGame<'_> {
         );
         // Vehicle and sight queries below use the installed level's entities.
         let here = boxes.server.parked_in == Some(lp.common.lv.dim);
-        let mut view = self.player_entity_from(lp, PlayerEntityState {
-            body,
-            name: boxes
-                .server
-                .lan_acting_name
-                .as_deref()
-                .unwrap_or(PLAYER_NAME),
-            mode: boxes.common.mode,
-            input_sneak: boxes.server.acting_input.sneak,
-            main_hand: inventory
-                .get(boxes.common.selected)
-                .and_then(Option::as_ref),
-            off_hand,
-            armor,
-            effects,
-            riding: boxes.common.riding.filter(|_| here),
-            look: (here && self.common.adv.tree.may_look(trigger))
-                .then_some((boxes.common.yaw, boxes.common.pitch)),
-        });
+        let mut view = self.player_entity_from(
+            lp,
+            PlayerEntityState {
+                body,
+                name: boxes
+                    .server
+                    .lan_acting_name
+                    .as_deref()
+                    .unwrap_or(PLAYER_NAME),
+                mode: boxes.common.mode,
+                input_sneak: boxes.server.acting_input.sneak,
+                main_hand: inventory
+                    .get(boxes.common.selected)
+                    .and_then(Option::as_ref),
+                off_hand,
+                armor,
+                effects,
+                riding: boxes.common.riding.filter(|_| here),
+                look: (here && self.common.adv.tree.may_look(trigger))
+                    .then_some((boxes.common.yaw, boxes.common.pitch)),
+            },
+        );
         view.player_facts = self.player_facts_from(
             self.common.adv.tree.player_facts_asked(trigger),
             body,
@@ -573,7 +632,8 @@ impl crate::game::ServerGame<'_> {
         Some(view)
     }
     pub(in crate::game::server_side) fn player_facts(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         asked: adv::FactsAsked,
     ) -> adv::PlayerFacts {
         let Some(p) = lp.common.pl.player.as_ref() else {
@@ -584,7 +644,8 @@ impl crate::game::ServerGame<'_> {
             p,
             lp.common.pl.experience.level,
             &lp.common.pl.stats,
-            lp.common.pl
+            lp.common
+                .pl
                 .adv_loaded
                 .then_some(&lp.common.pl.adv_progress),
             &self.common.level.recipe_book.recipes,
@@ -611,25 +672,33 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The player as predicates see it, with what it looks at when `looking`.
-    pub(in crate::game::server_side) fn player_entity_looking(&self, lp: &crate::game::server_side::ServerTurn, looking: bool) -> EntityView {
+    pub(in crate::game::server_side) fn player_entity_looking(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        looking: bool,
+    ) -> EntityView {
         let Some(body) = lp.common.pl.player.as_ref() else {
             return EntityView::default();
         };
-        self.player_entity_from(lp, PlayerEntityState {
-            body,
-            name: self.acting_player_name(lp),
-            mode: lp.common.pl.mode,
-            input_sneak: self.server_acting_sneak(lp),
-            main_hand: self.common.held(&lp.common),
-            off_hand: lp.common.pl.offhand.as_ref(),
-            armor: &lp.common.pl.armor,
-            effects: &lp.common.pl.potion_effects,
-            riding: lp.common.pl.riding,
-            look: looking.then_some((lp.common.pl.yaw, lp.common.pl.pitch)),
-        })
+        self.player_entity_from(
+            lp,
+            PlayerEntityState {
+                body,
+                name: self.acting_player_name(lp),
+                mode: lp.common.pl.mode,
+                input_sneak: self.server_acting_sneak(lp),
+                main_hand: self.common.held(&lp.common),
+                off_hand: lp.common.pl.offhand.as_ref(),
+                armor: &lp.common.pl.armor,
+                effects: &lp.common.pl.potion_effects,
+                riding: lp.common.pl.riding,
+                look: looking.then_some((lp.common.pl.yaw, lp.common.pl.pitch)),
+            },
+        )
     }
     pub(in crate::game::server_side) fn player_entity_from(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         state: PlayerEntityState<'_>,
     ) -> EntityView {
         let p = state.body;
@@ -640,14 +709,16 @@ impl crate::game::ServerGame<'_> {
             eq[2 + i] = a.as_ref().map(item_view);
         }
         let vehicle = state.riding.and_then(|id| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
                 .map(|m| Box::new(self.mob_entity(lp, m)))
                 .or_else(|| {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .boats
                         .iter()
@@ -699,8 +770,14 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The player as a passenger of the vehicle `id` (`Entity.getPassengers`).
-    pub(in crate::game::server_side) fn rider_entity(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityView> {
-        let p = lp.common.pl
+    pub(in crate::game::server_side) fn rider_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityView> {
+        let p = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|_| lp.common.pl.riding == Some(id))?;
@@ -714,14 +791,17 @@ impl crate::game::ServerGame<'_> {
     /// A boat as the predicates see it: its type, and its passengers (the
     /// mobs seated on it, then the player riding it).
     pub(in crate::game::server_side) fn boat_entity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         b: &sunrise_gameplay_common::game::boats_common::Boat,
     ) -> EntityView {
         EntityView {
             kind: b.entity_type(),
             position: [b.core.position.x, b.core.position.y, b.core.position.z],
             on_ground: b.ground.on_ground,
-            passengers: lp.common.lv
+            passengers: lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -747,7 +827,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.get`: the mob's live custom-name component and type variants,
     /// alongside the other state the entity predicate asks for.
-    pub fn mob_entity(&self, lp: &crate::game::server_side::ServerTurn, m: &sunrise_sim::mobs::Mob) -> EntityView {
+    pub fn mob_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        m: &sunrise_sim::mobs::Mob,
+    ) -> EntityView {
         // mainhand, offhand, head, chest, legs, feet.
         let slot = |i: Option<&str>| i.map(|id| item_view(&ItemStack::new(id, 1)));
         let mut equipment: [Option<ItemView>; 7] = Default::default();
@@ -777,7 +861,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
 
-        let passengers: Vec<EntityView> = lp.common.lv
+        let passengers: Vec<EntityView> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -786,7 +872,9 @@ impl crate::game::ServerGame<'_> {
             .chain(self.rider_entity(lp, m.core.id))
             .collect();
         let nbt = self.common.adv.tree.tests_nbt().then(|| {
-            let uuid = lp.common.lv
+            let uuid = lp
+                .common
+                .lv
                 .persist
                 .uuids
                 .get(&m.core.id)
@@ -852,12 +940,18 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SimpleCriterionTrigger.trigger`: test each open criterion of the
     /// trigger and award what it completes.
-    pub fn trigger(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str, mut test: impl FnMut(&Value, &dyn adv::World) -> bool) {
+    pub fn trigger(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+        mut test: impl FnMut(&Value, &dyn adv::World) -> bool,
+    ) {
         self.trigger_custom(lp, name, |c, view| test(&c.conditions, view));
     }
     /// `SimpleCriterionTrigger.trigger` with access to each loaded [`adv::Criterion`].
     pub(in crate::game) fn trigger_custom(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         test: impl FnMut(&adv::Criterion, &dyn adv::World) -> bool,
     ) {
@@ -874,7 +968,8 @@ impl crate::game::ServerGame<'_> {
     /// `trigger` for some of a trigger's criteria: (advancement, criterion)
     /// indexes in `tree`, in tree order.
     pub(in crate::game::server_side) fn trigger_criteria(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tree: &Tree,
         list: &[(usize, usize)],
         mut test: impl FnMut(&Value, &dyn adv::World) -> bool,
@@ -882,7 +977,8 @@ impl crate::game::ServerGame<'_> {
         self.trigger_criteria_with(lp, tree, list, |c, view| test(&c.conditions, view));
     }
     pub(in crate::game::server_side) fn trigger_criteria_with(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         tree: &Tree,
         list: &[(usize, usize)],
         mut test: impl FnMut(&adv::Criterion, &dyn adv::World) -> bool,
@@ -925,7 +1021,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `PlayerAdvancements.award` / `revoke` after a criterion's progress changed.
     pub(in crate::game::server_side) fn advancement_progress(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         advancement: &adv::Advancement,
         criterion: &str,
         progress_type: ProgressType,
@@ -939,7 +1036,8 @@ impl crate::game::ServerGame<'_> {
             lp.pl.lan_acting_name.clone(),
         ) {
             let progress = progress_snapshot(advancement, &lp.common.pl.adv_progress);
-            self.native_player_advancement_progress(lp, 
+            self.native_player_advancement_progress(
+                lp,
                 mod_api::__private::PlayerAdvancementProgressCall {
                     player: uuid,
                     player_entity_id: entity_id as i32,
@@ -955,7 +1053,8 @@ impl crate::game::ServerGame<'_> {
     /// Lend the hub each guest turn's actual advancement storage, without
     /// moving it back into a record while that turn is still active.
     pub fn with_advancement_hub<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         run: impl FnOnce(
             &mut sunrise_sim::lan::hub::Hub,
             &mut sunrise_sim::lan::hub::advancements::AdvancementOwners<'_>,
@@ -986,7 +1085,9 @@ impl crate::game::ServerGame<'_> {
             let mut fresh = Vec::new();
             for grant in &task.grants {
                 let Some(was_done) = self
-                    .with_advancement_hub(lp, |hub, owners| hub.grant_native_tick(&task, grant, owners))
+                    .with_advancement_hub(lp, |hub, owners| {
+                        hub.grant_native_tick(&task, grant, owners)
+                    })
                     .flatten()
                 else {
                     continue;
@@ -1006,7 +1107,8 @@ impl crate::game::ServerGame<'_> {
                         })
                         .flatten()
                         .expect("granted task's progress");
-                    self.native_player_advancement_progress(lp, 
+                    self.native_player_advancement_progress(
+                        lp,
                         mod_api::__private::PlayerAdvancementProgressCall {
                             player: task.player,
                             player_entity_id: task.entity_id,
@@ -1060,7 +1162,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `PlayerAdvancements.progressChanged`, kept for a network player's client.
-    pub(in crate::game::server_side) fn progress_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    pub(in crate::game::server_side) fn progress_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         if lp.pl.lan_acting.is_some() {
             lp.common.pl.adv_changed.insert(index);
         }
@@ -1069,14 +1175,15 @@ impl crate::game::ServerGame<'_> {
     /// `recipe_unlocked` trigger of each recipe now known. Returns the
     /// number of recipe displays taken back out because a mod refused their
     /// discovery.
-    pub(in crate::game::server_side) fn recipe_unlocked(&mut self, lp: &mut crate::game::server_side::ServerTurn, unlocked: &[String]) -> usize {
+    pub(in crate::game::server_side) fn recipe_unlocked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        unlocked: &[String],
+    ) -> usize {
         let mut allowed = Vec::with_capacity(unlocked.len());
         let mut refused = Vec::new();
         let mut taken_back = 0;
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             for recipe in unlocked {
                 let mut cancel = false;
                 self.native_player_recipe_discovered(lp, player, &name, recipe, &mut cancel);
@@ -1121,7 +1228,11 @@ impl crate::game::ServerGame<'_> {
         taken_back
     }
     /// `ServerPlayer.awardRecipes`: fake players learn no recipes.
-    pub fn award_recipes(&mut self, lp: &mut crate::game::server_side::ServerTurn, recipes: &[String]) -> usize {
+    pub fn award_recipes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        recipes: &[String],
+    ) -> usize {
         if lp.pl.lan_acting_fake {
             return 0;
         }
@@ -1135,7 +1246,11 @@ impl crate::game::ServerGame<'_> {
     /// vanilla's `Invalid recipe: {}` and knows nothing. Whether the click
     /// ends here: `InteractionResult.SUCCESS` does and swings, `FAIL` leaves
     /// the other hand its turn (`Minecraft.startUseItem`).
-    pub fn use_knowledge_book(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
+    pub fn use_knowledge_book(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) -> bool {
         if &*stack.item != "minecraft:knowledge_book" {
             return false;
         }
@@ -1170,7 +1285,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `PlayerAdvancements.award` once done: `AdvancementRewards.grant`,
     /// then toast and announcement.
-    pub(in crate::game::server_side) fn award(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
+    pub(in crate::game::server_side) fn award(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) {
         if lp.pl.lan_acting_fake {
             return;
         }
@@ -1178,14 +1297,15 @@ impl crate::game::ServerGame<'_> {
         self.award_definition(lp, &tree.list[index]);
     }
 
-    pub(in crate::game) fn award_definition(&mut self, lp: &mut crate::game::server_side::ServerTurn, a: &adv::Advancement) {
+    pub(in crate::game) fn award_definition(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        a: &adv::Advancement,
+    ) {
         if lp.pl.lan_acting_fake {
             return;
         }
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             self.native_player_advancement_done(lp, player, &name, &a.id);
         }
         if self.defer_merchant_reward(lp, a) {
@@ -1195,7 +1315,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Publish a completed advancement's rewards after its tentative criterion commits.
-    pub(in crate::game::server_side) fn commit_merchant_reward(&mut self, lp: &mut crate::game::server_side::ServerTurn, a: &adv::Advancement) {
+    pub(in crate::game::server_side) fn commit_merchant_reward(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        a: &adv::Advancement,
+    ) {
         let rewards = self.grant_rewards(lp, a);
         if let Some(d) = &a.display
             && d.announce
@@ -1268,7 +1392,8 @@ impl crate::game::ServerGame<'_> {
     /// `recipe_unlocked` trigger, which the caller runs after its toast and
     /// announcement. Returns those recipes.
     pub(in crate::game::server_side) fn grant_rewards(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         a: &adv::Advancement,
     ) -> Vec<String> {
         // AdvancementRewards.grant: giveExperiencePoints runs even for 0.
@@ -1291,7 +1416,9 @@ impl crate::game::ServerGame<'_> {
             // `LootContextParamSets.ADVANCEMENT_REWARD`: the rewarded player is
             // THIS_ENTITY and their position the ORIGIN.
             let player = self.killer_loot_entity(lp, None);
-            let origin = lp.common.pl
+            let origin = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -1312,7 +1439,8 @@ impl crate::game::ServerGame<'_> {
                     let pitch = ((p.random.next_float() - p.random.next_float()) * 0.7 + 1.0) * 2.0;
                     (at, pitch)
                 }) {
-                    self.send_level_sound(lp, 
+                    self.send_level_sound(
+                        lp,
                         sunrise_gameplay_common::game::level_sounds_common::LevelSound::new(
                             "minecraft:entity.item.pickup",
                             at,
@@ -1341,7 +1469,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for s in lp.common.pl
+        for s in lp
+            .common
+            .pl
             .inventory
             .iter()
             .chain(lp.common.pl.armor.iter())
@@ -1368,7 +1498,9 @@ impl crate::game::ServerGame<'_> {
             let player = self.native_acting_id(lp);
             self.native_player_inventory_changed(lp, player, &stacks);
         }
-        let stacks: Vec<ItemView> = lp.common.pl
+        let stacks: Vec<ItemView> = lp
+            .common
+            .pl
             .inventory
             .iter()
             .chain(lp.common.pl.armor.iter())
@@ -1377,7 +1509,9 @@ impl crate::game::ServerGame<'_> {
             .map(item_view)
             .collect();
         // InventoryChangeTrigger slots: occupied, full and empty counts.
-        let all: Vec<&Option<ItemStack>> = lp.common.pl
+        let all: Vec<&Option<ItemStack>> = lp
+            .common
+            .pl
             .inventory
             .iter()
             .chain(lp.common.pl.armor.iter())
@@ -1456,7 +1590,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Criteria on the level path (`ServerPlayer.tick`).
-    pub(in crate::game::server_side) fn tick_level_advancements(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_level_advancements(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.common.pl.player.is_none() {
             return;
         }
@@ -1476,14 +1613,18 @@ impl crate::game::ServerGame<'_> {
         });
         // ServerPlayer.onEffectAdded and onEffectsRemoved keep the start of a
         // levitation; tick fires LEVITATION while there is one.
-        let levitating = lp.common.pl
+        let levitating = lp
+            .common
+            .pl
             .potion_effects
             .list
             .iter()
             .any(|e| e.id == "levitation");
         match (levitating, lp.common.pl.adv_levitation) {
             (true, None) => {
-                let at = lp.common.pl
+                let at = lp
+                    .common
+                    .pl
                     .player
                     .as_ref()
                     .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -1499,7 +1640,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ServerPlayer.doTick` fires LOCATION after the player body, every 20 entity ticks.
-    pub(in crate::game) fn trigger_location_advancement(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn trigger_location_advancement(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:location");
         self.trigger(lp, "minecraft:location", |c, w| {
             let ctx = adv::Entities {
@@ -1515,7 +1659,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A player condition plus one entity (`player`, `entity` keys).
     pub(in crate::game::server_side) fn trigger_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         key: &str,
         target: &EntityView,
@@ -1546,7 +1691,8 @@ impl crate::game::ServerGame<'_> {
     /// `KilledTrigger` (`player_killed_entity`): the entity killed and the
     /// killing blow's damage source (none: any `killing_blow` fails).
     pub(in crate::game) fn trigger_killed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: &EntityView,
         blow: Option<&adv::DamageView>,
     ) {
@@ -1556,7 +1702,8 @@ impl crate::game::ServerGame<'_> {
     /// (`player_killed_entity`, `entity_killed_player`,
     /// `kill_mob_near_sculk_catalyst`).
     pub(in crate::game) fn trigger_killed_as(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         target: &EntityView,
         blow: Option<&adv::DamageView>,
@@ -1570,7 +1717,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `KilledByArrowTrigger`: what the arrow killed and the weapon it came from.
     pub(in crate::game::server_side) fn trigger_killed_by_arrow(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         victims: &[EntityView],
         weapon: Option<&ItemStack>,
     ) {
@@ -1584,7 +1732,8 @@ impl crate::game::ServerGame<'_> {
     /// `LevitationTrigger`: how far the player rose from where it started
     /// levitating, and for how long.
     pub(in crate::game::server_side) fn trigger_levitation(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         start: [f64; 3],
         duration: i64,
     ) {
@@ -1607,22 +1756,21 @@ impl crate::game::ServerGame<'_> {
     /// (`resetFallDistance`), `trackEnteredOrExitedLavaOnVehicle`, the way back
     /// from the Nether, and `onEffectAdded`, `onEffectUpdated` and
     /// `onEffectsRemoved`, which are seen as each tick ends.
-    pub(in crate::game::server_side) fn tick_marks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_marks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         let at = [p.position.x, p.position.y, p.position.z];
         let falling = p.fall_distance > 0.0;
         let dead = p.health.dead_or_dying();
-        let lava = lp.common.pl
+        let lava = lp
+            .common
+            .pl
             .riding
-            .and_then(|id| {
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-            })
+            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
             .is_some_and(|m| m.fluids.in_lava);
         match (falling, lp.common.pl.adv_marks.fall) {
             (true, None) => {
@@ -1647,7 +1795,9 @@ impl crate::game::ServerGame<'_> {
         }
         match (lava, lp.common.pl.adv_marks.lava_ride) {
             (true, None) => lp.common.pl.adv_marks.lava_ride = Some(at),
-            (true, Some(start)) => self.trigger_distance(lp, "minecraft:ride_entity_in_lava", start),
+            (true, Some(start)) => {
+                self.trigger_distance(lp, "minecraft:ride_entity_in_lava", start)
+            }
             (false, Some(_)) => lp.common.pl.adv_marks.lava_ride = None,
             (false, None) => {}
         }
@@ -1671,8 +1821,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The (effect, amplifier) pairs `marks.effects` compares.
-    pub(in crate::game::server_side) fn effects_seen(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<(&'static str, i32)> {
-        lp.common.pl
+    pub(in crate::game::server_side) fn effects_seen(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<(&'static str, i32)> {
+        lp.common
+            .pl
             .potion_effects
             .list
             .iter()
@@ -1681,20 +1835,30 @@ impl crate::game::ServerGame<'_> {
     }
     /// `EffectsChangedTrigger` for a change the caller knows the source of;
     /// the end-of-tick check then does not fire it a second time.
-    pub(in crate::game) fn trigger_effects_changed_by(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: Option<EntityView>) {
+    pub(in crate::game) fn trigger_effects_changed_by(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        source: Option<EntityView>,
+    ) {
         lp.common.pl.adv_marks.effects = self.effects_seen(lp);
         lp.common.pl.adv_marks.effect_changes = lp.common.pl.potion_effects.changes;
         self.trigger_effects_changed(lp, source);
     }
     /// `DistanceTrigger`: the player's `player` condition, `start_position`
     /// at `start`, and the `distance` from `start` to the player.
-    pub(in crate::game::server_side) fn trigger_distance(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str, start: [f64; 3]) {
+    pub(in crate::game::server_side) fn trigger_distance(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+        start: [f64; 3],
+    ) {
         self.trigger_distance_at(lp, name, start, None);
     }
 
     /// Complete a distance trigger at the position recorded by its call site.
     pub(in crate::game::server_side) fn trigger_distance_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         start: [f64; 3],
         end: Option<[f64; 3]>,
@@ -1722,7 +1886,8 @@ impl crate::game::ServerGame<'_> {
     /// player is now. `matches` tests `cause` only when the instance has one,
     /// and a missing cause fails it.
     pub(in crate::game::server_side) fn trigger_fall_after_explosion(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         impact: [f64; 3],
         cause: Option<EntityView>,
     ) {
@@ -1756,7 +1921,8 @@ impl crate::game::ServerGame<'_> {
     /// `EffectsChangedTrigger`: the player's `effects`, and for an effect that
     /// `source` gave, that entity (`source`).
     pub(in crate::game::server_side) fn trigger_effects_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: Option<EntityView>,
     ) {
         let me = self.player_entity_for(lp, "minecraft:effects_changed");
@@ -1796,7 +1962,12 @@ impl crate::game::ServerGame<'_> {
     /// damage and `new_damage` the unclamped damage value it is about to get.
     /// `durability` tests `maxDamage - newDamage`, `delta` tests
     /// `damageValue - newDamage`.
-    pub(in crate::game) fn trigger_item_durability(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, new_damage: i32) {
+    pub(in crate::game) fn trigger_item_durability(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        new_damage: i32,
+    ) {
         if self.no_player_here(lp) {
             return;
         }
@@ -1834,7 +2005,11 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// `ServerPlayer.updateUsingItem`: USING_ITEM for the item in use.
-    pub(in crate::game::server_side) fn trigger_using_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(in crate::game::server_side) fn trigger_using_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         if self.no_player_here(lp) {
             return;
         }
@@ -1854,7 +2029,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `UsedEnderEyeTrigger.trigger`: the player threw an eye of ender toward
     /// a structure `sqr_distance` (squared, horizontal) away.
-    pub(in crate::game::server_side) fn trigger_used_ender_eye(&mut self, lp: &mut crate::game::server_side::ServerTurn, sqr_distance: f64) {
+    pub(in crate::game::server_side) fn trigger_used_ender_eye(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        sqr_distance: f64,
+    ) {
         if self.no_player_here(lp) {
             return;
         }
@@ -1875,7 +2054,8 @@ impl crate::game::ServerGame<'_> {
     /// in the way (`ProjectileUtil.getEntityHitResult` over every entity but
     /// the player that is not a spectator, then `hasLineOfSight`).
     pub(in crate::game::server_side) fn looking_at_entity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         eye: [f64; 3],
         dir: [f64; 3],
     ) -> Option<EntityView> {
@@ -1924,15 +2104,19 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         Some(match t {
-            Target::Mob(id) => self.mob_entity(lp, 
-                lp.common.lv
+            Target::Mob(id) => self.mob_entity(
+                lp,
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)?,
             ),
-            Target::Boat(id) => self.boat_entity(lp, 
-                lp.common.lv
+            Target::Boat(id) => self.boat_entity(
+                lp,
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -1943,7 +2127,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `PlayerHurtEntityTrigger`: the player, the damage and the victim.
     pub(in crate::game::server_side) fn trigger_player_hurt_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         victim: &EntityView,
         damage: &adv::DamageView,
     ) {
@@ -1971,14 +2156,16 @@ impl crate::game::ServerGame<'_> {
     /// `kind` damage of `amount` from `direct` (the player's own hand when
     /// `None`), nothing blocked.
     pub(in crate::game) fn player_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         victim: &EntityView,
         kind: &str,
         direct: Option<EntityView>,
         amount: f32,
     ) {
         let me = self.player_entity_for(lp, "minecraft:player_hurt_entity");
-        self.trigger_player_hurt_entity(lp, 
+        self.trigger_player_hurt_entity(
+            lp,
             victim,
             &adv::DamageView {
                 kind: kind.to_owned(),
@@ -1992,7 +2179,11 @@ impl crate::game::ServerGame<'_> {
         );
     }
     /// `EntityHurtPlayerTrigger`: the player and the damage it took.
-    pub fn trigger_entity_hurt_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, damage: &adv::DamageView) {
+    pub fn trigger_entity_hurt_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        damage: &adv::DamageView,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:entity_hurt_player");
         let damage = damage.clone();
         self.trigger(lp, "minecraft:entity_hurt_player", move |c, w| {
@@ -2009,7 +2200,12 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// A player condition plus one item (`item` key).
-    pub(in crate::game) fn trigger_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str, stack: &ItemStack) {
+    pub(in crate::game) fn trigger_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+        stack: &ItemStack,
+    ) {
         let me = self.player_entity_for(lp, name);
         let it = item_view(stack);
         self.trigger(lp, name, move |c, w| {
@@ -2025,7 +2221,8 @@ impl crate::game::ServerGame<'_> {
         });
     }
     pub(in crate::game) fn trigger_item_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         stack: &ItemStack,
         target: &EntityView,
@@ -2041,35 +2238,43 @@ impl crate::game::ServerGame<'_> {
     /// fires `LivingEntity.onItemPickup` (the by-entity trigger); one that is
     /// gone, or another player, fires nothing here.
     pub(in crate::game) fn trigger_thrown_picked_up_by_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         thrower: [i32; 4],
     ) {
         let target = if thrower == self.acting_uuid(lp) {
             // The player is the entity of both triggers.
-            let me = self.player_entity_for_any(lp, &[
-                "minecraft:thrown_item_picked_up_by_entity",
-                "minecraft:thrown_item_picked_up_by_player",
-            ]);
+            let me = self.player_entity_for_any(
+                lp,
+                &[
+                    "minecraft:thrown_item_picked_up_by_entity",
+                    "minecraft:thrown_item_picked_up_by_player",
+                ],
+            );
             self.trigger_item_entity(lp, "minecraft:thrown_item_picked_up_by_entity", stack, &me);
             me
         } else if let Some(id) = self.mob_by_uuid(lp, thrower) {
-            let Some(m) = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-            else {
+            let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
                 return;
             };
             self.mob_entity(lp, m)
         } else {
             return;
         };
-        self.trigger_item_entity(lp, "minecraft:thrown_item_picked_up_by_player", stack, &target);
+        self.trigger_item_entity(
+            lp,
+            "minecraft:thrown_item_picked_up_by_player",
+            stack,
+            &target,
+        );
     }
     /// `ConstructBeaconTrigger`: the pyramid levels of the new beacon.
-    pub(in crate::game) fn trigger_construct_beacon(&mut self, lp: &mut crate::game::server_side::ServerTurn, levels: i32) {
+    pub(in crate::game) fn trigger_construct_beacon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        levels: i32,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:construct_beacon");
         self.trigger(lp, "minecraft:construct_beacon", move |c, w| {
             let pctx = adv::Entities {
@@ -2084,7 +2289,12 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// `EnchantedItemTrigger`: the enchanted item and the levels it cost.
-    pub(in crate::game) fn trigger_enchanted_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, levels: i32) {
+    pub(in crate::game) fn trigger_enchanted_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        levels: i32,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:enchanted_item");
         let it = item_view(stack);
         self.trigger(lp, "minecraft:enchanted_item", move |c, w| {
@@ -2103,7 +2313,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BrewedPotionTrigger`: the potion contents of a stack taken from a
     /// brewing stand.
-    pub(in crate::game) fn trigger_brewed_potion(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(in crate::game) fn trigger_brewed_potion(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:brewed_potion");
         let potion = stack.potion().map(str::to_owned);
         self.trigger(lp, "minecraft:brewed_potion", move |c, w| {
@@ -2121,7 +2335,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `TradeTrigger`: the villager and the item the trade gave.
     pub(in crate::game::server_side) fn trigger_trade(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         villager: &EntityView,
         stack: &ItemStack,
     ) {
@@ -2149,7 +2364,8 @@ impl crate::game::ServerGame<'_> {
     /// `FishingRodHookedTrigger`: the rod, what the hook is in (or the hook)
     /// and the items it caught.
     pub(in crate::game::server_side) fn trigger_fishing_rod_hooked(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         rod: &ItemStack,
         hooked: &EntityView,
         items: &[ItemStack],
@@ -2179,7 +2395,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `EnterBlockTrigger`: the block, its state properties and the player.
     pub(in crate::game::server_side) fn trigger_enter_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         state: sunrise_world::registry::BlockStateId,
     ) {
         let Some(definition) = self.common.pack.assets.registry.state(state).cloned() else {
@@ -2205,7 +2422,11 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// `SlideDownBlockTrigger`: match the actual block and its state.
-    pub(in crate::game::server_side) fn trigger_honey_slide(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn trigger_honey_slide(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let me = self.player_entity_for(lp, "minecraft:slide_down_block");
         self.trigger(lp, "minecraft:slide_down_block", move |c, w| {
             let ctx = adv::Entities {
@@ -2222,7 +2443,8 @@ impl crate::game::ServerGame<'_> {
     /// `TargetBlockTrigger`: signal and projectile conditions are evaluated in
     /// the shooter's context, including distance from the shooter.
     pub(in crate::game::server_side) fn trigger_target_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         projectile: &EntityView,
         strength: i32,
     ) {
@@ -2247,26 +2469,38 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// `ItemUsedOnLocationTrigger` (placed_block, item_used_on_block).
-    pub(in crate::game) fn trigger_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str, pos: [i32; 3], stack: &ItemStack) {
+    pub(in crate::game) fn trigger_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+        pos: [i32; 3],
+        stack: &ItemStack,
+    ) {
         let _ = self.trigger_block_use(lp, name, pos, Some(stack));
     }
     /// `DefaultBlockInteractionTrigger` (default_block_use): the player, and
     /// the block's `BLOCK_USE` context at its centre, with no tool.
-    pub(in crate::game::server_side) fn trigger_default_block_use(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn trigger_default_block_use(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let _ = self.trigger_block_use(lp, "minecraft:default_block_use", pos, None);
     }
     /// `AnyBlockInteractionTrigger` (any_block_use): the player, and the
     /// block's `ADVANCEMENT_LOCATION` context at its centre with the original
     /// stack and its in-place edits, as documented on `Game::finish_block_use`.
     pub(in crate::game::server_side) fn trigger_any_block_use(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         stack: &ItemStack,
     ) {
         let _ = self.trigger_block_use(lp, "minecraft:any_block_use", pos, Some(stack));
     }
     pub(in crate::game) fn trigger_block_use(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         name: &str,
         pos: [i32; 3],
         stack: Option<&ItemStack>,
@@ -2293,7 +2527,8 @@ impl crate::game::ServerGame<'_> {
         let state = if !in_bounds {
             registry.default_state("minecraft:void_air")
         } else if self.load_full_column(lp, column) {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .get(&column)
@@ -2339,7 +2574,8 @@ impl crate::game::ServerGame<'_> {
     /// `LightningStrikeTrigger`: the bolt, and the mobs around it that it did
     /// not hit (`bystander`), each tested from this player's position.
     pub(in crate::game::server_side) fn trigger_lightning_strike(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         bolt: &EntityView,
         viewers: &[EntityView],
     ) {
@@ -2376,7 +2612,8 @@ impl crate::game::ServerGame<'_> {
     /// `ChanneledLightningTrigger`: each victim condition matched by some
     /// mob the bolt hit, from the player who channelled it.
     pub(in crate::game::server_side) fn trigger_channeled_lightning(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         victims: &[EntityView],
     ) {
         let me = self.player_entity_for(lp, "minecraft:channeled_lightning");
@@ -2406,7 +2643,11 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// `SpearMobsTrigger`: the living entities the spear stabbed in this use.
-    pub(in crate::game::server_side) fn trigger_spear_mobs(&mut self, lp: &mut crate::game::server_side::ServerTurn, stabbed: usize) {
+    pub(in crate::game::server_side) fn trigger_spear_mobs(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stabbed: usize,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:spear_mobs");
         self.trigger(lp, "minecraft:spear_mobs", move |c, w| {
             let pctx = adv::Entities {
@@ -2424,7 +2665,8 @@ impl crate::game::ServerGame<'_> {
     /// `BeeNestDestroyedTrigger`: the nest's block state, the tool that broke
     /// it and the bees left inside.
     pub(in crate::game::server_side) fn trigger_bee_nest_destroyed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         state: sunrise_world::registry::BlockStateId,
         tool: Option<&ItemStack>,
         bees: i64,
@@ -2457,8 +2699,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.startRiding`'s `sendEventAndTriggers`: `START_RIDING_TRIGGER`
     /// for every `ServerPlayer` in `entityToRide.getIndirectPassengersStream()`.
-    pub(in crate::game::server_side) fn trigger_started_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
-        let mounts: Vec<(u32, Option<u32>)> = lp.common.lv
+    pub(in crate::game::server_side) fn trigger_started_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        vehicle: u32,
+    ) {
+        let mounts: Vec<(u32, Option<u32>)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -2472,7 +2720,11 @@ impl crate::game::ServerGame<'_> {
         });
     }
     /// A trigger with only the player condition (slept_in_bed, started_riding).
-    pub(in crate::game) fn trigger_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str) {
+    pub(in crate::game) fn trigger_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+    ) {
         let me = self.player_entity_for(lp, name);
         self.trigger(lp, name, move |c, w| {
             let pctx = adv::Entities {
@@ -2489,7 +2741,8 @@ impl crate::game::ServerGame<'_> {
     /// `RecipeCraftedTrigger`: the recipe and the stacks that went into it
     /// (`ServerPlayer.triggerRecipeCrafted`); an empty slot is air.
     pub(in crate::game) fn trigger_recipe_crafted(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         recipe: &str,
         ingredients: &[Option<ItemStack>],
     ) {
@@ -2523,25 +2776,34 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LootTableTrigger`: a container's loot table unpacked for this player
     /// (`RandomizableContainer.unpackLootTable`).
-    pub(in crate::game::server_side) fn trigger_loot_table(&mut self, lp: &mut crate::game::server_side::ServerTurn, table: &str) {
+    pub(in crate::game::server_side) fn trigger_loot_table(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        table: &str,
+    ) {
         let me = self.player_entity_for(lp, "minecraft:player_generates_container_loot");
         let table = table.to_owned();
-        self.trigger(lp, "minecraft:player_generates_container_loot", move |c, w| {
-            let pctx = adv::Entities {
-                this: Some(&me),
-                origin: me.position,
-                tool: None,
-                event_block: None,
-                target: None,
-                interacting: None,
-            };
-            adv::conditions(&c["player"], &pctx, w)
-                && adv::id_matches(&c["loot_tables"], "loot_table", &table, w)
-        });
+        self.trigger(
+            lp,
+            "minecraft:player_generates_container_loot",
+            move |c, w| {
+                let pctx = adv::Entities {
+                    this: Some(&me),
+                    origin: me.position,
+                    tool: None,
+                    event_block: None,
+                    target: None,
+                    interacting: None,
+                };
+                adv::conditions(&c["player"], &pctx, w)
+                    && adv::id_matches(&c["loot_tables"], "loot_table", &table, w)
+            },
+        );
     }
     /// `BredAnimalsTrigger`.
     pub(in crate::game::server_side) fn trigger_bred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: &EntityView,
         partner: &EntityView,
         child: Option<&EntityView>,
@@ -2589,7 +2851,8 @@ impl crate::game::ServerGame<'_> {
     /// Overworld position the player went into the Nether from (`at`) is kept
     /// for the way back, and any other trip drops it.
     pub(in crate::game::server_side) fn trigger_dimension(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         from: Dim,
         to: Dim,
         at: [f64; 3],
@@ -2606,7 +2869,12 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.triggerDimensionChangeTriggers`: a respawn after the
     /// credits triggers the criterion (`END` → `OVERWORLD`, whatever level
     /// the point is in) and leaves that position as it is.
-    pub(in crate::game::server_side) fn trigger_changed_dimension(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: Dim, to: Dim) {
+    pub(in crate::game::server_side) fn trigger_changed_dimension(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        from: Dim,
+        to: Dim,
+    ) {
         let (from_id, to_id) = (from.id().to_owned(), to.id().to_owned());
         self.trigger(lp, "minecraft:changed_dimension", move |c, _| {
             c["from"].as_str().is_none_or(|f| adv::full(f) == from_id)
@@ -2657,7 +2925,12 @@ pub(in crate::game::server_side) fn decorate_name(d: &adv::Display) -> Text {
 impl crate::game::ServerGame<'_> {
     /// `AdvancementCommands.Action.GRANT` on one advancement (or one of
     /// its criteria): false when nothing changed.
-    pub fn grant_advancement(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, criterion: Option<&str>) -> bool {
+    pub fn grant_advancement(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        criterion: Option<&str>,
+    ) -> bool {
         if lp.pl.lan_acting_fake {
             return false;
         }
@@ -2686,7 +2959,12 @@ impl crate::game::ServerGame<'_> {
         changed || criterion.is_none()
     }
     /// `AdvancementCommands.Action.REVOKE`.
-    pub fn revoke_advancement(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, criterion: Option<&str>) -> bool {
+    pub fn revoke_advancement(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        criterion: Option<&str>,
+    ) -> bool {
         if lp.pl.lan_acting_fake {
             return false;
         }
@@ -2707,13 +2985,12 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerAdvancements.revoke(holder, criterion)`: the progress change and
     /// the hook for it.
     pub(in crate::game::server_side) fn revoke_criterion(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         advancement: &adv::Advancement,
         criterion: &str,
     ) -> bool {
-        let revoked = lp.common.pl
-            .adv_progress
-            .revoke(&advancement.id, criterion);
+        let revoked = lp.common.pl.adv_progress.revoke(&advancement.id, criterion);
         if revoked {
             self.advancement_progress(lp, advancement, criterion, ProgressType::Revoke);
         }

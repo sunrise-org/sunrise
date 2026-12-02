@@ -455,7 +455,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Draws the title row, the page's recipes and the page arrows.
     pub(in crate::game::client_side) fn draw_browser_recipes(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         layout: &Layout,
     ) {
@@ -696,7 +697,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The tabs, on slots; the selected one framed.
-    fn draw_recipe_tabs(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, layout: &Layout) {
+    fn draw_recipe_tabs(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        layout: &Layout,
+    ) {
         let Some(pages) = &self.client.panel.recipes else {
             return;
         };
@@ -741,7 +747,8 @@ impl crate::game::ClientGame<'_> {
     /// A wheel notch `d` over the recipe pages: turns them as the arrows
     /// do (`wheel_turn`, telling the mod of a turn); false off the panel.
     pub(in crate::game::client_side) fn browser_recipes_wheel(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         layout: &Layout,
         owner: &Owner,
         d: f32,
@@ -766,7 +773,8 @@ impl crate::game::ClientGame<'_> {
 
     /// A press on the recipes: true when it hit one of their parts.
     pub(in crate::game::client_side) fn browser_recipes_press(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         layout: &Layout,
         owner: &Owner,
         right: bool,

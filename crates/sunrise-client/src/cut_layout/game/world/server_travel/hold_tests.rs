@@ -11,7 +11,7 @@ const CONN: u32 = 7;
 const FAR: f64 = 96_000.5;
 
 fn light(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     around: i32,
 ) {
@@ -32,7 +32,7 @@ fn server<'a>(
     mpsc::Receiver<Out>,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let rx = game.with_turn(|game, lp| {
         light(game, lp, 0);
         game.lan_host(
@@ -102,7 +102,7 @@ fn landing(host: &LanHost) -> bool {
 fn a_hold_ignores_the_clients_moves_until_a_tp_to_lit_land_replaces_it() {
     let mut resources = None;
     let (mut fixture, _rx) = server(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server
             .lan
@@ -140,7 +140,7 @@ fn a_hold_ignores_the_clients_moves_until_a_tp_to_lit_land_replaces_it() {
 fn a_hold_ended_by_a_trip_elsewhere_hears_the_client_again() {
     let mut resources = None;
     let (mut fixture, _rx) = server(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server
             .lan
@@ -164,7 +164,7 @@ fn a_hold_ended_by_a_trip_elsewhere_hears_the_client_again() {
 fn a_hold_places_the_player_once_the_chunks_are_lit() {
     let mut resources = None;
     let (mut fixture, _rx) = server(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server
             .lan
@@ -204,7 +204,7 @@ fn a_hold_places_the_player_once_the_chunks_are_lit() {
 fn a_hold_follows_the_destination_a_mod_chose() {
     let mut resources = None;
     let (mut fixture, _rx) = server(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server
             .lan
@@ -265,7 +265,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
 
     let mut resources = None;
     let (mut fixture, _rx) = server(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let at = [FAR, 150.0, FAR];
     let chunk = (FAR as i32) >> 4;
     // The client can already stand and move here, but the arrival's full 5x5 is not lit.
@@ -340,7 +340,12 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         game.tick_guests(lp);
         assert!(game.on_server_trip(CONN));
         assert_eq!(
-            game.as_guest(lp, CONN, |_, lp| lp.common.pl.mining.as_ref().map(|m| m.ticks)),
+            game.as_guest(lp, CONN, |_, lp| lp
+                .common
+                .pl
+                .mining
+                .as_ref()
+                .map(|m| m.ticks)),
             Some(Some(1)),
             "the held tick did not advance active mining"
         );
@@ -397,7 +402,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
         for personal in [false, true] {
             let mut resources = None;
             let (mut fixture, _rx) = server(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 let pos = [FAR as i32, 150, FAR as i32];
@@ -544,7 +549,7 @@ fn a_world_spawn_search_keeps_movement_held_between_candidate_chunks() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         let mut resources = None;
         let (mut fixture, _rx) = server(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         // The old body stays on the origin; the effective spawn sits one chunk away,
         // with only four of its rows lit when the player requests a respawn.
         let spawn = [16, 100, 16];

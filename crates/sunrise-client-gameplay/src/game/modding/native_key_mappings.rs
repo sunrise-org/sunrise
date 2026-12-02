@@ -152,7 +152,8 @@ impl ClientGame<'_> {
     /// mappings bound to it hear it (`KeyMapping.set`, `KeyMapping.click`), then `input_key`
     /// fires. `key` is vanilla's name for it; the rest is what `native_input_key` takes.
     pub fn key_input(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: Option<&'static str>,
         layout_key: Option<&str>,
         raw_code: u32,
@@ -174,7 +175,12 @@ impl ClientGame<'_> {
     }
     /// The control socket's `key KEY down|up|tap|repeat`, through `key_input` as a window key
     /// goes: a tap is a press, then a release. A script types on a QWERTY layout.
-    pub(in crate::game::client_side) fn socket_key_input(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, action: &str) {
+    pub(in crate::game::client_side) fn socket_key_input(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        action: &str,
+    ) {
         let name = sunrise_client::keybinds::key_name(key);
         let layout_key = match key {
             KeyCode::Backquote

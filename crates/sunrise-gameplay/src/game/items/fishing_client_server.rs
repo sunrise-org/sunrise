@@ -4,7 +4,8 @@ use sunrise_level::particle_options::ParticleType;
 impl ServerGame<'_> {
     /// `ServerLevel.sendParticles` of a simple particle.
     pub(in crate::game) fn send_particles(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: ParticleType,
         at: [f64; 3],
         spread: [f64; 3],

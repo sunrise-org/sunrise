@@ -251,7 +251,7 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
                                 ItemStack::new("minecraft:stone", 1),
                             ));
                             let identity = host.identity;
-                            host.game.storage_scope(lp, |game, lp, _| {
+                            host.game.storage_scope(lp, |game, _lp, _| {
                                 let mut inner = GameHost::new(game, identity);
                                 inner.defer(Effect::Drop(
                                     [0, 64, 0],

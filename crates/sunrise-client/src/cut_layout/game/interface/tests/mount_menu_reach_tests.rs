@@ -199,7 +199,7 @@ fn guest_beside_a_donkey<'a>(
 
 /// The east face of the donkey's box at `(8.5, 64, 8.5)`.
 fn box_face(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> f64 {
     8.5 + f64::from(lp.common.lv.entities.mobs[0].width()) / 2.0
@@ -213,7 +213,7 @@ fn box_face(
 fn a_guests_mount_menu_holds_to_its_own_entity_interaction_range_plus_four() {
     let mut resources = None;
     let (mut fixture, mut guest) = guest_beside_a_donkey(&mut resources, 6.5);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(
             game.lan_mount_valid(lp, &guest, DONKEY),

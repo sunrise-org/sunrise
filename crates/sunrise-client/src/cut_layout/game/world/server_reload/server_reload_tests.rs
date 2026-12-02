@@ -231,7 +231,7 @@ fn reload_command_prepares_world_before_applying_listeners_and_preserves_tables_
                         .unwrap()
                         .typed();
                 let fence = mod_api::__private::block_key("minecraft:oak_fence").unwrap();
-                assert!(matches!(mod_api::Tags::blocks(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, class),
+                assert!(matches!(mod_api::Tags::blocks(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, class),
                     mod_api::TagMembers::Members(blocks) if blocks.contains(&fence)));
                 assert!(
                     game.items()
@@ -246,7 +246,7 @@ fn reload_command_prepares_world_before_applying_listeners_and_preserves_tables_
                     game.items().block_tags["reload_order:derived"]
                         .contains("minecraft:diamond_block")
                 );
-                assert!(matches!(mod_api::Tags::blocks(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, class),
+                assert!(matches!(mod_api::Tags::blocks(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, class),
                     mod_api::TagMembers::Members(blocks) if blocks.contains(&fence)));
                 let old_order = game.items().block_tag_order.clone();
                 let old_sets = game.items().block_tags.clone();

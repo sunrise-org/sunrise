@@ -22,7 +22,8 @@ impl crate::game::ClientGame<'_> {
     /// The outline an entity is drawn with: vanilla's (`Some` team colour when it glows),
     /// then what mods made of it (`native_entity_outline`).
     pub(in crate::game::client_side) fn entity_outline(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: u32,
         kind: &str,
         vanilla: Option<u32>,
@@ -33,7 +34,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The outline of a dropped item or projectile: its `Glowing` flag, in its team's colour.
-    pub(in crate::game::client_side) fn thing_outline(&self, lp: &crate::game::ClientTurn, id: u32, kind: &str) -> Option<u32> {
+    pub(in crate::game::client_side) fn thing_outline(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+        kind: &str,
+    ) -> Option<u32> {
         let vanilla = self
             .tracked_entity_glowing(id)
             .then(|| team_color(self.client_mob_team(lp, id)));
@@ -42,7 +48,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `Minecraft.shouldEntityAppearGlowing` of a mob or another player, with its outline
     /// colour (`getTeamColor`; another player's team goes by name).
-    pub(in crate::game::client_side) fn mob_outline(&self, lp: &crate::game::ClientTurn, m: &Mob) -> Option<u32> {
+    pub(in crate::game::client_side) fn mob_outline(
+        &self,
+        lp: &crate::game::ClientTurn,
+        m: &Mob,
+    ) -> Option<u32> {
         let vanilla = m.render_glowing(self).then(|| {
             let team = if &*m.kind.id == "minecraft:player" {
                 let names = self.remote_player_names();

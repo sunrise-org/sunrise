@@ -16,7 +16,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn player_request_recipe_book_settings(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         player: PlayerRef,
         book: &RecipeBookTypeKey,
         settings: RecipeBookSettings,

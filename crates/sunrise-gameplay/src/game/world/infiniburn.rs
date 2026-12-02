@@ -30,7 +30,11 @@ impl crate::game::ServerGame<'_> {
 
     /// An opened world's level becomes current: its `World` was installed after the tables
     /// were built, so its fire sources resolve now, against the tags just installed.
-    pub(in crate::game::server_side) fn enter_opened_dim(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game::server_side) fn enter_opened_dim(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         lp.common.lv.dim = dim;
         self.refresh_infiniburn(lp);
     }

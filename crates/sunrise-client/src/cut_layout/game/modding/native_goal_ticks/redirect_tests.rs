@@ -112,10 +112,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 assert_eq!(world.selected_player().unwrap().position.x, 13.0);
                 assert_eq!(
                     sunrise_sim::mobs::part_goals::GoalHost::mob_target(
-                        &at,
-                        &other,
-                        &actor,
-                        &world
+                        &at, &other, &actor, &world
                     ),
                     Some(LivingRef::new(game.entity(lp, first_id).unwrap()))
                 );

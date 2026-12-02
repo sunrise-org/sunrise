@@ -15,7 +15,8 @@ pub struct ModContainerOpeners {
 impl ServerGame<'_> {
     /// startOpen/stopOpen, with the opening player's body in place.
     pub(in crate::game::server_side) fn mod_container_player_opener(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
     ) {
@@ -23,7 +24,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn mod_container_player_opener_for(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
         bound: Option<u64>,
@@ -31,14 +33,18 @@ impl ServerGame<'_> {
         if self.common.spectator(&lp.common) {
             return;
         }
-        let range = self
-            .common
-            .interaction_range(&mut lp.common, "minecraft:block_interaction_range", 4.5, 5.0);
+        let range = self.common.interaction_range(
+            &mut lp.common,
+            "minecraft:block_interaction_range",
+            4.5,
+            5.0,
+        );
         self.change_mod_container_openers(lp, pos, open, Some(Who::Player), range, bound);
     }
 
     pub(in crate::game::server_side) fn mod_container_opener(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
         source: Option<Who>,
@@ -48,7 +54,8 @@ impl ServerGame<'_> {
     }
 
     fn change_mod_container_openers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         open: bool,
         source: Option<Who>,
@@ -98,13 +105,18 @@ impl ServerGame<'_> {
         self.mod_container_opener_notice(lp, pos, previous, count, source);
     }
 
-    fn mod_container_generation(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<u64> {
+    fn mod_container_generation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<u64> {
         self.common.mod_menu_at(&lp.common, pos)?;
         lp.common.lv.world.block_entities.generation(&pos)
     }
 
     fn mod_container_opener_notice(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         previous: u32,
         count: u32,
@@ -190,13 +202,16 @@ impl ServerGame<'_> {
                     .is_some_and(|p| p.bounds.intersects(area))
             {
                 count += 1;
-                next_range = next_range.max(self.common.interaction_range(&mut lp.common, 
+                next_range = next_range.max(self.common.interaction_range(
+                    &mut lp.common,
                     "minecraft:block_interaction_range",
                     4.5,
                     5.0,
                 ));
             }
-            let golems = lp.common.lv
+            let golems = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()

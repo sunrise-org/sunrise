@@ -3,7 +3,12 @@ use crate::game::ServerGame;
 use mod_api::LevelRef;
 
 impl ServerGame<'_> {
-    fn native_tick_position(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+    fn native_tick_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> Option<bool> {
         if !self.level_in_place(lp, level) {
             return None;
         }
@@ -14,19 +19,26 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn level_entity_ticking(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        Some(self.native_tick_position(lp, level, pos)? && self.entity_ticking_area(lp)(pos[0], pos[2]))
+        Some(
+            self.native_tick_position(lp, level, pos)?
+                && self.entity_ticking_area(lp)(pos[0], pos[2]),
+        )
     }
 
     pub(in crate::game) fn level_should_tick_blocks_at(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        Some(self.native_tick_position(lp, level, pos)? && self.block_ticking_at(lp, pos[0], pos[2]))
+        Some(
+            self.native_tick_position(lp, level, pos)? && self.block_ticking_at(lp, pos[0], pos[2]),
+        )
     }
 }
 

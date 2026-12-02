@@ -128,14 +128,22 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Server-side `Entity.getEyeHeight`: reads server guest state, entity tables, and saved interaction height.
-    pub(in crate::game) fn server_target_eye_height(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> f64 {
+    pub(in crate::game) fn server_target_eye_height(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> f64 {
         match t {
-            Target::Player => lp.common.pl
+            Target::Player => lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),
             Target::Guest(conn) => self.command_guest(conn).map_or(1.62, |g| g.eye_height()),
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -143,7 +151,9 @@ impl crate::game::ServerGame<'_> {
                 .map_or(0.0, |m| m.eye_y() - m.core.position.y),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
-            Target::Stand(id) => match lp.common.lv
+            Target::Stand(id) => match lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -153,7 +163,8 @@ impl crate::game::ServerGame<'_> {
                 Some(a) if a.small => f64::from(0.9875f32),
                 _ => self.common.type_eye_height(&self.target_type(lp, t)),
             },
-            Target::Other(id) => lp.lv
+            Target::Other(id) => lp
+                .lv
                 .others
                 .0
                 .iter()
@@ -168,7 +179,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// EntityAnchorArgument.Anchor.apply.
-    pub(in crate::game::server_side) fn anchor_position(&self, lp: &crate::game::server_side::ServerTurn, s: &Source) -> [f64; 3] {
+    pub(in crate::game::server_side) fn anchor_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        s: &Source,
+    ) -> [f64; 3] {
         match s.entity {
             Some(t) if s.eyes => [
                 s.pos[0],
@@ -183,7 +198,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Run one command line with `source` (no error reporting): the entry
     /// for functions and `execute run`.
-    pub fn execute_line(&mut self, lp: &mut crate::game::server_side::ServerTurn, line: &str, source: Source) -> R<i32> {
+    pub fn execute_line(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        line: &str,
+        source: Source,
+    ) -> R<i32> {
         let d = self.common.ui.dispatcher.0.clone();
         let parse = d.parse(line, &self.common.ui.registries);
         let (ctx, _) = parse.executable()?;
@@ -191,7 +211,12 @@ impl crate::game::ServerGame<'_> {
         let root = parse.context.clone();
         self.with_source(lp, source, |g, lp| g.run_chain(lp, &root, &ctx))
     }
-    pub(in crate::game::server_side) fn store_value(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &StoreTarget, value: i32) {
+    pub(in crate::game::server_side) fn store_value(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: &StoreTarget,
+        value: i32,
+    ) {
         match target {
             StoreTarget::Score(holders, objective) => {
                 for h in holders {
@@ -220,7 +245,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The sources one modifier produces from `s`.
-    pub(in crate::game) fn modify(&mut self, lp: &mut crate::game::server_side::ServerTurn, word: &str, c: &Context, s: Source) -> R<Vec<Source>> {
+    pub(in crate::game) fn modify(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        word: &str,
+        c: &Context,
+        s: Source,
+    ) -> R<Vec<Source>> {
         let mut targets = |g: &mut Self| -> R<Vec<Target>> {
             // An empty selection forks to nothing rather than failing.
             match c.get("targets") {
@@ -397,7 +428,13 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// The highest block of a heightmap type at a column (`Level.getHeight`).
-    pub(in crate::game::server_side) fn heightmap_at(&self, lp: &crate::game::server_side::ServerTurn, kind: &str, x: i32, z: i32) -> i32 {
+    pub(in crate::game::server_side) fn heightmap_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        kind: &str,
+        x: i32,
+        z: i32,
+    ) -> i32 {
         let top = lp.common.lv.world.top_y();
         let facts = self.common.res.facts();
         for y in (lp.common.lv.world.bottom_y()..top).rev() {
@@ -429,7 +466,12 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.bottom_y()
     }
     /// CommandSourceStack.facing: rotation from the anchor point to `to`.
-    pub(in crate::game) fn facing(&self, lp: &crate::game::server_side::ServerTurn, s: Source, to: [f64; 3]) -> Source {
+    pub(in crate::game) fn facing(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        s: Source,
+        to: [f64; 3],
+    ) -> Source {
         let from = self.anchor_position(lp, &s);
         let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let horizontal = (dx * dx + dz * dz).sqrt();
@@ -448,7 +490,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether the source stays for `if`/`unless` (`want`), and the count the
     /// numeric conditions report.
-    pub(in crate::game) fn condition(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context, want: bool) -> R<(bool, i32)> {
+    pub(in crate::game) fn condition(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &Context,
+        want: bool,
+    ) -> R<(bool, i32)> {
         if c.has("function") {
             return self.condition_function(lp, c, want);
         }
@@ -459,7 +506,8 @@ impl crate::game::ServerGame<'_> {
     /// function-condition continuation. Preserve explicit-result decisions
     /// and direct function callbacks.
     pub(in crate::game::server_side) fn condition_function(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         c: &Context,
         want: bool,
     ) -> R<(bool, i32)> {
@@ -484,7 +532,11 @@ impl crate::game::ServerGame<'_> {
         };
         Ok(lo.is_none_or(|l| t >= l) && hi.is_none_or(|h| t <= h))
     }
-    pub(in crate::game::server_side) fn condition_score(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context) -> R<bool> {
+    pub(in crate::game::server_side) fn condition_score(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &Context,
+    ) -> R<bool> {
         let target = self.score_holder_names(lp, c, "target", false)?;
         let Some(Arg::Str(to)) = c.get("targetObjective").cloned() else {
             return Ok(false);
@@ -537,7 +589,11 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// `if blocks`: the region at `start..end` equals the one at `destination`.
-    pub(in crate::game::server_side) fn condition_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context) -> R<(bool, i32)> {
+    pub(in crate::game::server_side) fn condition_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &Context,
+    ) -> R<(bool, i32)> {
         let (a, b, d) = (
             self.block_pos_arg(lp, c, "start")?,
             self.block_pos_arg(lp, c, "end")?,
@@ -574,13 +630,15 @@ impl crate::game::ServerGame<'_> {
                         let Some(de) = de else {
                             return Ok((false, 0));
                         };
-                        let st = self.encode_live_block_entity(lp, 
+                        let st = self.encode_live_block_entity(
+                            lp,
                             (x, y, z),
                             se,
                             &name,
                             self.common.res.items(),
                         );
-                        let dt = self.encode_live_block_entity(lp, 
+                        let dt = self.encode_live_block_entity(
+                            lp,
                             (dx, dy, dz),
                             de,
                             &name,
@@ -606,7 +664,11 @@ impl crate::game::ServerGame<'_> {
         Ok((true, count))
     }
     /// The biome name at a block position.
-    pub(in crate::game::server_side) fn biome_name_at_block(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<String> {
+    pub(in crate::game::server_side) fn biome_name_at_block(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> Option<String> {
         let chunk = lp.common.lv.world.chunks.get(&(p[0] >> 4, p[2] >> 4))?;
         // The world's table (`world_biomes!`): a packed biome's id is past
         // the built-in list, and `Biomes::get` would clamp it to the last
@@ -671,7 +733,12 @@ pub mod passenger_relation_tests {
     pub fn value(game: &crate::game::ServerGame<'_>, i: usize, objective: &str) -> i32 {
         game.score.board.score(&actor(i), objective).unwrap().value
     }
-    pub fn vehicle(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, child: usize, parent: usize) {
+    pub fn vehicle(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        child: usize,
+        parent: usize,
+    ) {
         assert!(game.run_command(lp, "scoreboard players set #r h150u 91"));
         assert!(game.run_command(lp, "scoreboard players set #s h150u 17"));
         assert!(game.run_command(lp, &format!(

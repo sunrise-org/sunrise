@@ -10,18 +10,28 @@ use sunrise_gameplay_common::game::light_emission::{
 use sunrise_level::fast_hash::FxHashMap;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn load_full_column(&mut self, lp: &mut crate::game::server_side::ServerTurn, column: (i32, i32)) -> bool {
+    pub(in crate::game) fn load_full_column(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        column: (i32, i32),
+    ) -> bool {
         self.load_full_chunk(lp, None, column).is_ok()
     }
 
-    pub(in crate::game) fn ask_loaded_light_emission(&mut self, lp: &mut crate::game::server_side::ServerTurn, first: usize) {
+    pub(in crate::game) fn ask_loaded_light_emission(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        first: usize,
+    ) {
         if !self.common.pack.chunk_context.light.any_dynamic() {
             return;
         }
         for i in first..lp.common.lv.world.loaded_chunks.len() {
             let (x, z, _) = lp.common.lv.world.loaded_chunks[i];
             let key = (x, z);
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .world
                 .chunks
                 .get(&key)
@@ -32,7 +42,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn ask_edited_light_emission(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub(in crate::game) fn ask_edited_light_emission(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         let Some(world) = self.light_edit_world(lp, dim) else {
             return;
         };
@@ -66,7 +80,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn light_edit_world<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, dim: Dim) -> Option<&'a mut World> {
+    fn light_edit_world<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> Option<&'a mut World> {
         if dim == lp.common.lv.dim {
             Some(&mut lp.common.lv.world)
         } else {
@@ -80,7 +98,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Query dynamic light emission in the active (`None`) or parked (`Some`) level.
     pub(in crate::game::server_side) fn ask_level_chunk_light_emission(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parked: Option<&str>,
         dimension: LevelDimension,
         key: (i32, i32),

@@ -27,7 +27,11 @@ impl ClientGame<'_> {
     }
     /// Entity event 67 from a server, for this client's own player or an
     /// entity it draws.
-    pub(in crate::game::client_side) fn remote_drown(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+    pub(in crate::game::client_side) fn remote_drown(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+    ) {
         assert!(
             !self.is_logical_server(),
             "remote_drown called on Server role"
@@ -43,7 +47,8 @@ impl ClientGame<'_> {
                 ([at.x, at.y, at.z], [v.x, v.y, v.z])
             })
         } else {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()

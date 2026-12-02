@@ -1,8 +1,8 @@
 use super::*;
+use mod_api::prelude::ModStateHost as _;
 use mod_api::{
     AttachmentDescriptor, AttachmentHolder, AttachmentKey, AttachmentQueries, AttachmentQueriesMut,
 };
-use mod_api::prelude::ModStateHost as _;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use sunrise_core::nbt::Tag;

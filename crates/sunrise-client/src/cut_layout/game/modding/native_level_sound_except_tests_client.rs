@@ -306,10 +306,11 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
 
             crate::game::integrated_pair::with_integrated_pair(|pair| {
                 let at = [3.0, 64.0, 5.0];
-                pair.client_turn.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    pair.client.motion,
-                    sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-                )));
+                pair.client_turn.common.pl.player =
+                    Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        pair.client.motion,
+                        sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
+                    )));
                 pair.client
                     .test_audio_mut()
                     .set_listener(at, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);

@@ -434,7 +434,7 @@ fn moves_through_kept_handlers_conserve_every_item_when_some_abort() {
                 let mut from = BlockCapabilityCache::new(&ITEMS, level, [3, 64, 1], None);
                 let mut to = BlockCapabilityCache::new(&ITEMS, level, [5, 64, 1], None);
                 let count =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         [(3, 64, 1), (5, 64, 1)]
                             .iter()

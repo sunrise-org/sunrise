@@ -11,16 +11,15 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// answer: what the block becomes, `None` when nothing does or the action was cancelled.
     /// Without a listener, `state` stands.
     fn hit_tool_modification(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         hit: &Hit,
         stack: &ItemStack,
         ability: mod_api::ToolAbility,
         state: Option<BlockStateId>,
         by_player: bool,
     ) -> Option<BlockStateId> {
-        let block = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let block = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if !mod_api::__private::listened(mod_api::HookId::BlockToolModification)
             && !crate::game::api_values::block_state::block_listens(
                 mod_api::HookId::ToolModifiedState,
@@ -51,14 +50,13 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`canLight`), then the block's parts and `block_tool_modification`. `None` places fire
     /// at the face instead. `by_player` as [`Self::hit_tool_modification`] takes it.
     fn fire_starter_lit(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         hit: &Hit,
         stack: &ItemStack,
         by_player: bool,
     ) -> sunrise_game_data::Result<Option<BlockStateId>> {
-        let clicked = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let clicked = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let name = self.common().res.facts().get(clicked).name.clone();
         let lights = super::item_abilities::ability::FIRESTARTER_LIGHT;
         let vanilla =
@@ -82,7 +80,8 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `IBlockExtension.getToolModifiedState`), and `block_tool_modification` hears their result
     /// unless they cancelled the action.
     fn mod_tool_modification(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         block: BlockStateId,
         tool: &mod_api::ToolUse,

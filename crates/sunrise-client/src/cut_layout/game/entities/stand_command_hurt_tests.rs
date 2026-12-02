@@ -537,7 +537,10 @@ fn control_a_source_in_neither_tag_still_fails_without_a_hurt() {
 fn events(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &mut sunrise_gameplay::game::server_side::ServerTurn),
+    f: impl FnOnce(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ),
 ) -> Vec<(&'static str, Option<Who>)> {
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|e| *e.borrow_mut() = Some(Vec::new()));

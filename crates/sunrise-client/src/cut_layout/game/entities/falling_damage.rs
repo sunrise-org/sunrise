@@ -121,7 +121,7 @@ mod tests {
         );
     }
     fn health(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> f32 {
         lp.common.pl.player.as_ref().unwrap().health.health()

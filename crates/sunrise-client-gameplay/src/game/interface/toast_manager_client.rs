@@ -10,7 +10,8 @@ use sunrise_client::{
 
 impl ClientGame<'_> {
     pub(in crate::game::client_side) fn add_or_update_system_toast(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: SystemToastId,
         new: SystemToast,
     ) -> bool {
@@ -21,8 +22,14 @@ impl ClientGame<'_> {
             self.add_system_toast(lp, Some(id), new)
         }
     }
-    pub fn add_system_toast(&mut self, lp: &mut crate::game::ClientTurn, id: Option<SystemToastId>, mut toast: SystemToast) -> bool {
-        if !self.admit_toast(lp, 
+    pub fn add_system_toast(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: Option<SystemToastId>,
+        mut toast: SystemToast,
+    ) -> bool {
+        if !self.admit_toast(
+            lp,
             mod_api::ToastKind::System,
             &mut toast.title,
             &mut toast.message,

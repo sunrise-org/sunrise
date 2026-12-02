@@ -293,7 +293,7 @@ fn a_broadcast_target_replaces_only_a_farther_one() {
     game.with_turn(|game, lp| {
         let receiver = mob_id(game, lp, HOGLIN);
         let (near, far) = (mob_id(game, lp, PIG), mob_id(game, lp, NEAR_PIG));
-        let place = |game: &sunrise_gameplay::game::ServerGame<'_>,
+        let place = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn,
                      id: u32| {
             lp.common
@@ -615,7 +615,7 @@ fn broadcast(
 }
 
 fn target_of(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<sunrise_sim::mobs::Who> {
@@ -631,7 +631,7 @@ fn target_of(
 }
 
 fn set_target(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     target: Option<sunrise_sim::mobs::Who>,

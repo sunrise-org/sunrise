@@ -50,7 +50,7 @@ fn lifecycle_carts_keep_registrations_through_commands_unload_park_and_remote() 
     });
     run_remote_lifecycle(
         |game, entries| {
-            game.with_here(|game, lp| {
+            game.with_here(|_game, lp| {
                 lp.common.lv.entities.carts.clear();
                 for &(id, at) in entries {
                     lp.common.lv.entities.carts.push(Minecart::new(
@@ -62,7 +62,7 @@ fn lifecycle_carts_keep_registrations_through_commands_unload_park_and_remote() 
             })
         },
         |game| {
-            game.with_here(|game, lp| {
+            game.with_here(|_game, lp| {
                 lp.common
                     .lv
                     .entities

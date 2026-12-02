@@ -181,13 +181,21 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
     /// `ItemStack.getUseDuration`, behind ItemResource's read; gameplay owns the Part call.
-    fn item_resource_use_duration(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> Option<i32> {
+    fn item_resource_use_duration(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+    ) -> Option<i32> {
         self.items().get(&stack.item)?;
         Some(self.use_duration(lp, stack))
     }
     /// `IItemExtension.getCreatorModId`, behind ItemResource's read: the item
     /// id's namespace, or what the item's `creator_mod_id` Part answers.
-    fn item_resource_creator_mod_id(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> Option<String> {
+    fn item_resource_creator_mod_id(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+    ) -> Option<String> {
         self.items().get(&stack.item)?;
         let namespace = stack.item.split_once(':').map_or("minecraft", |(ns, _)| ns);
         let mut mod_id = Some(namespace.to_owned());
@@ -207,7 +215,8 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
     fn item_resource_attack_damage_bonus(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         attacker: mod_api::LivingRef,
         target: mod_api::EntityRef,
@@ -248,11 +257,16 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         ))
     }
     /// Actor state shared by detached stack queries, without swapping equipment or players.
-    fn item_combat_actor(&self, lp: &crate::game::Turn<Self::TurnSide>, actor: mod_api::LivingRef) -> Option<(bool, bool, f64, bool)> {
+    fn item_combat_actor(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        actor: mod_api::LivingRef,
+    ) -> Option<(bool, bool, f64, bool)> {
         self.side_item_combat_actor(lp, actor)
     }
     fn item_resource_entity_attack_range(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         attacker: mod_api::LivingRef,
     ) -> Option<mod_api::ItemAttackRange> {
@@ -263,7 +277,8 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Some(self.stack_attack_range(Some(stack), player, creative, default))
     }
     fn item_resource_damage_source(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         attacker: mod_api::LivingRef,
     ) -> Option<mod_api::ItemDamageSource> {

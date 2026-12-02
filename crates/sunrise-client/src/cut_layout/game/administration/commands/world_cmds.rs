@@ -108,7 +108,7 @@ pub(crate) mod datapack_damage_tests {
                     attacker,
                     None
                 ));
-                let last_hurt_by = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let last_hurt_by = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                     lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                     id: u32| {
                     lp.common

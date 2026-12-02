@@ -189,12 +189,9 @@ pub(crate) mod tests {
                         Ok(false),
                         "an unclaimed hit cannot hurt a plain row"
                     );
-                    assert_eq!(
-                        game.as_guest(lp, 1, |_, lp| lp.pl.attack_ticks),
-                        Some(0)
-                    );
+                    assert_eq!(game.as_guest(lp, 1, |_, lp| lp.pl.attack_ticks), Some(0));
                     assert!(lp.common.lv.entities.general.row(id as u32).is_some());
-                    game.as_guest(lp, 1, |guest, lp| {
+                    game.as_guest(lp, 1, |_guest, lp| {
                         lp.common.pl.player.as_mut().unwrap().position.z = -64.5
                     })
                     .unwrap();

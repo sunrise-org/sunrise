@@ -766,25 +766,21 @@ impl crate::game::ClientGame<'_> {
     /// server id `id` that an attack reaches `Player.attack`'s sweep check on,
     /// and whether it is living. A painting or item frame is not: on this
     /// client `skipAttackInteraction` hurts it and stops the attack there.
-    pub fn remote_attacked_object(&self, lp: &crate::game::ClientTurn, id: i32) -> Option<(String, bool)> {
+    pub fn remote_attacked_object(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: i32,
+    ) -> Option<(String, bool)> {
         let id = id as u32;
-        if let Some(b) = lp.common.lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id)
-        {
+        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
             return Some((b.entity_type(), false));
         }
-        if let Some(c) = lp.common.lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id)
-        {
+        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             return Some((c.kind.id().to_owned(), false));
         }
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -792,7 +788,8 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(("minecraft:armor_stand".to_owned(), true));
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .crystals
             .iter()
@@ -801,7 +798,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// An attribute's value on this client's player, if its map has the attribute.
-    pub(in crate::game) fn own_attribute(&mut self, lp: &mut crate::game::ClientTurn, id: &str) -> Option<f64> {
+    pub(in crate::game) fn own_attribute(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: &str,
+    ) -> Option<f64> {
         let p = lp.common.pl.player.as_mut()?;
         let key = p.attributes.key(id)?;
         p.attributes.lookup(Some(&key))?;

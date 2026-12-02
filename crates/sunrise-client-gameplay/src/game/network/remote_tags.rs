@@ -215,16 +215,22 @@ impl ClientGame<'_> {
         }
         self.bind_parts(lp, parts);
         self.refresh_recipe_property_context();
-        self.announce_data_bound(lp, mod_api::TagsUpdateCause::ClientPacketReceived {
-            integrated_server: self.client.integrated.is_some(),
-        });
+        self.announce_data_bound(
+            lp,
+            mod_api::TagsUpdateCause::ClientPacketReceived {
+                integrated_server: self.client.integrated.is_some(),
+            },
+        );
         self.resolve_primary_items(lp);
         self.resolve_enchant_particles(lp);
     }
 
     /// Recompile tag-based face rules and connected-texture neighbour entries against the synced
     /// `minecraft:block` tags. Remesh loaded sections only when either table changes.
-    pub(in crate::game::client_side) fn refresh_tag_meshing(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn refresh_tag_meshing(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let old = &self.client.client_pack.context;
         let connected = &old.mesh.render.connected;
         let face_tags = old.mesh.tables.visibility.has_tag_rules();
@@ -350,7 +356,8 @@ mod update_tags_rebind_tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let (client, _server) = Pipe::pair();
-                game.connect_local(lp, client, "UpdateTagsRollback").unwrap();
+                game.connect_local(lp, client, "UpdateTagsRollback")
+                    .unwrap();
                 let remote = game.client.remote.as_mut().unwrap();
                 let sword = remote
                     .builtin

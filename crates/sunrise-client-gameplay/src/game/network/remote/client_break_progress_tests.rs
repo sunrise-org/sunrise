@@ -40,10 +40,7 @@ const STONE_AT: [i32; 3] = [0, 64, 0];
 const DIRT_A: [i32; 3] = [1, 64, 0];
 const DIRT_B: [i32; 3] = [2, 64, 0];
 
-fn with_client(
-    name: &str,
-    test: impl FnOnce(&mut ClientGame<'_>, &mut crate::game::ClientTurn),
-) {
+fn with_client(name: &str, test: impl FnOnce(&mut ClientGame<'_>, &mut crate::game::ClientTurn)) {
     let module = module_path!().split_once("::").unwrap().1;
     let selector = format!("{module}::{name}");
     if run_fresh_cases(
@@ -55,55 +52,57 @@ fn with_client(
     }
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new("cracks", Box::new(Cracks))].into();
     mod_platform::testing::with_mods(mods, || {
-        with_client_game(|game| game.with_here(|game, lp| {
-            // Play packets are suppressed until login and configuration finish.
-            let (_peer, _writer) = connect_menu_test(game, lp);
-            let spawn = play::SpawnInfo {
-                dimension_type: 0,
-                dimension: "minecraft:overworld".into(),
-                seed: 0,
-                game_type: 0,
-                previous_game_type: None,
-                debug: false,
-                flat: true,
-                last_death: None,
-                portal_cooldown: 0,
-                sea_level: 63,
-            };
-            game.enter_remote_dimension(
-                lp,
-                &spawn,
-                RemoteDimensionEntry::Login,
-                sunrise_client_render::level_loading::Reason::Other,
-            );
-            game.client.remote.as_mut().unwrap().logged_in = true;
-            game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
-            let mut player = sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.5, 64.0, 3.5),
-            );
-            player.ground.on_ground = true;
-            lp.common.pl.player = Some(Box::new(player));
-            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_shovel", 1));
-            lp.common.pl.selected = 0;
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let state = |game: &ClientGame<'_>, name: &str| {
-                game.pack.assets.registry.default_state(name).unwrap()
-            };
-            let (stone, dirt) = (
-                state(game, "minecraft:stone"),
-                state(game, "minecraft:dirt"),
-            );
-            for (at, block) in [(STONE_AT, stone), (DIRT_A, dirt), (DIRT_B, dirt)] {
-                lp.common.lv.world.set(at[0], at[1], at[2], block).unwrap();
-            }
-            heard();
-            test(game, lp);
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                // Play packets are suppressed until login and configuration finish.
+                let (_peer, _writer) = connect_menu_test(game, lp);
+                let spawn = play::SpawnInfo {
+                    dimension_type: 0,
+                    dimension: "minecraft:overworld".into(),
+                    seed: 0,
+                    game_type: 0,
+                    previous_game_type: None,
+                    debug: false,
+                    flat: true,
+                    last_death: None,
+                    portal_cooldown: 0,
+                    sea_level: 63,
+                };
+                game.enter_remote_dimension(
+                    lp,
+                    &spawn,
+                    RemoteDimensionEntry::Login,
+                    sunrise_client_render::level_loading::Reason::Other,
+                );
+                game.client.remote.as_mut().unwrap().logged_in = true;
+                game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
+                let mut player = sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 3.5),
+                );
+                player.ground.on_ground = true;
+                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_shovel", 1));
+                lp.common.pl.selected = 0;
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let state = |game: &ClientGame<'_>, name: &str| {
+                    game.pack.assets.registry.default_state(name).unwrap()
+                };
+                let (stone, dirt) = (
+                    state(game, "minecraft:stone"),
+                    state(game, "minecraft:dirt"),
+                );
+                for (at, block) in [(STONE_AT, stone), (DIRT_A, dirt), (DIRT_B, dirt)] {
+                    lp.common.lv.world.set(at[0], at[1], at[2], block).unwrap();
+                }
+                heard();
+                test(game, lp);
+            })
+        });
     });
 }
 
@@ -128,14 +127,18 @@ fn look_at(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, pos: [i3
 #[ignore = "daily"]
 fn server_cracks_are_told_as_sent() {
     with_client("server_cracks_are_told_as_sent", |game, lp| {
-        let destruction = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: i32, progress: u8| {
-            game.handle_packet(lp, C::BlockDestruction(play::BlockDestruction {
-                id,
-                pos: STONE_AT,
-                progress,
-            }))
-            .unwrap();
-        };
+        let destruction =
+            |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: i32, progress: u8| {
+                game.handle_packet(
+                    lp,
+                    C::BlockDestruction(play::BlockDestruction {
+                        id,
+                        pos: STONE_AT,
+                        progress,
+                    }),
+                )
+                .unwrap();
+            };
         destruction(game, lp, 31, 3);
         destruction(game, lp, 31, 3);
         destruction(game, lp, 31, 255);

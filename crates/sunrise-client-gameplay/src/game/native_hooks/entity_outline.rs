@@ -3,7 +3,8 @@
 impl crate::game::ClientGame<'_> {
     /// Override an entity's outline colour.
     pub(in crate::game) fn native_entity_outline(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         kind: &str,
         outline: &mut Option<u32>,

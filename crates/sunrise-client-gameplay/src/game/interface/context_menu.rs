@@ -731,7 +731,8 @@ impl ClientGame<'_> {
     /// `ClientHost::open_context_menu`: false (nothing opened) with no screen open, an empty
     /// list, while a pointer grab is active or pending, or outside a mod's call.
     pub(in crate::game) fn open_context_menu(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         at: [f32; 2],
         entries: Vec<ContextMenuEntry>,
     ) -> bool {
@@ -881,7 +882,8 @@ impl ClientGame<'_> {
     /// matching release (even if the press closes the menu or replaces the screen), while
     /// releases for presses the screen already owned pass through for drag/widget cleanup.
     pub(super) fn context_menu_mouse(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         source: MouseSource,
         button: MouseButton,
         pressed: bool,
@@ -955,7 +957,11 @@ impl ClientGame<'_> {
 
     /// Pointer motion while a menu is open: updates menu hover and stops delivery below the
     /// menu. Returns `false` when no menu is open.
-    pub(super) fn context_menu_hover(&mut self, lp: &mut crate::game::ClientTurn, size: [f32; 2]) -> bool {
+    pub(super) fn context_menu_hover(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        size: [f32; 2],
+    ) -> bool {
         if !self.live_context_menu(lp) {
             return false;
         }
@@ -971,7 +977,11 @@ impl ClientGame<'_> {
     /// Mouse wheel while a menu is open: scrolls the hovered (or deepest) level and consumes
     /// the wheel so screens and widgets underneath never see it.
     #[inline(always)]
-    pub(super) fn context_menu_wheel(&mut self, lp: &mut crate::game::ClientTurn, delta: f32) -> bool {
+    pub(super) fn context_menu_wheel(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        delta: f32,
+    ) -> bool {
         if !self.live_context_menu(lp) {
             return false;
         }
@@ -1032,7 +1042,8 @@ impl ClientGame<'_> {
     /// Shared window/socket key press, repeat and release routing for the context menu.
     #[inline(always)]
     pub(super) fn context_menu_key_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         source: Source,
         key: KeyCode,
         pressed: bool,
@@ -1078,7 +1089,8 @@ impl ClientGame<'_> {
                 .owned_keys
                 .contains(&owned)
             {
-                if self.live_context_menu(lp) && matches!(key, KeyCode::ArrowUp | KeyCode::ArrowDown)
+                if self.live_context_menu(lp)
+                    && matches!(key, KeyCode::ArrowUp | KeyCode::ArrowDown)
                 {
                     let _ = self.context_menu_key(lp, key);
                 }
@@ -1116,7 +1128,11 @@ impl ClientGame<'_> {
     /// A key while a menu is open: Escape closes it, Up and Down move between rows, Right or
     /// Enter opens a nested menu, Left closes one, Enter picks an action. Every key is the
     /// menu's. False when no menu is open.
-    pub(super) fn context_menu_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> bool {
+    pub(super) fn context_menu_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+    ) -> bool {
         if !self.live_context_menu(lp) {
             return false;
         }
@@ -1198,7 +1214,12 @@ impl ClientGame<'_> {
             return;
         };
         if owner.is_enabled() {
-            let _ = owner.call("context menu", "context_menu_select", || on_select(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }));
+            let _ = owner.call("context menu", "context_menu_select", || {
+                on_select(&mut crate::game::client_side::ClientAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                })
+            });
         } else {
             owner.dispose("context menu", "context_menu_drop", on_select);
         }
@@ -1206,7 +1227,11 @@ impl ClientGame<'_> {
     }
 
     /// Draws the open menu above the active screen and all overlays using the batch's GUI size.
-    pub(super) fn draw_context_menu(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(super) fn draw_context_menu(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         if !self.live_context_menu(lp) {
             return;
         }

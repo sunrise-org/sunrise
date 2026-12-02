@@ -85,7 +85,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `options-get` and `options-set`; None for other commands.
     pub(in crate::game::client_side) fn options_control(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         words: &[&str],
         line: &str,
     ) -> Result<Option<Value>> {
@@ -196,7 +197,12 @@ impl crate::game::ClientGame<'_> {
     pub fn open_options(&mut self, lp: &mut crate::game::ClientTurn, from_title: bool) {
         self.open_options_at(lp, from_title, Page::Main);
     }
-    pub fn open_options_at(&mut self, lp: &mut crate::game::ClientTurn, from_title: bool, page: Page) {
+    pub fn open_options_at(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        from_title: bool,
+        page: Page,
+    ) {
         // Gameplay keys must not stay held behind the options screen, where
         // bindings can also change before the physical key is released.
         self.clear_device_keys();
@@ -274,7 +280,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn draw_options(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         allowed: bool,
     ) {
@@ -294,14 +301,22 @@ impl crate::game::ClientGame<'_> {
             batch,
             &self.client.gui.atlas,
         );
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         self.client.chat_ui.options.draw_contents(
             &self.client.settings,
             batch,
             &self.client.gui.atlas,
             self.client.cursor,
         );
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         self.client.chat_ui.options.draw_overlays(
             batch,
             &self.client.gui.atlas,
@@ -358,7 +373,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn options_mouse(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pressed: bool,
         right: bool,
     ) -> Result<bool> {
@@ -394,7 +410,10 @@ impl crate::game::ClientGame<'_> {
         self.handle_option_events(lp, events)?;
         Ok(handled)
     }
-    pub(in crate::game::client_side) fn options_drag(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game::client_side) fn options_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         let size = self.gui_size();
         let framebuffer = self.client.renderer.0.as_ref().map_or([1280, 720], |r| {
             [r.config.width as i32, r.config.height as i32]
@@ -413,15 +432,22 @@ impl crate::game::ClientGame<'_> {
         Ok(handled)
     }
     pub(in crate::game::client_side) fn options_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         text: Option<&str>,
     ) -> Result<bool> {
-        let handled = self.with_screen_input_overrides(|game| game.options_key_inner(lp, key, text))?;
+        let handled =
+            self.with_screen_input_overrides(|game| game.options_key_inner(lp, key, text))?;
         self.refresh_screen_widgets(lp);
         Ok(handled)
     }
-    fn options_key_inner(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, text: Option<&str>) -> Result<bool> {
+    fn options_key_inner(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        text: Option<&str>,
+    ) -> Result<bool> {
         let size = self.gui_size();
         let shift = self.has_shift_down();
         let framebuffer = self.client.renderer.0.as_ref().map_or([1280, 720], |r| {
@@ -443,7 +469,8 @@ impl crate::game::ClientGame<'_> {
         Ok(handled)
     }
     pub(in crate::game::client_side) fn options_key_released(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
     ) -> Result<bool> {
         self.client.chat_ui.options.modifiers = self.modifiers().bits;
@@ -467,7 +494,11 @@ impl crate::game::ClientGame<'_> {
             &mut self.client.clipboard.0,
         )
     }
-    pub(in crate::game::client_side) fn options_scroll(&mut self, lp: &mut crate::game::ClientTurn, amount: f32) -> Result<bool> {
+    pub(in crate::game::client_side) fn options_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        amount: f32,
+    ) -> Result<bool> {
         let framebuffer = self.client.renderer.0.as_ref().map_or([1280, 720], |r| {
             [r.config.width as i32, r.config.height as i32]
         });
@@ -495,7 +526,8 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.options.selected_key.is_some()
     }
     pub(in crate::game::client_side) fn options_bind_mouse(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: MouseButton,
     ) -> Result<()> {
         self.client.chat_ui.options.modifiers = self.modifiers().bits;
@@ -506,7 +538,11 @@ impl crate::game::ClientGame<'_> {
             .bind_mouse(&mut self.client.settings, button);
         self.handle_option_events(lp, events)
     }
-    pub fn handle_option_events(&mut self, lp: &mut crate::game::ClientTurn, events: Vec<Event>) -> Result<()> {
+    pub fn handle_option_events(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        events: Vec<Event>,
+    ) -> Result<()> {
         for e in events {
             match e {
                 Event::ButtonClick => self.play_audio_button_click(lp),
@@ -646,7 +682,13 @@ impl crate::game::ClientGame<'_> {
                     else {
                         continue;
                     };
-                    match mod_api::__private::create_config_screen(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &id) {
+                    match mod_api::__private::create_config_screen(
+                        &crate::game::client_side::ClientAt {
+                            g: &mut *self,
+                            lp: &mut *lp,
+                        },
+                        &id,
+                    ) {
                         Some(Ok(true)) => {
                             self.mod_screen_open_child(lp, &id);
                         }
@@ -822,7 +864,8 @@ impl crate::game::ClientGame<'_> {
         };
         let now = self.resize_state_of(winit::dpi::PhysicalSize::new(width, height));
         if now.differs_from(&mut self.client.resize_state) {
-            self.native_window_resize(lp, 
+            self.native_window_resize(
+                lp,
                 now.size.width,
                 now.size.height,
                 now.gui_size[0],
@@ -833,7 +876,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Window.updateFullscreenState`: a fullscreen change made by the window
     /// system is adopted by the option (`Minecraft.fullscreenStateChanged`).
-    pub(in crate::game::client_side) fn observe_fullscreen(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn observe_fullscreen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         // HDR calibration's own fullscreen is not the player's option: it
         // goes back to what it was when the calibration ends.
         if self.client.chat_ui.options.calibration_window.is_some() {
@@ -853,7 +899,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// F11 (key.fullscreen): Window.toggleFullScreen, remembered in options.txt.
-    pub(in crate::game::client_side) fn toggle_fullscreen(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn toggle_fullscreen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.client.settings.fullscreen = !self.client.settings.fullscreen;
         self.client
             .settings
@@ -861,7 +910,10 @@ impl crate::game::ClientGame<'_> {
         self.apply_ui_settings(lp);
     }
     /// Toggle the persisted Shaders-page pick, leaving reload to the normal selection path.
-    pub(in crate::game::client_side) fn toggle_shader_pack(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn toggle_shader_pack(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let present = |key: &str| {
             let dir = Self::shader_packs_dir();
             !sunrise_client::shader_pack_list::unsupported(&dir, key) && dir.join(key).exists()
@@ -912,7 +964,10 @@ impl crate::game::ClientGame<'_> {
     /// own limiter asks, if one did (#7242): battery mode, or a mod's framerate hook. Vanilla's
     /// throttles (a menu without a world, an idle player, a minimized window) name nothing, as in
     /// vanilla's overlay.
-    pub(in crate::game) fn framerate_limit_and_cap(&self, lp: &crate::game::ClientTurn) -> (i32, Option<FrameCap>) {
+    pub(in crate::game) fn framerate_limit_and_cap(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> (i32, Option<FrameCap>) {
         let context = FrameContext {
             inactivity: if self.client.settings.inactivity_fps_limit == "minimized" {
                 InactivityFpsLimit::Minimized
@@ -951,7 +1006,8 @@ impl crate::game::ClientGame<'_> {
             self.client.focused,
         );
         let mut hooked = limit;
-        self.native_framerate_limit(lp, 
+        self.native_framerate_limit(
+            lp,
             self.client.focused,
             context.iconified,
             self.client.title.0.is_none(),

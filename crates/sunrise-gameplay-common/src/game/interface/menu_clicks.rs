@@ -6,7 +6,11 @@ use super::*;
 pub trait MenuClicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `CrafterBlockEntity.setSlotState`: the menu's slot states land on the
     /// block entity, whose `setChanged` marks the chunk for saving.
-    fn apply_crafter_slot_states(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, menu: &sunrise_sim::menu::Menu) {
+    fn apply_crafter_slot_states(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        menu: &sunrise_sim::menu::Menu,
+    ) {
         let Some(key) = lp.common.pl.container else {
             return;
         };

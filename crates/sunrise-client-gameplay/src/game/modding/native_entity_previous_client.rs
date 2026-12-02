@@ -22,7 +22,9 @@ impl ClientGame<'_> {
             Target::Falling(id) => list_join_by_id(&lp.common.lv.entities.falling, id),
             Target::Rocket(id) => list_join_by_id(&lp.common.lv.entities.rockets, id),
             Target::Trident(id) => list_join_by_id(&lp.common.lv.entities.tridents, id),
-            Target::Crystal(id) => lp.common.lv
+            Target::Crystal(id) => lp
+                .common
+                .lv
                 .entities
                 .crystals
                 .iter()
@@ -33,13 +35,23 @@ impl ClientGame<'_> {
         }
     }
 
-    fn native_entity_read_row(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<(Target, Option<JoinSeq>)> {
+    fn native_entity_read_row(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<(Target, Option<JoinSeq>)> {
         let target = self.native_client_entity_target(lp, entity)?;
         let join = self.native_client_join(lp, target);
         Some((target, join))
     }
 
-    fn target_old(&self, lp: &crate::game::ClientTurn, entity: EntityRef, target: Target, join: Option<JoinSeq>) -> Option<Old> {
+    fn target_old(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+        target: Target,
+        join: Option<JoinSeq>,
+    ) -> Option<Old> {
         let current = || {
             Some(Old {
                 position: self.entity_position(lp, entity)?,
@@ -85,7 +97,11 @@ impl ClientGame<'_> {
     }
 
     /// `Entity.xo`, `yo`, `zo` of the entity a handle names.
-    pub fn entity_previous_position(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<[f64; 3]> {
+    pub fn entity_previous_position(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]> {
         match self.native_entity_read_row(lp, entity) {
             Some((target, join)) => Some(self.target_old(lp, entity, target, join)?.position),
             // An entity a client tracks without a body of its own, as `entity_position` reads it.
@@ -104,7 +120,11 @@ impl ClientGame<'_> {
     }
 
     /// `Entity.yRotO`, `xRotO` of the entity a handle names.
-    pub fn entity_previous_rotation(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<[f32; 2]> {
+    pub fn entity_previous_rotation(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<[f32; 2]> {
         let (target, join) = self.native_entity_read_row(lp, entity)?;
         Some(self.target_old(lp, entity, target, join)?.rotation)
     }

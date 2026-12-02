@@ -7,7 +7,11 @@ use sunrise_world::level::LevelEvent;
 impl crate::game::ServerGame<'_> {
     /// `FallingBlockEntity.causeFallDamage`: impact damage and anvil wear,
     /// before block effects and portal handling can transfer the entity.
-    pub fn falling_block_impact(&mut self, lp: &mut crate::game::server_side::ServerTurn, block: &mut FallingBlock) {
+    pub fn falling_block_impact(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        block: &mut FallingBlock,
+    ) {
         let name = self.common.res.facts().get(block.state).name.clone();
         let anvil = name.ends_with("anvil");
         let stalactite = matches!(
@@ -36,7 +40,9 @@ impl crate::game::ServerGame<'_> {
                 // FallingBlockEntity.causeFallDamage selects the entities first, then hurts
                 // them in order. Death listeners can spawn or remove rows between hits.
                 let bounds = block.bounds();
-                let victims: Vec<_> = lp.common.lv
+                let victims: Vec<_> = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -55,14 +61,15 @@ impl crate::game::ServerGame<'_> {
                         continue;
                     }
                     let mob_id = lp.common.lv.entities.mobs[index].core.id;
-                    let plan = self.prepare_knockback_credit(lp, 
+                    let plan = self.prepare_knockback_credit(
+                        lp,
                         mob_id as i32,
                         None,
                         lp.pl.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     lp.common.lv.entities.mobs[index].damage(
-                        crate::game::server_side::entity_server::damage_level_of!(lp; 
+                        crate::game::server_side::entity_server::damage_level_of!(lp;
                             self,
                             &attack,
                             &mut credit,
@@ -85,7 +92,8 @@ impl crate::game::ServerGame<'_> {
                     "minecraft:falling_block"
                 };
                 let bounds = block.bounds();
-                self.falling_hurt_player(lp, 
+                self.falling_hurt_player(
+                    lp,
                     block.core.id,
                     block.core.position,
                     bounds,
@@ -109,7 +117,8 @@ impl crate::game::ServerGame<'_> {
                         .collect::<Vec<_>>();
                     for conn in conns {
                         self.guest_hit_by(lp, conn, |g, lp| {
-                            g.falling_hurt_player(lp, 
+                            g.falling_hurt_player(
+                                lp,
                                 block.core.id,
                                 block.core.position,
                                 bounds,
@@ -144,7 +153,8 @@ impl crate::game::ServerGame<'_> {
     /// `FallingBlockEntity.tick`: finish a landing, including the placed block
     /// entity and the carried `TileEntityData` applied through loadWithComponents.
     pub fn finish_falling_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         block: FallingBlock,
         pos: [i32; 3],
     ) -> Option<FallingBlock> {
@@ -274,7 +284,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The falling block `entity` at `position`, whose box is `bounds`, hits the acting player.
     pub fn falling_hurt_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         position: Vec3,
         bounds: sunrise_core::geometry::Aabb,
@@ -284,7 +295,9 @@ impl crate::game::ServerGame<'_> {
         if lp.common.pl.creative || self.common.spectator(&lp.common) {
             return;
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_none_or(|p| p.health.dead_or_dying() || !bounds.intersects(p.bounds()))
@@ -301,7 +314,17 @@ impl crate::game::ServerGame<'_> {
             ..Default::default()
         };
         let outcome = self
-            .hurt_player_equipment(lp, id, amount, None, false, entity as i32, false, &attack, None)
+            .hurt_player_equipment(
+                lp,
+                id,
+                amount,
+                None,
+                false,
+                entity as i32,
+                false,
+                &attack,
+                None,
+            )
             .unwrap_or_default();
         if outcome.hurt {
             // LivingEntity.hurtServer: ENTITY_HURT_PLAYER, the falling block
@@ -312,15 +335,18 @@ impl crate::game::ServerGame<'_> {
                 position: [position.x, position.y, position.z],
                 ..Default::default()
             };
-            self.trigger_entity_hurt_player(lp, &sunrise_sim::advancements::DamageView {
-                kind: kind.to_owned(),
-                direct: Some(block.clone()),
-                is_direct: true,
-                source: Some(block),
-                original: amount,
-                actual: outcome.dealt,
-                blocked: false,
-            });
+            self.trigger_entity_hurt_player(
+                lp,
+                &sunrise_sim::advancements::DamageView {
+                    kind: kind.to_owned(),
+                    direct: Some(block.clone()),
+                    is_direct: true,
+                    source: Some(block),
+                    original: amount,
+                    actual: outcome.dealt,
+                    blocked: false,
+                },
+            );
         }
         self.finish_guest_damage(lp);
     }

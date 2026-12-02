@@ -278,7 +278,7 @@ pub(crate) mod tests {
                 floor_and_zombies(game, lp2);
                 let zombie = game.living(lp2, game.entity(lp2, 12).unwrap()).unwrap();
                 let at =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .lv
@@ -301,7 +301,8 @@ pub(crate) mod tests {
             );
                 assert_eq!(at(game, lp2), Vec3::new(4.5, 64.0, 4.5));
                 assert_eq!(
-                    lp2.common.lv
+                    lp2.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -311,7 +312,11 @@ pub(crate) mod tests {
                     at(game, lp2)
                 );
                 // No ground below (outside the floor): it stays.
-                assert!(!zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 }, [12.5, 70.0, 12.5], None));
+                assert!(!zombie.random_teleport(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 },
+                    [12.5, 70.0, 12.5],
+                    None
+                ));
                 assert_eq!(at(game, lp2), Vec3::new(4.5, 64.0, 4.5));
                 // Ground in the avoid tag: bedrock is in the enderman's.
                 let bedrock = game
@@ -326,9 +331,17 @@ pub(crate) mod tests {
                     [-3.5, 66.0, -3.5],
                     Some("minecraft:enderman_does_not_teleport_to"),
                 ));
-                assert!(zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 }, [-3.5, 66.0, -3.5], None));
+                assert!(zombie.random_teleport(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 },
+                    [-3.5, 66.0, -3.5],
+                    None
+                ));
                 assert_eq!(at(game, lp2), Vec3::new(-3.5, 64.0, -3.5));
-                assert!(!zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 }, [f64::NAN, 66.0, 0.5], None));
+                assert!(!zombie.random_teleport(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 },
+                    [f64::NAN, 66.0, 0.5],
+                    None
+                ));
             },
         );
     }

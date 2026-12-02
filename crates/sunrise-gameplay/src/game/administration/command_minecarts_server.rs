@@ -5,7 +5,11 @@ use sunrise_protocol::packets::play;
 
 impl crate::game::ServerGame<'_> {
     /// `MinecartCommandBase.onUpdated`: copy command and last output into synched data.
-    pub(in crate::game::server_side) fn cart_command_updated(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn cart_command_updated(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         self.common.edit_command_cart(&mut lp.common, id, |c| {
             c.synced_command.clone_from(&c.command.command);
             c.sync_command_output();
@@ -13,7 +17,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `BaseCommandBlock.performCommand` for the cart: false when it already ran this game tick.
-    pub fn perform_cart_command(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> bool {
+    pub fn perform_cart_command(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
         let game_time = lp.common.lv.world.game_time;
         let rules_work = self
             .common
@@ -78,7 +86,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `CloseableCommandBlockSource.sendSystemMessage` for the cart.
     pub(in crate::game::server_side) fn cart_command_output(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         format: impl FnOnce(Text) -> Text,
     ) {
@@ -96,7 +105,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `CommandSourceStack.sendSuccess` for a command minecart.
-    pub(in crate::game::server_side) fn cart_command_success(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, message: Text) {
+    pub(in crate::game::server_side) fn cart_command_success(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        message: Text,
+    ) {
         if self
             .common
             .ui
@@ -109,7 +123,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerGamePacketListenerImpl.handleSetCommandMinecart` for a guest.
     pub(in crate::game::server_side) fn lan_set_command_minecart(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::SetCommandMinecart,
     ) {
@@ -133,7 +148,8 @@ impl crate::game::ServerGame<'_> {
 
     /// What `handleSetCommandMinecart` does once the player may edit the cart.
     pub(in crate::game::server_side) fn apply_cart_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         command: String,
         track_output: bool,

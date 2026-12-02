@@ -464,7 +464,11 @@ impl MountedWidgetEntry {
     }
 
     #[cfg(feature = "client")]
-    pub(in crate::game) fn press_button(&mut self, lp: &mut crate::game::ClientTurn, game: &mut crate::game::ClientGame<'_>) -> bool {
+    pub(in crate::game) fn press_button(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        game: &mut crate::game::ClientGame<'_>,
+    ) -> bool {
         let MountedWidgetKind::Button {
             state, on_press, ..
         } = &mut self.kind
@@ -476,7 +480,13 @@ impl MountedWidgetEntry {
         };
         let rect = state.rect;
         let answer = call_owner(&self.owner, &mut self.disabled, "button_press", || {
-            callback(state, &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp });
+            callback(
+                state,
+                &mut crate::game::client_side::ClientAt {
+                    g: &mut *game,
+                    lp: &mut *lp,
+                },
+            );
         });
         if !valid_widget_rect(state.rect) {
             state.rect = rect;
@@ -1504,7 +1514,10 @@ impl crate::game::ClientGame<'_> {
     /// Run a scoped collector pass over the currently open engine screen or overlay to enumerate
     /// its built-in widgets in exact draw/registration order, preserving any rasterized font or
     /// pack icon atlas patches without touching live widget/target/narration buffers.
-    pub(in crate::game) fn discover_screen_widgets(&mut self, lp: &mut crate::game::ClientTurn) -> Vec<widgets::CollectedWidget> {
+    pub(in crate::game) fn discover_screen_widgets(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Vec<widgets::CollectedWidget> {
         let size = self.renderer_framebuffer().unwrap_or([854, 480]);
         let mut batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let prev_room = std::mem::replace(
@@ -1793,13 +1806,18 @@ impl crate::game::ClientGame<'_> {
         handled
     }
 
-    fn consume_container_child_release(&mut self, lp: &mut crate::game::ClientTurn, button: MouseButton) -> bool {
+    fn consume_container_child_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        button: MouseButton,
+    ) -> bool {
         matches!(button, MouseButton::Left | MouseButton::Right)
             && self.inventory_mouse_release(lp, button == MouseButton::Right)
     }
 
     fn inventory_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         button: MouseButton,
         mapped_cursor: (f32, f32),
@@ -1821,7 +1839,8 @@ impl crate::game::ClientGame<'_> {
             }
             InventoryNativeAction::RecipeBook(book) => {
                 (left || right)
-                    && self.recipe_book_press_child(lp, 
+                    && self.recipe_book_press_child(
+                        lp,
                         book,
                         right,
                         mapped_cursor,
@@ -1833,7 +1852,12 @@ impl crate::game::ClientGame<'_> {
         self.finish_container_child_press(physical, handled)
     }
 
-    fn inventory_drag_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64, mapped_cursor: (f32, f32)) -> bool {
+    fn inventory_drag_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+        mapped_cursor: (f32, f32),
+    ) -> bool {
         matches!(
             InventoryNativeAction::decode(tag),
             Some(InventoryNativeAction::RecipeBook(book))
@@ -1841,7 +1865,12 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
-    fn inventory_release_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64, button: MouseButton) -> bool {
+    fn inventory_release_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+        button: MouseButton,
+    ) -> bool {
         let consumed = self.consume_container_child_release(lp, button);
         let released = button == MouseButton::Left
             && matches!(
@@ -1857,7 +1886,8 @@ impl crate::game::ClientGame<'_> {
     /// Reads [`widgets::is_programmatic_widget_press`] so programmatic `press(id)` never retargets
     /// an in-flight physical drag or arms `inv_clicks.skip_release()`.
     fn dispatch_selected_child_press(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         button: MouseButton,
         mapped_cursor: (f32, f32),
@@ -1908,10 +1938,21 @@ impl crate::game::ClientGame<'_> {
         }
         match self.client.screen {
             super::Screen::BlockEditor => Ok(left
-                && self.block_editor_press_child(lp, tag, mapped_cursor, original_rect, capture_drag)),
-            super::Screen::Inventory => {
-                Ok(self.inventory_press_child(lp, tag, button, mapped_cursor, original_rect, physical))
-            }
+                && self.block_editor_press_child(
+                    lp,
+                    tag,
+                    mapped_cursor,
+                    original_rect,
+                    capture_drag,
+                )),
+            super::Screen::Inventory => Ok(self.inventory_press_child(
+                lp,
+                tag,
+                button,
+                mapped_cursor,
+                original_rect,
+                physical,
+            )),
             super::Screen::Creative => {
                 let right = button == MouseButton::Right;
                 let handled = (left || right)
@@ -1963,7 +2004,8 @@ impl crate::game::ClientGame<'_> {
     /// Dispatch a drag directly to the captured engine child's bound native action tag so page
     /// state cannot retarget an in-flight physical gesture to another child.
     fn dispatch_selected_child_drag(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         button: MouseButton,
         mapped_cursor: (f32, f32),
@@ -1984,7 +2026,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Dispatch a release directly to the captured engine child's bound native action tag.
-    fn dispatch_selected_child_release(&mut self, lp: &mut crate::game::ClientTurn, tag: u64, button: MouseButton) -> Result<bool> {
+    fn dispatch_selected_child_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+        button: MouseButton,
+    ) -> Result<bool> {
         let left = button == MouseButton::Left;
         if self.dialog_open() {
             return Ok(left && self.dialog_release_child(lp, tag));
@@ -2025,7 +2072,8 @@ impl crate::game::ClientGame<'_> {
     /// Route a real mouse drag through any active selected/redirected engine widget before calling
     /// [`Self::screen_drag_response`].
     pub(in crate::game) fn screen_drag_response_with_overrides(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         overlay: Option<&str>,
         button: MouseButton,
         framebuffer: [u32; 2],
@@ -2100,7 +2148,8 @@ impl crate::game::ClientGame<'_> {
                     } else {
                         self.client.cursor
                     };
-                    self.dispatch_selected_child_drag(lp, 
+                    self.dispatch_selected_child_drag(
+                        lp,
                         tag,
                         button,
                         mapped_cursor,
@@ -2123,7 +2172,8 @@ impl crate::game::ClientGame<'_> {
     /// new rectangle exclusively, removed/hidden/disabled/suppressed widgets never activate, and
     /// container screens still dispatch slots when an engine widget is blocked.
     pub(in crate::game) fn route_screen_button_with_overrides(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: MouseButton,
         code: i32,
         pressed: bool,
@@ -2352,7 +2402,11 @@ impl crate::game::ClientGame<'_> {
 
     /// Paint any deferred tooltip scheduled by an overridden engine widget or mounted widget
     /// during the current screen pass, before `ScreenEvent.Render.Post`.
-    pub(in crate::game) fn draw_pending_widget_tooltip(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game) fn draw_pending_widget_tooltip(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let pending = self
             .client
             .screen_state
@@ -2782,17 +2836,31 @@ impl crate::game::ClientGame<'_> {
     /// Draw every visible mounted widget inside the receiving screen's
     /// Pre-guarded contents pass, before Foreground and tooltips
     /// (`Screen.extractRenderState`).
-    pub fn draw_mounted_screen_widgets(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub fn draw_mounted_screen_widgets(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         self.draw_mounted_screen_widgets_at(lp, batch, Instant::now());
     }
 
-    pub fn draw_mounted_screen_widgets_at(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, now: Instant) {
+    pub fn draw_mounted_screen_widgets_at(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        now: Instant,
+    ) {
         widgets::without_engine_overrides(|| {
             self.draw_mounted_screen_widgets_inner(lp, batch, now);
         });
     }
 
-    fn draw_mounted_screen_widgets_inner(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, now: Instant) {
+    fn draw_mounted_screen_widgets_inner(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        now: Instant,
+    ) {
         let len = self
             .client
             .screen_state
@@ -3110,7 +3178,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Notify custom mounted widgets of pointer movement (`GuiEventListener.mouseMoved`).
-    pub fn mounted_widget_mouse_moved(&mut self, lp: &mut crate::game::ClientTurn, mouse: [f32; 2]) {
+    pub fn mounted_widget_mouse_moved(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mouse: [f32; 2],
+    ) {
         let len = self
             .client
             .screen_state
@@ -3154,7 +3226,13 @@ impl crate::game::ClientGame<'_> {
                         "screen_widget_mouse_moved",
                         || {
                             if widget.visible() && widget.active() {
-                                widget.mouse_moved(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, mouse);
+                                widget.mouse_moved(
+                                    &mut crate::game::client_side::ClientAt {
+                                        g: &mut *game,
+                                        lp: &mut *lp,
+                                    },
+                                    mouse,
+                                );
                             }
                         },
                     );
@@ -3167,7 +3245,8 @@ impl crate::game::ClientGame<'_> {
     /// A hit consumes the click independently of whether the child takes focus
     /// (`ContainerEventHandler.mouseClicked`). A miss leaves focus alone.
     pub fn mounted_widget_mouse_clicked(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mouse: [f32; 2],
         button: i32,
         modifiers: u32,
@@ -3177,7 +3256,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn mounted_widget_click(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: Option<ScreenWidgetId>,
         mouse: [f32; 2],
         button: i32,
@@ -3336,7 +3416,10 @@ impl crate::game::ClientGame<'_> {
                                     "screen_widget_mouse_clicked",
                                     || {
                                         let handled = widget.mouse_clicked(
-                                            &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp },
+                                            &mut crate::game::client_side::ClientAt {
+                                                g: &mut *game,
+                                                lp: &mut *lp,
+                                            },
                                             mouse,
                                             button,
                                             modifiers,
@@ -3384,7 +3467,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Dispatch a mouse release to the mounted widget currently being dragged.
     pub fn mounted_widget_mouse_released(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mouse: [f32; 2],
         button: i32,
         modifiers: u32,
@@ -3414,7 +3498,17 @@ impl crate::game::ClientGame<'_> {
                 &entry.owner,
                 &mut entry.disabled,
                 "screen_widget_mouse_released",
-                || widget.mouse_released(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, mouse, button, modifiers),
+                || {
+                    widget.mouse_released(
+                        &mut crate::game::client_side::ClientAt {
+                            g: &mut *game,
+                            lp: &mut *lp,
+                        },
+                        mouse,
+                        button,
+                        modifiers,
+                    )
+                },
             )
             .unwrap_or(false),
             MountedWidgetKind::Button { .. } => true,
@@ -3424,7 +3518,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Dispatch pointer dragging to the mounted widget currently being dragged.
     pub(in crate::game::client_side) fn mounted_widget_mouse_dragged(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mouse: [f32; 2],
         button: i32,
         delta: [f32; 2],
@@ -3455,7 +3550,18 @@ impl crate::game::ClientGame<'_> {
                 &entry.owner,
                 &mut entry.disabled,
                 "screen_widget_mouse_dragged",
-                || widget.mouse_dragged(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, mouse, button, delta, modifiers),
+                || {
+                    widget.mouse_dragged(
+                        &mut crate::game::client_side::ClientAt {
+                            g: &mut *game,
+                            lp: &mut *lp,
+                        },
+                        mouse,
+                        button,
+                        delta,
+                        modifiers,
+                    )
+                },
             )
             .unwrap_or(false),
             MountedWidgetKind::Button { .. } => true,
@@ -3465,7 +3571,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Dispatch a mouse wheel scroll to visible mounted custom widgets under `mouse`.
     pub(in crate::game::client_side) fn mounted_widget_mouse_scrolled(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mouse: [f32; 2],
         scroll: [f64; 2],
         modifiers: u32,
@@ -3517,7 +3624,15 @@ impl crate::game::ClientGame<'_> {
                                     && valid_widget_rect(rect)
                                     && point_in_rect(mouse, rect)
                                 {
-                                    widget.mouse_scrolled(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, mouse, scroll, modifiers)
+                                    widget.mouse_scrolled(
+                                        &mut crate::game::client_side::ClientAt {
+                                            g: &mut *game,
+                                            lp: &mut *lp,
+                                        },
+                                        mouse,
+                                        scroll,
+                                        modifiers,
+                                    )
                                 } else {
                                     false
                                 }
@@ -3544,7 +3659,8 @@ impl crate::game::ClientGame<'_> {
     /// focus path (`key_focus_key`), and Escape is never swallowed so vanilla
     /// `Screen.keyPressed`'s `shouldCloseOnEsc` always wins.
     pub fn mounted_widget_key_pressed(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         repeat: bool,
         modifiers: u32,
@@ -3585,7 +3701,15 @@ impl crate::game::ClientGame<'_> {
                             &entry.owner,
                             &mut entry.disabled,
                             "text_field_submit",
-                            || callback(value, &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }),
+                            || {
+                                callback(
+                                    value,
+                                    &mut crate::game::client_side::ClientAt {
+                                        g: &mut *game,
+                                        lp: &mut *lp,
+                                    },
+                                )
+                            },
                         );
                         return true;
                     }
@@ -3614,7 +3738,15 @@ impl crate::game::ClientGame<'_> {
                                 &entry.owner,
                                 &mut entry.disabled,
                                 "text_field_change",
-                                || callback(value, &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }),
+                                || {
+                                    callback(
+                                        value,
+                                        &mut crate::game::client_side::ClientAt {
+                                            g: &mut *game,
+                                            lp: &mut *lp,
+                                        },
+                                    )
+                                },
                             );
                         }
                         return true;
@@ -3636,7 +3768,15 @@ impl crate::game::ClientGame<'_> {
                         &entry.owner,
                         &mut entry.disabled,
                         "text_field_change",
-                        || callback(value, &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }),
+                        || {
+                            callback(
+                                value,
+                                &mut crate::game::client_side::ClientAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                            )
+                        },
                     );
                 }
                 handled
@@ -3651,7 +3791,15 @@ impl crate::game::ClientGame<'_> {
                     "screen_widget_key_pressed",
                     || {
                         if widget.visible() && widget.active() {
-                            widget.key_pressed(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, name, repeat, modifiers)
+                            widget.key_pressed(
+                                &mut crate::game::client_side::ClientAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                                name,
+                                repeat,
+                                modifiers,
+                            )
                         } else {
                             false
                         }
@@ -3664,7 +3812,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Dispatch a key release to the focused mounted custom widget.
-    pub fn mounted_widget_key_released(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, modifiers: u32) -> bool {
+    pub fn mounted_widget_key_released(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        modifiers: u32,
+    ) -> bool {
         let Some(idx) = self.client.screen_state.0.widgets.focused_index() else {
             return false;
         };
@@ -3678,7 +3831,14 @@ impl crate::game::ClientGame<'_> {
                 "screen_widget_key_released",
                 || {
                     if widget.visible() && widget.active() {
-                        widget.key_released(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, name, modifiers)
+                        widget.key_released(
+                            &mut crate::game::client_side::ClientAt {
+                                g: &mut *game,
+                                lp: &mut *lp,
+                            },
+                            name,
+                            modifiers,
+                        )
                     } else {
                         false
                     }
@@ -3691,7 +3851,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Dispatch a typed or IME-committed character to the focused mounted widget.
-    pub fn mounted_widget_char_typed(&mut self, lp: &mut crate::game::ClientTurn, c: char, modifiers: u32) -> bool {
+    pub fn mounted_widget_char_typed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        c: char,
+        modifiers: u32,
+    ) -> bool {
         let Some(idx) = self.client.screen_state.0.widgets.focused_index() else {
             return false;
         };
@@ -3718,7 +3883,15 @@ impl crate::game::ClientGame<'_> {
                         &entry.owner,
                         &mut entry.disabled,
                         "text_field_change",
-                        || callback(value, &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }),
+                        || {
+                            callback(
+                                value,
+                                &mut crate::game::client_side::ClientAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                            )
+                        },
                     );
                 }
                 true
@@ -3729,7 +3902,14 @@ impl crate::game::ClientGame<'_> {
                 "screen_widget_char_typed",
                 || {
                     if widget.visible() && widget.active() {
-                        widget.char_typed(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }, c, modifiers)
+                        widget.char_typed(
+                            &mut crate::game::client_side::ClientAt {
+                                g: &mut *game,
+                                lp: &mut *lp,
+                            },
+                            c,
+                            modifiers,
+                        )
                     } else {
                         false
                     }
@@ -3774,7 +3954,11 @@ impl crate::game::ClientGame<'_> {
     /// Read and optionally apply a `TextEdit` rewrite from
     /// `screen_char_typed_pre` for a focused mounted built-in `TextField`.
     /// Custom `ScreenWidget`s own their own state and return `None`.
-    pub fn mounted_focused_text_edit(&mut self, lp: &mut crate::game::ClientTurn, edited: Option<&TextEdit>) -> Option<TextEdit> {
+    pub fn mounted_focused_text_edit(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        edited: Option<&TextEdit>,
+    ) -> Option<TextEdit> {
         let idx = self.client.screen_state.0.widgets.focused_index()?;
         self.with_mounted_widget(idx, |game, entry| match &mut entry.kind {
             MountedWidgetKind::TextField {
@@ -3800,7 +3984,15 @@ impl crate::game::ClientGame<'_> {
                             &entry.owner,
                             &mut entry.disabled,
                             "text_field_change",
-                            || callback(value, &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }),
+                            || {
+                                callback(
+                                    value,
+                                    &mut crate::game::client_side::ClientAt {
+                                        g: &mut *game,
+                                        lp: &mut *lp,
+                                    },
+                                )
+                            },
                         );
                     }
                 }
@@ -3932,7 +4124,8 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
         let Some(idx) = self.g.client.screen_state.0.widgets.index_of(id) else {
             return false;
         };
-        let can = self.g
+        let can = self
+            .g
             .client
             .screen_state
             .0
@@ -4056,7 +4249,8 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
         let Ok(engine_text): std::result::Result<Text, _> = message.try_into_engine(&()) else {
             return false;
         };
-        self.g.apply_live_widget_op(id, WidgetOp::Message(message, engine_text))
+        self.g
+            .apply_live_widget_op(id, WidgetOp::Message(message, engine_text))
     }
 
     fn set_active(&mut self, id: ScreenWidgetId, active: bool) -> bool {
@@ -4075,22 +4269,26 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
     }
 
     fn set_label_text_color(&mut self, id: ScreenWidgetId, color: Option<u32>) -> bool {
-        self.g.apply_live_widget_op(id, WidgetOp::LabelTextColor(color))
+        self.g
+            .apply_live_widget_op(id, WidgetOp::LabelTextColor(color))
     }
 
     fn set_tooltip(&mut self, id: ScreenWidgetId, tooltip: Option<WidgetTooltip>) -> bool {
         let Some(engine_tip) = convert_widget_tooltip(tooltip.clone()) else {
             return false;
         };
-        self.g.apply_live_widget_op(id, WidgetOp::Tooltip(tooltip, engine_tip))
+        self.g
+            .apply_live_widget_op(id, WidgetOp::Tooltip(tooltip, engine_tip))
     }
 
     fn set_tooltip_delay(&mut self, id: ScreenWidgetId, delay: Duration) -> bool {
-        self.g.apply_live_widget_op(id, WidgetOp::TooltipDelay(delay))
+        self.g
+            .apply_live_widget_op(id, WidgetOp::TooltipDelay(delay))
     }
 
     fn set_tab_order_group(&mut self, id: ScreenWidgetId, group: i32) -> bool {
-        self.g.apply_live_widget_op(id, WidgetOp::TabOrderGroup(group))
+        self.g
+            .apply_live_widget_op(id, WidgetOp::TabOrderGroup(group))
     }
 
     fn set_sprites(&mut self, id: ScreenWidgetId, sprites: Option<ButtonSprites>) -> bool {
@@ -4102,7 +4300,8 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
         id: ScreenWidgetId,
         highlighted: Option<bool>,
     ) -> bool {
-        self.g.apply_live_widget_op(id, WidgetOp::OverrideHighlighted(highlighted))
+        self.g
+            .apply_live_widget_op(id, WidgetOp::OverrideHighlighted(highlighted))
     }
 
     fn press(&mut self, id: ScreenWidgetId) -> bool {
@@ -4172,8 +4371,9 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
             None => false,
             Some(TargetKind::MountedButton(idx)) => {
                 self.g.play_audio_button_click(&mut *self.lp);
-                let accepted =
-                    self.g.with_mounted_widget(idx, |game, entry| entry.press_button(&mut *self.lp, game));
+                let accepted = self.g.with_mounted_widget(idx, |game, entry| {
+                    entry.press_button(&mut *self.lp, game)
+                });
                 if self.g.client.screen_state.0.widgets.generation() == generation {
                     self.g.sync_children_cache();
                 }
@@ -4186,7 +4386,14 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
                 let center = (ox + ow * 0.5, oy + oh * 0.5);
                 let handled = widgets::with_programmatic_widget_press(|| {
                     if let Some(tag) = native_action {
-                        self.g.dispatch_selected_child_press(&mut *self.lp, tag, MouseButton::Left, center, rect)
+                        self.g
+                            .dispatch_selected_child_press(
+                                &mut *self.lp,
+                                tag,
+                                MouseButton::Left,
+                                center,
+                                rect,
+                            )
                             .unwrap_or(false)
                     } else {
                         let prev_cursor = self.g.client.cursor;
@@ -4194,7 +4401,13 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
                         let handled = widgets::with_selected_engine_widget(&key, || {
                             self.g.with_redirecting_engine_click(|game| {
                                 game.with_screen_input_overrides(|game| {
-                                    game.route_screen_button(&mut *self.lp, MouseButton::Left, 0, true, false)
+                                    game.route_screen_button(
+                                        &mut *self.lp,
+                                        MouseButton::Left,
+                                        0,
+                                        true,
+                                        false,
+                                    )
                                 })
                             })
                         })
@@ -4206,8 +4419,15 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
                 self.g.settle_title_mode(&mut *self.lp);
                 if self.g.client.screen_state.0.widgets.generation() == generation {
                     if handled {
-                        let discovered =
-                            self.g.client.screen_state.0.widgets.inner.borrow().discovered;
+                        let discovered = self
+                            .g
+                            .client
+                            .screen_state
+                            .0
+                            .widgets
+                            .inner
+                            .borrow()
+                            .discovered;
                         if discovered && !widgets::in_override_pass() {
                             let collected = self.g.discover_screen_widgets(&mut *self.lp);
                             self.g.reconcile_engine_children(collected);
@@ -4215,7 +4435,8 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
                             inner.engine_hits =
                                 build_engine_hits(&inner.engine_children, &inner.engine_overrides);
                         } else if discovered {
-                            self.g.client
+                            self.g
+                                .client
                                 .screen_state
                                 .0
                                 .widgets
@@ -4235,9 +4456,19 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
 impl crate::game::ClientGame<'_> {
     /// Activate a focused menu target by widget identity (`ScreenWidgets::press`), covering
     /// both mounted mod widgets and discovered engine widgets without synthesizing a cursor click.
-    pub(in crate::game) fn press_focused_target(&mut self, lp: &mut crate::game::ClientTurn, target: widgets::Target) -> bool {
+    pub(in crate::game) fn press_focused_target(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        target: widgets::Target,
+    ) -> bool {
         if let widgets::Kind::Mounted { id, .. } = target.kind {
-            return mod_api::ScreenWidgets::press(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, mod_api::ScreenWidgetId::from_raw(id));
+            return mod_api::ScreenWidgets::press(
+                &mut crate::game::client_side::ClientAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                mod_api::ScreenWidgetId::from_raw(id),
+            );
         }
         let discovered = self.client.screen_state.0.widgets.inner.borrow().discovered;
         if !discovered && !widgets::in_override_pass() {
@@ -4274,7 +4505,15 @@ impl crate::game::ClientGame<'_> {
                 })
                 .map(|slot| slot.id)
         };
-        widget_id.is_some_and(|id| mod_api::ScreenWidgets::press(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, id))
+        widget_id.is_some_and(|id| {
+            mod_api::ScreenWidgets::press(
+                &mut crate::game::client_side::ClientAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                id,
+            )
+        })
     }
 }
 

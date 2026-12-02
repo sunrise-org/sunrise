@@ -4,7 +4,11 @@ use sunrise_core::random::RandomSource;
 
 impl crate::game::ServerGame<'_> {
     /// EntitySelector.findEntities.
-    pub fn select(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Selector) -> Vec<Target> {
+    pub fn select(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: &Selector,
+    ) -> Vec<Target> {
         if let Some(name) = &s.player_name {
             return self.player_named(lp, name).into_iter().collect();
         }
@@ -31,7 +35,9 @@ impl crate::game::ServerGame<'_> {
             _ if lp.common.pl.player.is_some()
                 && lp.pl.lan_acting.is_none()
                 && (!alive_only
-                    || lp.common.pl
+                    || lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.health.health() > 0.0)) =>
@@ -76,7 +82,9 @@ impl crate::game::ServerGame<'_> {
             Sort::Furthest => out.sort_by(|a, b| b.1.total_cmp(&a.1)),
             Sort::Random => {
                 for i in (1..out.len()).rev() {
-                    let j = lp.common.lv
+                    let j = lp
+                        .common
+                        .lv
                         .world
                         .random
                         .next_int_bound(i as i32 + 1)

@@ -6,7 +6,11 @@ use sunrise_gameplay_common::game::owner_link::{ControlRequest, OwnerRequest};
 
 impl ClientGame<'_> {
     /// Block commands; None when `words[0]` is not one of them.
-    pub(in crate::game) fn block_command(&mut self, lp: &mut crate::game::ClientTurn, words: &[&str]) -> Result<Option<Value>> {
+    pub(in crate::game) fn block_command(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        words: &[&str],
+    ) -> Result<Option<Value>> {
         let ours = matches!(
             words.first(),
             Some(&("setblock" | "fill" | "getblock" | "container"))

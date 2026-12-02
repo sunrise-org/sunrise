@@ -3,7 +3,8 @@ use super::{Context, R, err};
 impl crate::game::ServerGame<'_> {
     /// BlockPosArgument.getLoadedBlockPos.
     pub(in crate::game::server_side) fn block_pos_arg(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
     ) -> R<[i32; 3]> {
@@ -18,7 +19,9 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .map_or(lp.common.lv.dim, |s| s.dimension);
         if dimension != lp.common.lv.dim
-            || !lp.common.lv
+            || !lp
+                .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(p[0] >> 4, p[2] >> 4))

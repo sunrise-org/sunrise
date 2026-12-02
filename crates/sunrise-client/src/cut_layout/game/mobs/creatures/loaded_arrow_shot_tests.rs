@@ -102,7 +102,7 @@ pub(crate) fn stop_events() {
         .with(|v| *v.borrow_mut() = None);
 }
 pub(crate) fn owner(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> u32 {
     lp.common

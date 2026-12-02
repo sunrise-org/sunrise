@@ -156,7 +156,8 @@ impl MembershipScratch {
 /// Use shared game reads after releasing the snapshot's table borrow; only scratch remains borrowed by the join-ordered result.
 #[inline(always)]
 pub fn walk_all<'scratch>(
-    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     dim: Dim,
     scratch: &'scratch mut MembershipScratch,
 ) -> Result<&'scratch [WalkEntry], WalkError> {
@@ -177,7 +178,8 @@ pub fn walk_all<'scratch>(
 /// Use shared game reads after releasing the table borrow, visit present bodies within each call, and return unsorted descriptors borrowed only from scratch.
 #[inline(always)]
 pub fn project_membership_sources<'scratch>(
-    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     dim: Dim,
     mode: ProjectionMode,
     scratch: &'scratch mut MembershipScratch,

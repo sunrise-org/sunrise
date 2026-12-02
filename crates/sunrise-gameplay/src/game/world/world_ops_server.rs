@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn server_game_side_meta(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
             let key = lp.common.lv.dim.key();
@@ -25,14 +26,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_with_level_access<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
         self.with_level_access(lp, placement_preview, f)
     }
 
-    pub(in crate::game) fn server_after_with_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_after_with_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.flush_spill(lp);
         if self.server.lan.is_some() {
             self.flush_lan_particles();
@@ -41,13 +46,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_set_block_live(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
         create_entity: bool,
     ) -> bool {
-        self.server_set_block_live_with_entity(lp, 
+        self.server_set_block_live_with_entity(
+            lp,
             pos,
             state,
             flags,
@@ -56,7 +63,10 @@ impl crate::game::ServerGame<'_> {
         )
     }
 
-    pub(in crate::game) fn server_update_chunk_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_update_chunk_tickets(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.rebuild_chunk_tickets(lp, true);
     }
 
@@ -68,7 +78,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_landing_change_cancelled(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         position: BlockPos,
         from: BlockStateId,
@@ -78,19 +89,25 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let mut cancel = false;
-        self.native_entity_change_block_pre(lp, fire::EntityChangeBlockPreCall {
-            player,
-            entity: None,
-            kind: "minecraft:player",
-            pos: [position.x, position.y, position.z],
-            from,
-            to,
-            cancel: &mut cancel,
-        });
+        self.native_entity_change_block_pre(
+            lp,
+            fire::EntityChangeBlockPreCall {
+                player,
+                entity: None,
+                kind: "minecraft:player",
+                pos: [position.x, position.y, position.z],
+                from,
+                to,
+                cancel: &mut cancel,
+            },
+        );
         cancel
     }
 
-    pub(in crate::game) fn server_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game) fn server_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         if !self.common.is_logical_server() {
             return Err("client-role game cannot tick a server level".into());
         }
@@ -107,7 +124,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_drop_stack_from_eyes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         thrown_from_hand: bool,
     ) -> Option<u32> {
@@ -119,7 +137,11 @@ impl crate::game::ServerGame<'_> {
         self.throw_from_eyes(lp, stack, eye, false, thrown_from_hand)
     }
 
-    pub(in crate::game) fn server_give_experience_points(&mut self, lp: &mut crate::game::server_side::ServerTurn, points: i32) {
+    pub(in crate::game) fn server_give_experience_points(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        points: i32,
+    ) {
         let Some(points) = self.xp_change(lp, points) else {
             return;
         };
@@ -149,7 +171,11 @@ impl crate::game::ServerGame<'_> {
         self.native_player_level_changed(lp, old_level);
     }
 
-    pub(in crate::game) fn server_journal_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game) fn server_journal_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
         if self.common.transactions.is_empty() {
             return;
@@ -164,7 +190,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_active_level_ref(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef> {
         Some(self.level_ref(epoch, lp.common.lv.dim.key()))
@@ -180,7 +207,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[allow(dead_code)]
-    pub(in crate::game) fn server_reset_entity_residency(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_reset_entity_residency(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.reset_entity_residency(lp);
     }
 
@@ -188,7 +218,8 @@ impl crate::game::ServerGame<'_> {
     /// (`saveWithFullMetadata`), or the saved one Sunrise keeps as loaded:
     /// what a broken block's loot sees as `LootContextParams.BLOCK_ENTITY`.
     pub(in crate::game) fn loot_block_entity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         block: &str,
     ) -> Option<sunrise_core::nbt::Tag> {
@@ -208,10 +239,9 @@ impl crate::game::ServerGame<'_> {
                     ),
                 )
             }
-            None => sunrise_gameplay_common::game::spill_common::saved_entity(
-                &lp.common.lv.world,
-                pos,
-            ),
+            None => {
+                sunrise_gameplay_common::game::spill_common::saved_entity(&lp.common.lv.world, pos)
+            }
         }
     }
 
@@ -220,7 +250,8 @@ impl crate::game::ServerGame<'_> {
     /// (`LootContext.Builder.create`), else the level random. The roll's
     /// origin is the block's centre and `pending` retains its block entity.
     pub(in crate::game) fn block_loot_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         held: Option<&ItemStack>,
@@ -245,7 +276,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Player.drop`: the statistics and a thrown item entity in front of the player.
-    pub(in crate::game) fn player_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, thrown: ItemStack) -> Option<u32> {
+    pub(in crate::game) fn player_drop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        thrown: ItemStack,
+    ) -> Option<u32> {
         let eye = self.common.eye_position(&lp.common)?;
         // LivingEntity.drop: every drop swings the main hand, a menu's
         // THROW and a creative tab's drop included.
@@ -262,7 +297,8 @@ impl crate::game::ServerGame<'_> {
     /// (`crit`: the hit on a living target is critical): where the sweep plays,
     /// none without one. Reads the charge, so before the hit resets it.
     pub(in crate::game) fn sweep_before_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: &str,
         crit: bool,
     ) -> Option<[f64; 3]> {
@@ -275,7 +311,8 @@ impl crate::game::ServerGame<'_> {
     /// strong or weak, or the `sweep` decided before the hit around the vehicle's
     /// box `area`. Before the hit resets the charge (`Player.onAttack`).
     pub(in crate::game) fn vehicle_attack_sounds(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         area: Aabb,
         sweep: Option<[f64; 3]>,
         magic: Option<i32>,
@@ -288,7 +325,8 @@ impl crate::game::ServerGame<'_> {
     /// rule picks decay). Mods are asked through `can_entity_grief` for
     /// `source`, the exploding entity (the rule alone without one).
     pub(in crate::game) fn explode_with(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         source: Option<u32>,
         center: [f64; 3],
         radius: f32,
@@ -305,7 +343,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Copies of a save batch carrying its live block entities and save data.
     pub fn with_entities<'a>(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         chunks: impl IntoIterator<Item = &'a Arc<sunrise_level::chunk::Chunk>>,
     ) -> Vec<Arc<sunrise_level::chunk::Chunk>> {
         sunrise_sim::save::chunks_with_block_entities(
@@ -334,7 +373,8 @@ impl crate::game::ServerGame<'_> {
                         let block = registry
                             .state(c.block(pos.0 & 15, pos.1, pos.2 & 15))
                             .map_or("", |state| state.name.as_str());
-                        self.capture_block_entity_payload(lp, 
+                        self.capture_block_entity_payload(
+                            lp,
                             *pos,
                             block,
                             entity,
@@ -356,7 +396,8 @@ impl crate::game::ServerGame<'_> {
     /// `BlockTransformer.transformBlock`'s `COPPER_CHEST` extra: a double
     /// chest's other half hears a block change and gets the same particle.
     pub(in crate::game) fn transform_copper_chest_neighbour(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         old: BlockStateId,
         particle: &str,
@@ -389,10 +430,13 @@ impl crate::game::ServerGame<'_> {
             _ => return,
         };
         let neighbour = [pos[0] + dx, pos[1], pos[2] + dz];
-        let state = lp.common.lv
+        let state = lp
+            .common
+            .lv
             .world
             .block(neighbour[0], neighbour[1], neighbour[2]);
-        self.side_post_block_game_event(lp, 
+        self.side_post_block_game_event(
+            lp,
             "minecraft:block_change",
             neighbour,
             self.side_sculk_actor(),
@@ -430,33 +474,23 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Player.getVehicle().getBoundingBox()` for the local player's vehicle (`riding`).
-    pub(in crate::game) fn riding_box(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Aabb> {
+    pub(in crate::game) fn riding_box(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<Aabb> {
         let id = lp.common.pl.riding?;
-        if let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
             return Some(m.bounds());
         }
-        if let Some(b) = lp.common.lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id)
-        {
+        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
             return Some(b.bounds());
         }
-        if let Some(c) = lp.common.lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id)
-        {
+        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             return Some(c.bounds());
         }
-        if let Some(a) = lp.common.lv
+        if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -470,7 +504,9 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(c.position.x + 0.5, c.position.y + 0.25, c.position.z + 0.5),
             ));
         }
-        if let Some(f) = lp.common.lv
+        if let Some(f) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -482,27 +518,19 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(p) = lp.common.lv
-            .entities
-            .paintings
-            .iter()
-            .find(|p| p.id == id)
-        {
+        if let Some(p) = lp.common.lv.entities.paintings.iter().find(|p| p.id == id) {
             let (lo, hi) = p.bounds();
             return Some(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(t) = lp.common.lv
-            .entities
-            .tnts
-            .iter()
-            .find(|t| t.core.id == id)
-        {
+        if let Some(t) = lp.common.lv.entities.tnts.iter().find(|t| t.core.id == id) {
             return Some(t.bounds());
         }
-        if let Some(f) = lp.common.lv
+        if let Some(f) = lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -525,7 +553,10 @@ impl crate::game::ServerGame<'_> {
         self.server.world_save_starting
     }
 
-    pub(in crate::game) fn admit_level_save(&self, lp: &crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game) fn admit_level_save(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         if self.server.world_save_starting {
             return Err("a world save is already starting".into());
         }
@@ -534,7 +565,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Admit the save and notify mods before any player, level, or metadata writes.
     #[inline(always)]
-    pub(in crate::game) fn begin_world_save(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
+    pub(in crate::game) fn begin_world_save(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) -> Result<()> {
         self.admit_level_save(lp)?;
         if !mod_api::__private::enabled_listened(mod_api::HookId::WorldSaveStart) {
             return Ok(());
@@ -554,7 +589,11 @@ impl crate::game::ServerGame<'_> {
     /// The autosave doesn't `wait` for the chunks to be on disk: every
     /// generated chunk is saved, hundreds at a time, encoded and written on
     /// the region writer meanwhile.
-    pub fn save_game_with(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
+    pub fn save_game_with(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) -> Result<()> {
         assert!(
             self.is_logical_server(),
             "save_game_with called on Client role"
@@ -564,12 +603,21 @@ impl crate::game::ServerGame<'_> {
         self.write_world(lp, wait, owner_saved)
     }
 
-    pub(in crate::game) fn save_world_after_players(&mut self, lp: &mut crate::game::server_side::ServerTurn, owner_saved: bool) -> Result<()> {
+    pub(in crate::game) fn save_world_after_players(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner_saved: bool,
+    ) -> Result<()> {
         self.admit_level_save(lp)?;
         self.write_world(lp, true, owner_saved)
     }
 
-    fn write_world(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool, owner_saved: bool) -> Result<()> {
+    fn write_world(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+        owner_saved: bool,
+    ) -> Result<()> {
         // `DedicatedServer.saveAllChunks` tells the management protocol's clients when a save starts and when
         // it ends without failing, for every save: the command, the autosave, the pause.
         let dedicated = self.common.is_dedicated_server();
@@ -587,7 +635,10 @@ impl crate::game::ServerGame<'_> {
 
     /// The hurts and melee attacks each player logged since the last call
     /// (`PlayerMotion::hurt_log`, `attack_log`), taken out.
-    pub(in crate::game) fn control_hurt_log(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Value {
+    pub(in crate::game) fn control_hurt_log(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Value {
         fn drain(
             name: &str,
             hurt_log: &mut Vec<sunrise_sim::health::HurtRecord>,

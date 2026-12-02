@@ -23,7 +23,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_attachment_codec_context(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> sunrise_mod_runtime::attachments::SharedCodecContext {
         let sync = self
             .server
@@ -34,7 +35,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_attachment_codec_context_with_sync(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         sync: Option<Arc<SyncData>>,
     ) -> sunrise_mod_runtime::attachments::SharedCodecContext {
         use sunrise_gameplay_common::game::native_registry_entries::{
@@ -68,15 +70,18 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn attachment_codec_context(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> sunrise_mod_runtime::attachments::SharedCodecContext {
         self.server_attachment_codec_context(lp)
     }
 
     pub(in crate::game) fn registry_generator_data(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> Option<Arc<sunrise_world::worldgen::generator::GeneratorData>> {
-        lp.common.lv
+        lp.common
+            .lv
             .end
             .locator()
             .map(|terrain| Arc::clone(terrain.generator_data()))

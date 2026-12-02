@@ -74,7 +74,8 @@ impl crate::game::ClientGame<'_> {
     /// Draws `mob` into `out` as the frame's mob pass does, or nothing when it is out of range,
     /// out of view, hidden or culled.
     pub(in crate::game) fn living_geometry<const PRECHECK: bool>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         frame: &LivingFrame<'_>,
         out: &mut Vec<Vertex>,
@@ -95,7 +96,8 @@ impl crate::game::ClientGame<'_> {
         if self.hides_as_camera(lp, mob.core.id) {
             return;
         }
-        if !self.entity_section_visible(lp, 
+        if !self.entity_section_visible(
+            lp,
             glam::DVec3::new(
                 mob.core.position.x,
                 mob.core.position.y,
@@ -193,7 +195,8 @@ impl crate::game::ClientGame<'_> {
             .flatten()
             .map(|name| PlayerRender { name, local: false });
         let mut frame_draw = FrameDraw::default();
-        if !self.mod_render_pre(lp, 
+        if !self.mod_render_pre(
+            lp,
             mob,
             who,
             listened,
@@ -216,10 +219,13 @@ impl crate::game::ClientGame<'_> {
         let extracted = (super::super::native_entity_renderers::living_renderer(mob).is_some()
             || added.is_some()
             || super::super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
-        .then(|| self.extract_living_render_state(lp, mob, mob.core.id, alpha as f32, camera, true));
+        .then(|| {
+            self.extract_living_render_state(lp, mob, mob.core.id, alpha as f32, camera, true)
+        });
         // A mod's renderer for the type (`register_entity_renderers`) draws in place of its
         // model and vanilla layers; the mods' layers and post hooks still follow.
-        let modded = self.mod_living_renderer_geometry_with_state(lp, 
+        let modded = self.mod_living_renderer_geometry_with_state(
+            lp,
             mob,
             alpha as f32,
             camera,
@@ -256,7 +262,8 @@ impl crate::game::ClientGame<'_> {
         let posable = vis.posable(mob, skinning, is_player, modded, armor.is_empty());
         let data = super::super::humanoid_setup_anim::HiddenLayersData {
             game: self,
-            hidden_layers: hidden, lp: &*lp
+            hidden_layers: hidden,
+            lp,
         };
         frame_draw.capture_model = !modded
             && (added.is_some() || (listened && self.mob_render_post_listened(who.is_some())));
@@ -388,7 +395,8 @@ impl crate::game::ClientGame<'_> {
                 },
                 hidden,
             };
-            self.mod_layer_geometry_with_state(lp, 
+            self.mod_layer_geometry_with_state(
+                lp,
                 mob,
                 who,
                 model,

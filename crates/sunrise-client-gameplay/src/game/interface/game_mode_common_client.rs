@@ -9,7 +9,8 @@ impl ClientGame<'_> {
     }
     /// `ItemStack.canPlaceOnBlockInAdventureMode` of the stack a use names.
     pub(in crate::game::client_side) fn stack_can_place_on_in_adventure(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         clicked: [i32; 3],
     ) -> bool {

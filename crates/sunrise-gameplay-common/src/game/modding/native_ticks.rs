@@ -178,7 +178,13 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `native_entity_tick_pre` for one entity about to tick: returns whether its tick runs.
-    fn native_tick_pre_one(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, round: &mut TickRound, id: u32, kind: &str) -> bool {
+    fn native_tick_pre_one(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        round: &mut TickRound,
+        id: u32,
+        kind: &str,
+    ) -> bool {
         if !round.told.pre {
             return true;
         }
@@ -192,7 +198,13 @@ pub trait NativeTicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `native_entity_tick_post` for one entity, right after its tick, its move filed and told.
-    fn native_tick_post_one(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, round: &TickRound, id: u32, kind: &str) {
+    fn native_tick_post_one(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        round: &TickRound,
+        id: u32,
+        kind: &str,
+    ) {
         if round.told.post {
             let __dim = lp.common.lv.dim.id();
             self.native_entity_tick_post(&mut *lp, __dim, id, kind);

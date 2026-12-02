@@ -8,7 +8,7 @@ pub(crate) mod tests {
     fn a_player_opens_and_closes_a_chest_with_its_own_hinge_sound() {
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.audio_capture_active = true;
             for (block, sound) in [
@@ -59,7 +59,7 @@ pub(crate) mod reach_tests {
     fn breaking_the_other_half_closes_the_open_double_chest() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
@@ -121,7 +121,7 @@ pub(crate) mod lock_tests {
     use sunrise_protocol::packets::play::Clientbound;
 
     fn has_overlay(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> bool {
         lp.pl
@@ -139,7 +139,7 @@ pub(crate) mod lock_tests {
     fn a_locked_container_refuses_the_local_players_open() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.dedicated = None;
             let state = game
@@ -204,7 +204,7 @@ pub(crate) mod lock_tests {
     fn a_lock_on_either_half_refuses_a_double_chest() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.dedicated = None;
             let registry = game.pack.assets.registry;

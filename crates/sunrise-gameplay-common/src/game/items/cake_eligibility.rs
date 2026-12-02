@@ -5,7 +5,8 @@ pub trait CakeEligibilityGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// A cake probe stops at `canEat`, before any effect. Other interactions
     /// finish on the first pass and are never repeated.
     fn with_block_use_level<R>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         mut use_block: impl FnMut(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
         if !mod_api::__private::listened(mod_api::HookId::CanEat) {

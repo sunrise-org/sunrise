@@ -254,7 +254,7 @@ mod tests {
                 game.ui.difficulty = 2;
                 let difficulty = game.local_difficulty(&lp.common, [8.0, 65.0, 8.0]);
                 let piglins =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .lv

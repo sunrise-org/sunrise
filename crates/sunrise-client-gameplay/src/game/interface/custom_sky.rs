@@ -15,7 +15,8 @@ impl crate::game::ClientGame<'_> {
     /// Fills the renderer's custom sky layers for this frame; `camera` is the eye's position.
     /// Nothing for the title screen, the Nether (it has no sky) or a sky a shader pack draws.
     pub(in crate::game::client_side) fn custom_sky_frame(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         camera: [f64; 3],
         sky: &sunrise_level::environment::Sky,
         (rain, thunder): (f32, f32),

@@ -12,7 +12,8 @@ impl crate::game::ClientGame<'_> {
     /// of conduct) leaves it unanswered: a required pack then waits until the
     /// server gives up.
     pub(in crate::game) fn native_screen_opening(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         current: &ScreenView<'_>,
         new: &ScreenView<'_>,
         outcome: &mut Option<Answered<ScreenOpening>>,

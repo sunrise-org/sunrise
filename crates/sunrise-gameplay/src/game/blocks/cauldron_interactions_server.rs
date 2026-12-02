@@ -5,7 +5,8 @@ use sunrise_sim::first_person_sim::Hand;
 impl ServerGame<'_> {
     /// Invoke a mod's authoritative cauldron interaction on the server.
     pub(in crate::game::server_side) fn use_mod_cauldron(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         under_water: bool,
         callback: &Callback,
@@ -71,7 +72,15 @@ impl ServerGame<'_> {
                 return Outcome::Consume;
             }
         };
-        let decision = guard.call(|| callback.handler.interact(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }, &input));
+        let decision = guard.call(|| {
+            callback.handler.interact(
+                &mut crate::game::server_side::ServerAt {
+                    g: &mut *self,
+                    lp: &mut *lp,
+                },
+                &input,
+            )
+        });
         match decision {
             Ok(CauldronDecision::Success) => Outcome::Success,
             Ok(CauldronDecision::Consume) => Outcome::Consume,

@@ -49,7 +49,12 @@ pub fn list_join_by_id<T: Entity + Joined, const DIRECT: bool>(
 
 pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// Previous position and rotation for resident body kinds shared across both sides.
-    fn target_old_resident(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target, join: Option<JoinSeq>) -> Option<Old> {
+    fn target_old_resident(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        target: Target,
+        join: Option<JoinSeq>,
+    ) -> Option<Old> {
         match target {
             Target::Mob(_) => list_old(&lp.common.lv.entities.mobs, join?),
             Target::Item(_) => list_old(&lp.common.lv.entities.dropped, join?),
@@ -77,7 +82,9 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
                 })
             }
             Target::Crystal(_) => {
-                let crystal = lp.common.lv
+                let crystal = lp
+                    .common
+                    .lv
                     .entities
                     .crystals
                     .get(lp.common.lv.entities.crystals.locate(join?)?)?;
@@ -91,7 +98,12 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
     }
 
     /// `Entity.isAlive` for a resolved `target` and optional resident `join`.
-    fn target_alive_common(&self, lp: &crate::game::Turn<Self::TurnSide>, target: Target, join: Option<JoinSeq>) -> Option<bool> {
+    fn target_alive_common(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        target: Target,
+        join: Option<JoinSeq>,
+    ) -> Option<bool> {
         match target {
             // `LivingEntity.isAlive`: a player's health, synced (`DATA_HEALTH_ID`) on a client.
             Target::Player | Target::Guest(_) => {

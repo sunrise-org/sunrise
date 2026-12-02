@@ -22,7 +22,7 @@ pub(crate) mod pass_tests {
     /// The mobs whose box meets `area`, by walking them all.
     #[cfg(feature = "client")]
     fn scan(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         area: Aabb,
     ) -> Vec<u32> {

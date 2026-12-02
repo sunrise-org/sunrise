@@ -48,17 +48,20 @@ fn add_entity(
         .unwrap()
         .id(kind)
         .unwrap();
-    game.handle_packet(lp, C::AddEntity(play::AddEntity {
-        id,
-        uuid: id as u128,
-        kind,
-        position: [10.0, 64.0, 12.0],
-        velocity: [0.0; 3],
-        pitch: 0,
-        yaw: 0,
-        head_yaw: 0,
-        data: 0,
-    }))
+    game.handle_packet(
+        lp,
+        C::AddEntity(play::AddEntity {
+            id,
+            uuid: id as u128,
+            kind,
+            position: [10.0, 64.0, 12.0],
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }),
+    )
     .unwrap();
 }
 
@@ -94,8 +97,11 @@ fn a_mods_entity_type_puts_its_chain_on_while_spectated() {
                     Some("example:cow_vision")
                 );
                 // Removing the entity retains the detached camera's chain until SetCamera replaces it.
-                game.handle_packet(lp, C::RemoveEntities(play::RemoveEntities { ids: vec![31] }))
-                    .unwrap();
+                game.handle_packet(
+                    lp,
+                    C::RemoveEntities(play::RemoveEntities { ids: vec![31] }),
+                )
+                .unwrap();
                 assert_eq!(
                     game.client.spectated_post_effect,
                     Some("example:cow_vision")

@@ -121,7 +121,12 @@ impl crate::game::ClientGame<'_> {
     /// A physical key event (already in `physical_keys`) before the game's
     /// own handling. Returns true when it is used up (a debug combination,
     /// F3 itself, F3+Escape).
-    pub fn debug_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, action: KeyAction) -> bool {
+    pub fn debug_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        action: KeyAction,
+    ) -> bool {
         let Some(name) = keybinds::key_name(key) else {
             return false;
         };
@@ -208,7 +213,10 @@ impl crate::game::ClientGame<'_> {
         let mut keys = std::mem::take(&mut self.client.debug_keys);
         let modifier_was_down = keys.modifier_down;
         let to_game = keys.key_press(
-            &mut Host { game: self, lp: &mut *lp },
+            &mut Host {
+                game: self,
+                lp: &mut *lp,
+            },
             &binds,
             name,
             action,
@@ -248,7 +256,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `KeyboardHandler.tick`: the debug crash countdown.
-    pub(in crate::game::client_side) fn tick_debug_keys(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn tick_debug_keys(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         let now = self.debug_millis();
         match self.client.debug_keys.tick(now) {
             None => {}
@@ -259,10 +270,10 @@ impl crate::game::ClientGame<'_> {
                 ];
                 self.debug_feedback(lp, Text::translate("debug.crash.message", &args));
             }
-            Some(CrashNotice::Warning(seconds)) => self.debug_warning(lp, Text::translate(
-                "debug.crash.warning",
-                &[Text::literal(seconds.to_string())],
-            )),
+            Some(CrashNotice::Warning(seconds)) => self.debug_warning(
+                lp,
+                Text::translate("debug.crash.warning", &[Text::literal(seconds.to_string())]),
+            ),
             Some(CrashNotice::Crash) => {
                 // Minecraft.emergencySaveAndCrash: the world is saved, then the
                 // game stops; main writes the crash report.
@@ -303,7 +314,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ClientPacketListener.tick` after the carried slot and the chat session: the ping while the
     /// network charts show, then, with a level, `ClientDebugSubscriber.tick`'s request.
-    pub(in crate::game::client_side) fn tick_debug_connection(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_debug_connection(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let Some(r) = &self.client.remote else {
             return;
         };
@@ -321,9 +335,10 @@ impl crate::game::ClientGame<'_> {
         {
             // `dedicated_server_tick_time` is registry id 0.
             let subscriptions = if wanted { vec![0] } else { vec![] };
-            self.send(lp, Serverbound::DebugSubscriptionRequest(
-                DebugSubscriptionRequest { subscriptions },
-            ));
+            self.send(
+                lp,
+                Serverbound::DebugSubscriptionRequest(DebugSubscriptionRequest { subscriptions }),
+            );
         }
     }
     /// The overlay's chart lines (`DebugScreenOverlay`'s "Debug charts").
@@ -376,7 +391,8 @@ impl crate::game::ClientGame<'_> {
     /// `Gui.extractRenderState`'s debug overlay, over everything the frame
     /// drew (menus too); the debug options screen draws it under itself.
     pub(in crate::game::client_side) fn draw_debug_overlay(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         size: [u32; 2],
     ) {
@@ -398,7 +414,12 @@ impl crate::game::ClientGame<'_> {
     /// (`debug-profile.json`), at the debug GUI scale, and the charts while
     /// the overlay is open. F1 hides it unless a screen is open. Sunrise paints
     /// it 20 times a second and copies those vertices in between.
-    pub fn draw_debug_overlay_under(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, size: [u32; 2]) {
+    pub fn draw_debug_overlay_under(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        size: [u32; 2],
+    ) {
         if !self.debug_overlay_visible() {
             // Nothing reads the server's lines now: it stops computing them each tick.
             if let Some(server) = &self.client.integrated {
@@ -504,7 +525,11 @@ impl crate::game::ClientGame<'_> {
         rate
     }
     /// `DebugEntryFps`.
-    pub(in crate::game::client_side) fn debug_fps_line(&self, lp: &crate::game::ClientTurn, d: &mut debug_overlay::Displayer) {
+    pub(in crate::game::client_side) fn debug_fps_line(
+        &self,
+        lp: &crate::game::ClientTurn,
+        d: &mut debug_overlay::Displayer,
+    ) {
         let (limit, cap) = self.framerate_limit_and_cap(lp);
         let present = self
             .client
@@ -704,7 +729,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `DebugEntryTps` for local and remote connections.
-    pub(in crate::game::client_side) fn debug_tps_line(&self, lp: &crate::game::ClientTurn, d: &mut debug_overlay::Displayer) {
+    pub(in crate::game::client_side) fn debug_tps_line(
+        &self,
+        lp: &crate::game::ClientTurn,
+        d: &mut debug_overlay::Displayer,
+    ) {
         if lp.common.pl.player.is_some() {
             use sunrise_core::java_number::format_fixed;
             let [tx, rx] = self
@@ -749,7 +778,8 @@ impl crate::game::ClientGame<'_> {
         let prefix = Text::translate("debug.prefix", &[])
             .with_color(color)
             .bold();
-        self.show_debug_chat(lp, 
+        self.show_debug_chat(
+            lp,
             Text::empty()
                 .append(prefix)
                 .append(Text::literal(" "))
@@ -813,7 +843,12 @@ impl crate::game::ClientGame<'_> {
         on
     }
     /// One matching mapping of `handleDebugKeys`; whether it counts.
-    fn run_debug_action(&mut self, lp: &mut crate::game::ClientTurn, action: DebugAction, shift: bool) -> bool {
+    fn run_debug_action(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        action: DebugAction,
+        shift: bool,
+    ) -> bool {
         let player = lp.common.pl.player.is_some() && !self.reduced_debug_info();
         match action {
             DebugAction::ReloadChunks => {
@@ -827,11 +862,14 @@ impl crate::game::ClientGame<'_> {
                     .debug_entries
                     .0
                     .toggle_status("entity_hitboxes", self.client.debug);
-                self.debug_translated(lp, if on {
-                    "debug.show_hitboxes.on"
-                } else {
-                    "debug.show_hitboxes.off"
-                });
+                self.debug_translated(
+                    lp,
+                    if on {
+                        "debug.show_hitboxes.on"
+                    } else {
+                        "debug.show_hitboxes.off"
+                    },
+                );
                 true
             }
             DebugAction::ClearChat => {
@@ -845,21 +883,27 @@ impl crate::game::ClientGame<'_> {
                     .debug_entries
                     .0
                     .toggle_status("chunk_borders", self.client.debug);
-                self.debug_translated(lp, if on {
-                    "debug.chunk_boundaries.on"
-                } else {
-                    "debug.chunk_boundaries.off"
-                });
+                self.debug_translated(
+                    lp,
+                    if on {
+                        "debug.chunk_boundaries.on"
+                    } else {
+                        "debug.chunk_boundaries.off"
+                    },
+                );
                 true
             }
             DebugAction::AdvancedTooltips => {
                 // The message comes before Options.save here.
                 let on = !self.client.settings.file.bool("advancedItemTooltips");
-                self.debug_translated(lp, if on {
-                    "debug.advanced_tooltips.on"
-                } else {
-                    "debug.advanced_tooltips.off"
-                });
+                self.debug_translated(
+                    lp,
+                    if on {
+                        "debug.advanced_tooltips.on"
+                    } else {
+                        "debug.advanced_tooltips.off"
+                    },
+                );
                 self.toggle_option("advancedItemTooltips");
                 true
             }
@@ -890,11 +934,14 @@ impl crate::game::ClientGame<'_> {
             }
             DebugAction::FocusPause => {
                 let on = self.toggle_option("pauseOnLostFocus");
-                self.debug_translated(lp, if on {
-                    "debug.pause_focus.on"
-                } else {
-                    "debug.pause_focus.off"
-                });
+                self.debug_translated(
+                    lp,
+                    if on {
+                        "debug.pause_focus.on"
+                    } else {
+                        "debug.pause_focus.off"
+                    },
+                );
                 true
             }
             DebugAction::ReloadResourcePacks => {
@@ -933,11 +980,14 @@ impl crate::game::ClientGame<'_> {
                     .settings
                     .save(&sunrise_gameplay_common::game::options_path());
                 self.apply_settings(lp);
-                self.debug_translated(lp, if self.client.settings.improved_transparency {
-                    "debug.improvedTransparency.on"
-                } else {
-                    "debug.improvedTransparency.off"
-                });
+                self.debug_translated(
+                    lp,
+                    if self.client.settings.improved_transparency {
+                        "debug.improvedTransparency.on"
+                    } else {
+                        "debug.improvedTransparency.off"
+                    },
+                );
                 true
             }
             DebugAction::FpsCharts => {
@@ -1019,10 +1069,10 @@ impl crate::game::ClientGame<'_> {
                                 ..Style::default()
                             },
                         );
-                        self.debug_feedback(lp, Text::translate(
-                            "debug.dump_dynamic_textures",
-                            &[link],
-                        ));
+                        self.debug_feedback(
+                            lp,
+                            Text::translate("debug.dump_dynamic_textures", &[link]),
+                        );
                     }
                     Err(e) => log::error!("Failed to dump dynamic textures: {e}"),
                 }
@@ -1038,7 +1088,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Send `ServerboundChangeGameModePacket` to the server.
-    pub(in crate::game) fn change_game_mode(&mut self, lp: &mut crate::game::ClientTurn, mode: GameMode) {
+    pub(in crate::game) fn change_game_mode(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mode: GameMode,
+    ) {
         debug_assert!(
             !self.is_logical_server(),
             "change_game_mode called on Server role"
@@ -1056,7 +1110,12 @@ impl crate::game::ClientGame<'_> {
     /// `/setblock` or `/summon` command. The server's data (no Shift) comes
     /// from the server the game is connected to, the integrated one included
     /// (`DebugQueryHandler`); without one, the game's own data is the server's.
-    fn copy_recreate_command(&mut self, lp: &mut crate::game::ClientTurn, add_nbt: bool, from_server: bool) {
+    fn copy_recreate_command(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        add_nbt: bool,
+        from_server: bool,
+    ) {
         let query = add_nbt && from_server && self.client.remote.is_some();
         let side = if add_nbt && from_server {
             "server"
@@ -1079,10 +1138,13 @@ impl crate::game::ClientGame<'_> {
                     .as_mut()
                     .map(|r| r.debug_query.start(reply))
                 {
-                    self.send(lp, Serverbound::EntityTagQuery(EntityTagQuery {
-                        transaction,
-                        entity: id as i32,
-                    }));
+                    self.send(
+                        lp,
+                        Serverbound::EntityTagQuery(EntityTagQuery {
+                            transaction,
+                            entity: id as i32,
+                        }),
+                    );
                 }
                 return;
             }
@@ -1108,15 +1170,16 @@ impl crate::game::ClientGame<'_> {
                 .as_mut()
                 .map(|r| r.debug_query.start(reply))
             {
-                self.send(lp, Serverbound::BlockEntityTagQuery(BlockEntityTagQuery {
-                    transaction,
-                    pos,
-                }));
+                self.send(
+                    lp,
+                    Serverbound::BlockEntityTagQuery(BlockEntityTagQuery { transaction, pos }),
+                );
             }
             return;
         }
         let tag = if add_nbt {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .get(&(pos[0], pos[1], pos[2]))
@@ -1140,7 +1203,12 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleTagQueryPacket`: the server's answer to
     /// the last debug query (`DebugQueryHandler.handleResponse`) completes
     /// it; an answer to an older query is ignored.
-    pub(in crate::game::client_side) fn answer_tag_query(&mut self, lp: &mut crate::game::ClientTurn, transaction: i32, tag: Tag) {
+    pub(in crate::game::client_side) fn answer_tag_query(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        transaction: i32,
+        tag: Tag,
+    ) {
         let Some(reply) = self
             .client
             .remote
@@ -1162,7 +1230,9 @@ impl crate::game::ClientGame<'_> {
             QueryReply::Entity { id, kind, position } => {
                 // Entity.position() when the answer comes: where it is now,
                 // else where it was last.
-                let position = lp.common.lv
+                let position = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1206,7 +1276,12 @@ impl crate::game::ClientGame<'_> {
         self.client.clipboard.0.set(text);
     }
     /// The debug renderers' gizmos for a frame (`DebugRenderer.emitGizmos`).
-    pub fn debug_gizmos(&self, lp: &crate::game::ClientTurn, alpha: f32, camera: [f64; 3]) -> Gizmos {
+    pub fn debug_gizmos(
+        &self,
+        lp: &crate::game::ClientTurn,
+        alpha: f32,
+        camera: [f64; 3],
+    ) -> Gizmos {
         let mut g = Gizmos::default();
         self.bounding_box_gizmos(lp, camera, &mut g);
         self.debug_renderer_gizmos(lp, &mut g);
@@ -1300,7 +1375,9 @@ impl crate::game::ClientGame<'_> {
             let centre = std::array::from_fn(|i| (min[i] + max[i]) / 2.0);
             g.entity_box(min, max, centre, 0.425, false, step_view(p.step()));
         }
-        for f in lp.common.lv
+        for f in lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -1344,7 +1421,9 @@ impl crate::game::ClientGame<'_> {
                 ),
             );
         }
-        for a in lp.common.lv
+        for a in lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1518,7 +1597,9 @@ impl crate::game::ClientGame<'_> {
                 (pitch, yaw),
             );
         }
-        for h in lp.common.pl
+        for h in lp
+            .common
+            .pl
             .hook
             .iter()
             .map(|h| (h.previous, h.position))
@@ -1541,7 +1622,9 @@ impl crate::game::ClientGame<'_> {
             g.hitbox(c.at, size, eye, false, (0.0, 0.0));
         }
         // The dragon: 16 by 8, a living entity; its parts follow.
-        if let Some(d) = lp.common.lv
+        if let Some(d) = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()

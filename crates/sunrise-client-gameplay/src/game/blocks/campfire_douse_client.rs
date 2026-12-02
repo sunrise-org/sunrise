@@ -10,7 +10,8 @@ impl crate::game::ClientGame<'_> {
     /// under `seq`. The level event's sound comes from the server. True when
     /// it doused (SUCCESS), which ends the click for both hands.
     pub(in crate::game::client_side) fn predict_campfire_douse(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hit: &Hit,
         held: Option<&ItemStack>,
         seq: i32,

@@ -5,7 +5,8 @@ use sunrise_gameplay_common::game::entity_sounds_common::saved_silent;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_play_player_bound_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         event: &str,
         source: usize,
         volume: f32,
@@ -30,7 +31,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn server_sound_entity_state(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<SoundEntityState> {
         if id == self.native_acting_entity(lp)
@@ -53,7 +55,9 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
-        if let Some(t) = lp.common.lv
+        if let Some(t) = lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -65,7 +69,8 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()

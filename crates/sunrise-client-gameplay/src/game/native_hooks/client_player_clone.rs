@@ -4,7 +4,8 @@ impl crate::game::ClientGame<'_> {
     /// After the client replaces its player on respawn or dimension change
     /// (NeoForge's `ClientPlayerNetworkEvent.Clone`). Client-side.
     pub(in crate::game) fn native_client_player_clone(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         old_id: i32,
         new_id: i32,
         uuid: u128,

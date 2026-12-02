@@ -10,14 +10,16 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// sounds. Fires on the Game that runs the attack, and on the attacking
     /// client, which only asks.
     fn native_sweep_attack(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         target: &str,
         vanilla_sweep: bool,
         sweeping: &mut bool,
         canceled: &mut bool,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_sweep_attack(
-            self,lp, 
+            self,
+            lp,
             target,
             vanilla_sweep,
             sweeping,

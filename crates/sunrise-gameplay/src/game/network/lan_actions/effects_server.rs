@@ -5,7 +5,8 @@ impl crate::game::ServerGame<'_> {
     /// a guest's horn now, the guest's own client played it as it used it.
     /// The horn is bound to the guest (`playSound(player, player, ...)`).
     pub(in crate::game::server_side) fn guest_instrument_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         heard: usize,
         horn: Option<String>,
@@ -43,7 +44,8 @@ impl crate::game::ServerGame<'_> {
     /// `level.playSound(player, ...)` of a guest's use it predicted (`remote::hand_operated`
     /// blocks only, as the guest decides): the others hear it now, the guest already did.
     pub(in crate::game::server_side) fn guest_use_sounds(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         logged: usize,
         heard: usize,
@@ -57,7 +59,9 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let placer = placer.entity_id as u32;
-        let changed = lp.common.lv
+        let changed = lp
+            .common
+            .lv
             .world
             .block_log
             .as_ref()
@@ -113,7 +117,10 @@ impl crate::game::ServerGame<'_> {
     }
     #[allow(dead_code)]
     #[inline(always)]
-    pub(in crate::game) fn lan_broken_block_positions(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<[f64; 3]> {
+    pub(in crate::game) fn lan_broken_block_positions(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<[f64; 3]> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
@@ -163,7 +170,11 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.tick`'s arrows and bee stingers falling out of the
     /// players' bodies, and their counts for the players around
     /// (`DATA_ARROW_COUNT_ID`, `DATA_STINGER_COUNT_ID`).
-    pub(in crate::game::server_side) fn lan_stuck(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) {
+    pub(in crate::game::server_side) fn lan_stuck(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        paused: bool,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -229,7 +240,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn send_captured_level_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut sound: sunrise_game_data::sound_source::ServerSound,
         except: Option<u32>,
     ) {

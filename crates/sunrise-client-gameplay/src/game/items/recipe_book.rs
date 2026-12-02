@@ -279,7 +279,12 @@ fn map_ghost_slots(book_type: BookType, slots: Vec<GhostSlot>) -> Vec<Ghost> {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// A viewer's transfer of a recipe by id, into a mod menu or a grid.
-    pub(in crate::game) fn transfer_recipe_id(&mut self, lp: &mut crate::game::ClientTurn, recipe: &str, max: bool) {
+    pub(in crate::game) fn transfer_recipe_id(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        recipe: &str,
+        max: bool,
+    ) {
         self.transfer_viewer_recipe_id(lp, recipe, max);
     }
 
@@ -318,7 +323,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// How far the open book pushes the menu to the right
     /// (`RecipeBookComponent.updateScreenPosition`).
-    pub(in crate::game::client_side) fn recipe_book_shift(&self, lp: &crate::game::ClientTurn, width: f32) -> f32 {
+    pub(in crate::game::client_side) fn recipe_book_shift(
+        &self,
+        lp: &crate::game::ClientTurn,
+        width: f32,
+    ) -> f32 {
         if self.mod_book_open(lp) {
             return self.mod_book_shift(lp, width);
         }
@@ -330,7 +339,11 @@ impl crate::game::ClientGame<'_> {
     /// `AbstractRecipeBookScreen.isHovering` is false while the book is
     /// visible in a window narrower than `NARROW`: the book covers the menu,
     /// so no slot is hovered or clicked.
-    pub(in crate::game::client_side) fn book_covers_menu(&self, lp: &crate::game::ClientTurn, width: f32) -> bool {
+    pub(in crate::game::client_side) fn book_covers_menu(
+        &self,
+        lp: &crate::game::ClientTurn,
+        width: f32,
+    ) -> bool {
         (self.mod_book_open(lp) && self.mod_book_overlay(lp, width))
             || (width < NARROW && self.active_book(lp).is_some_and(|b| self.book_open(b)))
     }
@@ -402,7 +415,11 @@ impl crate::game::ClientGame<'_> {
     /// `RecipeToast.addOrUpdate` for each display of the recipes just
     /// unlocked: its crafting station and result join the toast still
     /// queued or shown, or a new one.
-    pub(in crate::game) fn recipe_toast(&mut self, lp: &mut crate::game::ClientTurn, recipes: &[String]) {
+    pub(in crate::game) fn recipe_toast(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        recipes: &[String],
+    ) {
         if recipes.is_empty() || self.common.adv.quiet {
             return;
         }
@@ -451,7 +468,8 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         }) {
             Some(toast) => toast.add_recipes(items),
-            None => self.add_advancement_toast(lp, 
+            None => self.add_advancement_toast(
+                lp,
                 crate::game::client_side::advancement_toast::Toast::recipe(items),
             ),
         }
@@ -465,7 +483,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The items the book counts (`RecipeBookComponent.updateStackedContents`):
     /// the inventory and the menu's crafting slots, as the menu engine counts them.
-    pub(in crate::game) fn book_available(&mut self, lp: &mut crate::game::ClientTurn, _book: BookType) -> Stacked {
+    pub(in crate::game) fn book_available(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        _book: BookType,
+    ) -> Stacked {
         if self.client.remote.is_some() {
             // A server's menu: the slots it last sent, counted the same way.
             use sunrise_sim::menu::{Env, Kind, Menu};
@@ -478,7 +500,10 @@ impl crate::game::ClientGame<'_> {
             } else {
                 Kind::Inventory
             });
-            let at = crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp };
+            let at = crate::game::client_side::ClientAtRef {
+                g: &*self,
+                lp: &*lp,
+            };
             let env = Env {
                 crafting_remainder: Some(&at),
                 player: None,
@@ -543,7 +568,10 @@ impl crate::game::ClientGame<'_> {
         self.client_invalidate_mod_book_placement_catalogues(lp);
     }
     /// Clear the client's packet-owned recipe book and cached displays on disconnect.
-    pub(in crate::game::client_side) fn reset_client_recipe_book(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn reset_client_recipe_book(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.forget_book(lp);
         let ui = &mut self.client.recipe_ui.0;
         ui.client.clear();
@@ -609,7 +637,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Rebuilds the tab and button lists when anything they depend on changed.
-    pub(in crate::game) fn refresh_book_view(&mut self, lp: &mut crate::game::ClientTurn, book_type: BookType) {
+    pub(in crate::game) fn refresh_book_view(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        book_type: BookType,
+    ) {
         self.ensure_book();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for s in lp.common.pl.inventory.iter().flatten() {
@@ -662,7 +694,11 @@ impl crate::game::ClientGame<'_> {
     /// `RecipeBookTabButton.startAnimation` and `RecipeButton.init`: tabs
     /// holding a recipe still to be displayed squeeze, and the buttons of the
     /// shown page squeeze once and clear their recipes' highlight.
-    pub(in crate::game) fn start_new_recipe_animations(&mut self, lp: &mut crate::game::ClientTurn, book_type: BookType) {
+    pub(in crate::game) fn start_new_recipe_animations(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        book_type: BookType,
+    ) {
         if self.common.level.recipe_book.to_be_displayed.is_empty() {
             return;
         }
@@ -729,7 +765,12 @@ impl crate::game::ClientGame<'_> {
         self.client.recipe_ui.0.button_anim = buttons;
         self.client.recipe_ui.0.book = Some(book);
     }
-    pub(in crate::game) fn build_view(&mut self, lp: &mut crate::game::ClientTurn, ui: &RecipeUi, book_type: BookType) -> View {
+    pub(in crate::game) fn build_view(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ui: &RecipeUi,
+        book_type: BookType,
+    ) -> View {
         let Some(book) = ui.book.as_ref() else {
             return View::default();
         };
@@ -820,10 +861,15 @@ impl crate::game::ClientGame<'_> {
         if !self.mod_book_open(lp) {
             self.active_book(lp).filter(|b| self.book_open(*b))?;
         }
-        (!self.book_covers_menu(lp, batch.width)).then(|| self.book_origin_in_place(lp, batch).0 - 32.0)
+        (!self.book_covers_menu(lp, batch.width))
+            .then(|| self.book_origin_in_place(lp, batch).0 - 32.0)
     }
     /// `book_origin` before the mods' room moves it.
-    pub(in crate::game) fn book_origin_in_place(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> (f32, f32) {
+    pub(in crate::game) fn book_origin_in_place(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &HudBatch,
+    ) -> (f32, f32) {
         let narrow = if self.native_screen_book(lp).is_some() {
             self.mod_book_overlay(lp, batch.width)
         } else {
@@ -838,7 +884,8 @@ impl crate::game::ClientGame<'_> {
     /// The open book's panel, `[x, y, width, height]` in GUI pixels; none
     /// while the screen has no book or it is closed.
     pub(in crate::game::client_side) fn recipe_book_rect(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> Option<[f32; 4]> {
         if !self.mod_book_open(lp) {
@@ -849,7 +896,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// The green book button's top-left corner.
     pub(in crate::game) fn book_button_pos(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         book: BookType,
         ox: f32,
         batch: &HudBatch,
@@ -894,7 +942,8 @@ impl crate::game::ClientGame<'_> {
     /// its target directly, while physical clicks preserve vanilla `RecipeBookPage.mouseClicked`
     /// overlay precedence.
     pub(in crate::game) fn recipe_book_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         action: crate::game::client_side::screen_widgets::RecipeBookAction,
         right: bool,
         mapped_cursor: (f32, f32),
@@ -902,7 +951,8 @@ impl crate::game::ClientGame<'_> {
         physical: bool,
     ) -> bool {
         if self.native_screen_shown(lp) {
-            return self.mod_book_press_child(lp, 
+            return self.mod_book_press_child(
+                lp,
                 action,
                 right,
                 mapped_cursor,
@@ -917,7 +967,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         self.ensure_book();
-        self.apply_recipe_book_action(lp, 
+        self.apply_recipe_book_action(
+            lp,
             book_type,
             &batch,
             action,
@@ -931,7 +982,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn consume_recipe_book_overlay(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         book_type: BookType,
         batch: &HudBatch,
         overlay_idx: Option<usize>,
@@ -955,7 +1007,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn apply_recipe_book_action(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         book_type: BookType,
         batch: &HudBatch,
         action: crate::game::client_side::screen_widgets::RecipeBookAction,
@@ -1109,7 +1162,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn recipe_book_drag_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         action: crate::game::client_side::screen_widgets::RecipeBookAction,
         mapped_cursor: (f32, f32),
     ) -> bool {
@@ -1141,7 +1195,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// used it.
-    pub(in crate::game::client_side) fn recipe_book_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn recipe_book_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         use crate::game::client_side::screen_widgets::RecipeBookAction;
         if self.native_screen_shown(lp) {
             return self.mod_book_click(lp, right);
@@ -1169,7 +1227,8 @@ impl crate::game::ClientGame<'_> {
         };
         let (bx, by) = self.book_button_pos(lp, book_type, ox, &batch);
         if inside(cursor, bx, by, 20.0, 18.0) {
-            return self.apply_recipe_book_action(lp, 
+            return self.apply_recipe_book_action(
+                lp,
                 book_type,
                 &batch,
                 RecipeBookAction::Toggle,
@@ -1208,7 +1267,8 @@ impl crate::game::ClientGame<'_> {
             if self.client.recipe_ui.0.page + 1 < pages
                 && inside(cursor, xo + 93.0, yo + 137.0, 12.0, 17.0)
             {
-                return self.apply_recipe_book_action(lp, 
+                return self.apply_recipe_book_action(
+                    lp,
                     book_type,
                     &batch,
                     RecipeBookAction::PageForward,
@@ -1217,7 +1277,8 @@ impl crate::game::ClientGame<'_> {
             }
             if self.client.recipe_ui.0.page > 0 && inside(cursor, xo + 38.0, yo + 137.0, 12.0, 17.0)
             {
-                return self.apply_recipe_book_action(lp, 
+                return self.apply_recipe_book_action(
+                    lp,
                     book_type,
                     &batch,
                     RecipeBookAction::PageBackward,
@@ -1239,7 +1300,8 @@ impl crate::game::ClientGame<'_> {
         for n in 0..visible_slots {
             let (x, y) = Self::button_pos(xo, yo, n);
             if inside(cursor, x, y, 25.0, 25.0) {
-                return self.apply_recipe_book_action(lp, 
+                return self.apply_recipe_book_action(
+                    lp,
                     book_type,
                     &batch,
                     RecipeBookAction::Slot(n),
@@ -1256,7 +1318,8 @@ impl crate::game::ClientGame<'_> {
             let magnifier = inside(cursor, xo + 8.0, yo + 13.0, search.x - xo, 14.0);
             let rect = [search.x, search.y, search.width, search.height];
             if magnifier || inside(cursor, rect[0], rect[1], rect[2], rect[3]) {
-                return self.apply_recipe_book_action(lp, 
+                return self.apply_recipe_book_action(
+                    lp,
                     book_type,
                     &batch,
                     RecipeBookAction::Search,
@@ -1267,7 +1330,8 @@ impl crate::game::ClientGame<'_> {
         }
         // The craftable filter.
         if inside(cursor, xo + 110.0, yo + 12.0, 26.0, 16.0) {
-            return self.apply_recipe_book_action(lp, 
+            return self.apply_recipe_book_action(
+                lp,
                 book_type,
                 &batch,
                 RecipeBookAction::Filter,
@@ -1279,7 +1343,8 @@ impl crate::game::ClientGame<'_> {
         for n in 0..tab_count {
             let (x, y) = self.tab_pos(xo, yo, n);
             if inside(cursor, x, y, 35.0, 27.0) {
-                return self.apply_recipe_book_action(lp, 
+                return self.apply_recipe_book_action(
+                    lp,
                     book_type,
                     &batch,
                     RecipeBookAction::Tab(n),
@@ -1305,7 +1370,8 @@ impl crate::game::ClientGame<'_> {
     /// the recipe clicked last again, key repeats included, as many as fit
     /// with Shift. The focused search box takes the key first.
     pub(in crate::game::client_side) fn recipe_book_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: winit::keyboard::KeyCode,
     ) -> bool {
         use winit::keyboard::KeyCode;
@@ -1315,7 +1381,10 @@ impl crate::game::ClientGame<'_> {
         let Some(book_type) = self.active_book(lp) else {
             return false;
         };
-        if !self.book_open(book_type) || self.common.spectator(&lp.common) || self.recipe_search_focused(lp) {
+        if !self.book_open(book_type)
+            || self.common.spectator(&lp.common)
+            || self.recipe_search_focused(lp)
+        {
             return false;
         }
         let Some(display) = self.client.recipe_ui.0.last_clicked else {
@@ -1339,7 +1408,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `RecipeBookComponent.mouseDragged`: while the search box is focused a
     /// drag moves its selection end to the pointer (`EditBox.onDrag`).
-    pub(in crate::game::client_side) fn recipe_book_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn recipe_book_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         if !self.client.recipe_ui.0.search_drag
             || !(self.mod_book_open(lp) || self.active_book(lp).is_some_and(|b| self.book_open(b)))
         {
@@ -1359,8 +1431,13 @@ impl crate::game::ClientGame<'_> {
         std::mem::take(&mut self.client.recipe_ui.0.search_drag)
     }
     /// `RecipeBookComponent.sendUpdateSettings`: the server owns the saved book.
-    pub(in crate::game) fn send_book_settings(&self, lp: &crate::game::ClientTurn, book_type: BookType) {
-        self.send(lp, 
+    pub(in crate::game) fn send_book_settings(
+        &self,
+        lp: &crate::game::ClientTurn,
+        book_type: BookType,
+    ) {
+        self.send(
+            lp,
             sunrise_protocol::packets::play::Serverbound::RecipeBookChangeSettings(
                 sunrise_protocol::packets::recipes::RecipeBookChangeSettings {
                     book_type: book_type.index() as i32,
@@ -1370,7 +1447,10 @@ impl crate::game::ClientGame<'_> {
             ),
         );
     }
-    pub(in crate::game::client_side) fn recipe_book_flags(&self, lp: &crate::game::ClientTurn) -> Option<(bool, bool)> {
+    pub(in crate::game::client_side) fn recipe_book_flags(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<(bool, bool)> {
         if self.native_screen_shown(lp) {
             return self.mod_book_flags(lp);
         }
@@ -1384,7 +1464,10 @@ impl crate::game::ClientGame<'_> {
     /// `RecipeBookComponent.isVisible`, `RecipeBookPage.hoveredButton`, and
     /// `RecipeButton.getCollection` / `getCurrentRecipe` for the typed client mod API.
     /// `None` when the open screen has no vanilla recipe book.
-    pub(in crate::game) fn recipe_book(&self, lp: &crate::game::ClientTurn) -> Option<mod_api::RecipeBookView> {
+    pub(in crate::game) fn recipe_book(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<mod_api::RecipeBookView> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         let book_type = self.active_book(lp)?;
         if !self.book_open(book_type) || self.common.spectator(&lp.common) {
@@ -1420,7 +1503,8 @@ impl crate::game::ClientGame<'_> {
     /// recipes, page arrows, the craftable filter and the tabs (GUI pixels;
     /// the search box registers itself as a field).
     pub(in crate::game::client_side) fn recipe_book_targets(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
     ) -> Vec<sunrise_client::widgets::Target> {
         if self.native_screen_shown(lp) {
             return self.mod_book_targets(lp);
@@ -1496,7 +1580,8 @@ impl crate::game::ClientGame<'_> {
     /// The open screen's book for `hasClickedOutside`: (visible, selected tab
     /// hovered); None when the screen has no book.
     pub(in crate::game::client_side) fn recipe_book_area(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> Option<(bool, bool)> {
         if self.native_screen_shown(lp) {
@@ -1545,7 +1630,12 @@ impl crate::game::ClientGame<'_> {
     /// What the book's click handler does once a recipe was placed: a book
     /// that is not offset next to the menu (`!isOffsetNextToMainGUI`, a window
     /// narrower than `NARROW`) closes with `setVisible(false)`.
-    pub(in crate::game) fn close_narrow_book(&mut self, lp: &mut crate::game::ClientTurn, book_type: BookType, batch: &HudBatch) {
+    pub(in crate::game) fn close_narrow_book(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        book_type: BookType,
+        batch: &HudBatch,
+    ) {
         if batch.width >= NARROW {
             return;
         }
@@ -1557,7 +1647,10 @@ impl crate::game::ClientGame<'_> {
     /// `RecipeBookComponent.keyPressed`: Escape closes the book, not the
     /// screen, while it covers a narrow menu; a wide window's Escape reaches
     /// the container.
-    pub(in crate::game::client_side) fn recipe_book_escape(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn recipe_book_escape(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(book_type) = self.active_book(lp) else {
             return false;
         };
@@ -1571,7 +1664,12 @@ impl crate::game::ClientGame<'_> {
         true
     }
     /// `RecipeBookComponent.tryPlaceRecipe`: false when the click is refused.
-    pub(in crate::game) fn try_place(&mut self, lp: &mut crate::game::ClientTurn, entry_index: usize, use_max: bool) -> bool {
+    pub(in crate::game) fn try_place(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        entry_index: usize,
+        use_max: bool,
+    ) -> bool {
         let Some(book_type) = self.active_book(lp) else {
             return false;
         };
@@ -1610,7 +1708,12 @@ impl crate::game::ClientGame<'_> {
     /// `native_place_recipe`: the book's click on the recipe with this display
     /// id, refused as `handlePlaceRecipe` refuses it (no crafting screen,
     /// not in the player's book; an impossible one in `place_recipe`).
-    pub(in crate::game::client_side) fn mod_place_recipe(&mut self, lp: &mut crate::game::ClientTurn, display_id: i32, all: bool) {
+    pub(in crate::game::client_side) fn mod_place_recipe(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        display_id: i32,
+        all: bool,
+    ) {
         if !self.mod_recipe_screen(lp)
             || !self
                 .client
@@ -1646,7 +1749,8 @@ impl crate::game::ClientGame<'_> {
     /// `menu_transfer` parts on a mod menu answer first, then its grid transfer. Only a server
     /// that takes viewer transfers is asked: elsewhere it shows as not into this menu.
     pub(in crate::game::client_side) fn transfer_viewer_recipe_id(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         recipe: &str,
         max: bool,
     ) {
@@ -1668,12 +1772,15 @@ impl crate::game::ClientGame<'_> {
         request.varint(self.remote_menu_id());
         request.string(recipe);
         request.u8(u8::from(max));
-        self.send(lp, sunrise_protocol::packets::play::Serverbound::CustomPayload(
-            sunrise_protocol::packets::configuration::CustomPayload {
-                channel: sunrise_sim::lan::recipes::TRANSFER_CHANNEL.into(),
-                data: request.data,
-            },
-        ));
+        self.send(
+            lp,
+            sunrise_protocol::packets::play::Serverbound::CustomPayload(
+                sunrise_protocol::packets::configuration::CustomPayload {
+                    channel: sunrise_sim::lan::recipes::TRANSFER_CHANNEL.into(),
+                    data: request.data,
+                },
+            ),
+        );
     }
     /// The display ids of `recipe_id` that the server sent and this book
     /// numbers the same way (`Book::confirmed_ids`): the entries
@@ -1695,9 +1802,7 @@ impl crate::game::ClientGame<'_> {
     pub fn transfer_viewer_recipe(&mut self, lp: &mut crate::game::ClientTurn, display_id: i32) {
         self.client.panel.transfer_warning = None;
         if !self.mod_recipe_screen(lp)
-            || (lp.common.pl.creative
-                && lp.common.pl.craft_size != 3
-                && !self.mod_crafting_open())
+            || (lp.common.pl.creative && lp.common.pl.craft_size != 3 && !self.mod_crafting_open())
         {
             self.show_transfer_result(lp, RecipeTransferResult::NotIntoMenu);
             return;
@@ -1738,12 +1843,15 @@ impl crate::game::ClientGame<'_> {
             let mut request = ::sunrise_core::vanilla_bytes::Writer::new();
             request.varint(self.remote_menu_id());
             request.string(&id);
-            self.send(lp, sunrise_protocol::packets::play::Serverbound::CustomPayload(
-                sunrise_protocol::packets::configuration::CustomPayload {
-                    channel: sunrise_sim::lan::recipes::TRANSFER_CHANNEL.into(),
-                    data: request.data,
-                },
-            ));
+            self.send(
+                lp,
+                sunrise_protocol::packets::play::Serverbound::CustomPayload(
+                    sunrise_protocol::packets::configuration::CustomPayload {
+                        channel: sunrise_sim::lan::recipes::TRANSFER_CHANNEL.into(),
+                        data: request.data,
+                    },
+                ),
+            );
             return;
         }
         self.show_transfer_result(lp, RecipeTransferResult::NotIntoMenu);
@@ -1753,7 +1861,8 @@ impl crate::game::ClientGame<'_> {
     /// (`lan::recipes::viewer_channel`); with no data, the server's word that
     /// it answers that channel.
     pub(in crate::game::client_side) fn remote_recipe_viewer(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         channel: &str,
         data: &[u8],
     ) {
@@ -1774,7 +1883,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn remote_recipe_transfer(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
+    pub(in crate::game) fn remote_recipe_transfer(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) {
         if let Ok(Some((container, result))) =
             sunrise_sim::lan::recipes::decode_transfer_reply(data)
             && container == self.remote_menu_id()
@@ -1788,7 +1901,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn show_transfer_result(&mut self, lp: &mut crate::game::ClientTurn, result: RecipeTransferResult) {
+    pub(in crate::game) fn show_transfer_result(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        result: RecipeTransferResult,
+    ) {
         if result == RecipeTransferResult::Moves {
             self.close_transferred_recipe(lp);
         }
@@ -1815,7 +1932,11 @@ impl crate::game::ClientGame<'_> {
     /// can't see them. One request out at a time. None until the answer comes,
     /// outside a screen that takes recipes, and on a server that doesn't advertise
     /// `sunrise:recipe_check`.
-    pub fn transfer_recipe_check(&mut self, lp: &mut crate::game::ClientTurn, recipe: &str) -> Option<RecipeTransferCheck> {
+    pub fn transfer_recipe_check(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        recipe: &str,
+    ) -> Option<RecipeTransferCheck> {
         let eligible_menu = self.mod_recipe_screen(lp)
             || (self.client.screen == Screen::Inventory
                 && !self.common.spectator(&lp.common)
@@ -1855,12 +1976,15 @@ impl crate::game::ClientGame<'_> {
             };
             request.varint(tag);
             request.string(recipe);
-            self.send(lp, sunrise_protocol::packets::play::Serverbound::CustomPayload(
-                sunrise_protocol::packets::configuration::CustomPayload {
-                    channel: sunrise_sim::lan::recipes::CHECK_CHANNEL.into(),
-                    data: request.data,
-                },
-            ));
+            self.send(
+                lp,
+                sunrise_protocol::packets::play::Serverbound::CustomPayload(
+                    sunrise_protocol::packets::configuration::CustomPayload {
+                        channel: sunrise_sim::lan::recipes::CHECK_CHANNEL.into(),
+                        data: request.data,
+                    },
+                ),
+            );
         }
         answer
     }
@@ -1891,7 +2015,8 @@ impl crate::game::ClientGame<'_> {
     /// (`ServerPlaceRecipe` on the menu engine) and answers with a ghost
     /// recipe when the items are missing.
     pub(in crate::game) fn place_book_recipe(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         _book_type: BookType,
         entry_index: usize,
         use_max: bool,
@@ -1912,13 +2037,16 @@ impl crate::game::ClientGame<'_> {
         }
         // The server places it and answers with the slots, or a ghost.
         let container = self.remote_menu_id();
-        self.send(lp, sunrise_protocol::packets::play::Serverbound::PlaceRecipe(
-            sunrise_protocol::packets::recipes::PlaceRecipe {
-                container,
-                recipe: entry.display_id,
-                use_max,
-            },
-        ));
+        self.send(
+            lp,
+            sunrise_protocol::packets::play::Serverbound::PlaceRecipe(
+                sunrise_protocol::packets::recipes::PlaceRecipe {
+                    container,
+                    recipe: entry.display_id,
+                    use_max,
+                },
+            ),
+        );
     }
 
     // ---- a server's recipe book ----
@@ -1927,7 +2055,8 @@ impl crate::game::ClientGame<'_> {
     /// displays join the book, highlighted when new, and the recipes whose
     /// entries ask for it show the toast.
     pub(in crate::game::client_side) fn remote_recipe_book_add(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: sunrise_protocol::packets::recipes::RecipeBookAdd,
     ) {
         let ui = &mut self.client.recipe_ui.0;
@@ -1981,7 +2110,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// ClientboundRecipeBookSettingsPacket: each book's open and filter flags.
     pub(in crate::game::client_side) fn remote_recipe_book_settings(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: sunrise_protocol::packets::recipes::RecipeBookSettings,
     ) {
         for (i, (open, filtering)) in p.books.into_iter().enumerate() {
@@ -1994,7 +2124,8 @@ impl crate::game::ClientGame<'_> {
     /// -> `RecipeBookComponent.showGhostRecipe`): fill directly from the server's
     /// display for the open menu.
     pub(in crate::game::client_side) fn remote_ghost_recipe(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: sunrise_protocol::packets::recipes::PlaceGhostRecipe,
     ) {
         let open = self.remote_menu_id();
@@ -2099,7 +2230,8 @@ impl crate::game::ClientGame<'_> {
 
     /// The book button, ghost recipe and open book, returning its deferred tooltip.
     pub(in crate::game::client_side) fn draw_recipe_book(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
     ) -> Option<Vec<(Text, u32)>> {
         // No column until this frame draws one: a closed book draws none.
@@ -2129,7 +2261,8 @@ impl crate::game::ClientGame<'_> {
     /// `ImageButton` without a message) and the `RecipeBookComponent`, which
     /// narrates its recipe buttons, search box, filter and tabs while open.
     pub(in crate::game) fn narrate_recipe_book(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         book_type: BookType,
         button: [f32; 4],
@@ -2228,7 +2361,12 @@ impl crate::game::ClientGame<'_> {
         self.has_control_down()
     }
     /// `GhostSlots.extractRenderState`, among the container's slots.
-    pub(in crate::game) fn draw_ghost(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, book_type: BookType) {
+    pub(in crate::game) fn draw_ghost(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        book_type: BookType,
+    ) {
         if self.client.recipe_ui.0.ghost.is_empty() {
             return;
         }
@@ -2256,12 +2394,17 @@ impl crate::game::ClientGame<'_> {
     /// `GhostSlots.extractTooltip`: the stack a ghost shows on menu slot
     /// `slot` now, cycling like its draw; only while the open book is visible
     /// (`RecipeBookComponent.extractTooltip`).
-    pub(in crate::game::client_side) fn ghost_stack(&self, lp: &crate::game::ClientTurn, slot: usize) -> Option<ItemStack> {
+    pub(in crate::game::client_side) fn ghost_stack(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: usize,
+    ) -> Option<ItemStack> {
         if self.native_screen_shown(lp) {
             if !self.mod_book_open(lp) {
                 return None;
             }
-            self.native_screen_slot(lp, 
+            self.native_screen_slot(
+                lp,
                 sunrise_gameplay_common::game::inventory_slots::container_slot_index(slot)?,
             )?;
         } else if !self.book_open(self.active_book(lp)?) {
@@ -2279,7 +2422,8 @@ impl crate::game::ClientGame<'_> {
     /// `RecipeBookComponent.extractRenderState` and `extractTooltip`, laid
     /// out by `sunrise_client::recipe_book_screen`.
     pub(in crate::game) fn draw_book_panel(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         book_type: BookType,
     ) -> Option<Vec<(Text, u32)>> {
@@ -2432,7 +2576,8 @@ impl crate::game::ClientGame<'_> {
     /// `RecipeBookComponent` widget (`EditBox`, category tabs, craftable filter, recipe buttons,
     /// page arrows, and overlay buttons).
     pub(in crate::game) fn paint_book_grouped(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         drawn: &screen::DrawnBook,
     ) -> Option<Vec<(sunrise_game_data::text::Text, u32)>> {
@@ -2619,7 +2764,8 @@ impl crate::game::ClientGame<'_> {
     /// Paints recipe book calls; returns the first tooltip set (vanilla keeps
     /// the first one a frame asks for).
     pub(in crate::game) fn paint_book(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         calls: &[Drawn],
     ) -> Option<Vec<(sunrise_game_data::text::Text, u32)>> {
@@ -2630,7 +2776,8 @@ impl crate::game::ClientGame<'_> {
         tooltip
     }
     fn paint_book_call(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         d: &Drawn,
         tooltip: &mut Option<Vec<(sunrise_game_data::text::Text, u32)>>,
@@ -2899,7 +3046,8 @@ pub(in crate::game) mod tests {
                                 // 40 right keeps it at 37..57.
                                 ([301, 240], 138.0, [0.0, 40.0], 61.0, (37.0, 42.0)),
                             ];
-                            for (epoch, (size, width, [left, right], x, toggle)) in (1..).zip(cases) {
+                            for (epoch, (size, width, [left, right], x, toggle)) in (1..).zip(cases)
+                            {
                                 game.client.recipe_ui.0.test_viewport = Some(size);
                                 game.client.mod_screen.0 = Some(OpenNativeScreen {
                                     menu: OpenNativeMenu {

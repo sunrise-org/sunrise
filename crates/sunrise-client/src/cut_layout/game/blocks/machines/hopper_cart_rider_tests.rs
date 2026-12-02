@@ -29,7 +29,7 @@ fn chest(
 }
 
 fn counts(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     x: i32,
     id: u32,
@@ -61,7 +61,7 @@ fn counts(
 fn a_ridden_hopper_cart_takes_one_item_a_tick() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         chest(game, lp, 8);
         chest(game, lp, 12);

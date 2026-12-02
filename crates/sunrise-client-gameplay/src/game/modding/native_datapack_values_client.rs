@@ -86,7 +86,8 @@ impl<'g> DatapackValuesSide<'g> for ClientGame<'g> {
     }
 
     fn is_datapack_block_unobstructed(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         level: LevelRef,
         world: &World,
         position: [i32; 3],
@@ -96,7 +97,9 @@ impl<'g> DatapackValuesSide<'g> for ClientGame<'g> {
 
         if is_active
             && !self.common.spectator(&lp.common)
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| obstructs(p.bounds()))
@@ -106,7 +109,8 @@ impl<'g> DatapackValuesSide<'g> for ClientGame<'g> {
 
         if is_active {
             let remote = self.client.remote.as_ref();
-            return datapack_active_world_entities_unobstructed(lp, 
+            return datapack_active_world_entities_unobstructed(
+                lp,
                 self,
                 level,
                 cell,
@@ -308,22 +312,24 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn datapack_block_state_provider_state(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         value: BlockStateProviderValue,
         level: LevelRef,
         random: &mut dyn ModRandomSource,
         pos: [i32; 3],
     ) -> Result<BlockState, DatapackValueError> {
-        GameDatapackValues::datapack_block_state_provider_state(self,lp,  value, level, random, pos)
+        GameDatapackValues::datapack_block_state_provider_state(self, lp, value, level, random, pos)
     }
 
     pub(in crate::game) fn datapack_block_predicate_test(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         value: BlockPredicateValue,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, DatapackValueError> {
-        GameDatapackValues::datapack_block_predicate_test(self,lp,  value, level, pos)
+        GameDatapackValues::datapack_block_predicate_test(self, lp, value, level, pos)
     }
 
     pub(in crate::game) fn datapack_holder_set_contains(

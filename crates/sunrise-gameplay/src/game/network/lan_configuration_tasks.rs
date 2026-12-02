@@ -24,13 +24,18 @@ pub(in crate::game::server_side) fn start(sync: Arc<SyncData>, net: NetConfig) -
 }
 impl crate::game::ServerGame<'_> {
     fn configuration_callback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         session: &Arc<Session>,
-        callback: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<Option<usize>, String>,
+        callback: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+        ) -> Result<Option<usize>, String>,
     ) -> bool {
         let (result, commit) = self.storage_scope(lp, |game, lp, _| {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(game, lp)))
-                .unwrap_or_else(|_| Err("Configuration task callback panicked".into()));
+            let result =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(game, lp)))
+                    .unwrap_or_else(|_| Err("Configuration task callback panicked".into()));
             let commit =
                 result.is_ok() && !session.closed() && !matches!(session.result(), Some(Err(_)));
             ((result, commit), commit)
@@ -48,7 +53,8 @@ impl crate::game::ServerGame<'_> {
         commit
     }
     pub(in crate::game::server_side) fn tick_lan_configuration_tasks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         requests: Vec<ConfigurationRequest>,
     ) -> Option<()> {
         for request in requests {
@@ -65,7 +71,8 @@ impl crate::game::ServerGame<'_> {
             let mut registration = ConfigurationTaskRegistration::default();
             if !mod_api::__private::listened(mod_api::HookId::RegisterConfigurationTasks)
                 || self.configuration_callback(lp, &request.session, |game, lp| {
-                    game.native_register_configuration_tasks(lp, 
+                    game.native_register_configuration_tasks(
+                        lp,
                         request.connection,
                         request.player,
                         &request.name,
@@ -148,9 +155,21 @@ impl crate::game::ServerGame<'_> {
                     let mut context = configuration_task_context(connection, &mut outcome);
                     task.call(call, |task| {
                         if turn.start {
-                            task.start(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, &mut context);
+                            task.start(
+                                &mut crate::game::server_side::ServerAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                                &mut context,
+                            );
                         } else {
-                            task.tick(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, &mut context);
+                            task.tick(
+                                &mut crate::game::server_side::ServerAt {
+                                    g: &mut *game,
+                                    lp: &mut *lp,
+                                },
+                                &mut context,
+                            );
                         }
                     })?;
                     match outcome {
@@ -227,7 +246,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `PrepareSpawnTask`: resolve the place before play, load its FULL square,
     /// then refresh the ticket while the client acknowledges configuration.
-    fn tick_prepare_spawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, task: SpawnTask) -> Result<SpawnTask, String> {
+    fn tick_prepare_spawn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        task: SpawnTask,
+    ) -> Result<SpawnTask, String> {
         let task = match task {
             SpawnTask::Start(player) => {
                 let host = self.server.lan.as_ref().ok_or("Server closed")?;
@@ -348,14 +371,13 @@ impl crate::game::ServerGame<'_> {
         Ok(task)
     }
 
-    pub(in crate::game::server_side) fn tick_spawn_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn, running: bool, notify: bool) {
-        if lp.lv
-            .chunk_ticking
-            .tickets
-            .spawn_areas()
-            .next()
-            .is_some()
-        {
+    pub(in crate::game::server_side) fn tick_spawn_tickets(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        running: bool,
+        notify: bool,
+    ) {
+        if lp.lv.chunk_ticking.tickets.spawn_areas().next().is_some() {
             // ServerChunkCache.tick doesn't purge in a frozen level, nor
             // does pause-when-empty tick the cache (it only polls chunk work).
             if running {
@@ -390,7 +412,8 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|session| session.has_channel(channel))
     }
     pub(in crate::game) fn configuration_send_payload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         connection: ConfigurationConnection,
         channel: &PayloadId,
         bytes: PayloadBytes,

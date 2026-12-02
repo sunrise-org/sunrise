@@ -16,7 +16,11 @@ use super::native_namespaced_id::namespaced;
 
 impl crate::game::ServerGame<'_> {
     /// The player's statistics, including the counter lent to a nested turn.
-    fn native_player_stats<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<Option<&'a Stats>> {
+    fn native_player_stats<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<Option<&'a Stats>> {
         match self.player_handle_read(lp, player) {
             Some(PlayerRead::Guest(g)) => Some(
                 self.server
@@ -53,13 +57,23 @@ impl crate::game::ServerGame<'_> {
     /// The value of statistic `stat_type` for `key` (`minecraft:stone`,
     /// `minecraft:jump`...), as `ServerStatsCounter.getValue`: 0 when never
     /// counted.
-    pub fn player_stat(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef, stat_type: StatType, key: &str) -> Option<i32> {
+    pub fn player_stat(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+        stat_type: StatType,
+        key: &str,
+    ) -> Option<i32> {
         let ty = stat_type.path();
         let stats = self.native_player_stats(lp, player)?;
         Some(stats.map_or(0, |s| s.get(ty, &namespaced(key))))
     }
     /// `ServerStatsCounter.toJson` for this player's live counter.
-    pub(in crate::game) fn player_statistics(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<String> {
+    pub(in crate::game) fn player_statistics(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<String> {
         if !self.common.is_logical_server() {
             return None;
         }
@@ -71,10 +85,16 @@ impl crate::game::ServerGame<'_> {
 
     /// The player's live advancement progress, including one lent to a nested turn.
     /// `None` while the engine has not loaded that player's advancements.
-    fn native_player_advancements<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Progress> {
+    fn native_player_advancements<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<&'a Progress> {
         match self.player_handle_read(lp, player) {
             Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.advancements),
-            Some(PlayerRead::Acting { .. }) => lp.common.pl
+            Some(PlayerRead::Acting { .. }) => lp
+                .common
+                .pl
                 .adv_loaded
                 .then_some(&lp.common.pl.adv_progress),
             None => {
@@ -98,7 +118,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.getAdvancements().getOrStartProgress(holder)` for one loaded
     /// advancement.
     pub(in crate::game) fn player_advancement_progress(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
     ) -> Option<AdvancementProgress> {
@@ -113,7 +134,8 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerAdvancements.award(holder, criterion)` (or all remaining criteria when
     /// `criterion` is `None`, matching `AdvancementCommands.Action.GRANT`).
     pub(in crate::game) fn player_award_advancement(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
         criterion: Option<&str>,
@@ -124,7 +146,8 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerAdvancements.revoke(holder, criterion)` (or all obtained criteria when
     /// `criterion` is `None`, matching `AdvancementCommands.Action.REVOKE`).
     pub(in crate::game) fn player_revoke_advancement(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
         criterion: Option<&str>,
@@ -133,7 +156,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn player_change_advancement(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &Identifier,
         criterion: Option<&str>,
@@ -174,12 +198,15 @@ impl crate::game::ServerGame<'_> {
                     .any(|c| c.name == name && c.obtained_at.is_some()),
                 (false, None) => snapshot.criteria.iter().any(|c| c.obtained_at.is_some()),
             };
-            self.defer_effect(lp, DeferredEffect::ChangeAdvancement {
-                player,
-                id: id.as_str().to_owned(),
-                criterion: criterion.map(str::to_owned),
-                grant,
-            });
+            self.defer_effect(
+                lp,
+                DeferredEffect::ChangeAdvancement {
+                    player,
+                    id: id.as_str().to_owned(),
+                    criterion: criterion.map(str::to_owned),
+                    grant,
+                },
+            );
             return Ok(would_change);
         }
         self.for_player(lp, target, |game, lp| {
@@ -206,7 +233,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Apply a deferred `PlayerRef::award_advancement` / `revoke_advancement` at root commit.
     pub(in crate::game) fn apply_deferred_advancement_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         id: &str,
         criterion: Option<&str>,
@@ -243,7 +271,8 @@ impl crate::game::ServerGame<'_> {
     /// transaction the replacement waits for the root commit, as the game's own deferred
     /// statistics do, so counters and criterion scores never outlive an abort apart.
     pub(in crate::game) fn player_set_statistics(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         snapshot: &str,
     ) -> bool {
@@ -259,14 +288,18 @@ impl crate::game::ServerGame<'_> {
             if !self.native_player_writable(lp, player) {
                 return false;
             }
-            self.defer_effect(lp, DeferredEffect::RestoreStatistics(player, Box::new(values)));
+            self.defer_effect(
+                lp,
+                DeferredEffect::RestoreStatistics(player, Box::new(values)),
+            );
             return true;
         }
         self.restore_player_statistics(lp, player, values)
     }
     /// The replacement itself, in the player's turn.
     pub(in crate::game) fn restore_player_statistics(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         values: StatValues,
     ) -> bool {
@@ -279,7 +312,11 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// Whether `native_as_player_handle` would run for `player` now.
-    fn native_player_writable(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> bool {
+    fn native_player_writable(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> bool {
         match self.player_handle_read(lp, player) {
             None => false,
             Some(PlayerRead::Acting { .. }) => true,
@@ -292,7 +329,8 @@ impl crate::game::ServerGame<'_> {
     /// it, and scoreboard criteria follow. False for a player it can't
     /// reach.
     pub(in crate::game) fn player_award_stat(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stat_type: StatType,
         key: &str,
@@ -301,12 +339,15 @@ impl crate::game::ServerGame<'_> {
         let ty = stat_type.path();
         let key = namespaced(key);
         self.native_player_current(lp, player)
-            && self.native_as_player_handle(lp, player, |game, lp| game.award_stat(lp, ty, &key, amount))
+            && self.native_as_player_handle(lp, player, |game, lp| {
+                game.award_stat(lp, ty, &key, amount)
+            })
     }
     /// `Player.resetStat`: sets the statistic back to 0, which scoreboard
     /// criteria follow. False for a player it can't reach.
     pub(in crate::game) fn player_reset_stat(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stat_type: StatType,
         key: &str,
@@ -314,12 +355,18 @@ impl crate::game::ServerGame<'_> {
         let ty = stat_type.path();
         let key = namespaced(key);
         self.native_player_current(lp, player)
-            && self.native_as_player_handle(lp, player, |_game, lp| lp.common.pl.stats.reset(ty, &key))
+            && self
+                .native_as_player_handle(lp, player, |_game, lp| lp.common.pl.stats.reset(ty, &key))
     }
 
     /// Whether the player's recipe book knows `recipe`
     /// (`ServerRecipeBook.contains`).
-    pub fn player_has_discovered_recipe(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef, recipe: &str) -> Option<bool> {
+    pub fn player_has_discovered_recipe(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+        recipe: &str,
+    ) -> Option<bool> {
         if !self.native_player_current(lp, player) {
             return None;
         }
@@ -335,7 +382,8 @@ impl crate::game::ServerGame<'_> {
     /// Unknown ids are skipped. The number of recipe displays added, None
     /// for a player it can't reach.
     pub(in crate::game) fn player_award_recipes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         recipes: &[&str],
     ) -> Option<i32> {
@@ -344,14 +392,16 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.resetRecipes`, as `/recipe take` does. The number of
     /// recipe displays taken out, None for a player it can't reach.
     pub(in crate::game) fn player_reset_recipes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         recipes: &[&str],
     ) -> Option<i32> {
         self.native_player_change_recipes(lp, player, false, recipes)
     }
     fn native_player_change_recipes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         give: bool,
         recipes: &[&str],
@@ -377,14 +427,19 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// Whether `player` still names the same player on this server.
-    pub(in crate::game) fn native_player_current(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> bool {
+    pub(in crate::game) fn native_player_current(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> bool {
         self.player_handle_read(lp, player).is_some()
     }
 
     /// The guest record `player` reads from outside their turn, or None
     /// when their state is in the game (they act, or they are the host).
     pub(in crate::game) fn native_player_resting<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<&'a sunrise_sim::lan::guest::Guest> {
         match self.player_handle_read(lp, player)? {
@@ -396,7 +451,8 @@ impl crate::game::ServerGame<'_> {
     /// Every recipe the player's recipe book knows (`ServerRecipeBook.recipes`), qualified ids in
     /// order.
     pub(in crate::game) fn player_visit_discovered_recipes(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         visit: &mut dyn FnMut(&str) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {

@@ -26,7 +26,8 @@ impl crate::game::ServerGame<'_> {
     /// The one block write (`level_set_block`, its block entity included) with a placement's
     /// flags, then `Block.setPlacedBy` in the player's turn; nothing else of `BlockItem.place`.
     pub fn player_place_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
@@ -109,7 +110,8 @@ impl crate::game::ServerGame<'_> {
             let (at, placed) = writes[0];
             let [dx, dy, dz] = block_face_direction(face).opposite().normal();
             let against = lp.common.lv.world.block(x + dx, y + dy, z + dz);
-            if game.placement_canceled(lp, 
+            if game.placement_canceled(
+                lp,
                 Some(player.entity()),
                 at,
                 placed,
@@ -127,7 +129,9 @@ impl crate::game::ServerGame<'_> {
             game.validate_placement_player(lp, player)?;
             if writes.into_iter().any(|(at, state)| {
                 !lp.common.lv.world.is_loaded_at(at.x, at.y, at.z)
-                    || lp.common.lv
+                    || lp
+                        .common
+                        .lv
                         .world
                         .carrier_fences
                         .locks_cell(&[at.x, at.y, at.z])
@@ -139,7 +143,11 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    fn validate_placement_player(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Result<(), Refusal> {
+    fn validate_placement_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Result<(), Refusal> {
         let (dead, same_level) = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
             PlayerRead::Acting { body, .. } => (
                 body.is_none_or(|p| p.health.health() <= 0.0),
@@ -157,10 +165,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn publish_placement_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         effect: sunrise_world::level::ticks::PlacementEffect,
     ) {
-        self.with_level(lp, |b, level, ticks| b.publish_placement_effect(level, ticks, effect));
+        self.with_level(lp, |b, level, ticks| {
+            b.publish_placement_effect(level, ticks, effect)
+        });
         let _ = self.server_process_level_events(lp);
     }
 
@@ -168,7 +179,8 @@ impl crate::game::ServerGame<'_> {
     /// records its ordered writes and effects; the game and Part then read those
     /// writes and use the same savepoint for any further edits.
     fn stage_placement_callback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -205,7 +217,8 @@ impl crate::game::ServerGame<'_> {
     /// player: the write and the extra halves are those of `player_place_block`. `Ok(false)`
     /// when the write was refused or changed nothing.
     pub fn level_place_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -227,7 +240,8 @@ impl crate::game::ServerGame<'_> {
     /// `Block.setPlacedBy` of a block already standing at `pos`, with no placer. Its stack
     /// is consulted, not placed: the caller has already loaded any block entity data.
     pub(in crate::game) fn level_set_placed_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         stack: Option<&ItemStack>,
@@ -244,7 +258,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn placement_allowed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         write_flags: Option<BlockUpdateFlags>,
@@ -256,7 +271,8 @@ impl crate::game::ServerGame<'_> {
                     .preview_set_placed_by(lp, at, state, write_flags.map(|flags| flags.bits()))
                     .keys()
                     .any(|p| {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .world
                             .carrier_fences
                             .locks_cell(&[p.x, p.y, p.z])
@@ -265,7 +281,9 @@ impl crate::game::ServerGame<'_> {
                 return Ok(false);
             }
         }
-        if !self.common.transactions.is_empty() && self.wither_spawn_pattern(lp, pos, state).is_some() {
+        if !self.common.transactions.is_empty()
+            && self.wither_spawn_pattern(lp, pos, state).is_some()
+        {
             // The pattern's flag-2 writes, destroy events and neighbour pass are not journalled.
             return Err(LevelWriteError::InTransaction);
         }
@@ -275,7 +293,8 @@ impl crate::game::ServerGame<'_> {
     /// Chosen-state mod placements did not run the simulation's block-item placement.
     /// Apply its state-only callbacks before the same game-level step used by an item.
     fn run_mod_placement_callback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         expected: BlockStateId,
         stack: Option<&ItemStack>,
@@ -302,7 +321,8 @@ impl crate::game::ServerGame<'_> {
     /// The game-level part of `Block.setPlacedBy`, once the state-only part has run.
     /// A supplied player is already the acting player. A supplied stack is read only.
     pub(in crate::game) fn set_placed_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         placer: Option<PlayerRef>,
         stack: Option<&ItemStack>,

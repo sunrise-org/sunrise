@@ -24,7 +24,8 @@ fn p_zrot(p: &mut Poses, part: &str, v: f32) {
 impl ClientGame<'_> {
     /// `EvokerFangsRenderer`: the jaws snapping up and closing.
     pub(in crate::game) fn fangs_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
@@ -96,8 +97,15 @@ impl ClientGame<'_> {
     /// `EvokerFangs.handleEntityEvent`: only event 4 starts a client attack.
     /// `playLocalSound` at `nextFloat() * 0.2 + 0.85`. The fangs this client
     /// tracks carry no Silent flag, so the sound always plays.
-    pub(in crate::game::client_side) fn remote_fangs_event(&mut self, lp: &mut crate::game::ClientTurn, id: u32, event: i8) {
-        let sound = lp.common.lv
+    pub(in crate::game::client_side) fn remote_fangs_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+        event: i8,
+    ) {
+        let sound = lp
+            .common
+            .lv
             .entities
             .fangs
             .list
@@ -114,7 +122,8 @@ impl ClientGame<'_> {
                 })
             });
         if let Some((pos, pitch)) = sound {
-            self.play_audio_unshared(lp, 
+            self.play_audio_unshared(
+                lp,
                 "minecraft:entity.evoker_fangs.attack",
                 Some(pos),
                 1.0,
@@ -124,7 +133,10 @@ impl ClientGame<'_> {
     }
     /// `EvokerFangs.tick`: clients only advance animation, never damage or discard.
     /// At life 14, twelve `crit` particles (`ATTACK_TRIGGER_TICKS`).
-    pub(in crate::game::client_side) fn tick_remote_fangs(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_remote_fangs(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let mut bursts = Vec::new();
         lp.common.lv.entities.fangs.list.for_each_mut(|f| {
             if f.started {

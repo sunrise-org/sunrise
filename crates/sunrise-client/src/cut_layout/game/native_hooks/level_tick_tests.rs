@@ -200,7 +200,7 @@ mod tests {
                     );
                     heard.lock().unwrap().clear();
                     let failed =
-                        game.tick_remote_level_with(lp, |_, lp| Err("failed tick body".into()));
+                        game.tick_remote_level_with(lp, |_, _lp| Err("failed tick body".into()));
                     assert!(failed.is_err());
                     assert_eq!(
                         *heard.lock().unwrap(),

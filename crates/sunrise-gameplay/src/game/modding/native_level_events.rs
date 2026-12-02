@@ -28,7 +28,8 @@ impl ServerGame<'_> {
     /// included. False for an event that carries a block state (2001, 2014,
     /// 3008) when `data` isn't one.
     pub fn level_level_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: i32,
         pos: [i32; 3],
@@ -40,7 +41,8 @@ impl ServerGame<'_> {
         if !level_event_data_ok(id, data, self.common.res.facts().states.len()) {
             return false;
         }
-        self.emit_level_effect(lp, 
+        self.emit_level_effect(
+            lp,
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::Event {
                 level: super::Dim::from_id(level.dimension_id()),
                 id,
@@ -53,7 +55,8 @@ impl ServerGame<'_> {
     /// Plays the break effect of `state` at `pos` (`Level.levelEvent(2001, pos,
     /// Block.getId(state))`); the state's id is resolved here, never by the mod.
     pub fn level_block_break_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -64,7 +67,8 @@ impl ServerGame<'_> {
     /// (`ServerLevel.globalLevelEvent`), or for the players near `pos` when the
     /// `global_sound_events` rule is off. Refuses what `level_level_event` refuses.
     pub fn level_global_level_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: i32,
         pos: [i32; 3],
@@ -76,7 +80,8 @@ impl ServerGame<'_> {
         if !level_event_data_ok(id, data, self.common.res.facts().states.len()) {
             return false;
         }
-        self.emit_level_effect(lp, 
+        self.emit_level_effect(
+            lp,
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::GlobalEvent {
                 level: super::Dim::from_id(level.dimension_id()),
                 id,
@@ -89,7 +94,8 @@ impl ServerGame<'_> {
     /// Sends game event `event` (`minecraft:block_change`...) from `at`, as
     /// `Level.gameEvent(event, at, context)`, with validated source and state.
     pub fn level_game_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         event: &str,
         at: [f64; 3],
@@ -110,7 +116,8 @@ impl ServerGame<'_> {
     /// build height (it could never reach a block), a parked level, a stale
     /// handle or a client.
     pub(in crate::game) fn level_block_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         block: BlockKey,
@@ -126,15 +133,13 @@ impl ServerGame<'_> {
         if !self.level_in_place(lp, level) || !lp.common.lv.world.shape.contains_y(pos[1]) {
             return false;
         }
-        lp.common.lv
-            .block_ticks
-            .queue_block_event(BlockEventData {
-                pos: sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
-                block,
-                param_a: a,
-                param_b: b,
-                note_override: None,
-            });
+        lp.common.lv.block_ticks.queue_block_event(BlockEventData {
+            pos: sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+            block,
+            param_a: a,
+            param_b: b,
+            note_override: None,
+        });
         true
     }
     /// Explodes at `center` as vanilla's full `Level.explode(source,
@@ -144,7 +149,8 @@ impl ServerGame<'_> {
     /// `source` or one in another level, once the entity ids are exhausted, and as
     /// `native_explode` refuses.
     pub fn level_explode(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         source: Option<EntityRef>,
         center: [f64; 3],
@@ -175,7 +181,8 @@ impl ServerGame<'_> {
     /// `lightning_strike` hook hears it first with the cause `mod` and may
     /// cancel it. False for a chunk that isn't loaded or a canceled strike.
     pub(in crate::game) fn level_strike_lightning(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         at: [f64; 3],
         visual_only: bool,

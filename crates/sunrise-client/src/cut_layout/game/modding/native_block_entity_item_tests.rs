@@ -7,9 +7,9 @@ use mod_api::{
 };
 use std::{ops::ControlFlow, sync::Arc};
 use sunrise_core::nbt::Tag;
-use sunrise_gameplay_common::game::api_values::{StackReadError, TryIntoApi};
 #[cfg(test)]
 use sunrise_gameplay_common::game::SideGame as _;
+use sunrise_gameplay_common::game::api_values::{StackReadError, TryIntoApi};
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::{BlockEntity, ModBlockEntity, ModContainer};
@@ -424,7 +424,7 @@ fn container_moves_roll_back_slots_and_saved_data_in_any_order() {
                 let dirt =
                     ItemResource::of(&ItemStack::new("minecraft:dirt", 1).try_into_api().unwrap());
                 let saved =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         let BlockEntity::Mod(holder) =
                             lp.common.lv.world.block_entities.get(&(1, 64, 1)).unwrap()
@@ -502,7 +502,7 @@ fn dirt() -> ItemResource {
 
 /// A mod holder's slots, saved data and data slots, compared whole.
 fn holder_state(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> (
     Vec<Option<ItemStack>>,
@@ -778,7 +778,7 @@ fn container_at(
 }
 
 fn slots_at(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: (i32, i32, i32),
 ) -> Option<Vec<Option<ItemStack>>> {
@@ -878,7 +878,7 @@ fn a_kept_slot_goes_back_only_into_the_block_entity_it_came_from() {
                 let [chest, barrel, air] = ["minecraft:chest", "minecraft:barrel", "minecraft:air"]
                     .map(|name| {
                         mod_api::prelude::BlockStatesHost::block_state_id(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             name,
                         )
                         .unwrap()
@@ -1236,7 +1236,7 @@ fn storage_asks_a_game_container_by_kind_and_rolls_back_with_its_transaction() {
 /// A block entity's whole state, and a hopper's cooldown beside it, compared as text: what an
 /// abort must put back whatever kind of container it is.
 fn whole_state(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: (i32, i32, i32),
 ) -> String {

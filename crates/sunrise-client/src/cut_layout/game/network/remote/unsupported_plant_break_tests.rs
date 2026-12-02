@@ -73,7 +73,7 @@ fn a_predicted_break_leaves_the_unsupported_plants_around_it() {
             for &([x, y, z], state) in &put {
                 lp.common.lv.world.set(x, y, z, state).unwrap();
             }
-            let changed = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+            let changed = |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
                            lp: &sunrise_client_gameplay::game::ClientTurn|
              -> Vec<[i32; 3]> {
                 (put.iter())

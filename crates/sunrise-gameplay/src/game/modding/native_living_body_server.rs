@@ -4,7 +4,11 @@ use crate::game::ServerGame;
 impl ServerGame<'_> {
     /// The entity id `who` names as a hit's causing entity: a mob's own, the player in place's
     /// for `Who::Player`; 0 for none.
-    pub(in crate::game) fn causer_id(&self, lp: &crate::game::server_side::ServerTurn, who: Option<sunrise_sim::mobs::Who>) -> i32 {
+    pub(in crate::game) fn causer_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        who: Option<sunrise_sim::mobs::Who>,
+    ) -> i32 {
         match who {
             Some(sunrise_sim::mobs::Who::Mob(id)) => id as i32,
             Some(sunrise_sim::mobs::Who::Player) => {
@@ -17,7 +21,11 @@ impl ServerGame<'_> {
     /// record now (`Target::Guest`, not the player in place): the causing entity a hit may lend
     /// read-only ([`HitLend::parked_guest`](sunrise_client::health::HitLend::parked_guest)).
     /// None for anything else, so a hit's view never answers where `LivingRef` does not.
-    pub(in crate::game) fn native_parked_causer(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> Option<u32> {
+    pub(in crate::game) fn native_parked_causer(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: i32,
+    ) -> Option<u32> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let living = mod_api::LivingRef::new(mod_api::EntityRef::new(
             epoch,
@@ -86,45 +94,50 @@ mod issue_6336_tests {
             )]
             .into();
             mod_platform::testing::with_mods(mods, || {
-                with_game(|game| game.with_turn(|game, lp| {
-                    place_host(game, lp);
-                    open_fixture_hub(game, lp);
-                    let (tx, _rx) = mpsc::channel();
-                    let mut guest = Guest::new(
-                        Joined {
-                            conn: CONN,
-                            uuid: u128::from(CONN),
-                            name: "guest12".into(),
-                            properties: Vec::new(),
-                            info: ClientInformation::new(8),
-                            brand: String::new(),
-                            sender: PlayerSender::new(tx, Arc::default()),
-                            latency: Arc::default(),
-                            address: "127.0.0.1:1".parse().unwrap(),
-                            expected: false,
-                        },
-                        GUEST_ID as i32,
-                        [3.0, 64.0, 5.0],
-                        10,
-                    );
-                    guest.placed = true;
-                    guest.loaded = true;
-                    guest.load_timeout = 0;
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-                    game.reset_entity_residency(lp);
+                with_game(|game| {
+                    game.with_turn(|game, lp| {
+                        place_host(game, lp);
+                        open_fixture_hub(game, lp);
+                        let (tx, _rx) = mpsc::channel();
+                        let mut guest = Guest::new(
+                            Joined {
+                                conn: CONN,
+                                uuid: u128::from(CONN),
+                                name: "guest12".into(),
+                                properties: Vec::new(),
+                                info: ClientInformation::new(8),
+                                brand: String::new(),
+                                sender: PlayerSender::new(tx, Arc::default()),
+                                latency: Arc::default(),
+                                address: "127.0.0.1:1".parse().unwrap(),
+                                expected: false,
+                            },
+                            GUEST_ID as i32,
+                            [3.0, 64.0, 5.0],
+                            10,
+                        );
+                        guest.placed = true;
+                        guest.loaded = true;
+                        guest.load_timeout = 0;
+                        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                        game.reset_entity_residency(lp);
 
-                    // DamageSource.getEntity names the parked guest while the host takes the hit.
-                    let _ = game.hurt_player_from(lp,
-                        1.0,
-                        None,
-                        "minecraft:generic",
-                        KnownCause::Entity(GUEST_ID),
-                        false,
-                    );
-                    // The next hit reads Entity.getId from the guest's acting victim body.
-                    game.as_guest(lp, CONN, |game, lp| game.hurt_player_by(lp, "minecraft:generic", 1.0))
+                        // DamageSource.getEntity names the parked guest while the host takes the hit.
+                        let _ = game.hurt_player_from(
+                            lp,
+                            1.0,
+                            None,
+                            "minecraft:generic",
+                            KnownCause::Entity(GUEST_ID),
+                            false,
+                        );
+                        // The next hit reads Entity.getId from the guest's acting victim body.
+                        game.as_guest(lp, CONN, |game, lp| {
+                            game.hurt_player_by(lp, "minecraft:generic", 1.0)
+                        })
                         .unwrap();
-                }));
+                    })
+                });
             });
             assert_eq!(
                 seen.lock().unwrap().as_slice(),

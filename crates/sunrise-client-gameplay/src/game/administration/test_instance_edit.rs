@@ -339,7 +339,11 @@ impl crate::game::ClientGame<'_> {
         Rotation::None
     }
     /// `LocalPlayer.openTestInstanceBlock`.
-    pub(in crate::game::client_side) fn open_test_instance_block(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn open_test_instance_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         let Some(BlockEntity::TestInstanceBlock(b)) = lp.common.lv.world.block_entities.get(&pos)
         else {
             return;

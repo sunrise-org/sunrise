@@ -465,7 +465,7 @@ pub(crate) mod furnace_changed_tests {
     fn a_finished_smelt_marks_the_chunk() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let state = game
                 .pack
@@ -526,7 +526,7 @@ pub(crate) mod furnace_changed_tests {
         with_burns(|seen| {
             let mut game_resources = None;
             let mut fixture = server_game(&mut game_resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             game.with_turn(|game, lp| {
                 let registry = &game.pack.assets.registry;
                 let default = registry.default_state("minecraft:furnace").unwrap();
@@ -598,7 +598,7 @@ pub(crate) mod furnace_changed_tests {
         with_burns(|seen| {
             let mut resources = None;
             let mut fixture = server_game(&mut resources);
-            let mut game = fixture.game_mut();
+            let game = fixture.game_mut();
             let pos = (8, 64, 8);
             game.with_turn(|game, lp| {let state = game
                 .pack
@@ -713,7 +713,7 @@ pub(crate) mod furnace_changed_tests {
         }
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let mut request = WorldRequest::new(
             "furnace",
             Some("furnace"),
@@ -929,7 +929,7 @@ pub(crate) mod slot_mutation_tests {
     ) {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -957,7 +957,7 @@ pub(crate) mod slot_mutation_tests {
         game.spawn_item(lp, ItemStack::new("minecraft:stone", 1), at, [0.0; 3], 0);
     }
     fn hopper_count(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         pos: Pos,
     ) -> u32 {
@@ -1036,8 +1036,9 @@ pub(crate) mod slot_mutation_tests {
                     &[(A, "minecraft:spawner"), (B, "minecraft:spawner")],
                     |game| {
                         game.with_turn(|game, lp| {
-                            let mut slot =
-                                Mutate::new(|tick| place(tick.game, tick.lp, C, "minecraft:hopper"));
+                            let mut slot = Mutate::new(|tick| {
+                                place(tick.game, tick.lp, C, "minecraft:hopper")
+                            });
                             game.tick_block_entities_with(lp, &mut slot).unwrap();
                             assert_eq!(slot.before, [A, B]);
                             assert_eq!(slot.after, [A, B]);

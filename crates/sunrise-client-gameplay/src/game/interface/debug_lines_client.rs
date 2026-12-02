@@ -31,7 +31,10 @@ impl ClientGame<'_> {
 
     /// `Minecraft.crosshairPickEntity`'s type: the nearest entity under the
     /// crosshair before any block.
-    pub(in crate::game::client_side) fn crosshair_entity_type(&self, lp: &mut crate::game::ClientTurn) -> Option<String> {
+    pub(in crate::game::client_side) fn crosshair_entity_type(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<String> {
         let mut best: Option<(f64, String)> = None;
         let mut offer = |lp: &mut crate::game::ClientTurn, hit: Option<(f64, String)>| {
             if let Some((distance, kind)) = hit
@@ -73,7 +76,11 @@ impl ClientGame<'_> {
     }
     /// `DebugEntryBiome`: the client level's biome at the feet, inside the
     /// build height.
-    pub(in crate::game::client_side) fn debug_biome_line(&self, lp: &crate::game::ClientTurn, d: &mut Displayer) {
+    pub(in crate::game::client_side) fn debug_biome_line(
+        &self,
+        lp: &crate::game::ClientTurn,
+        d: &mut Displayer,
+    ) {
         let Some([x, y, z]) = self.debug_feet(lp) else {
             return;
         };
@@ -92,7 +99,10 @@ impl ClientGame<'_> {
         }
     }
     /// `Entity.pick(20, 0, false)` from the camera: the block outline hit.
-    pub(in crate::game::client_side) fn debug_block_hit(&self, lp: &crate::game::ClientTurn) -> Option<[i32; 3]> {
+    pub(in crate::game::client_side) fn debug_block_hit(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<[i32; 3]> {
         let (origin, dir) = self.aim(lp)?;
         Some(self.clip_ray(lp, origin, dir, LOOKING_AT_RANGE)?.pos)
     }
@@ -100,7 +110,11 @@ impl ClientGame<'_> {
     /// area's (smart culling is always on), the render distance, and
     /// `SectionRenderDispatcher.getStats` (the meshes queued; Sunrise has
     /// no buffer pool, so no buffer is ever free).
-    pub(in crate::game::client_side) fn debug_chunk_render_line(&self, lp: &crate::game::ClientTurn, d: &mut Displayer) {
+    pub(in crate::game::client_side) fn debug_chunk_render_line(
+        &self,
+        lp: &crate::game::ClientTurn,
+        d: &mut Displayer,
+    ) {
         let Some(r) = self.client.renderer.0.as_ref() else {
             return;
         };
@@ -119,7 +133,8 @@ impl ClientGame<'_> {
     /// the sections holding them and the chunks that tick them), and the
     /// server level's when this game runs it.
     pub(in crate::game::client_side) fn debug_chunk_source_lines(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         d: &mut Displayer,
         server: Option<&FormattedServerDebug>,
     ) {
@@ -145,7 +160,11 @@ impl ClientGame<'_> {
     }
     /// `LevelExtractor.entityStatistics`: the mobs drawn last frame of the
     /// level's entities, and the server's simulation distance.
-    pub(in crate::game::client_side) fn debug_entity_render_line(&self, lp: &crate::game::ClientTurn, d: &mut Displayer) {
+    pub(in crate::game::client_side) fn debug_entity_render_line(
+        &self,
+        lp: &crate::game::ClientTurn,
+        d: &mut Displayer,
+    ) {
         if lp.common.pl.player.is_none() {
             return;
         }
@@ -163,7 +182,12 @@ impl ClientGame<'_> {
         ));
     }
     /// Every enabled entry's lines, by identifier.
-    pub fn debug_entry_lines(&self, lp: &mut crate::game::ClientTurn, d: &mut Displayer, framebuffer: [i32; 2]) {
+    pub fn debug_entry_lines(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        d: &mut Displayer,
+        framebuffer: [i32; 2],
+    ) {
         let reduced = self.reduced_debug_info();
         let mut paths: Vec<&str> = ENTRIES
             .iter()
@@ -186,7 +210,10 @@ impl ClientGame<'_> {
                 "chunk_source_stats" => self.debug_chunk_source_lines(lp, d, server.as_ref()),
                 "day_count" => {
                     if lp.common.pl.player.is_some() {
-                        d.line(format!("Day #{}", lp.common.lv.world.day_time.div_euclid(24000)));
+                        d.line(format!(
+                            "Day #{}",
+                            lp.common.lv.world.day_time.div_euclid(24000)
+                        ));
                     }
                 }
                 "entity_render_stats" => self.debug_entity_render_line(lp, d),
@@ -218,16 +245,18 @@ impl ClientGame<'_> {
                     d.group("looking_at_block", lines);
                 }
                 "looking_at_entity" | "looking_at_entity_tags" => {
-                    let lines = self.crosshair_entity_type(lp).map_or_else(Vec::new, |kind| {
-                        if path == "looking_at_entity" {
-                            vec![format!("{}Targeted Entity", overlay::UNDERLINE), kind]
-                        } else {
-                            overlay::tag_lines(
-                                self.items().entity_type_tags.members().iter(),
-                                &kind,
-                            )
-                        }
-                    });
+                    let lines = self
+                        .crosshair_entity_type(lp)
+                        .map_or_else(Vec::new, |kind| {
+                            if path == "looking_at_entity" {
+                                vec![format!("{}Targeted Entity", overlay::UNDERLINE), kind]
+                            } else {
+                                overlay::tag_lines(
+                                    self.items().entity_type_tags.members().iter(),
+                                    &kind,
+                                )
+                            }
+                        });
                     d.group("looking_at_entity", lines);
                 }
                 "looking_at_fluid_state" | "looking_at_fluid_tags" => {
@@ -362,13 +391,19 @@ impl ClientGame<'_> {
         }
     }
     /// The camera's feet (`Entity.blockPosition`).
-    pub(in crate::game::client_side) fn debug_feet(&self, lp: &crate::game::ClientTurn) -> Option<[i32; 3]> {
+    pub(in crate::game::client_side) fn debug_feet(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<[i32; 3]> {
         let pos = self.camera_entity_position(lp)?;
         Some(pos.map(|v| v.floor() as i32))
     }
     /// `Entity.pick(20, 0, true)` (`ClipContext.Fluid.ANY`): the first fluid
     /// along the view, under its surface, before the block outline hit.
-    pub(in crate::game::client_side) fn debug_fluid_hit(&self, lp: &crate::game::ClientTurn) -> Option<[i32; 3]> {
+    pub(in crate::game::client_side) fn debug_fluid_hit(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<[i32; 3]> {
         let (origin, dir) = self.aim(lp)?;
         let block = self.clip_ray(lp, origin, dir, LOOKING_AT_RANGE);
         let reach = block.map_or(LOOKING_AT_RANGE, |h| {
@@ -381,7 +416,9 @@ impl ClientGame<'_> {
         while t <= reach {
             let p: [f64; 3] = std::array::from_fn(|i| origin[i] + dir[i] * t);
             let b = p.map(|v| v.floor() as i32);
-            if let Some((height, _)) = self.common.fluid_height_of(&lp.common, b[0], b[1], b[2], None)
+            if let Some((height, _)) = self
+                .common
+                .fluid_height_of(&lp.common, b[0], b[1], b[2], None)
                 && p[1] - f64::from(b[1]) <= f64::from(height)
             {
                 return Some(b);
@@ -393,7 +430,8 @@ impl ClientGame<'_> {
     /// `DebugEntryHeightmap`: the client chunk's heightmaps at the feet,
     /// and the server chunk's.
     pub(in crate::game::client_side) fn debug_heightmap_lines(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         d: &mut Displayer,
         server: Option<&FormattedServerDebug>,
     ) {
@@ -425,7 +463,11 @@ impl ClientGame<'_> {
         d.group("heightmaps", lines);
     }
     /// `DebugEntryLookingAt.BlockStateInfo` or `BlockTagInfo`.
-    pub(in crate::game::client_side) fn debug_looking_at_block(&self, lp: &crate::game::ClientTurn, state: bool) -> Vec<String> {
+    pub(in crate::game::client_side) fn debug_looking_at_block(
+        &self,
+        lp: &crate::game::ClientTurn,
+        state: bool,
+    ) -> Vec<String> {
         let Some(pos) = self.debug_block_hit(lp) else {
             return Vec::new();
         };
@@ -445,7 +487,11 @@ impl ClientGame<'_> {
         }
     }
     /// `DebugEntryLookingAt.FluidStateInfo` or `FluidTagInfo`.
-    pub(in crate::game::client_side) fn debug_looking_at_fluid(&self, lp: &crate::game::ClientTurn, state: bool) -> Vec<String> {
+    pub(in crate::game::client_side) fn debug_looking_at_fluid(
+        &self,
+        lp: &crate::game::ClientTurn,
+        state: bool,
+    ) -> Vec<String> {
         let Some(pos) = self.debug_fluid_hit(lp) else {
             return Vec::new();
         };
@@ -464,7 +510,8 @@ impl ClientGame<'_> {
     /// `FluidState`'s registered name and properties at `pos`: a source is
     /// `water`/`lava` with `falling`, a flowing one `flowing_*` with `level`.
     pub(in crate::game) fn fluid_state(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
     ) -> (String, Vec<(&'static str, String)>) {
         use sunrise_items::blocks::Fluid;
@@ -499,7 +546,8 @@ impl ClientGame<'_> {
     /// The integrated server's lines when an entry wants them; the request
     /// (the dimension and the feet) goes with it, for the next server tick.
     pub(in crate::game::client_side) fn server_debug(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         wanted: bool,
     ) -> Option<FormattedServerDebug> {
         let server = self.client.integrated.as_ref()?;

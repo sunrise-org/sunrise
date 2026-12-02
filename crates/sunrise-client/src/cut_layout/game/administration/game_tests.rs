@@ -229,7 +229,7 @@ mod completed_test_coordinate_feedback_tests {
     fn actual_completed_test_retains_player_source_for_coordinate_feedback() {
         let mut resources = None;
         let mut fixture = tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         game.level.player_uuid = Some([0, 0, 0, 77]);

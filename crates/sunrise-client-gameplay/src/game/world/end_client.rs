@@ -140,7 +140,11 @@ impl crate::game::ClientGame<'_> {
 
     /// Iris's `endFlashIntensity` and the flash's direction (camera-relative, length 100: the
     /// sprite's centre), for shader packs; no flash outside the End.
-    pub(in crate::game) fn end_flash_for_pack(&self, lp: &crate::game::ClientTurn, partial: f32) -> (f32, glam::Vec3) {
+    pub(in crate::game) fn end_flash_for_pack(
+        &self,
+        lp: &crate::game::ClientTurn,
+        partial: f32,
+    ) -> (f32, glam::Vec3) {
         if self.dimension_type(lp).skybox != sunrise_world::dimension_type::Skybox::End {
             return (0.0, glam::Vec3::ZERO);
         }
@@ -155,7 +159,8 @@ impl crate::game::ClientGame<'_> {
 
     /// `EndCrystalRenderer.submit`: the crystal and its beam to the respawn target.
     pub(in crate::game) fn end_crystal_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         crystal: &sunrise_gameplay_common::game::dragon_common::Crystal,
         frame: &CrystalDrawFrame<'_>,
         camera: glam::DVec3,
@@ -227,7 +232,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// ThrownItemRenderer: the ender eye item facing the camera.
-    pub(in crate::game) fn eye_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, out: &mut Vec<Vertex>) {
+    pub(in crate::game) fn eye_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        out: &mut Vec<Vertex>,
+    ) {
         let Some(r) = self.client.gui.atlas.sprites.get("item/ender_eye").copied() else {
             return;
         };
@@ -252,7 +262,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn begin_crystal_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
     ) -> Option<CrystalDrawFrame<'_>> {
         if lp.common.lv.entities.crystals.is_empty() {
             return None;
@@ -274,7 +285,8 @@ impl crate::game::ClientGame<'_> {
     /// unless Hide Lightning Flashes is on (the sky sprite is not gated), a
     /// third of it under a boss bar's world fog.
     pub(in crate::game::client_side) fn end_flash_sky(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         sky: &mut sunrise_level::environment::Sky,
         partial: f64,
     ) {
@@ -291,7 +303,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `LevelEventHandler` 2003: a shattered eye's item crumbs and two rings
     /// of portal particles drawn in towards it.
-    pub(in crate::game) fn eye_break_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn eye_break_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) {
         let (x, y, z) = (
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]),
@@ -359,7 +375,10 @@ impl crate::game::ClientGame<'_> {
     /// `EndFlashState.tick`, and when a flash starts (not under the credits)
     /// its `DirectionalSoundInstance`, played 30 ticks later from the camera
     /// toward the flash.
-    pub(in crate::game::client_side) fn tick_end_flash(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_end_flash(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.dimension_type(lp).skybox != sunrise_world::dimension_type::Skybox::End {
             return;
         }

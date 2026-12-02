@@ -6,7 +6,8 @@ use sunrise_command::args::Selector;
 impl ServerGame<'_> {
     /// `select_in_level`, then, for a mod's token, only the candidates its type keeps.
     pub(in crate::game) fn native_selector_kept(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         s: &Selector,
         candidates: Vec<Target>,
         origin: [f64; 3],
@@ -21,7 +22,8 @@ impl ServerGame<'_> {
         if !owner.is_enabled() {
             return Vec::new();
         }
-        let Ok(source) = self.native_command_origin(lp, self.common.ui.registries.permission) else {
+        let Ok(source) = self.native_command_origin(lp, self.common.ui.registries.permission)
+        else {
             return Vec::new();
         };
         let mut kept = Vec::new();
@@ -32,7 +34,10 @@ impl ServerGame<'_> {
             let Some(entity) = self.native_command_entity_target(lp, target) else {
                 continue;
             };
-            let host: &mut dyn mod_api::ServerHost = &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp };
+            let host: &mut dyn mod_api::ServerHost = &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            };
             match owner.call("entity_selector", "entity_selector.matches", || {
                 selector.matches(host, &source, entity)
             }) {

@@ -342,7 +342,8 @@ impl ClientGame<'_> {
     /// Run registered render-state modifiers right after vanilla extraction for `state`.
     /// Does nothing (one `AtomicBool` check) when no modifiers are registered.
     pub(in crate::game) fn apply_render_state_modifiers(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_type: &str,
         player_model: Option<PlayerModel>,
         entity_id: Option<u32>,
@@ -357,14 +358,20 @@ impl ClientGame<'_> {
                 .epoch()
                 .map(|epoch| EntityRef::new(epoch, id))
         });
-        run_modifiers(&modifiers, &crate::game::client_side::ClientAtRef { g: self, lp }, entity, state);
+        run_modifiers(
+            &modifiers,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            entity,
+            state,
+        );
     }
 
     /// Extract a living entity's [`EntityRenderState`] once per view and run any matching
     /// render-state modifiers once, so both a replacement renderer and added entity layers read
     /// the exact same extracted record.
     pub(in crate::game) fn extract_living_render_state(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         id: u32,
         partial: f32,
@@ -386,7 +393,8 @@ impl ClientGame<'_> {
     /// modifiers for `entity_type` when at least one modifier is active for it. Does nothing
     /// (one `AtomicBool` check) when no modifiers are registered.
     pub(in crate::game) fn run_stock_render_state_modifiers(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_type: &str,
         entity_id: u32,
         build: impl FnOnce() -> EntityRenderState,
@@ -403,14 +411,20 @@ impl ClientGame<'_> {
                     .map(|epoch| EntityRef::new(epoch, entity_id))
             })
             .flatten();
-        run_modifiers(&modifiers, &crate::game::client_side::ClientAtRef { g: self, lp }, entity, &mut state);
+        run_modifiers(
+            &modifiers,
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            entity,
+            &mut state,
+        );
     }
 
     /// Project a cached [`EntityRenderState`] for `entity_type`: unmodified kinds stay on
     /// `Cow::Borrowed(cached)` without cloning; only kinds with registered modifiers clone
     /// and run their modifiers.
     pub(in crate::game) fn project_render_state<'a>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_type: &str,
         player_model: Option<PlayerModel>,
         entity_id: Option<u32>,
@@ -425,7 +439,12 @@ impl ClientGame<'_> {
                     .map(|epoch| EntityRef::new(epoch, id))
             })
         });
-        project_with_modifiers(modifiers.as_ref(), &crate::game::client_side::ClientAtRef { g: self, lp }, entity, cached)
+        project_with_modifiers(
+            modifiers.as_ref(),
+            &crate::game::client_side::ClientAtRef { g: self, lp },
+            entity,
+            cached,
+        )
     }
 }
 
@@ -753,472 +772,475 @@ mod tests {
         use sunrise_gameplay_common::game::creatures::living_draw::LivingFrame;
         use sunrise_gameplay_common::game::execution_role::ExecutionRole;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let make_mob = |id: u32| {
-                Mob::new(
-                    id,
-                    kind.clone(),
-                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
-                    0.0,
-                )
-            };
-            let frame = LivingFrame {
-                camera: DVec3::new(0.0, 65.62, 0.0),
-                alpha: 0.5,
-                scale: 1.0,
-                viewer: None,
-                skinning: false,
-                listened: false,
-                now: std::time::Instant::now(),
-            };
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let make_mob = |id: u32| {
+                    Mob::new(
+                        id,
+                        kind.clone(),
+                        sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
+                        0.0,
+                    )
+                };
+                let frame = LivingFrame {
+                    camera: DVec3::new(0.0, 65.62, 0.0),
+                    alpha: 0.5,
+                    scale: 1.0,
+                    viewer: None,
+                    skinning: false,
+                    listened: false,
+                    now: std::time::Instant::now(),
+                };
 
-            match case.as_str() {
-                "shared-extraction" => {
-                    let key: RenderDataKey<u32> =
-                        RenderDataKey::new(Identifier::parse("test:shared_tag").unwrap());
-                    let emit = Arc::new(AtomicBool::new(true));
-                    let modifier_calls = Arc::new(AtomicU64::new(0));
-                    let renderer_seen = Arc::new(Mutex::new(Vec::<(u32, Option<u32>)>::new()));
-                    let layer_seen = Arc::new(Mutex::new(Vec::<(u32, Option<u32>)>::new()));
+                match case.as_str() {
+                    "shared-extraction" => {
+                        let key: RenderDataKey<u32> =
+                            RenderDataKey::new(Identifier::parse("test:shared_tag").unwrap());
+                        let emit = Arc::new(AtomicBool::new(true));
+                        let modifier_calls = Arc::new(AtomicU64::new(0));
+                        let renderer_seen = Arc::new(Mutex::new(Vec::<(u32, Option<u32>)>::new()));
+                        let layer_seen = Arc::new(Mutex::new(Vec::<(u32, Option<u32>)>::new()));
 
-                    struct TagModifier {
-                        key: RenderDataKey<u32>,
-                        emit: Arc<AtomicBool>,
-                        calls: Arc<AtomicU64>,
-                    }
-                    impl EntityRenderStateModifier for TagModifier {
-                        fn modify(
-                            &self,
-                            _: &dyn ClientHost,
-                            _: Option<EntityRef>,
-                            state: &mut EntityRenderState,
-                        ) {
-                            self.calls.fetch_add(1, Ordering::Relaxed);
-                            if self.emit.load(Ordering::Relaxed) {
-                                state.set_render_data(&self.key, state.id * 10 + 3);
+                        struct TagModifier {
+                            key: RenderDataKey<u32>,
+                            emit: Arc<AtomicBool>,
+                            calls: Arc<AtomicU64>,
+                        }
+                        impl EntityRenderStateModifier for TagModifier {
+                            fn modify(
+                                &self,
+                                _: &dyn ClientHost,
+                                _: Option<EntityRef>,
+                                state: &mut EntityRenderState,
+                            ) {
+                                self.calls.fetch_add(1, Ordering::Relaxed);
+                                if self.emit.load(Ordering::Relaxed) {
+                                    state.set_render_data(&self.key, state.id * 10 + 3);
+                                }
                             }
                         }
-                    }
 
-                    struct RecordingRenderer {
-                        key: RenderDataKey<u32>,
-                        seen: Arc<Mutex<Vec<(u32, Option<u32>)>>>,
-                    }
-                    impl EntityRenderer for RecordingRenderer {
-                        fn submit(
-                            &self,
-                            entity: &EntityRenderState,
-                            _: &mut dyn BlockEntityDrawContext,
-                        ) -> Result<(), String> {
-                            self.seen
-                                .lock()
-                                .unwrap()
-                                .push((entity.id, entity.render_data(&self.key).copied()));
-                            Ok(())
+                        struct RecordingRenderer {
+                            key: RenderDataKey<u32>,
+                            seen: Arc<Mutex<Vec<(u32, Option<u32>)>>>,
                         }
-                    }
-
-                    struct RecordingLayer {
-                        key: RenderDataKey<u32>,
-                        seen: Arc<Mutex<Vec<(u32, Option<u32>)>>>,
-                    }
-                    impl EntityRenderLayer for RecordingLayer {
-                        fn submit(
-                            &self,
-                            entity: &EntityRenderState,
-                            _: Option<&dyn FrameModel>,
-                            _: &mut dyn BlockEntityDrawContext,
-                            _: &mut dyn StockLayerDraw,
-                        ) -> Result<(), String> {
-                            self.seen
-                                .lock()
-                                .unwrap()
-                                .push((entity.id, entity.render_data(&self.key).copied()));
-                            Ok(())
+                        impl EntityRenderer for RecordingRenderer {
+                            fn submit(
+                                &self,
+                                entity: &EntityRenderState,
+                                _: &mut dyn BlockEntityDrawContext,
+                            ) -> Result<(), String> {
+                                self.seen
+                                    .lock()
+                                    .unwrap()
+                                    .push((entity.id, entity.render_data(&self.key).copied()));
+                                Ok(())
+                            }
                         }
-                    }
 
-                    struct SharedMod {
-                        modifier: Arc<dyn EntityRenderStateModifier>,
-                        renderer: Arc<dyn EntityRenderer>,
-                        layer: Arc<dyn EntityRenderLayer>,
-                    }
-                    #[mod_api::__subscriptions]
-                    impl Hooks for SharedMod {
-                        fn register_render_state_modifiers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterRenderStateModifiersEvent<'_>,
-                        ) {
-                            event
-                                .modifiers
-                                .register(
-                                    LayerTarget::Entity("minecraft:zombie".into()),
-                                    Arc::clone(&self.modifier),
-                                )
-                                .unwrap();
+                        struct RecordingLayer {
+                            key: RenderDataKey<u32>,
+                            seen: Arc<Mutex<Vec<(u32, Option<u32>)>>>,
                         }
-                        fn register_entity_renderers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterEntityRenderersEvent<'_>,
-                        ) {
-                            event
-                                .renderers
-                                .register("minecraft:zombie".into(), Arc::clone(&self.renderer));
+                        impl EntityRenderLayer for RecordingLayer {
+                            fn submit(
+                                &self,
+                                entity: &EntityRenderState,
+                                _: Option<&dyn FrameModel>,
+                                _: &mut dyn BlockEntityDrawContext,
+                                _: &mut dyn StockLayerDraw,
+                            ) -> Result<(), String> {
+                                self.seen
+                                    .lock()
+                                    .unwrap()
+                                    .push((entity.id, entity.render_data(&self.key).copied()));
+                                Ok(())
+                            }
                         }
-                        fn register_entity_layers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterEntityLayersEvent<'_>,
-                        ) {
-                            event
-                                .layers
-                                .add(
-                                    LayerTarget::Entity("minecraft:zombie".into()),
-                                    Arc::clone(&self.layer),
-                                )
-                                .unwrap();
+
+                        struct SharedMod {
+                            modifier: Arc<dyn EntityRenderStateModifier>,
+                            renderer: Arc<dyn EntityRenderer>,
+                            layer: Arc<dyn EntityRenderLayer>,
                         }
-                    }
-
-                    mod_platform::testing::with_mods(
-                        vec![ModEntry::new(
-                            "shared_mod",
-                            Box::new(SharedMod {
-                                modifier: Arc::new(TagModifier {
-                                    key: key.clone(),
-                                    emit: Arc::clone(&emit),
-                                    calls: Arc::clone(&modifier_calls),
-                                }),
-                                renderer: Arc::new(RecordingRenderer {
-                                    key: key.clone(),
-                                    seen: Arc::clone(&renderer_seen),
-                                }),
-                                layer: Arc::new(RecordingLayer {
-                                    key: key.clone(),
-                                    seen: Arc::clone(&layer_seen),
-                                }),
-                            }),
-                        )]
-                        .into(),
-                        || {
-                            register_entity_renderers(ExecutionRole::Client);
-                            register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers(lp);
-
-                            let zombie_a = make_mob(11);
-                            let zombie_b = make_mob(22);
-                            let mut out = Vec::new();
-                            game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
-                            game.living_geometry::<false>(lp, &zombie_b, &frame, &mut out);
-
-                            assert_eq!(modifier_calls.load(Ordering::Relaxed), 2);
-                            assert_eq!(
-                                *renderer_seen.lock().unwrap(),
-                                vec![(11, Some(113)), (22, Some(223))]
-                            );
-                            assert_eq!(
-                                *layer_seen.lock().unwrap(),
-                                vec![(11, Some(113)), (22, Some(223))]
-                            );
-
-                            // Next frame: modifier omits the key -> neither consumer sees stale data.
-                            emit.store(false, Ordering::Relaxed);
-                            game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
-                            assert_eq!(modifier_calls.load(Ordering::Relaxed), 3);
-                            assert_eq!(renderer_seen.lock().unwrap().last(), Some(&(11, None)));
-                            assert_eq!(layer_seen.lock().unwrap().last(), Some(&(11, None)));
-                        },
-                    );
-                }
-                "cleared-living" => {
-                    let modifier_calls = Arc::new(AtomicU64::new(0));
-                    let layer_calls = Arc::new(AtomicU64::new(0));
-
-                    struct ClearLivingModifier {
-                        calls: Arc<AtomicU64>,
-                    }
-                    impl EntityRenderStateModifier for ClearLivingModifier {
-                        fn modify(
-                            &self,
-                            _: &dyn ClientHost,
-                            _: Option<EntityRef>,
-                            state: &mut EntityRenderState,
-                        ) {
-                            self.calls.fetch_add(1, Ordering::Relaxed);
-                            state.living = None;
+                        #[mod_api::__subscriptions]
+                        impl Hooks for SharedMod {
+                            fn register_render_state_modifiers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterRenderStateModifiersEvent<'_>,
+                            ) {
+                                event
+                                    .modifiers
+                                    .register(
+                                        LayerTarget::Entity("minecraft:zombie".into()),
+                                        Arc::clone(&self.modifier),
+                                    )
+                                    .unwrap();
+                            }
+                            fn register_entity_renderers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterEntityRenderersEvent<'_>,
+                            ) {
+                                event.renderers.register(
+                                    "minecraft:zombie".into(),
+                                    Arc::clone(&self.renderer),
+                                );
+                            }
+                            fn register_entity_layers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterEntityLayersEvent<'_>,
+                            ) {
+                                event
+                                    .layers
+                                    .add(
+                                        LayerTarget::Entity("minecraft:zombie".into()),
+                                        Arc::clone(&self.layer),
+                                    )
+                                    .unwrap();
+                            }
                         }
-                    }
 
-                    struct CountingLayer {
-                        calls: Arc<AtomicU64>,
-                    }
-                    impl EntityRenderLayer for CountingLayer {
-                        fn submit(
-                            &self,
-                            _: &EntityRenderState,
-                            _: Option<&dyn FrameModel>,
-                            _: &mut dyn BlockEntityDrawContext,
-                            _: &mut dyn StockLayerDraw,
-                        ) -> Result<(), String> {
-                            self.calls.fetch_add(1, Ordering::Relaxed);
-                            Ok(())
-                        }
-                    }
-
-                    struct ClearMod {
-                        modifier_calls: Arc<AtomicU64>,
-                        layer: Arc<dyn EntityRenderLayer>,
-                    }
-                    #[mod_api::__subscriptions]
-                    impl Hooks for ClearMod {
-                        fn register_render_state_modifiers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterRenderStateModifiersEvent<'_>,
-                        ) {
-                            event
-                                .modifiers
-                                .register(
-                                    LayerTarget::Entity("minecraft:zombie".into()),
-                                    Arc::new(ClearLivingModifier {
-                                        calls: Arc::clone(&self.modifier_calls),
+                        mod_platform::testing::with_mods(
+                            vec![ModEntry::new(
+                                "shared_mod",
+                                Box::new(SharedMod {
+                                    modifier: Arc::new(TagModifier {
+                                        key: key.clone(),
+                                        emit: Arc::clone(&emit),
+                                        calls: Arc::clone(&modifier_calls),
                                     }),
-                                )
-                                .unwrap();
-                        }
-                        fn register_entity_layers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterEntityLayersEvent<'_>,
-                        ) {
-                            event
-                                .layers
-                                .add(
-                                    LayerTarget::Entity("minecraft:zombie".into()),
-                                    Arc::clone(&self.layer),
-                                )
-                                .unwrap();
-                        }
-                    }
-
-                    mod_platform::testing::with_mods(
-                        vec![ModEntry::new(
-                            "clear_mod",
-                            Box::new(ClearMod {
-                                modifier_calls: Arc::clone(&modifier_calls),
-                                layer: Arc::new(CountingLayer {
-                                    calls: Arc::clone(&layer_calls),
+                                    renderer: Arc::new(RecordingRenderer {
+                                        key: key.clone(),
+                                        seen: Arc::clone(&renderer_seen),
+                                    }),
+                                    layer: Arc::new(RecordingLayer {
+                                        key: key.clone(),
+                                        seen: Arc::clone(&layer_seen),
+                                    }),
                                 }),
-                            }),
-                        )]
-                        .into(),
-                        || {
-                            register_entity_renderers(ExecutionRole::Client);
-                            register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers(lp);
+                            )]
+                            .into(),
+                            || {
+                                register_entity_renderers(ExecutionRole::Client);
+                                register_render_state_modifiers(ExecutionRole::Client);
+                                game.resolve_entity_renderers(lp);
 
-                            let zombie = make_mob(33);
-                            let mut out = Vec::new();
-                            game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
-                            assert_eq!(modifier_calls.load(Ordering::Relaxed), 1);
-                            assert_eq!(layer_calls.load(Ordering::Relaxed), 0);
-                        },
-                    );
-                }
-                "stock-only" => {
-                    let calls = Arc::new(AtomicU64::new(0));
+                                let zombie_a = make_mob(11);
+                                let zombie_b = make_mob(22);
+                                let mut out = Vec::new();
+                                game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
+                                game.living_geometry::<false>(lp, &zombie_b, &frame, &mut out);
 
-                    struct CountingModifier {
-                        calls: Arc<AtomicU64>,
+                                assert_eq!(modifier_calls.load(Ordering::Relaxed), 2);
+                                assert_eq!(
+                                    *renderer_seen.lock().unwrap(),
+                                    vec![(11, Some(113)), (22, Some(223))]
+                                );
+                                assert_eq!(
+                                    *layer_seen.lock().unwrap(),
+                                    vec![(11, Some(113)), (22, Some(223))]
+                                );
+
+                                // Next frame: modifier omits the key -> neither consumer sees stale data.
+                                emit.store(false, Ordering::Relaxed);
+                                game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
+                                assert_eq!(modifier_calls.load(Ordering::Relaxed), 3);
+                                assert_eq!(renderer_seen.lock().unwrap().last(), Some(&(11, None)));
+                                assert_eq!(layer_seen.lock().unwrap().last(), Some(&(11, None)));
+                            },
+                        );
                     }
-                    impl EntityRenderStateModifier for CountingModifier {
-                        fn modify(
-                            &self,
-                            _: &dyn ClientHost,
-                            _: Option<EntityRef>,
-                            _: &mut EntityRenderState,
-                        ) {
-                            self.calls.fetch_add(1, Ordering::Relaxed);
+                    "cleared-living" => {
+                        let modifier_calls = Arc::new(AtomicU64::new(0));
+                        let layer_calls = Arc::new(AtomicU64::new(0));
+
+                        struct ClearLivingModifier {
+                            calls: Arc<AtomicU64>,
                         }
-                    }
+                        impl EntityRenderStateModifier for ClearLivingModifier {
+                            fn modify(
+                                &self,
+                                _: &dyn ClientHost,
+                                _: Option<EntityRef>,
+                                state: &mut EntityRenderState,
+                            ) {
+                                self.calls.fetch_add(1, Ordering::Relaxed);
+                                state.living = None;
+                            }
+                        }
 
-                    struct StockOnlyMod {
-                        calls: Arc<AtomicU64>,
-                    }
-                    #[mod_api::__subscriptions]
-                    impl Hooks for StockOnlyMod {
-                        fn register_render_state_modifiers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterRenderStateModifiersEvent<'_>,
-                        ) {
-                            event
-                                .modifiers
-                                .register(
-                                    LayerTarget::Entity("minecraft:zombie".into()),
-                                    Arc::new(CountingModifier {
-                                        calls: Arc::clone(&self.calls),
+                        struct CountingLayer {
+                            calls: Arc<AtomicU64>,
+                        }
+                        impl EntityRenderLayer for CountingLayer {
+                            fn submit(
+                                &self,
+                                _: &EntityRenderState,
+                                _: Option<&dyn FrameModel>,
+                                _: &mut dyn BlockEntityDrawContext,
+                                _: &mut dyn StockLayerDraw,
+                            ) -> Result<(), String> {
+                                self.calls.fetch_add(1, Ordering::Relaxed);
+                                Ok(())
+                            }
+                        }
+
+                        struct ClearMod {
+                            modifier_calls: Arc<AtomicU64>,
+                            layer: Arc<dyn EntityRenderLayer>,
+                        }
+                        #[mod_api::__subscriptions]
+                        impl Hooks for ClearMod {
+                            fn register_render_state_modifiers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterRenderStateModifiersEvent<'_>,
+                            ) {
+                                event
+                                    .modifiers
+                                    .register(
+                                        LayerTarget::Entity("minecraft:zombie".into()),
+                                        Arc::new(ClearLivingModifier {
+                                            calls: Arc::clone(&self.modifier_calls),
+                                        }),
+                                    )
+                                    .unwrap();
+                            }
+                            fn register_entity_layers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterEntityLayersEvent<'_>,
+                            ) {
+                                event
+                                    .layers
+                                    .add(
+                                        LayerTarget::Entity("minecraft:zombie".into()),
+                                        Arc::clone(&self.layer),
+                                    )
+                                    .unwrap();
+                            }
+                        }
+
+                        mod_platform::testing::with_mods(
+                            vec![ModEntry::new(
+                                "clear_mod",
+                                Box::new(ClearMod {
+                                    modifier_calls: Arc::clone(&modifier_calls),
+                                    layer: Arc::new(CountingLayer {
+                                        calls: Arc::clone(&layer_calls),
                                     }),
-                                )
-                                .unwrap();
-                        }
+                                }),
+                            )]
+                            .into(),
+                            || {
+                                register_entity_renderers(ExecutionRole::Client);
+                                register_render_state_modifiers(ExecutionRole::Client);
+                                game.resolve_entity_renderers(lp);
+
+                                let zombie = make_mob(33);
+                                let mut out = Vec::new();
+                                game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
+                                assert_eq!(modifier_calls.load(Ordering::Relaxed), 1);
+                                assert_eq!(layer_calls.load(Ordering::Relaxed), 0);
+                            },
+                        );
                     }
+                    "stock-only" => {
+                        let calls = Arc::new(AtomicU64::new(0));
 
-                    mod_platform::testing::with_mods(
-                        vec![ModEntry::new(
-                            "stock_only_mod",
-                            Box::new(StockOnlyMod {
-                                calls: Arc::clone(&calls),
-                            }),
-                        )]
-                        .into(),
-                        || {
-                            register_entity_renderers(ExecutionRole::Client);
-                            register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers(lp);
+                        struct CountingModifier {
+                            calls: Arc<AtomicU64>,
+                        }
+                        impl EntityRenderStateModifier for CountingModifier {
+                            fn modify(
+                                &self,
+                                _: &dyn ClientHost,
+                                _: Option<EntityRef>,
+                                _: &mut EntityRenderState,
+                            ) {
+                                self.calls.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
 
-                            // No replacement renderer and no entity layer: modifier still runs.
-                            let zombie = make_mob(44);
-                            let mut out = Vec::new();
-                            game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
-                            assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        },
-                    );
+                        struct StockOnlyMod {
+                            calls: Arc<AtomicU64>,
+                        }
+                        #[mod_api::__subscriptions]
+                        impl Hooks for StockOnlyMod {
+                            fn register_render_state_modifiers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterRenderStateModifiersEvent<'_>,
+                            ) {
+                                event
+                                    .modifiers
+                                    .register(
+                                        LayerTarget::Entity("minecraft:zombie".into()),
+                                        Arc::new(CountingModifier {
+                                            calls: Arc::clone(&self.calls),
+                                        }),
+                                    )
+                                    .unwrap();
+                            }
+                        }
+
+                        mod_platform::testing::with_mods(
+                            vec![ModEntry::new(
+                                "stock_only_mod",
+                                Box::new(StockOnlyMod {
+                                    calls: Arc::clone(&calls),
+                                }),
+                            )]
+                            .into(),
+                            || {
+                                register_entity_renderers(ExecutionRole::Client);
+                                register_render_state_modifiers(ExecutionRole::Client);
+                                game.resolve_entity_renderers(lp);
+
+                                // No replacement renderer and no entity layer: modifier still runs.
+                                let zombie = make_mob(44);
+                                let mut out = Vec::new();
+                                game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
+                                assert_eq!(calls.load(Ordering::Relaxed), 1);
+                            },
+                        );
+                    }
+                    "stock-non-living" => {
+                        let stand_seen = Arc::new(Mutex::new(Vec::<u32>::new()));
+                        let frame_seen = Arc::new(Mutex::new(Vec::<(u32, bool)>::new()));
+
+                        struct StandModifier {
+                            seen: Arc<Mutex<Vec<u32>>>,
+                        }
+                        impl EntityRenderStateModifier for StandModifier {
+                            fn modify(
+                                &self,
+                                _: &dyn ClientHost,
+                                _: Option<EntityRef>,
+                                state: &mut EntityRenderState,
+                            ) {
+                                self.seen.lock().unwrap().push(state.id);
+                            }
+                        }
+
+                        struct FrameModifier {
+                            seen: Arc<Mutex<Vec<(u32, bool)>>>,
+                        }
+                        impl EntityRenderStateModifier for FrameModifier {
+                            fn modify(
+                                &self,
+                                _: &dyn ClientHost,
+                                _: Option<EntityRef>,
+                                state: &mut EntityRenderState,
+                            ) {
+                                self.seen
+                                    .lock()
+                                    .unwrap()
+                                    .push((state.id, state.item_frame.is_some()));
+                            }
+                        }
+
+                        struct NonLivingMod {
+                            stand_seen: Arc<Mutex<Vec<u32>>>,
+                            frame_seen: Arc<Mutex<Vec<(u32, bool)>>>,
+                        }
+                        #[mod_api::__subscriptions]
+                        impl Hooks for NonLivingMod {
+                            fn register_render_state_modifiers(
+                                &self,
+                                _: &RegistrationContext,
+                                event: &mut RegisterRenderStateModifiersEvent<'_>,
+                            ) {
+                                event
+                                    .modifiers
+                                    .register(
+                                        LayerTarget::Entity("minecraft:armor_stand".into()),
+                                        Arc::new(StandModifier {
+                                            seen: Arc::clone(&self.stand_seen),
+                                        }),
+                                    )
+                                    .unwrap();
+                                event
+                                    .modifiers
+                                    .register(
+                                        LayerTarget::Entity("minecraft:item_frame".into()),
+                                        Arc::new(FrameModifier {
+                                            seen: Arc::clone(&self.frame_seen),
+                                        }),
+                                    )
+                                    .unwrap();
+                            }
+                        }
+
+                        mod_platform::testing::with_mods(
+                            vec![ModEntry::new(
+                                "non_living_mod",
+                                Box::new(NonLivingMod {
+                                    stand_seen: Arc::clone(&stand_seen),
+                                    frame_seen: Arc::clone(&frame_seen),
+                                }),
+                            )]
+                            .into(),
+                            || {
+                                register_entity_renderers(ExecutionRole::Client);
+                                register_render_state_modifiers(ExecutionRole::Client);
+                                game.resolve_entity_renderers(lp);
+
+                                let stand = sunrise_sim::entities::ArmorStand::new(
+                                    55,
+                                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
+                                    0.0,
+                                );
+                                lp.common.lv.entities.armor_stands.clear();
+                                lp.common.lv.entities.armor_stands.push(stand);
+
+                                let item_frame = sunrise_sim::entities::ItemFrame {
+                                    attachment_lifetime: Default::default(),
+                                    join: Default::default(),
+                                    id: 66,
+                                    pos: [0, 64, 0],
+                                    facing: 3,
+                                    glow: false,
+                                    item: None,
+                                    rotation: 0,
+                                    drop_chance: 1.0,
+                                    fixed: false,
+                                    invisible: false,
+                                    check_interval: 0,
+                                    ticks: 0,
+                                    custom_name: None,
+                                    random: sunrise_level::random_source::entity(),
+                                };
+                                lp.common.lv.entities.item_frames.clear();
+                                lp.common.lv.entities.item_frames.push(item_frame);
+
+                                let mut out = Vec::new();
+                                game.armor_stand_geometry(
+                                    lp,
+                                    DVec3::new(0.0, 65.62, 0.0),
+                                    0.5,
+                                    &mut out,
+                                    0..1,
+                                );
+                                game.frame_geometry(lp, DVec3::new(0.5, 64.5, 4.5), 0.5, &mut out);
+
+                                assert_eq!(*stand_seen.lock().unwrap(), vec![55]);
+                                assert_eq!(*frame_seen.lock().unwrap(), vec![(66, true)]);
+                            },
+                        );
+                    }
+                    other => panic!("unexpected case: {other}"),
                 }
-                "stock-non-living" => {
-                    let stand_seen = Arc::new(Mutex::new(Vec::<u32>::new()));
-                    let frame_seen = Arc::new(Mutex::new(Vec::<(u32, bool)>::new()));
-
-                    struct StandModifier {
-                        seen: Arc<Mutex<Vec<u32>>>,
-                    }
-                    impl EntityRenderStateModifier for StandModifier {
-                        fn modify(
-                            &self,
-                            _: &dyn ClientHost,
-                            _: Option<EntityRef>,
-                            state: &mut EntityRenderState,
-                        ) {
-                            self.seen.lock().unwrap().push(state.id);
-                        }
-                    }
-
-                    struct FrameModifier {
-                        seen: Arc<Mutex<Vec<(u32, bool)>>>,
-                    }
-                    impl EntityRenderStateModifier for FrameModifier {
-                        fn modify(
-                            &self,
-                            _: &dyn ClientHost,
-                            _: Option<EntityRef>,
-                            state: &mut EntityRenderState,
-                        ) {
-                            self.seen
-                                .lock()
-                                .unwrap()
-                                .push((state.id, state.item_frame.is_some()));
-                        }
-                    }
-
-                    struct NonLivingMod {
-                        stand_seen: Arc<Mutex<Vec<u32>>>,
-                        frame_seen: Arc<Mutex<Vec<(u32, bool)>>>,
-                    }
-                    #[mod_api::__subscriptions]
-                    impl Hooks for NonLivingMod {
-                        fn register_render_state_modifiers(
-                            &self,
-                            _: &RegistrationContext,
-                            event: &mut RegisterRenderStateModifiersEvent<'_>,
-                        ) {
-                            event
-                                .modifiers
-                                .register(
-                                    LayerTarget::Entity("minecraft:armor_stand".into()),
-                                    Arc::new(StandModifier {
-                                        seen: Arc::clone(&self.stand_seen),
-                                    }),
-                                )
-                                .unwrap();
-                            event
-                                .modifiers
-                                .register(
-                                    LayerTarget::Entity("minecraft:item_frame".into()),
-                                    Arc::new(FrameModifier {
-                                        seen: Arc::clone(&self.frame_seen),
-                                    }),
-                                )
-                                .unwrap();
-                        }
-                    }
-
-                    mod_platform::testing::with_mods(
-                        vec![ModEntry::new(
-                            "non_living_mod",
-                            Box::new(NonLivingMod {
-                                stand_seen: Arc::clone(&stand_seen),
-                                frame_seen: Arc::clone(&frame_seen),
-                            }),
-                        )]
-                        .into(),
-                        || {
-                            register_entity_renderers(ExecutionRole::Client);
-                            register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers(lp);
-
-                            let stand = sunrise_sim::entities::ArmorStand::new(
-                                55,
-                                sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
-                                0.0,
-                            );
-                            lp.common.lv.entities.armor_stands.clear();
-                            lp.common.lv.entities.armor_stands.push(stand);
-
-                            let item_frame = sunrise_sim::entities::ItemFrame {
-                                attachment_lifetime: Default::default(),
-                                join: Default::default(),
-                                id: 66,
-                                pos: [0, 64, 0],
-                                facing: 3,
-                                glow: false,
-                                item: None,
-                                rotation: 0,
-                                drop_chance: 1.0,
-                                fixed: false,
-                                invisible: false,
-                                check_interval: 0,
-                                ticks: 0,
-                                custom_name: None,
-                                random: sunrise_level::random_source::entity(),
-                            };
-                            lp.common.lv.entities.item_frames.clear();
-                            lp.common.lv.entities.item_frames.push(item_frame);
-
-                            let mut out = Vec::new();
-                            game.armor_stand_geometry(
-                                lp,
-                                DVec3::new(0.0, 65.62, 0.0),
-                                0.5,
-                                &mut out,
-                                0..1,
-                            );
-                            game.frame_geometry(lp, DVec3::new(0.5, 64.5, 4.5), 0.5, &mut out);
-
-                            assert_eq!(*stand_seen.lock().unwrap(), vec![55]);
-                            assert_eq!(*frame_seen.lock().unwrap(), vec![(66, true)]);
-                        },
-                    );
-                }
-                other => panic!("unexpected case: {other}"),
-            }
-        }));
+            })
+        });
     }
 }

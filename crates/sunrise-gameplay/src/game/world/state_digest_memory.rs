@@ -29,7 +29,8 @@ fn sorted<T: Ord>(entries: impl Iterator<Item = T>) -> Vec<T> {
 }
 
 pub(super) fn level(
-    game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn,
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     shared: &mut EntityGroups,
     items: &Items,
     out: &mut String,
@@ -50,7 +51,12 @@ fn entity(h: &mut DefaultHasher, e: &impl Entity, random: &LegacyRandom) {
     (rotation(e.rotation()), e.is_removed(), random_words(random)).hash(h);
 }
 
-fn retained(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, shared: &mut EntityGroups, items: &Items) -> Group {
+fn retained(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    shared: &mut EntityGroups,
+    items: &Items,
+) -> Group {
     let p = &lp.common.lv.persist;
     let mut group = Group::default();
     p.off_level.len().hash(&mut group.hash);
@@ -107,7 +113,11 @@ fn retained(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, sh
     group
 }
 
-fn saved(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, shared: &EntityGroups) -> Group {
+fn saved(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    shared: &EntityGroups,
+) -> Group {
     let p = &lp.common.lv.persist;
     let mut group = Group::default();
     let h = &mut group.hash;
@@ -172,7 +182,12 @@ fn saved(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, share
     group
 }
 
-pub(super) fn server(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, items: &Items, out: &mut String) {
+pub(super) fn server(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    items: &Items,
+    out: &mut String,
+) {
     if !game.server.level_pass.last {
         out.push_str("server_entity_state=- server_portal_travel=- server_player_transit=- ");
         return;
@@ -245,7 +260,11 @@ fn gateway_job(h: &mut DefaultHasher, job: GatewayJob) {
     }
 }
 
-fn travel(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, items: &Items) -> Group {
+fn travel(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    items: &Items,
+) -> Group {
     let portals = &game.server.portals;
     let end = &game.common.end;
     let mut group = Group::default();
@@ -353,7 +372,11 @@ fn travel(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, item
     group
 }
 
-fn player_transit(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, items: &Items) -> Group {
+fn player_transit(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    items: &Items,
+) -> Group {
     let mut group = Group::default();
     let guests = game
         .server

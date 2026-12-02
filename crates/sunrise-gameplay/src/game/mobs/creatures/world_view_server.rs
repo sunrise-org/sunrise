@@ -12,16 +12,16 @@ use sunrise_world::registry::BlockRegistry;
 /// The game's own side, for a tick that only reads it: each query builds the borrowed tables.
 impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp))
             .is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).features
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp)).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).tag_items
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp)).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
@@ -29,7 +29,7 @@ impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
     }
 
     fn living_target_alive(&self, id: u32) -> bool {
-        self.g.side_living_target_alive(&*self.lp, id)
+        self.g.side_living_target_alive(self.lp, id)
     }
 
     fn hit_reads(&self) -> Option<sunrise_sim::health::HitReads<'_>> {
@@ -41,7 +41,7 @@ impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp))
             .block_entity(world, pos)
     }
 
@@ -51,7 +51,7 @@ impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp))
             .block_entity_data(world, registry, entity)
     }
 
@@ -71,7 +71,8 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
     {
         let (g, lp) = (self.g, self.lp);
         lp.common.lv.world.enable_path_type_cache();
-        g.mob_world_base_with(lp, 
+        g.mob_world_base_with(
+            lp,
             others,
             MobWorldSideParams {
                 side: self,
@@ -118,7 +119,8 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
                 // Server owns entity UUIDs so warden away suspects resolve here.
                 who_lookup: Some(self),
                 // First player in the level: a server has no player of its own.
-                difficulty: g.common.local_difficulty(&lp.common, 
+                difficulty: g.common.local_difficulty(
+                    &lp.common,
                     g.level_players_iter(lp)
                         .next()
                         .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]),

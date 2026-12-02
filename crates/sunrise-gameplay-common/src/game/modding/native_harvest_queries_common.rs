@@ -6,7 +6,8 @@ use sunrise_world::registry::BlockStateId;
 pub trait NativeHarvestQueriesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `BlockBehaviour.getDestroyProgress(state, player, level, pos)` for a supplied state.
     fn player_destroy_progress(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
@@ -21,7 +22,8 @@ pub trait NativeHarvestQueriesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
 
     /// `Player.hasCorrectToolForDrops(state, level, pos)` and `canHarvestBlock`.
     fn player_has_correct_tool_for_drops(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],

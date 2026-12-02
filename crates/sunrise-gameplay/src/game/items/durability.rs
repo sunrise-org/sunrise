@@ -48,7 +48,8 @@ impl DurabilityWorld for World<'_, '_> {
         _: &mut DurabilityStack,
         damage: i32,
     ) -> Result<(), Infallible> {
-        self.game.trigger_item_durability(self.lp, self.original, damage);
+        self.game
+            .trigger_item_durability(self.lp, self.original, damage);
         Ok(())
     }
     fn broken(&mut self, _: &mut DurabilityStack, copy: DurabilityStack) -> Result<(), Infallible> {
@@ -63,7 +64,8 @@ impl crate::game::ServerGame<'_> {
     /// Compute the server durability update without firing equip effects:
     /// the acting player's stack when `player`, else one nobody holds.
     pub fn damage_stack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         amount: i32,
         player: bool,
@@ -77,7 +79,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `damage_stack` for the stack `wearer` wears or uses.
     pub(in crate::game) fn damage_stack_worn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         amount: i32,
         wearer: Wearer,

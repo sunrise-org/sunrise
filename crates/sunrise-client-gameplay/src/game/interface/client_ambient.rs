@@ -16,7 +16,10 @@ use sunrise_sim::motion::{LAVA, WATER};
 use sunrise_sim::pose::Pose;
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn tick_client_ambient(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_client_ambient(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.common.options.dedicated.is_some() {
             return;
         }
@@ -27,12 +30,7 @@ impl ClientGame<'_> {
         let following = self.client.remote.is_some();
         let mut events = Vec::new();
         let random = self.client.particles.0.level_random();
-        for m in lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .filter(|m| !m.removed)
-        {
+        for m in lp.common.lv.entities.mobs.iter_mut().filter(|m| !m.removed) {
             ambient::client_ai_step(m, &mut events);
             ambient::client_particles(m, random, &mut events);
             if following && m.species() == sunrise_sim::mobs::Species::Wither {
@@ -68,9 +66,13 @@ impl ClientGame<'_> {
                     );
                 }
                 // Each guest of a LAN host makes its own.
-                MobEvent::LocalSound(name, at, volume, pitch) => {
-                    self.play_audio_unshared(lp, &format!("minecraft:{name}"), Some(at), volume, pitch)
-                }
+                MobEvent::LocalSound(name, at, volume, pitch) => self.play_audio_unshared(
+                    lp,
+                    &format!("minecraft:{name}"),
+                    Some(at),
+                    volume,
+                    pitch,
+                ),
                 _ => {}
             }
         }
@@ -164,7 +166,11 @@ impl ClientGame<'_> {
     /// Spawn sprint particles when called explicitly by a client mod. A
     /// valid entity returns true even if the block beneath it is invisible.
     /// Returns false for stale, untracked, server-side, or unsupported entities.
-    pub(in crate::game) fn entity_sprint_particles(&mut self, lp: &mut crate::game::ClientTurn, entity: EntityRef) -> bool {
+    pub(in crate::game) fn entity_sprint_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> bool {
         use sunrise_gameplay_common::game::commands_common::Target;
         let Some(target) = self.native_client_entity_target(lp, entity) else {
             return false;
@@ -179,12 +185,16 @@ impl ClientGame<'_> {
             return false;
         };
         let support = match target {
-            Target::Player => lp.common.pl
+            Target::Player => lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .and_then(|p| p.ground.supporting_block)
                 .map(|p| [p.x, p.y, p.z]),
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -197,7 +207,8 @@ impl ClientGame<'_> {
             Target::Mob(id) => Some(id),
             _ => None,
         };
-        self.sprint_particle(lp,
+        self.sprint_particle(
+            lp,
             Vec3::new(x, y, z),
             Vec3::new(vx, vy, vz),
             support,
@@ -224,7 +235,8 @@ impl ClientGame<'_> {
     /// unless that block is invisible. `offsets` draws the two random
     /// `nextDouble`s for x and z (the entity's random in vanilla).
     pub(in crate::game::client_side) fn sprint_particle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         position: Vec3,
         movement: Vec3,
         support: Option<[i32; 3]>,
@@ -402,7 +414,8 @@ mod sprint_handle_tests {
     #[test]
     #[ignore = "daily"]
     fn client_entity_sprint_particles_use_the_local_block_and_reject_stale_handles() {
-        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
             let (client, _server) = Pipe::pair();
             game.connect_local(lp, client, "SprintParticleTest").unwrap();
             let remote = game.client.remote.as_mut().unwrap();
@@ -443,6 +456,7 @@ mod sprint_handle_tests {
             game.client.remote.as_mut().unwrap().logged_in = false;
             assert!(!entity.sprint_particles(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }));
             assert_eq!(game.client.particles.0.requested.as_ref().unwrap().len(), 1);
-        }));
+        })
+        });
     }
 }

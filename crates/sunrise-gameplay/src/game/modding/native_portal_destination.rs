@@ -55,7 +55,8 @@ impl ServerGame<'_> {
     /// The portal block at `pos` of `level` and what it leads to, found without changing
     /// anything.
     fn probe_portal(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         size: [f64; 2],
@@ -116,7 +117,11 @@ impl ServerGame<'_> {
 
     /// `EndPortalBlock.getPortalDestination` for an entity other than a player, without the
     /// platform: the End's spawn point, or out of the End the world spawn in its level.
-    fn probe_end_portal(&self, lp: &crate::game::server_side::ServerTurn, source: &PortalSide<'_>) -> Result<Probe, PortalError> {
+    fn probe_end_portal(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        source: &PortalSide<'_>,
+    ) -> Result<Probe, PortalError> {
         if source.dim != Dim::End {
             let [x, y, z] = END_SPAWN;
             self.portal_side(lp, Dim::End)
@@ -189,12 +194,15 @@ impl ServerGame<'_> {
 
     /// The answer for the destination `exit` of `plan` in the loaded level of `plan.dim`.
     fn nether_exit(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         plan: &Plan,
         exit: FoundRectangle,
     ) -> Result<PortalExit, PortalError> {
-        let side = self.portal_side(lp, plan.dim).ok_or(PortalError::Unavailable)?;
+        let side = self
+            .portal_side(lp, plan.dim)
+            .ok_or(PortalError::Unavailable)?;
         let (at, yaw_turn) = self.arrival_in(&side, plan, exit);
         let corner = exit.min_corner;
         let x_axis = self
@@ -236,7 +244,8 @@ impl ServerGame<'_> {
     /// (`getPortalDestination`). Vanilla places the exit from the two portals' axes
     /// alone.
     pub fn level_portal_destination(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         portal_pos: [i32; 3],
         size: [f64; 2],
@@ -251,7 +260,8 @@ impl ServerGame<'_> {
     /// [`Self::level_portal_destination`], building the exit portal when none stands
     /// (`PortalForcer.createPortal`) and telling `portal_create` as travel does.
     pub fn level_find_or_create_portal_exit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         portal_pos: [i32; 3],
         size: [f64; 2],

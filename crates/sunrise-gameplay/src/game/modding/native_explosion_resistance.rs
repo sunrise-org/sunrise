@@ -13,7 +13,8 @@ impl crate::game::ServerGame<'_> {
     /// meet in the cell at `pos`. `Unavailable` for a stale level or source, a chunk that isn't
     /// loaded or an unknown state.
     pub(in crate::game) fn level_explosion_resistance(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         source: Option<EntityRef>,
@@ -37,7 +38,8 @@ impl crate::game::ServerGame<'_> {
     /// `level_explosion_resistance` for every cell of `cells`, in its order. Refused, with
     /// nothing read, for an inverted area or more than `ResistanceCells::MAX` cells.
     pub(in crate::game) fn level_explosion_resistances(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         cells: &ResistanceCells,
         source: Option<EntityRef>,
@@ -61,7 +63,14 @@ impl crate::game::ServerGame<'_> {
                 let positions = (min[1]..=max[1]).flat_map(move |y| {
                     (min[2]..=max[2]).flat_map(move |z| (min[0]..=max[0]).map(move |x| [x, y, z]))
                 });
-                self.explosion_resistances_of(lp, level, positions, count, &blast, Some(&mut answers))?
+                self.explosion_resistances_of(
+                    lp,
+                    level,
+                    positions,
+                    count,
+                    &blast,
+                    Some(&mut answers),
+                )?
             }
             ResistanceCells::Columns {
                 columns,
@@ -72,7 +81,14 @@ impl crate::game::ServerGame<'_> {
                 let positions = columns
                     .iter()
                     .flat_map(move |&(x, z)| (min_y..=max_y).map(move |y| [x, y, z]));
-                self.explosion_resistances_of(lp, level, positions, count, &blast, Some(&mut answers))?
+                self.explosion_resistances_of(
+                    lp,
+                    level,
+                    positions,
+                    count,
+                    &blast,
+                    Some(&mut answers),
+                )?
             }
             _ => unreachable!("ResistanceCells: unhandled variant"),
         };
@@ -92,7 +108,8 @@ impl crate::game::ServerGame<'_> {
     /// source and cause are set as `native_explode` sets them while the cells are read, and the
     /// enclosing blast's are put back after.
     fn explosion_resistances_of(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         positions: impl Iterator<Item = [i32; 3]>,
         count: usize,
@@ -129,20 +146,20 @@ impl crate::game::ServerGame<'_> {
             DamageKind::Explosion,
             self.blast_attacker(lp).is_some(),
         );
-        let start = self.explosion_start(lp, 
+        let start = self.explosion_start(
+            lp,
             blast.center,
             blast.radius,
             interaction,
             blast.fire,
             damage_type,
         );
-        let (min_y, max_y) = (
-            lp.common.lv.world.bottom_y(),
-            lp.common.lv.world.top_y(),
-        );
+        let (min_y, max_y) = (lp.common.lv.world.bottom_y(), lp.common.lv.world.top_y());
         for pos in positions {
             // Reads never load a column.
-            if !lp.common.lv
+            if !lp
+                .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(pos[0] >> 4, pos[2] >> 4))

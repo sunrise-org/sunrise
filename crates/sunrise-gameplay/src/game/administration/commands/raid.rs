@@ -5,7 +5,12 @@ use sunrise_core::random::RandomSource;
 use sunrise_sim::mobs::raider;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn cmd_raid(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_raid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         let Some(player) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return Ok(0);
         };
@@ -14,9 +19,10 @@ impl crate::game::ServerGame<'_> {
             player.y.floor() as i32,
             player.z.floor() as i32,
         ];
-        let fail = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, message: &str| {
-            game.command_failure(lp, Text::literal(message));
-        };
+        let fail =
+            |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn, message: &str| {
+                game.command_failure(lp, Text::literal(message));
+            };
         match id {
             "raid.start" => {
                 if self.raiding_nearby(lp, at).is_some() {
@@ -25,7 +31,9 @@ impl crate::game::ServerGame<'_> {
                 }
                 let level = Self::int(ctx, "omenlvl").unwrap_or(0);
                 match self.raid_command_create(lp, at, level) {
-                    true => self.feedback(lp, Text::literal("Created a raid in your local village")),
+                    true => {
+                        self.feedback(lp, Text::literal("Created a raid in your local village"))
+                    }
                     false => fail(self, lp, "Failed to create a raid in your local village"),
                 }
                 Ok(1)
@@ -56,7 +64,8 @@ impl crate::game::ServerGame<'_> {
             },
             "raid.spawnleader" => {
                 let kind = "minecraft:pillager";
-                match self.spawn_mob(lp, 
+                match self.spawn_mob(
+                    lp,
                     kind,
                     [player.x, player.y, player.z],
                     true,
@@ -65,7 +74,9 @@ impl crate::game::ServerGame<'_> {
                     ),
                 ) {
                     Some(id) => {
-                        if let Some(m) = lp.common.lv
+                        if let Some(m) = lp
+                            .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -100,9 +111,12 @@ impl crate::game::ServerGame<'_> {
                     );
                 } else {
                     let before = self.raid_set_omen(lp, raid, level);
-                    self.feedback(lp, Text::literal(format!(
-                        "Changed village's raid omen level from {before} to {level}"
-                    )));
+                    self.feedback(
+                        lp,
+                        Text::literal(format!(
+                            "Changed village's raid omen level from {before} to {level}"
+                        )),
+                    );
                 }
                 Ok(1)
             }

@@ -252,10 +252,7 @@ fn the_sky_draws_its_expression_uniform() {
 }
 
 /// A frame's screenshot: the colour of the pixel two in from the top left corner.
-fn corner(
-    game: &mut crate::game::ClientGame<'_>,
-    lp: &mut crate::game::ClientTurn,
-) -> [u8; 3] {
+fn corner(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) -> [u8; 3] {
     corner_of(game, lp, frame)
 }
 
@@ -374,10 +371,13 @@ fn a_post_effect_reads_poly_globals() {
             let pack = ResourceSource::indexed(
                 files
                     .into_iter()
-                    .map(|(path, text)| (path.to_owned(), Resource::bytes(text.as_bytes().to_vec())))
+                    .map(|(path, text)| {
+                        (path.to_owned(), Resource::bytes(text.as_bytes().to_vec()))
+                    })
                     .collect(),
             );
-            game.client.gui = crate::game::UiResources::load(&pack, std::path::Path::new("")).unwrap();
+            game.client.gui =
+                crate::game::UiResources::load(&pack, std::path::Path::new("")).unwrap();
             game.pack.source = pack;
             let _event_loop = frame_scene(game, lp);
             assert!(!game.reads_poly_globals(lp));

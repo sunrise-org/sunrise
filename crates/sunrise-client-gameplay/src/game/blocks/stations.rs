@@ -258,7 +258,10 @@ pub(in crate::game::client_side) fn rgb_of(rgba: u32) -> u32 {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `EnchantmentScreen.containerTick`'s `tickBook` for an open enchanting table.
-    pub(in crate::game::client_side) fn tick_enchanting_book(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_enchanting_book(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if let Some((s, ui)) = self
             .station_and_ui_mut(lp)
             .filter(|(s, _)| s.kind == Kind::Enchanting)
@@ -268,9 +271,15 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn brewing_open(&self, lp: &crate::game::ClientTurn) -> bool {
-        matches!(self.container_kind(&lp.common), Some(BlockEntity::Brewing(_)))
+        matches!(
+            self.container_kind(&lp.common),
+            Some(BlockEntity::Brewing(_))
+        )
     }
-    pub(in crate::game::client_side) fn station_slots(&self, lp: &crate::game::ClientTurn) -> Option<Vec<usize>> {
+    pub(in crate::game::client_side) fn station_slots(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<Vec<usize>> {
         let mut v: Vec<usize> = (0..36).collect();
         if self.brewing_open(lp) {
             v.extend(300..305);
@@ -285,7 +294,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// How many slots `station_slots` lists, counted without building it
     /// (`Game::slot_count` asks every frame): same branches, same order.
-    pub(in crate::game::client_side) fn station_slot_count(&self, lp: &crate::game::ClientTurn) -> Option<usize> {
+    pub(in crate::game::client_side) fn station_slot_count(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<usize> {
         if self.brewing_open(lp) {
             return Some(36 + 5);
         }
@@ -293,7 +305,8 @@ impl crate::game::ClientGame<'_> {
         Some(36 + s.inputs.len() + usize::from(s.kind.result_pos().is_some()))
     }
     pub(in crate::game::client_side) fn station_slot_position(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         i: usize,
     ) -> Option<(f32, f32)> {
         if self.brewing_open(lp) && (300..305).contains(&i) {
@@ -320,7 +333,11 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         }
     }
-    pub(in crate::game::client_side) fn station_slot<'a>(&'a self, lp: &'a crate::game::ClientTurn, i: usize) -> &'a Option<ItemStack> {
+    pub(in crate::game::client_side) fn station_slot<'a>(
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
+        i: usize,
+    ) -> &'a Option<ItemStack> {
         match lp.common.pl.station.as_ref() {
             Some(s) if i == RESULT => &s.result,
             Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &s.inputs[i - INPUT],
@@ -328,7 +345,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn station_slot_mut<'a>(
-        &'a mut self, lp: &'a mut crate::game::ClientTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::ClientTurn,
         i: usize,
     ) -> &'a mut Option<ItemStack> {
         match lp.common.pl.station.as_mut() {
@@ -339,7 +357,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Apply the client anvil hook after vanilla `createResult`.
     pub(in crate::game::client_side) fn update_anvil_answer(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         s: &mut Station,
         name: &str,
     ) {
@@ -446,7 +465,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Slot.mayPlace` and `getMaxStackSize` for station slots.
     pub(in crate::game::client_side) fn slot_rules(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         slot: usize,
         stack: &ItemStack,
     ) -> (bool, u32) {
@@ -478,7 +498,12 @@ impl crate::game::ClientGame<'_> {
         (s.kind != Kind::Loom, 64)
     }
     /// `AbstractContainerMenu.doClick` PICKUP on a filtered slot.
-    pub(in crate::game::client_side) fn click_filtered(&mut self, lp: &mut crate::game::ClientTurn, slot: usize, right: bool) {
+    pub(in crate::game::client_side) fn click_filtered(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        slot: usize,
+        right: bool,
+    ) {
         let carried = lp.common.pl.carried.take();
         let current = self.slot_mut(lp, slot).take();
         let (new_slot, new_carried) = match (carried, current) {
@@ -533,7 +558,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `moveItemStackTo` over `targets` (menu order), merging first, then empty slots.
     pub(in crate::game::client_side) fn move_to(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         stack: &mut ItemStack,
         targets: &[usize],
         reverse: bool,
@@ -580,7 +606,8 @@ impl crate::game::ClientGame<'_> {
     /// from `menu` into `self.station` and sync the rename box without re-running `createResult`
     /// or `anvil_update` a second time.
     pub(in crate::game::client_side) fn anvil_session_end(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         menu: &sunrise_sim::menu::Menu,
     ) {
         let Some((s, ui)) = self.station_and_ui_mut(lp) else {
@@ -618,7 +645,8 @@ impl crate::game::ClientGame<'_> {
     /// `onTake` (the levels, the anvil's wear, the use sound) unless a
     /// server does it.
     pub(in crate::game::client_side) fn combiner_session_end(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         menu: &sunrise_sim::menu::Menu,
         anvil_created: bool,
         predicting: bool,
@@ -648,7 +676,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Whether the result slot may be taken (`mayPickup`).
-    pub(in crate::game::client_side) fn may_take_result(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn may_take_result(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         let Some(s) = lp.common.pl.station.as_ref() else {
             return false;
         };
@@ -661,7 +692,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `EnchantmentMenu.clickMenuButton`.
-    pub(in crate::game::client_side) fn click_enchant(&mut self, lp: &mut crate::game::ClientTurn, button: usize) {
+    pub(in crate::game::client_side) fn click_enchant(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        button: usize,
+    ) {
         let Some(s) = lp.common.pl.station.as_ref() else {
             return;
         };
@@ -690,7 +725,10 @@ impl crate::game::ClientGame<'_> {
     /// A station's own buttons a controller can focus besides its slots
     /// (GUI origin relative): offers, patterns, effects, enchantments and
     /// stonecutter recipes.
-    pub(in crate::game::client_side) fn station_targets(&self, lp: &crate::game::ClientTurn) -> Vec<[f32; 4]> {
+    pub(in crate::game::client_side) fn station_targets(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<[f32; 4]> {
         let Some((s, ui)) = self.station_and_ui(lp) else {
             return Vec::new();
         };
@@ -722,7 +760,11 @@ impl crate::game::ClientGame<'_> {
     /// Dispatch a click to the open station's own widgets (merchant trades, loom patterns,
     /// beacon buttons, enchanting buttons, stonecutter grid/scroller, anvil name field),
     /// returning `true` only when a station widget actually accepted the click.
-    pub(in crate::game::client_side) fn station_widget_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn station_widget_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         let Some(kind) = lp.common.pl.station.as_ref().map(|s| s.kind) else {
             return false;
         };
@@ -765,7 +807,11 @@ impl crate::game::ClientGame<'_> {
         false
     }
 
-    pub(in crate::game::client_side) fn station_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn station_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         // A server's brewing stand: its slots are the server's.
         if lp.common.pl.station.is_none()
             && (!self.brewing_open(lp) || self.client.remote.is_some())
@@ -784,7 +830,9 @@ impl crate::game::ClientGame<'_> {
         if self.station_widget_click(lp, right) {
             return true;
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Merchant)
@@ -795,7 +843,8 @@ impl crate::game::ClientGame<'_> {
         }
         let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let shift = self.has_shift_down();
-        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1) else {
+        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
+        else {
             return true;
         };
         // Every station's clicks (and the brewing stand's) run on the
@@ -809,7 +858,10 @@ impl crate::game::ClientGame<'_> {
         true
     }
     /// Recompute after slot changes; the anvil box follows its input item.
-    pub(in crate::game::client_side) fn station_after_input(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn station_after_input(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let Some((s, ui)) = self.station_and_ui(lp) else {
             return;
         };
@@ -836,7 +888,11 @@ impl crate::game::ClientGame<'_> {
     /// with the cell's index (an empty cell's too), and the select sound when
     /// the menu took it.
     /// Beside the grid, a press on the scroller's track holds it (`scrolling`).
-    pub(in crate::game::client_side) fn stonecutter_click(&mut self, lp: &mut crate::game::ClientTurn, local: (f32, f32)) -> bool {
+    pub(in crate::game::client_side) fn stonecutter_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        local: (f32, f32),
+    ) -> bool {
         let Some((s, ui)) = self.station_and_ui_mut(lp) else {
             return false;
         };
@@ -856,7 +912,8 @@ impl crate::game::ClientGame<'_> {
         false
     }
     pub(in crate::game::client_side) fn stonecutter_recipe_click(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         local: (f32, f32),
         start: usize,
     ) -> bool {
@@ -882,7 +939,9 @@ impl crate::game::ClientGame<'_> {
     }
     /// `StonecutterScreen.mouseScrolled`.
     pub fn station_scroll(&mut self, lp: &mut crate::game::ClientTurn, d: f32) -> bool {
-        let mut handled = if let Some(m) = lp.common.pl
+        let mut handled = if let Some(m) = lp
+            .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -908,7 +967,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// The mouse moved with a button held on a station: the loom's,
     /// stonecutter's and merchant's scrollers follow it.
-    pub(in crate::game::client_side) fn station_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn station_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let mut handled = self.loom_drag(lp);
         handled |= self.merchant_drag(lp);
         let Some(size) = self
@@ -920,10 +982,10 @@ impl crate::game::ClientGame<'_> {
         else {
             return handled;
         };
-        let (_, oy) = self.inventory_origin(lp, &HudBatch::new(
-            size,
-            self.client.settings.gui_scale_inputs(),
-        ));
+        let (_, oy) = self.inventory_origin(
+            lp,
+            &HudBatch::new(size, self.client.settings.gui_scale_inputs()),
+        );
         let y = self.client.cursor.1 - oy;
         // `StonecutterScreen.mouseDragged`.
         if let Some((s, ui)) = self.station_and_ui_mut(lp)
@@ -941,7 +1003,10 @@ impl crate::game::ClientGame<'_> {
         handled
     }
     /// A mouse button let go: no scroller is held any more.
-    pub(in crate::game::client_side) fn station_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn station_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let mut handled = self.loom_release(lp);
         if let Some((s, ui)) = self.station_and_ui_mut(lp) {
             handled |= std::mem::take(&mut ui.scrolling);
@@ -952,15 +1017,21 @@ impl crate::game::ClientGame<'_> {
         handled
     }
     /// Whether keyboard text goes to the anvil rename box.
-    pub(in crate::game::client_side) fn station_typing(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn station_typing(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         self.client.screen == Screen::Inventory
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .station
                 .as_ref()
                 .is_some_and(|s| s.kind == Kind::Anvil && s.inputs[0].is_some())
     }
     pub(in crate::game::client_side) fn station_text(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         text: Option<&str>,
         backspace: bool,
     ) {
@@ -969,7 +1040,9 @@ impl crate::game::ClientGame<'_> {
             self.recipe_text(text, backspace);
             return;
         }
-        let before = lp.common.pl
+        let before = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -983,7 +1056,9 @@ impl crate::game::ClientGame<'_> {
             ui.rename.insert_text(t);
         }
         s.name.clone_from(&ui.rename.value);
-        let after = lp.common.pl
+        let after = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -995,11 +1070,14 @@ impl crate::game::ClientGame<'_> {
     }
     /// `AnvilScreen.keyPressed`: the rename box handles the key.
     pub(in crate::game::client_side) fn station_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: winit::keyboard::KeyCode,
     ) -> bool {
         let (ctrl, shift) = (self.has_control_down(), self.has_shift_down());
-        let before = lp.common.pl
+        let before = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -1011,7 +1089,9 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         s.name.clone_from(&ui.rename.value);
-        let after = lp.common.pl
+        let after = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -1025,14 +1105,17 @@ impl crate::game::ClientGame<'_> {
     /// Ctrl+A/C/V/X in the anvil's rename box (an `EditBox` of 50) or the
     /// recipe book's search box.
     pub(in crate::game::client_side) fn station_shortcut(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         shortcut: sunrise_client::clipboard::EditShortcut,
     ) {
         if self.recipe_search_focused(lp) {
             self.recipe_shortcut(shortcut);
             return;
         }
-        let before = lp.common.pl
+        let before = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -1049,7 +1132,9 @@ impl crate::game::ClientGame<'_> {
         };
         if ui.rename.shortcut(shortcut, &mut self.client.clipboard.0) {
             s.name.clone_from(&ui.rename.value);
-            let after = lp.common.pl
+            let after = lp
+                .common
+                .pl
                 .station
                 .as_ref()
                 .filter(|s| s.kind == Kind::Anvil)
@@ -1063,11 +1148,14 @@ impl crate::game::ClientGame<'_> {
     /// Directly activate the anvil rename box by its bound native action without coordinate
     /// re-hit-testing (`EditBox.onClick`).
     pub(in crate::game) fn anvil_name_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mapped_cursor: (f32, f32),
         original_rect: [f32; 4],
     ) -> bool {
-        let open = lp.common.pl
+        let open = lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil);
@@ -1086,8 +1174,15 @@ impl crate::game::ClientGame<'_> {
         true
     }
     /// A click in the anvil's name box (`EditBox.onClick`).
-    pub(in crate::game::client_side) fn anvil_name_click(&mut self, lp: &mut crate::game::ClientTurn, ox: f32, oy: f32) -> bool {
-        let open = lp.common.pl
+    pub(in crate::game::client_side) fn anvil_name_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ox: f32,
+        oy: f32,
+    ) -> bool {
+        let open = lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil);
@@ -1112,7 +1207,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// AnvilScreen's name box, drawn after the station picture.
     pub(in crate::game::client_side) fn draw_anvil_name(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         ox: f32,
         oy: f32,
@@ -1234,7 +1330,11 @@ impl crate::game::ClientGame<'_> {
 
     /// `ItemStack.getTooltipLines` subset: name in rarity colour, lore,
     /// potion effects, enchantments (gray, curses red), stored enchantments, trims.
-    pub fn stack_tooltip(&self, lp: &mut crate::game::ClientTurn, stack: &ItemStack) -> Vec<(sunrise_game_data::text::Text, u32)> {
+    pub fn stack_tooltip(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        stack: &ItemStack,
+    ) -> Vec<(sunrise_game_data::text::Text, u32)> {
         self.stack_tooltip_lines(lp, stack, false, false)
     }
     /// The same rarity colour in the GUI batch's packed RGBA format.
@@ -1247,17 +1347,25 @@ impl crate::game::ClientGame<'_> {
     /// without the name, the player and the advanced flag. `creative` is
     /// `TooltipFlag.isCreative`: a creative tab's own slot.
     pub fn stack_tooltip_lines(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
     ) -> Vec<(sunrise_game_data::text::Text, u32)> {
-        self.tooltip_lines(lp, stack, nested, creative, self.options_advanced_tooltips())
+        self.tooltip_lines(
+            lp,
+            stack,
+            nested,
+            creative,
+            self.options_advanced_tooltips(),
+        )
     }
 
     #[allow(clippy::needless_question_mark)] // TODO(#2273)
     pub(in crate::game) fn item_resource_tooltip(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         advanced: bool,
         creative: bool,
@@ -1276,7 +1384,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn tooltip_lines(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
@@ -1292,7 +1401,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn build_stack_tooltip_lines(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
@@ -1468,9 +1578,14 @@ impl crate::game::ClientGame<'_> {
                     )
                 };
                 lines.push((line, u32::MAX));
-                for (text, c) in
-                    self.build_stack_tooltip_lines(lp, projectile, true, false, false, mod_callbacks)
-                {
+                for (text, c) in self.build_stack_tooltip_lines(
+                    lp,
+                    projectile,
+                    true,
+                    false,
+                    false,
+                    mod_callbacks,
+                ) {
                     // `literal("  ").append(line).withStyle(GRAY)`: the line's
                     // own colours win over the gray.
                     let rgb = if c == u32::MAX {
@@ -1581,7 +1696,8 @@ impl crate::game::ClientGame<'_> {
         details.start("minecraft:sulfur_cube_content", lines.len());
         details.start("minecraft:attribute_modifiers", lines.len());
         let attributes_shown = display.shows("minecraft:attribute_modifiers");
-        let (modifier_lines, added) = self.stack_attribute_tooltip(lp, 
+        let (modifier_lines, added) = self.stack_attribute_tooltip(
+            lp,
             stack,
             attributes_shown,
             nested,
@@ -1775,7 +1891,12 @@ impl crate::game::ClientGame<'_> {
                 |appender, stack, out| {
                     if let Ok(stack) = stack.try_into_api() {
                         let mut added = Vec::new();
-                        appender.append(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, &stack, &context, &mut added);
+                        appender.append(
+                            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+                            &stack,
+                            &context,
+                            &mut added,
+                        );
                         out.extend(added.into_iter().map(|(text, color)| {
                             (sunrise_sim::api_text::to_engine_inprocess(&text), color)
                         }));
@@ -1797,15 +1918,18 @@ impl crate::game::ClientGame<'_> {
                 sunrise_gameplay_common::game::api_values::project_stack(stack, metadata).ok()
             };
             let mut access = EngineTooltipLines(&mut lines);
-            self.native_item_tooltip(lp, mod_api::__private::ItemTooltipCall {
-                player: self.own_uuid(lp),
-                player_entity_id: self.own_entity_id(lp),
-                stack: mod_api::ItemStackView::resident(metadata, &project),
-                display: &display,
-                advanced,
-                creative,
-                lines: mod_api::TooltipLines::new(&mut access),
-            });
+            self.native_item_tooltip(
+                lp,
+                mod_api::__private::ItemTooltipCall {
+                    player: self.own_uuid(lp),
+                    player_entity_id: self.own_entity_id(lp),
+                    stack: mod_api::ItemStackView::resident(metadata, &project),
+                    display: &display,
+                    advanced,
+                    creative,
+                    lines: mod_api::TooltipLines::new(&mut access),
+                },
+            );
         }
         lines
     }
@@ -1837,13 +1961,15 @@ impl crate::game::ClientGame<'_> {
     }
     /// `TooltipRenderUtil`: dark box with the purple border, first line spaced.
     pub fn draw_tooltip_lines<T: Clone + Into<sunrise_game_data::text::Text>>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         lines: &[(T, u32)],
         x: f32,
         y: f32,
     ) -> Option<[f32; 4]> {
-        self.draw_tooltip_lines_positioned(lp, 
+        self.draw_tooltip_lines_positioned(
+            lp,
             batch,
             lines,
             tooltip::quantize_tooltip_anchor((x, y)),
@@ -1852,7 +1978,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn draw_tooltip_lines_positioned<T: Clone + Into<sunrise_game_data::text::Text>>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         lines: &[(T, u32)],
         anchor: [i32; 2],
@@ -1879,7 +2006,8 @@ impl crate::game::ClientGame<'_> {
     /// The box around a tooltip's contents at `x`, `y`, `w` × `h`: solid fills, or the
     /// background and frame sprites of the tooltip style a mod names.
     pub fn tooltip_box(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         x: f32,
@@ -1898,7 +2026,8 @@ impl crate::game::ClientGame<'_> {
                 )
             })
             .and_then(|style| mod_api::Identifier::parse(&style).ok());
-        self.native_render_tooltip_texture(lp, 
+        self.native_render_tooltip_texture(
+            lp,
             stack,
             &mut texture,
             &mut background,
@@ -1951,7 +2080,8 @@ impl crate::game::ClientGame<'_> {
     /// the component, placed by `DefaultTooltipPositioner` (+12, -12, kept on
     /// screen). `x`, `y` and `w` are the component's.
     pub(in crate::game::client_side) fn draw_bundle_selected_name(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         layout: &sunrise_items::bundle::TooltipLayout,
         x: f32,
@@ -1978,7 +2108,8 @@ impl crate::game::ClientGame<'_> {
     /// `ClientBundleTooltip.extractImage`: the slots, the count past them and
     /// the progress bar.
     pub(in crate::game::client_side) fn draw_bundle_tooltip(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         layout: &sunrise_items::bundle::TooltipLayout,
         default_font: &str,
@@ -2108,12 +2239,20 @@ impl crate::game::ClientGame<'_> {
         };
         // The recipe book's tooltip is drawn after the slot's own, so a ghost wins.
         if let Some(ghost) = self.ghost_stack(lp, slot) {
-            self.draw_stack_tooltip(lp, batch, &ghost, self.client.cursor.0, self.client.cursor.1);
+            self.draw_stack_tooltip(
+                lp,
+                batch,
+                &ghost,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
             return;
         }
         let stack = self.slot_view(lp, slot);
         if lp.common.pl.carried.is_some()
-            && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(lp, s))
+            && !stack
+                .as_ref()
+                .is_some_and(|s| self.tooltip_with_carried(lp, s))
         {
             return;
         }
@@ -2129,7 +2268,8 @@ impl crate::game::ClientGame<'_> {
             {
                 return;
             }
-            self.draw_stack_tooltip_lines(lp, 
+            self.draw_stack_tooltip_lines(
+                lp,
                 batch,
                 &stack,
                 lines,
@@ -2137,7 +2277,8 @@ impl crate::game::ClientGame<'_> {
                 self.client.cursor.1,
             );
         } else if let Some(text) = self.crafter_tooltip(lp, slot) {
-            self.draw_tooltip_lines(lp, 
+            self.draw_tooltip_lines(
+                lp,
                 batch,
                 &[(sunrise_game_data::text::Text::literal(text), u32::MAX)],
                 self.client.cursor.0,
@@ -2202,52 +2343,56 @@ pub(in crate::game) mod tests {
         }
         let defaults = vec![ModEntry::new("default", Box::new(DefaultMod))].into();
         mod_platform::testing::with_mods(defaults, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let mut station = super::Station::new(super::Kind::Anvil, [0; 3]);
-                station.inputs[0] = Some(super::ItemStack::new("minecraft:iron_sword", 1));
-                station.anvil.cost = 5;
-                assert!(!mod_api::__private::listened(HookId::AnvilUpdate));
-                game.update_anvil_answer(lp, &mut station, "first");
-                assert_eq!(station.anvil.cost, 5);
-                game.update_anvil_answer(lp, &mut station, "second");
-                assert_eq!(station.anvil.cost, 5);
-            }));
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let mut station = super::Station::new(super::Kind::Anvil, [0; 3]);
+                    station.inputs[0] = Some(super::ItemStack::new("minecraft:iron_sword", 1));
+                    station.anvil.cost = 5;
+                    assert!(!mod_api::__private::listened(HookId::AnvilUpdate));
+                    game.update_anvil_answer(lp, &mut station, "first");
+                    assert_eq!(station.anvil.cost, 5);
+                    game.update_anvil_answer(lp, &mut station, "second");
+                    assert_eq!(station.anvil.cost, 5);
+                })
+            });
         });
         let calls = Arc::new(AtomicUsize::new(0));
         let mods = vec![ModEntry::new("listener", Box::new(Listener(calls.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let mut station = super::Station::new(super::Kind::Anvil, [0; 3]);
-                station.inputs[0] = Some(super::ItemStack::new("minecraft:iron_sword", 1));
-                station.anvil.cost = 5;
-                game.update_anvil_answer(lp, &mut station, "first");
-                assert_eq!(station.anvil.cost, 0, "negative xp_cost clamps to zero");
-                station.anvil.cost = 1;
-                game.update_anvil_answer(lp, &mut station, "first");
-                assert_eq!(station.anvil.cost, 0);
-                game.update_anvil_answer(lp, &mut station, "second");
-                assert_eq!(station.anvil.cost, 0);
-                assert_eq!(calls.load(Ordering::Relaxed), 3);
-                assert!(mod_api::__private::listened(HookId::AnvilUpdate));
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let mut station = super::Station::new(super::Kind::Anvil, [0; 3]);
+                    station.inputs[0] = Some(super::ItemStack::new("minecraft:iron_sword", 1));
+                    station.anvil.cost = 5;
+                    game.update_anvil_answer(lp, &mut station, "first");
+                    assert_eq!(station.anvil.cost, 0, "negative xp_cost clamps to zero");
+                    station.anvil.cost = 1;
+                    game.update_anvil_answer(lp, &mut station, "first");
+                    assert_eq!(station.anvil.cost, 0);
+                    game.update_anvil_answer(lp, &mut station, "second");
+                    assert_eq!(station.anvil.cost, 0);
+                    assert_eq!(calls.load(Ordering::Relaxed), 3);
+                    assert!(mod_api::__private::listened(HookId::AnvilUpdate));
 
-                // Editing the rename box without changing the effective anvil_item_name
-                // does not fire anvil_update (matching vanilla AnvilMenu.setItemName).
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(lp, client, "AnvilTest").unwrap();
-                let display = game.pack.names.display_item("minecraft:iron_sword");
-                game.open_station_client(lp, station);
-                let (s, ui) = game.station_and_ui_mut(lp).unwrap();
-                super::anvil::input_changed(s, ui, display);
-                let before = calls.load(Ordering::Relaxed);
-                game.station_text(lp, None, false);
-                assert_eq!(calls.load(Ordering::Relaxed), before);
-                assert!(game.station_key(lp, winit::keyboard::KeyCode::ArrowLeft));
-                assert_eq!(calls.load(Ordering::Relaxed), before);
-                game.station_text(lp, Some("x"), false);
-                assert_eq!(calls.load(Ordering::Relaxed), before + 1);
-                game.station_text(lp, None, true);
-                assert_eq!(calls.load(Ordering::Relaxed), before + 2);
-            }));
+                    // Editing the rename box without changing the effective anvil_item_name
+                    // does not fire anvil_update (matching vanilla AnvilMenu.setItemName).
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "AnvilTest").unwrap();
+                    let display = game.pack.names.display_item("minecraft:iron_sword");
+                    game.open_station_client(lp, station);
+                    let (s, ui) = game.station_and_ui_mut(lp).unwrap();
+                    super::anvil::input_changed(s, ui, display);
+                    let before = calls.load(Ordering::Relaxed);
+                    game.station_text(lp, None, false);
+                    assert_eq!(calls.load(Ordering::Relaxed), before);
+                    assert!(game.station_key(lp, winit::keyboard::KeyCode::ArrowLeft));
+                    assert_eq!(calls.load(Ordering::Relaxed), before);
+                    game.station_text(lp, Some("x"), false);
+                    assert_eq!(calls.load(Ordering::Relaxed), before + 1);
+                    game.station_text(lp, None, true);
+                    assert_eq!(calls.load(Ordering::Relaxed), before + 2);
+                })
+            });
         });
     }
     #[test]
@@ -2284,34 +2429,39 @@ pub(in crate::game) mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(lp, client, "AnvilDrag").unwrap();
-                game.client
-                    .remote
-                    .as_mut()
-                    .unwrap()
-                    .menu
-                    .set(Some((1, "minecraft:anvil".to_owned())));
-                game.open_station_client(lp, Station::new(Kind::Anvil, [0; 3]));
-                lp.common.pl.carried = Some(ItemStack::new("minecraft:iron_ingot", 2));
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "AnvilDrag").unwrap();
+                    game.client
+                        .remote
+                        .as_mut()
+                        .unwrap()
+                        .menu
+                        .set(Some((1, "minecraft:anvil".to_owned())));
+                    game.open_station_client(lp, Station::new(Kind::Anvil, [0; 3]));
+                    lp.common.pl.carried = Some(ItemStack::new("minecraft:iron_ingot", 2));
 
-                assert!(game.remote_menu_ops(lp, &[
-                    (None, 0, Input::QuickCraft),
-                    (Some(super::INPUT), 1, Input::QuickCraft),
-                    (Some(super::INPUT + 1), 1, Input::QuickCraft),
-                    (None, 2, Input::QuickCraft),
-                ]));
+                    assert!(game.remote_menu_ops(
+                        lp,
+                        &[
+                            (None, 0, Input::QuickCraft),
+                            (Some(super::INPUT), 1, Input::QuickCraft),
+                            (Some(super::INPUT + 1), 1, Input::QuickCraft),
+                            (None, 2, Input::QuickCraft),
+                        ]
+                    ));
 
-                assert_eq!(
-                    *observed.lock().unwrap(),
-                    vec![(1, None), (1, None), (1, None), (1, Some(1)), (1, Some(1))]
-                );
-                let station = lp.common.pl.station.as_ref().unwrap();
-                assert_eq!(station.result, Some(ItemStack::new("minecraft:dirt", 1)));
-                assert_eq!(station.anvil.cost, 3);
-                assert_eq!(lp.common.pl.carried, None);
-            }));
+                    assert_eq!(
+                        *observed.lock().unwrap(),
+                        vec![(1, None), (1, None), (1, None), (1, Some(1)), (1, Some(1))]
+                    );
+                    let station = lp.common.pl.station.as_ref().unwrap();
+                    assert_eq!(station.result, Some(ItemStack::new("minecraft:dirt", 1)));
+                    assert_eq!(station.anvil.cost, 3);
+                    assert_eq!(lp.common.pl.carried, None);
+                })
+            });
         });
     }
     #[test]
@@ -2340,38 +2490,40 @@ pub(in crate::game) mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(lp, client, "AnvilTake").unwrap();
-                game.client
-                    .remote
-                    .as_mut()
-                    .unwrap()
-                    .menu
-                    .set(Some((1, "minecraft:anvil".into())));
-                let mut station = Station::new(Kind::Anvil, [0; 3]);
-                let repaired = ItemStack::new("minecraft:iron_sword", 1);
-                let mut worn = repaired.clone();
-                worn.damage = 80;
-                station.inputs[0] = Some(worn);
-                station.inputs[1] = Some(ItemStack::new("minecraft:iron_ingot", 2));
-                station.result = Some(repaired.clone());
-                station.anvil.cost = 2;
-                station.anvil.repair_item_count_cost = 2;
-                game.open_station_client(lp, station);
-                lp.common.pl.experience.level = 10;
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "AnvilTake").unwrap();
+                    game.client
+                        .remote
+                        .as_mut()
+                        .unwrap()
+                        .menu
+                        .set(Some((1, "minecraft:anvil".into())));
+                    let mut station = Station::new(Kind::Anvil, [0; 3]);
+                    let repaired = ItemStack::new("minecraft:iron_sword", 1);
+                    let mut worn = repaired.clone();
+                    worn.damage = 80;
+                    station.inputs[0] = Some(worn);
+                    station.inputs[1] = Some(ItemStack::new("minecraft:iron_ingot", 2));
+                    station.result = Some(repaired.clone());
+                    station.anvil.cost = 2;
+                    station.anvil.repair_item_count_cost = 2;
+                    game.open_station_client(lp, station);
+                    lp.common.pl.experience.level = 10;
 
-                assert!(game.remote_menu_ops(lp, &[(Some(super::RESULT), 0, Input::Pickup)]));
-                assert_eq!(
-                    *calls.lock().unwrap(),
-                    [None],
-                    "only the intermediate update still has the left input"
-                );
-                let station = lp.common.pl.station.as_ref().unwrap();
-                assert!(station.inputs[..2].iter().all(Option::is_none));
-                assert_eq!(station.result, None);
-                assert_eq!(lp.common.pl.carried, Some(repaired));
-            }));
+                    assert!(game.remote_menu_ops(lp, &[(Some(super::RESULT), 0, Input::Pickup)]));
+                    assert_eq!(
+                        *calls.lock().unwrap(),
+                        [None],
+                        "only the intermediate update still has the left input"
+                    );
+                    let station = lp.common.pl.station.as_ref().unwrap();
+                    assert!(station.inputs[..2].iter().all(Option::is_none));
+                    assert_eq!(station.result, None);
+                    assert_eq!(lp.common.pl.carried, Some(repaired));
+                })
+            });
         });
     }
 
@@ -2415,51 +2567,53 @@ pub(in crate::game) mod tests {
 
         let mods = vec![ModEntry::new("listener", Box::new(Listener))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let mut station = Station::new(Kind::Anvil, [0; 3]);
-                let sword = |count| ItemStack::new("minecraft:iron_sword", count);
-                station.inputs[0] = Some(sword(2));
-                let vanilla = AnvilResult {
-                    result: Some(sword(2)),
-                    cost: 1,
-                    repair_item_count_cost: 1,
-                    only_renaming: true,
-                };
-                for (name, output, only_renaming) in [
-                    ("keep", Some(2), true),
-                    ("same", Some(2), true),
-                    ("replace", Some(1), false),
-                    ("clear", None, false),
-                ] {
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let mut station = Station::new(Kind::Anvil, [0; 3]);
+                    let sword = |count| ItemStack::new("minecraft:iron_sword", count);
+                    station.inputs[0] = Some(sword(2));
+                    let vanilla = AnvilResult {
+                        result: Some(sword(2)),
+                        cost: 1,
+                        repair_item_count_cost: 1,
+                        only_renaming: true,
+                    };
+                    for (name, output, only_renaming) in [
+                        ("keep", Some(2), true),
+                        ("same", Some(2), true),
+                        ("replace", Some(1), false),
+                        ("clear", None, false),
+                    ] {
+                        station.anvil = vanilla.clone();
+                        game.update_anvil_answer(lp, &mut station, name);
+                        assert_eq!(
+                            station.anvil,
+                            AnvilResult {
+                                result: output.map(sword),
+                                cost: 0,
+                                repair_item_count_cost: 0,
+                                only_renaming,
+                            },
+                            "{name}",
+                        );
+                    }
                     station.anvil = vanilla.clone();
-                    game.update_anvil_answer(lp, &mut station, name);
+                    game.update_anvil_answer(lp, &mut station, "invalid");
                     assert_eq!(
                         station.anvil,
                         AnvilResult {
-                            result: output.map(sword),
+                            result: Some(sword(2)),
                             cost: 0,
-                            repair_item_count_cost: 0,
-                            only_renaming,
+                            repair_item_count_cost: 4,
+                            only_renaming: true,
                         },
-                        "{name}",
+                        "invalid",
                     );
-                }
-                station.anvil = vanilla.clone();
-                game.update_anvil_answer(lp, &mut station, "invalid");
-                assert_eq!(
-                    station.anvil,
-                    AnvilResult {
-                        result: Some(sword(2)),
-                        cost: 0,
-                        repair_item_count_cost: 4,
-                        only_renaming: true,
-                    },
-                    "invalid",
-                );
-                station.anvil = vanilla.clone();
-                game.update_anvil_answer(lp, &mut station, "cancel");
-                assert_eq!(station.anvil, AnvilResult::default(), "cancel");
-            }));
+                    station.anvil = vanilla.clone();
+                    game.update_anvil_answer(lp, &mut station, "cancel");
+                    assert_eq!(station.anvil, AnvilResult::default(), "cancel");
+                })
+            });
         });
     }
 
@@ -2499,92 +2653,105 @@ pub(in crate::game) mod tests {
         .into();
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                use sunrise_protocol::{
-                    connection::Pipe,
-                    packets::play::{self, Clientbound as C},
-                };
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    use sunrise_protocol::{
+                        connection::Pipe,
+                        packets::play::{self, Clientbound as C},
+                    };
 
-                let stack = super::ItemStack::new("minecraft:stick", 1);
-                let assert_context = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, advanced, rate| {
-                    let lines = game.tooltip_lines(lp, &stack, false, false, advanced);
-                    assert!(lines.iter().any(|(text, _)| text.plain() == "context"));
-                    let context = heard.lock().unwrap().pop().expect("item tooltip Part ran");
-                    assert_eq!(context.advanced, advanced);
-                    assert_eq!(context.tick_rate, rate);
-                    assert!(!context.creative && !context.nested);
-                };
-                game.clock.set_rate(40.0);
-                assert!(game.native_client_level().is_none());
-                assert_context(game, lp, false, 20.0);
+                    let stack = super::ItemStack::new("minecraft:stick", 1);
+                    let assert_context = |game: &mut crate::game::ClientGame<'_>,
+                                          lp: &mut crate::game::ClientTurn,
+                                          advanced,
+                                          rate| {
+                        let lines = game.tooltip_lines(lp, &stack, false, false, advanced);
+                        assert!(lines.iter().any(|(text, _)| text.plain() == "context"));
+                        let context = heard.lock().unwrap().pop().expect("item tooltip Part ran");
+                        assert_eq!(context.advanced, advanced);
+                        assert_eq!(context.tick_rate, rate);
+                        assert!(!context.creative && !context.nested);
+                    };
+                    game.clock.set_rate(40.0);
+                    assert!(game.native_client_level().is_none());
+                    assert_context(game, lp, false, 20.0);
 
-                let (client, _server) = Pipe::pair();
-                game.connect_local(lp, client, "TooltipContextTest").unwrap();
-                let ticking = |rate, frozen| C::TickingState(play::TickingState { rate, frozen });
-                let step = || C::TickingStep(play::TickingStep { steps: 4 });
-                game.handle_packet(lp, ticking(37.5, true)).unwrap();
-                game.handle_packet(lp, step()).unwrap();
-                assert_eq!(game.clock.rate(), 20.0, "no level has received a rate");
-                assert_eq!(game.clock.frozen(), game.clock.still());
-                assert!(!game.clock.stepping());
+                    let (client, _server) = Pipe::pair();
+                    game.connect_local(lp, client, "TooltipContextTest")
+                        .unwrap();
+                    let ticking =
+                        |rate, frozen| C::TickingState(play::TickingState { rate, frozen });
+                    let step = || C::TickingStep(play::TickingStep { steps: 4 });
+                    game.handle_packet(lp, ticking(37.5, true)).unwrap();
+                    game.handle_packet(lp, step()).unwrap();
+                    assert_eq!(game.clock.rate(), 20.0, "no level has received a rate");
+                    assert_eq!(game.clock.frozen(), game.clock.still());
+                    assert!(!game.clock.stepping());
 
-                let mut spawn = play::SpawnInfo {
-                    dimension_type: 0,
-                    dimension: "minecraft:overworld".into(),
-                    seed: 0,
-                    game_type: 0,
-                    previous_game_type: None,
-                    debug: false,
-                    flat: false,
-                    last_death: None,
-                    portal_cooldown: 0,
-                    sea_level: 63,
-                };
-                game.handle_packet(lp, C::Login(play::Login {
-                    player_id: 7,
-                    hardcore: false,
-                    levels: vec![spawn.dimension.clone(), "test:other_level".into()],
-                    max_players: 1,
-                    chunk_radius: 2,
-                    simulation_distance: 2,
-                    reduced_debug_info: false,
-                    show_death_screen: true,
-                    limited_crafting: false,
-                    spawn: spawn.clone(),
-                    online_mode: false,
-                    enforces_secure_chat: false,
-                }))
-                .unwrap();
-                let first_level = game.native_client_level().expect("Login starts a level");
-                assert_context(game, lp, true, 20.0);
-
-                game.handle_packet(lp, ticking(37.5, true)).unwrap();
-                game.handle_packet(lp, step()).unwrap();
-                assert_context(game, lp, false, 37.5);
-
-                game.handle_packet(lp, C::Respawn(play::Respawn {
-                    spawn: spawn.clone(),
-                    keep: 0,
-                }))
-                .unwrap();
-                assert_eq!(game.native_client_level(), Some(first_level));
-                assert_context(game, lp, true, 37.5);
-                assert!(game.clock.frozen() && game.clock.stepping());
-
-                // A different key with the same dimension type still creates a fresh ClientLevel.
-                spawn.dimension = "test:other_level".into();
-                game.handle_packet(lp, C::Respawn(play::Respawn { spawn, keep: 0 }))
+                    let mut spawn = play::SpawnInfo {
+                        dimension_type: 0,
+                        dimension: "minecraft:overworld".into(),
+                        seed: 0,
+                        game_type: 0,
+                        previous_game_type: None,
+                        debug: false,
+                        flat: false,
+                        last_death: None,
+                        portal_cooldown: 0,
+                        sea_level: 63,
+                    };
+                    game.handle_packet(
+                        lp,
+                        C::Login(play::Login {
+                            player_id: 7,
+                            hardcore: false,
+                            levels: vec![spawn.dimension.clone(), "test:other_level".into()],
+                            max_players: 1,
+                            chunk_radius: 2,
+                            simulation_distance: 2,
+                            reduced_debug_info: false,
+                            show_death_screen: true,
+                            limited_crafting: false,
+                            spawn: spawn.clone(),
+                            online_mode: false,
+                            enforces_secure_chat: false,
+                        }),
+                    )
                     .unwrap();
-                let next_level = game.native_client_level().expect("Respawn starts a level");
-                assert_ne!(first_level, next_level);
-                assert_context(game, lp, false, 20.0);
-                assert_eq!(game.clock.frozen(), game.clock.still());
-                assert!(!game.clock.stepping());
+                    let first_level = game.native_client_level().expect("Login starts a level");
+                    assert_context(game, lp, true, 20.0);
 
-                game.handle_packet(lp, ticking(12.5, false)).unwrap();
-                assert_context(game, lp, true, 12.5);
-                assert!(heard.lock().unwrap().is_empty());
-            }));
+                    game.handle_packet(lp, ticking(37.5, true)).unwrap();
+                    game.handle_packet(lp, step()).unwrap();
+                    assert_context(game, lp, false, 37.5);
+
+                    game.handle_packet(
+                        lp,
+                        C::Respawn(play::Respawn {
+                            spawn: spawn.clone(),
+                            keep: 0,
+                        }),
+                    )
+                    .unwrap();
+                    assert_eq!(game.native_client_level(), Some(first_level));
+                    assert_context(game, lp, true, 37.5);
+                    assert!(game.clock.frozen() && game.clock.stepping());
+
+                    // A different key with the same dimension type still creates a fresh ClientLevel.
+                    spawn.dimension = "test:other_level".into();
+                    game.handle_packet(lp, C::Respawn(play::Respawn { spawn, keep: 0 }))
+                        .unwrap();
+                    let next_level = game.native_client_level().expect("Respawn starts a level");
+                    assert_ne!(first_level, next_level);
+                    assert_context(game, lp, false, 20.0);
+                    assert_eq!(game.clock.frozen(), game.clock.still());
+                    assert!(!game.clock.stepping());
+
+                    game.handle_packet(lp, ticking(12.5, false)).unwrap();
+                    assert_context(game, lp, true, 12.5);
+                    assert!(heard.lock().unwrap().is_empty());
+                })
+            });
         });
     }
 
@@ -2635,28 +2802,32 @@ pub(in crate::game) mod tests {
         }
         let mods: Mods = vec![ModEntry::new("runes", Box::new(Mod))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let helmet = super::ItemStack::new("minecraft:diamond_helmet", 1);
-                let plain = |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| -> Vec<String> {
-                    game.stack_tooltip_lines(lp, &helmet, false, false)
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let helmet = super::ItemStack::new("minecraft:diamond_helmet", 1);
+                    let plain = |game: &crate::game::ClientGame<'_>,
+                                 lp: &mut crate::game::ClientTurn|
+                     -> Vec<String> {
+                        game.stack_tooltip_lines(lp, &helmet, false, false)
+                            .iter()
+                            .map(|(text, _)| text.plain())
+                            .collect()
+                    };
+                    HIDE.store(false, Ordering::Relaxed);
+                    let shown = plain(game, lp);
+                    let heading = shown
                         .iter()
-                        .map(|(text, _)| text.plain())
-                        .collect()
-                };
-                HIDE.store(false, Ordering::Relaxed);
-                let shown = plain(game, lp);
-                let heading = shown
-                    .iter()
-                    .position(|l| l.contains("on Head"))
-                    .unwrap_or_else(|| panic!("{shown:?}"));
-                let rune = shown.iter().position(|l| l == "Rune: warding").unwrap();
-                assert!(rune > heading, "after the attribute lines: {shown:?}");
-                HIDE.store(true, Ordering::Relaxed);
-                let hidden = plain(game, lp);
-                assert!(!hidden.iter().any(|l| l.contains("on Head")), "{hidden:?}");
-                assert!(!hidden.iter().any(|l| l.contains("Armor")), "{hidden:?}");
-                assert!(hidden.iter().any(|l| l == "Rune: warding"), "{hidden:?}");
-            }));
+                        .position(|l| l.contains("on Head"))
+                        .unwrap_or_else(|| panic!("{shown:?}"));
+                    let rune = shown.iter().position(|l| l == "Rune: warding").unwrap();
+                    assert!(rune > heading, "after the attribute lines: {shown:?}");
+                    HIDE.store(true, Ordering::Relaxed);
+                    let hidden = plain(game, lp);
+                    assert!(!hidden.iter().any(|l| l.contains("on Head")), "{hidden:?}");
+                    assert!(!hidden.iter().any(|l| l.contains("Armor")), "{hidden:?}");
+                    assert!(hidden.iter().any(|l| l == "Rune: warding"), "{hidden:?}");
+                })
+            });
         });
     }
     /// `render_tooltip_gather_components` gets the lines and the part's component as one list
@@ -2760,7 +2931,8 @@ pub(in crate::game) mod tests {
                 );
             }
             with_test_factories(factories, || {
-                super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+                super::super::native_entity_refs::tests::with_client_game(|game| {
+                    game.with_here(|game, lp| {
                     let stick = super::ItemStack::new("minecraft:stick", 1);
                     let long = Text::literal("one two three four five six seven eight");
                     let lines = vec![(long.clone(), u32::MAX)];
@@ -2823,7 +2995,8 @@ pub(in crate::game) mod tests {
                         gather(game, lp),
                         super::tooltip::GatheredTooltip::Cancelled
                     ));
-                }));
+                })
+                });
             });
         });
     }
@@ -3054,33 +3227,36 @@ pub(in crate::game) mod cycling_tests {
         }];
         let mods: Mods = vec![ModEntry::new("pre", Box::new(Mod))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-                let mut batch = HudBatch::scratch([320, 240]);
-                let anchor = super::tooltip::quantize_tooltip_anchor((10.6, 20.4));
-                let mut pre = |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
-                    game.tooltip_pre_components(
-                        lp,
-                        &mut batch,
-                        None,
-                        &mut components,
-                        anchor,
-                        &mod_api::DefaultTooltipPositioner,
-                    )
-                    .map(|(anchor, font)| (anchor, font.into_owned()))
-                };
-                MODE.store(0, Ordering::Relaxed);
-                assert_eq!(pre(game, lp), Some(([10, 20], default_font.clone())));
-                MODE.store(1, Ordering::Relaxed);
-                assert_eq!(pre(game, lp), Some(([50, 60], default_font.clone())));
-                MODE.store(3, Ordering::Relaxed);
-                assert_eq!(pre(game, lp), Some(([10, 20], alt_font.clone())));
-                MODE.store(2, Ordering::Relaxed);
-                assert_eq!(pre(game, lp), None);
-                assert!(
-                    !batch.vertices.is_empty(),
-                    "custom drawing survives tooltip cancellation"
-                );
-            }));
+            super::super::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let mut batch = HudBatch::scratch([320, 240]);
+                    let anchor = super::tooltip::quantize_tooltip_anchor((10.6, 20.4));
+                    let mut pre =
+                        |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
+                            game.tooltip_pre_components(
+                                lp,
+                                &mut batch,
+                                None,
+                                &mut components,
+                                anchor,
+                                &mod_api::DefaultTooltipPositioner,
+                            )
+                            .map(|(anchor, font)| (anchor, font.into_owned()))
+                        };
+                    MODE.store(0, Ordering::Relaxed);
+                    assert_eq!(pre(game, lp), Some(([10, 20], default_font.clone())));
+                    MODE.store(1, Ordering::Relaxed);
+                    assert_eq!(pre(game, lp), Some(([50, 60], default_font.clone())));
+                    MODE.store(3, Ordering::Relaxed);
+                    assert_eq!(pre(game, lp), Some(([10, 20], alt_font.clone())));
+                    MODE.store(2, Ordering::Relaxed);
+                    assert_eq!(pre(game, lp), None);
+                    assert!(
+                        !batch.vertices.is_empty(),
+                        "custom drawing survives tooltip cancellation"
+                    );
+                })
+            });
         });
     }
 

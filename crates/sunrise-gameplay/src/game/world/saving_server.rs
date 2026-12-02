@@ -16,7 +16,8 @@ impl ServerGame<'_> {
     #[inline(always)]
     #[allow(dead_code)]
     pub(in crate::game) fn poll_closing_save_chunks_server(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         keys: &mut VecDeque<(i32, i32)>,
         per_frame: usize,
         budget: Duration,
@@ -46,7 +47,8 @@ impl ServerGame<'_> {
     #[inline(always)]
     #[allow(dead_code)]
     pub(in crate::game) fn poll_closing_save_entities_server(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         keys: &mut VecDeque<(i32, i32)>,
         per_frame: usize,
         budget: Duration,
@@ -79,7 +81,8 @@ impl ServerGame<'_> {
     #[inline(always)]
     #[allow(dead_code)]
     pub(in crate::game) fn poll_closing_save_flush_server(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> Result<Receiver<std::io::Result<()>>> {
         lp.lv.save.0.flush_later()
     }
@@ -99,7 +102,11 @@ impl ServerGame<'_> {
         )
     }
     /// Save the level in place: its changed chunks, its entities and its raids.
-    pub fn save_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) -> Result<()> {
+    pub fn save_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wait: bool,
+    ) -> Result<()> {
         self.admit_level_save(lp)?;
         // No save holds a player vehicle: a mob a mod seated on a player gets off first.
         self.eject_player_riders(lp, None);
@@ -107,7 +114,8 @@ impl ServerGame<'_> {
         self.save_chunk_tickets(lp)?;
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            match lp.lv
+            match lp
+                .lv
                 .streaming
                 .prepare_save(&mut lp.common.lv.world, wait, deadline)
             {
@@ -131,9 +139,9 @@ impl ServerGame<'_> {
         for key in &keys {
             lp.common.lv.world.modified.remove(key);
         }
-        let chunks = self.with_entities(lp, 
-            keys.iter()
-                .filter_map(|k| lp.common.lv.world.chunks.get(k)),
+        let chunks = self.with_entities(
+            lp,
+            keys.iter().filter_map(|k| lp.common.lv.world.chunks.get(k)),
         );
         lp.lv.save.0.save_later(
             &chunks,
@@ -142,10 +150,7 @@ impl ServerGame<'_> {
         )?;
         // Prepare entities while the chunk writer runs, then use one barrier.
         if !wait {
-            lp.common.lv
-                .world
-                .modified
-                .autosaved(&keys, Instant::now());
+            lp.common.lv.world.modified.autosaved(&keys, Instant::now());
         }
         self.save_entities(lp, false)?;
         self.save_raids(lp);
@@ -160,12 +165,14 @@ impl ServerGame<'_> {
 
     #[allow(dead_code)]
     pub(in crate::game) fn begin_server_control_save(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         all: bool,
         reply: std::sync::mpsc::Sender<String>,
     ) -> Result<ClosingSave> {
         if all {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .modified
                 .extend(lp.common.lv.world.chunks.keys().copied());
@@ -181,7 +188,11 @@ impl ServerGame<'_> {
 
     /// Advance a server-owned staged save by one step. Returns `Ok(true)` once finished.
     #[allow(dead_code)]
-    pub fn poll_server_closing_save(&mut self, lp: &mut crate::game::server_side::ServerTurn, save: &mut ClosingSave) -> Result<bool> {
+    pub fn poll_server_closing_save(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        save: &mut ClosingSave,
+    ) -> Result<bool> {
         let defers = !matches!(save.stage, Stage::Server | Stage::Quit)
             && save.started.elapsed() < Duration::from_secs(30);
         if defers && self.defer_chunk_disk_save() {
@@ -201,7 +212,8 @@ impl ServerGame<'_> {
                     }
                     let deadline = Instant::now() + budget;
                     loop {
-                        match lp.lv
+                        match lp
+                            .lv
                             .streaming
                             .prepare_poll_save(&mut lp.common.lv.world, deadline)
                         {

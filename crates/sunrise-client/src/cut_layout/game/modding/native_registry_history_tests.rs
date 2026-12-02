@@ -9,7 +9,7 @@ fn assert_preset_unavailable(
     data: &GeneratorData,
 ) {
     let host: &dyn mod_api::Host =
-        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     assert_eq!(
         host.visit_registry_entries("minecraft:worldgen/world_preset", &mut |_| panic!(
             "unavailable registry visited"

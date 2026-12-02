@@ -35,7 +35,8 @@ impl crate::game::ServerGame<'_> {
     /// define (every clock but the Overworld's today), a time past `i64::MAX`, and as for
     /// `level_clock_time`.
     pub(in crate::game) fn level_clock_marker_time(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         marker: &Identifier,
     ) -> Option<i64> {
@@ -47,7 +48,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The level's clock and wake target after the mod hook, if the move is allowed and representable.
-    pub fn sleep_finished_move(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(String, i64)> {
+    pub fn sleep_finished_move(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(String, i64)> {
         let clock = self.common.level_clock_name(lp.common.lv.dim);
         let current = self.common.command_clock_time(&lp.common, &clock);
         let morning = vanilla_morning(current);
@@ -58,7 +62,14 @@ impl crate::game::ServerGame<'_> {
         let dimension = lp.common.lv.dim.id();
         // `new_time` is the morning, or the time now when no morning fits.
         let shown = morning.unwrap_or(current);
-        self.native_sleep_finished_time(lp, dimension, current, shown, &mut adjustment, &mut cancel);
+        self.native_sleep_finished_time(
+            lp,
+            dimension,
+            current,
+            shown,
+            &mut adjustment,
+            &mut cancel,
+        );
         if cancel {
             return None;
         }

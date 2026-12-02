@@ -183,7 +183,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// The narrator option changed, on the options screen or by its hotkey.
-    pub(in crate::game::client_side) fn narrator_status_changed(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn narrator_status_changed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let id = SystemToastId::Narrator;
         if let Some(toast) = update_status(
             self.client.settings.narrator(),
@@ -195,7 +198,11 @@ impl crate::game::ClientGame<'_> {
     /// The narrator hotkey on a key press or repeat, before the screen or
     /// the game takes the key (it doesn't consume it): the next status,
     /// announced with its toast, saved, then the screen hears of it.
-    pub(in crate::game::client_side) fn narrator_hotkey(&mut self, lp: &mut crate::game::ClientTurn, event: &KeyEvent) {
+    pub(in crate::game::client_side) fn narrator_hotkey(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event: &KeyEvent,
+    ) {
         let letter = clipboard::shortcut_letter(&event.logical_key, event.physical_key);
         if letter != Some('b') {
             return;
@@ -249,7 +256,10 @@ impl crate::game::ClientGame<'_> {
     /// book (no `EditBox`), the recipe book (its component has the focus) and
     /// the creative search (focused as a widget, not as the screen's focus)
     /// do not.
-    pub(in crate::game::client_side) fn edit_box_focused(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn edit_box_focused(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         if self.mounted_widget_captures_input() {
             return true;
         }

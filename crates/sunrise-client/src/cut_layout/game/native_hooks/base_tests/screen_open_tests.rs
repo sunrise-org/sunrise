@@ -1,11 +1,10 @@
-use mod_api::prelude::ScreensClientHost as _;
-use sunrise_gameplay_common::game::SideGame as _;
 #[allow(unused_imports)]
 use crate::game::native_hooks::base::*;
 use mod_api::Hand;
 use mod_api::InteractionAttempt;
 use mod_api::InteractionKey;
 use mod_api::ScreenOpening;
+use mod_api::prelude::ScreensClientHost as _;
 #[allow(unused_imports)]
 use mod_api::{
     ClientHost, Flow, Hooks, InteractionKeyMappingTriggeredEvent, KeyMappingPreEvent, ModEntry,
@@ -18,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use sunrise_client::hud::HudBatch;
 use sunrise_client_gameplay::game::client_side::screen_build::ObservedScreen;
 use sunrise_gameplay_common::game::Screen;
+use sunrise_gameplay_common::game::SideGame as _;
 
 /// A mod that hears `screen_opening` and passes.
 pub(crate) struct Passer;
@@ -712,7 +712,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
                 );
 
                 game.set_screen(lp, Screen::Playing);
-                game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+                game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                     game.client.link_prompt = Some("https://example.com".into());
                 });
                 assert!(game.screen_over_playing());

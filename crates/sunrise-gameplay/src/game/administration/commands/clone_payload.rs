@@ -10,7 +10,8 @@ pub(in crate::game) struct CloneBlockPayload {
 }
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn clone_block_payload(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
     ) -> CloneBlockPayload {
         CloneBlockPayload {
@@ -20,14 +21,19 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Replacements discard the previous marker before removal can access it.
-    pub(in crate::game::server_side) fn discard_clone_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn discard_clone_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         sunrise_gameplay_common::game::container_loot_level::take_block_pending(
             &mut lp.common.lv.world,
             (pos[0], pos[1], pos[2]),
         );
     }
     pub(in crate::game::server_side) fn apply_clone_payload(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         payload: CloneBlockPayload,
     ) {

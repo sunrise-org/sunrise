@@ -103,7 +103,14 @@ impl Hooks for Probe {
     }
 }
 
-fn add(game: &mut ServerGame<'_>, lp: &mut ServerTurn, id: u32, key: &str, duration: i32, amplifier: i32) {
+fn add(
+    game: &mut ServerGame<'_>,
+    lp: &mut ServerTurn,
+    id: u32,
+    key: &str,
+    duration: i32,
+    amplifier: i32,
+) {
     let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
     let effect = ActiveEffect::new(effect(key), duration, amplifier, false, true, true);
     assert!(game.living_add_effect(lp, living, &effect));
@@ -204,9 +211,21 @@ fn heals() {
         let zombie = summon_mob(game, lp, "minecraft:zombie", "{}");
         let zombie_kind = Some(key("minecraft:zombie").expect("zombie"));
         let mob = game.living(lp, game.entity(lp, zombie).unwrap()).unwrap();
-        assert!(mob.set_health(&mut ServerAt { g: &mut *game, lp: &mut *lp }, 12.0));
+        assert!(mob.set_health(
+            &mut ServerAt {
+                g: &mut *game,
+                lp: &mut *lp
+            },
+            12.0
+        ));
         let player = game.living(lp, game.entity(lp, 7).unwrap()).unwrap();
-        assert!(player.set_health(&mut ServerAt { g: &mut *game, lp: &mut *lp }, 10.0));
+        assert!(player.set_health(
+            &mut ServerAt {
+                g: &mut *game,
+                lp: &mut *lp
+            },
+            10.0
+        ));
 
         // Added just before the heal, in the same tick: the listener reads it.
         add(game, lp, 7, "minecraft:speed", 400, 1);
@@ -376,7 +395,10 @@ fn motion_values() {
         add(game, lp, zombie, "minecraft:jump_boost", 200, 0);
         add(game, lp, zombie, "minecraft:weakness", 200, 0);
         let jump = {
-            let at = ServerAtRef { g: &*game, lp: &*lp };
+            let at = ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
             let w = at.mob_world_base(&[]);
             let m = lp
                 .common

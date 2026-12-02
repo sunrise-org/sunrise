@@ -15,7 +15,8 @@ fn calling_mod() -> Result<&'static str, AudioRefusal> {
 impl ClientGame<'_> {
     /// Opens a stream the mixer pulls from on its worker.
     pub(in crate::game) fn open_audio_stream(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         spec: &StreamSpec,
         source: Box<dyn AudioStream>,
     ) -> Result<AudioStreamRef, AudioRefusal> {

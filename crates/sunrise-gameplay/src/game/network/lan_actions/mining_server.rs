@@ -3,7 +3,11 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// ServerPlayerGameMode.tick's delayed destroy: the block breaks once its progress since
     /// the digging started is complete, unless something else removed it first.
-    pub(in crate::game) fn guest_delayed_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game) fn guest_delayed_destroy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -37,14 +41,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// ServerPlayerGameMode.destroyBlock for a guest, its crack cleared for the others
     /// (`destroyBlockProgress(id, pos, -1)`).
-    pub(in crate::game::server_side) fn guest_destroy(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn guest_destroy(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        pos: [i32; 3],
+    ) {
         if let Some(gi) = self.guest_index(conn) {
             let _ = self.guest_destroy_at(lp, gi, conn, pos);
         }
     }
     /// `guest_destroy` for the guest at `gi`.
     pub(in crate::game) fn guest_destroy_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         pos: [i32; 3],
@@ -99,7 +109,12 @@ impl crate::game::ServerGame<'_> {
     /// digging since the START that named `pos` is at least 70 % done; otherwise it keeps digging
     /// alone and breaks it when done (`guest_delayed_destroy`), so the client's broken block is
     /// never left standing on the server.
-    pub(in crate::game::server_side) fn guest_stop_digging(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn guest_stop_digging(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        pos: [i32; 3],
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };

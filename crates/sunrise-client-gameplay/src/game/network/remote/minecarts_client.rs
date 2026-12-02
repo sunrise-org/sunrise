@@ -103,9 +103,15 @@ impl CartLerpClientExt for CartLerp {
 impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleMinecartAlongTrack`: the steps join the ones
     /// the minecart has queued, if it runs `NewMinecartBehavior`.
-    pub(in crate::game) fn remote_move_minecart(&mut self, lp: &mut crate::game::ClientTurn, p: play::MoveMinecartAlongTrack) {
+    pub(in crate::game) fn remote_move_minecart(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::MoveMinecartAlongTrack,
+    ) {
         if !self.minecart_improvements()
-            || !lp.common.lv
+            || !lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -188,52 +194,55 @@ mod tests {
             }),
         )];
         mod_platform::testing::with_mods(mods.into(), || {
-            with_client_game(|game| game.with_here(|game, lp| {
-                let (client, _server) = Pipe::pair();
-                game.connect_local(lp, client, "CartCameraTest").unwrap();
-                game.client.remote.as_mut().unwrap().features =
-                    Arc::from(["minecraft:minecart_improvements".to_owned()]);
-                lp.common.pl.player =
-                    Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
-                game.client.title.0 = None;
-                game.client.screen = Screen::Playing;
-                game.client.camera_type = sunrise_level::camera_math::CameraType::FirstPerson;
-                game.client.view.eye_height = 1.0;
-                game.client.view.eye_height_old = 1.0;
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = Pipe::pair();
+                    game.connect_local(lp, client, "CartCameraTest").unwrap();
+                    game.client.remote.as_mut().unwrap().features =
+                        Arc::from(["minecraft:minecart_improvements".to_owned()]);
+                    lp.common.pl.player =
+                        Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
+                    game.client.title.0 = None;
+                    game.client.screen = Screen::Playing;
+                    game.client.camera_type = sunrise_level::camera_math::CameraType::FirstPerson;
+                    game.client.view.eye_height = 1.0;
+                    game.client.view.eye_height_old = 1.0;
 
-                let id = 31;
-                let mut cart = Minecart::new(id, CartKind::Rideable, Vec3::new(16.0, 64.0, 24.0));
-                let mut lerp = CartLerp::new();
-                lerp.pending.push(CartStep {
-                    position: Vec3::new(24.0, 68.0, 40.0),
-                    movement: Vec3::ZERO,
-                    yaw: 0.0,
-                    pitch: 0.0,
-                    weight: 1.0,
-                });
-                assert!(lerp.tick(&mut cart));
-                lp.common.lv.entities.carts.push(cart);
-                game.client
-                    .remote
-                    .as_mut()
-                    .unwrap()
-                    .cart_lerps
-                    .insert(id as i32, lerp);
-                lp.common.pl.riding = Some(id);
+                    let id = 31;
+                    let mut cart =
+                        Minecart::new(id, CartKind::Rideable, Vec3::new(16.0, 64.0, 24.0));
+                    let mut lerp = CartLerp::new();
+                    lerp.pending.push(CartStep {
+                        position: Vec3::new(24.0, 68.0, 40.0),
+                        movement: Vec3::ZERO,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        weight: 1.0,
+                    });
+                    assert!(lerp.tick(&mut cart));
+                    lp.common.lv.entities.carts.push(cart);
+                    game.client
+                        .remote
+                        .as_mut()
+                        .unwrap()
+                        .cart_lerps
+                        .insert(id as i32, lerp);
+                    lp.common.pl.riding = Some(id);
 
-                // A quarter of the way from the old cart position to its first queued step,
-                // plus the seat and the local player's interpolated eye height.
-                let expected = [
-                    18.0,
-                    player_cart_seat(Vec3::new(18.0, 65.0, 28.0)).y + 1.0,
-                    28.0,
-                ];
-                let (position, _, _, roll) = game.frame_camera(lp, 0.75).unwrap();
-                assert_eq!(position.to_array(), expected);
-                assert_eq!(roll, 0.0);
-                assert_eq!(angles.load(Ordering::Relaxed), 0);
-                assert_eq!(*positions.lock().unwrap(), [expected]);
-            }));
+                    // A quarter of the way from the old cart position to its first queued step,
+                    // plus the seat and the local player's interpolated eye height.
+                    let expected = [
+                        18.0,
+                        player_cart_seat(Vec3::new(18.0, 65.0, 28.0)).y + 1.0,
+                        28.0,
+                    ];
+                    let (position, _, _, roll) = game.frame_camera(lp, 0.75).unwrap();
+                    assert_eq!(position.to_array(), expected);
+                    assert_eq!(roll, 0.0);
+                    assert_eq!(angles.load(Ordering::Relaxed), 0);
+                    assert_eq!(*positions.lock().unwrap(), [expected]);
+                })
+            });
         });
     }
 }

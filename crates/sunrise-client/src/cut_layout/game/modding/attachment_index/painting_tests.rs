@@ -136,21 +136,34 @@ fn saved_painting_membership_follows_transactions_and_chunk_unload() {
             let key = ("test".into(), "mana".into());
             let other = ("test".into(), "other".into());
             let original = index.lock().unwrap().snapshot(&key);
-            let aborted: Result<(), AttachmentError> = game.storage_transaction(lp, |host, lp, _| {
-                VALUE.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder, 11)?;
-                let inner: Result<(), AttachmentError> = host.storage_transaction(lp, |host, lp, _| {
-                    VALUE.remove(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder)?;
-                    OTHER.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder, 23)?;
-                    assert!(index.lock().unwrap().snapshot(&key).is_empty());
-                    assert_eq!(index.lock().unwrap().snapshot(&other).len(), 1);
+            let aborted: Result<(), AttachmentError> =
+                game.storage_transaction(lp, |host, lp, _| {
+                    VALUE.set(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        holder,
+                        11,
+                    )?;
+                    let inner: Result<(), AttachmentError> =
+                        host.storage_transaction(lp, |host, lp, _| {
+                            VALUE.remove(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                                holder,
+                            )?;
+                            OTHER.set(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                                holder,
+                                23,
+                            )?;
+                            assert!(index.lock().unwrap().snapshot(&key).is_empty());
+                            assert_eq!(index.lock().unwrap().snapshot(&other).len(), 1);
+                            Err(AttachmentError::MissingHolder)
+                        });
+                    assert!(inner.is_err());
+                    let restored = index.lock().unwrap().snapshot(&key);
+                    assert_eq!(restored[0].entry.read(&VALUE), Ok(&11));
+                    assert!(index.lock().unwrap().snapshot(&other).is_empty());
                     Err(AttachmentError::MissingHolder)
                 });
-                assert!(inner.is_err());
-                let restored = index.lock().unwrap().snapshot(&key);
-                assert_eq!(restored[0].entry.read(&VALUE), Ok(&11));
-                assert!(index.lock().unwrap().snapshot(&other).is_empty());
-                Err(AttachmentError::MissingHolder)
-            });
             assert!(aborted.is_err());
             assert_eq!(
                 index.lock().unwrap().snapshot(&key)[0].entry.read(&VALUE),

@@ -22,7 +22,8 @@ pub(in crate::game) use section_scene;
 
 impl ClientGame<'_> {
     pub(in crate::game::client_side) fn particle_occlusion_context<'a>(
-        &'a self, lp: &'a crate::game::ClientTurn,
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
         camera: glam::DVec3,
     ) -> ParticleOcclusionContext<'a> {
         let at = camera.to_array().map(|value| value.floor() as i32);
@@ -48,7 +49,10 @@ impl ClientGame<'_> {
         )
     }
 
-    pub(in crate::game::client_side) fn finish_async_particle_culling(&self, lp: &crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn finish_async_particle_culling(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) {
         self.client
             .async_particle_culler
             .0

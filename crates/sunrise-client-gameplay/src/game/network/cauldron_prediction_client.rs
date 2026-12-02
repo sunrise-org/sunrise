@@ -38,7 +38,8 @@ impl crate::game::ClientGame<'_> {
     /// The server's registration snapshot, not the client's installed mods,
     /// determines whether the click needs an authoritative block result.
     pub(in crate::game) fn has_server_cauldron_handler(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {
@@ -66,7 +67,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Predict vanilla cauldron clicks without invoking server-registered handlers.
     pub fn client_cauldron_prediction(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> (Outcome, DryUse) {
@@ -109,7 +111,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Visual cauldron prediction matching the item-use consumption guard.
     pub fn remote_cauldron_reacts(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         hit: &Hit,
         held: Option<&ItemStack>,
     ) -> Option<(InteractionResult, DryUse)> {

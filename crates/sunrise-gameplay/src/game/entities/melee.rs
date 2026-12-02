@@ -4,14 +4,21 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     /// `Player.getAttackStrengthScale(0.5)`.
-    pub(in crate::game) fn attack_strength_scale(&self, lp: &crate::game::server_side::ServerTurn) -> f32 {
+    pub(in crate::game) fn attack_strength_scale(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> f32 {
         self.attack_strength_scale_at(lp, 0.5)
             .expect("finite partial tick")
     }
 
     /// `Player.getAttackStrengthScale(partial)` for the player in place.
     /// Returns `None` for a non-finite partial tick; finite partials are not restricted.
-    pub(in crate::game) fn attack_strength_scale_at(&self, lp: &crate::game::server_side::ServerTurn, partial: f32) -> Option<f32> {
+    pub(in crate::game) fn attack_strength_scale_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        partial: f32,
+    ) -> Option<f32> {
         if !partial.is_finite() {
             return None;
         }
@@ -21,7 +28,10 @@ impl crate::game::ServerGame<'_> {
 
     /// Sets the player in place's `attackStrengthTicker` to the fewest ticks for which
     /// `getAttackStrengthScale(0.5)` is 1.0 with the main hand's attack speed.
-    pub(in crate::game::server_side) fn charge_attack_fully(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn charge_attack_fully(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed(lp));
         // The cast saturates: with no attack speed the delay is infinite and no ticker reaches it.
         lp.pl.attack_ticks = (delay - 0.5).ceil() as i32;
@@ -30,7 +40,8 @@ impl crate::game::ServerGame<'_> {
     /// `Player.isSweepAttack`: a charged, grounded sword hit below the movement
     /// limit, which `native_sweep_attack` may force or stop for the hit on `target`.
     pub(in crate::game) fn sweep_attack_position(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         scale: f32,
         crit: bool,
         target: &str,
@@ -58,9 +69,16 @@ impl crate::game::ServerGame<'_> {
 
     /// `critical_hit` around the box `area` of entity `id` (`magic`: the
     /// enchanted hit instead of the crit).
-    pub(in crate::game) fn area_critical_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, area: Aabb, magic: bool) {
+    pub(in crate::game) fn area_critical_hit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        area: Aabb,
+        magic: bool,
+    ) {
         let (feet, size) = (area.bottom_center(), area.size());
-        self.critical_hit(lp, 
+        self.critical_hit(
+            lp,
             lp.pl.lan_acting,
             id,
             [feet.x, feet.y, feet.z],
@@ -76,7 +94,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if let Some(hit) = self.server_crosshair_entity_hit(lp) {
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -84,7 +104,9 @@ impl crate::game::ServerGame<'_> {
             {
                 return false;
             }
-            if let Some(tnt_id) = lp.common.lv
+            if let Some(tnt_id) = lp
+                .common
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -101,7 +123,8 @@ impl crate::game::ServerGame<'_> {
             && self.before_block(lp, d)
         {
             // `BlockAttachedEntity.hurtServer` refuses first through `isInvulnerableToBase`.
-            if self.native_player_hit_invulnerable(lp, 
+            if self.native_player_hit_invulnerable(
+                lp,
                 lp.common.lv.entities.paintings[i].id,
                 "minecraft:painting",
             ) {
@@ -140,12 +163,17 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// Whether the ray picked a general row and consumed the click.
-    pub(in crate::game::server_side) fn attack_general_row(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn attack_general_row(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         let Some((eye, direction)) = self.aim(lp) else {
             return false;
         };
         let catalog = sunrise_gameplay_common::game::general::general_type_catalog();
-        let Some((id, kind, distance)) = lp.common.lv
+        let Some((id, kind, distance)) = lp
+            .common
+            .lv
             .entities
             .general
             .rows
@@ -176,7 +204,12 @@ impl crate::game::ServerGame<'_> {
 
     /// `Player.attack` on a general row: its type's part answers `hurtServer`. A refused
     /// blow still spends the charge and plays the no-damage sound.
-    pub(in crate::game) fn strike_general_row(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str) {
+    pub(in crate::game) fn strike_general_row(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+    ) {
         let ((amount, scale, _, _), admitted) =
             self.melee_damage_with_admission(lp, kind, false, Some(id));
         // Player.onAttack: the blow starts the attack strength again, hurt or not.
@@ -211,7 +244,8 @@ impl crate::game::ServerGame<'_> {
         let attack = self.attack_of(lp, lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id));
         let target_kind = lp.common.lv.entities.mobs[index].kind.id.clone();
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
-        let ((amount, scale, crit, magic), admitted) = self.melee_damage_with_admission(lp, 
+        let ((amount, scale, crit, magic), admitted) = self.melee_damage_with_admission(
+            lp,
             &target_kind,
             true,
             Some(lp.common.lv.entities.mobs[index].core.id),
@@ -258,7 +292,8 @@ impl crate::game::ServerGame<'_> {
         };
         if landed {
             let victim = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
-            self.player_hit(lp, 
+            self.player_hit(
+                lp,
                 &victim,
                 sunrise_gameplay_common::game::creatures::damage_type(source.kind, true),
                 None,
@@ -286,14 +321,15 @@ impl crate::game::ServerGame<'_> {
             if knockback > 0.0 {
                 let (xd, zd) = self.extra_knockback_direction(lp);
                 let aim = self.attacker_aim(lp, source.attacker);
-                let plan = self.prepare_knockback_credit(lp, 
+                let plan = self.prepare_knockback_credit(
+                    lp,
                     lp.common.lv.entities.mobs[index].core.id as i32,
                     None,
                     &attack,
                 );
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 lp.common.lv.entities.mobs[index].attacker_aim = aim;
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
@@ -309,7 +345,8 @@ impl crate::game::ServerGame<'_> {
                     true,
                 );
                 lp.common.lv.entities.mobs[index].attacker_aim = None;
-                self.common.stop_sprint_after_extra_knockback(&mut lp.common);
+                self.common
+                    .stop_sprint_after_extra_knockback(&mut lp.common);
             }
             let mob = &lp.common.lv.entities.mobs[index];
             let actual = old_health - mob.health; // Player.damageStatsAndHearts
@@ -325,7 +362,8 @@ impl crate::game::ServerGame<'_> {
             );
             self.award_custom_stat(lp, "damage_dealt", (actual * 10.0).round() as i32);
             if crit {
-                self.critical_hit(lp, 
+                self.critical_hit(
+                    lp,
                     lp.pl.lan_acting,
                     lp.common.lv.entities.mobs[index].core.id as i32,
                     feet,
@@ -336,7 +374,8 @@ impl crate::game::ServerGame<'_> {
             }
             // Player.attackVisualEffects: magicCrit when the enchantments added damage.
             if magic {
-                self.critical_hit(lp, 
+                self.critical_hit(
+                    lp,
                     lp.pl.lan_acting,
                     lp.common.lv.entities.mobs[index].core.id as i32,
                     feet,
@@ -417,10 +456,7 @@ impl crate::game::ServerGame<'_> {
             for (at, velocities) in infested {
                 self.spawn_infested(lp, at, velocities);
             }
-            if let Some(i) = self
-                .common
-                .mob_index
-                .find(&lp.common.lv.entities.mobs, id)
+            if let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
                 && lp.common.lv.entities.mobs[i].core.join == join
                 && !lp.common.lv.entities.mobs[i].removed
             {
@@ -444,7 +480,8 @@ impl crate::game::ServerGame<'_> {
     /// scaled by the attack strength, a mace's smash, the critical hit, then
     /// enchantments.
     pub(in crate::game::server_side) fn melee_damage(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target_kind: &str,
         living: bool,
         victim: Option<u32>,
@@ -455,14 +492,17 @@ impl crate::game::ServerGame<'_> {
     /// Player.attack admits its hurt/tail before the item's damage bonus. Keep
     /// that predicate with the one damage evaluation, including its RNG draws.
     pub(in crate::game::server_side) fn melee_damage_with_admission(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target_kind: &str,
         living: bool,
         victim: Option<u32>,
     ) -> ((f32, f32, bool, bool), bool) {
         let hand_damage = self.attack_damage(lp);
         // Riptide's spin replaces the attack damage attribute.
-        let spin = lp.common.pl
+        let spin = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -482,7 +522,8 @@ impl crate::game::ServerGame<'_> {
         let mut multiplier = if vanilla_crit { 1.5 } else { 1.0 };
         if living && damaging {
             sunrise_gameplay_common::game::native_hooks::base::GameHooks::native_critical_hit(
-                self,lp, 
+                self,
+                lp,
                 target_kind,
                 vanilla_crit,
                 &mut crit,
@@ -505,7 +546,8 @@ impl crate::game::ServerGame<'_> {
     /// mods' `critical_hit` included), the `sweep` decided before the hit
     /// (`sweep_before_hit`) around the target's box `area` and the strong or weak sound.
     pub(in crate::game) fn attack_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         area: Aabb,
         sweep: Option<[f64; 3]>,
         living: Option<i32>,
@@ -553,7 +595,8 @@ impl crate::game::ServerGame<'_> {
     /// sweep sound, the victims around `target` (its box, and the mob that
     /// was hit, when there is one) and then the arc.
     pub(in crate::game) fn sweep_attack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         from: Option<[f64; 3]>,
         target: Option<(Aabb, mace::Spared)>,

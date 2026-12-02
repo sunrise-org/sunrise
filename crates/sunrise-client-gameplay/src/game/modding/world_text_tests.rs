@@ -55,7 +55,8 @@ fn posed_text_turns_and_rolls_as_its_pose_says_and_non_finite_is_refused() {
                 GameWorldDrawContext::new(lp, game, &mut draw).text_width(&text)
             };
             assert!(width > 0.0);
-            let (ok, [flat, through]) = texts(game, lp, ORIGIN, rows(name_tag_scale()), &text, options);
+            let (ok, [flat, through]) =
+                texts(game, lp, ORIGIN, rows(name_tag_scale()), &text, options);
             assert_eq!(ok, Ok(width.ceil()));
             assert!(!flat.is_empty() && through.is_empty());
             // Unturned, the line lies in the pose's x-y plane through the origin, left end first.
@@ -68,7 +69,8 @@ fn posed_text_turns_and_rolls_as_its_pose_says_and_non_finite_is_refused() {
             for turn in [
                 Mat4::from_rotation_y(90f32.to_radians()),
                 Mat4::from_rotation_z(30f32.to_radians()),
-                Mat4::from_rotation_y(90f32.to_radians()) * Mat4::from_rotation_z(30f32.to_radians()),
+                Mat4::from_rotation_y(90f32.to_radians())
+                    * Mat4::from_rotation_z(30f32.to_radians()),
             ] {
                 let pose = rows(turn * name_tag_scale());
                 let (ok, [turned, _]) = texts(game, lp, ORIGIN, pose, &text, options);
@@ -141,7 +143,8 @@ fn glowing_text_is_full_bright_and_see_through_text_is_unlit_over_everything() {
                 "glowing changes only the light"
             );
             // Font.DisplayMode.SEE_THROUGH: the same glyphs, drawn over everything and unlit.
-            let (_, [world, see_through]) = texts(game, lp, ORIGIN, pose, &text, dark.with_see_through());
+            let (_, [world, see_through]) =
+                texts(game, lp, ORIGIN, pose, &text, dark.with_see_through());
             assert!(world.is_empty());
             assert_eq!(see_through.len(), lit.len());
             assert!(see_through.iter().all(|v| v.light == 0 && v.layer == 2));
@@ -405,7 +408,14 @@ fn posed_text_shows_the_side_it_reads_from_as_a_name_tag_shows_the_camera() {
             let unturned = rows(name_tag_scale());
             let (_, [behind, _]) = texts(game, lp, ORIGIN, unturned, &text, options);
             assert!(!behind.is_empty() && fronts(&behind).iter().all(|&f| !f));
-            let (_, [_, through]) = texts(game, lp, ORIGIN, unturned, &text, options.with_see_through());
+            let (_, [_, through]) = texts(
+                game,
+                lp,
+                ORIGIN,
+                unturned,
+                &text,
+                options.with_see_through(),
+            );
             assert!(!through.is_empty() && fronts(&through).iter().all(|&f| !f));
         });
     });

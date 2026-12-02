@@ -5,7 +5,11 @@ pub(in crate::game) use sunrise_gameplay_common::game::pick_ray::{PickAccumulato
 
 pub(in crate::game) trait PickDispatchExt: Sized {
     fn recording(max_distance_sq: f64, candidates: Vec<PickCandidate>) -> Self;
-    fn dispatch(&mut self, lp: &mut crate::game::ClientTurn, game: &mut ClientGame<'_>) -> Vec<PickCandidate>;
+    fn dispatch(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        game: &mut ClientGame<'_>,
+    ) -> Vec<PickCandidate>;
 }
 impl PickDispatchExt for PickAccumulator {
     /// Reuses the caller's candidate buffer when `CanRiderInteract` is subscribed.
@@ -14,7 +18,11 @@ impl PickDispatchExt for PickAccumulator {
         Self::recording_with(max_distance_sq, candidates)
     }
 
-    fn dispatch(&mut self, lp: &mut crate::game::ClientTurn, game: &mut crate::game::ClientGame<'_>) -> Vec<PickCandidate> {
+    fn dispatch(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        game: &mut crate::game::ClientGame<'_>,
+    ) -> Vec<PickCandidate> {
         let candidates = self.take_candidates();
         let camera = game.pick_camera_id(lp);
         for &candidate in &candidates {
@@ -52,7 +60,8 @@ impl ClientGame<'_> {
                 Some(remote.entity_id as u32)
             }
         } else {
-            lp.common.pl
+            lp.common
+                .pl
                 .player
                 .as_ref()
                 .map(|_| self.own_entity_id(lp) as u32)
@@ -61,7 +70,11 @@ impl ClientGame<'_> {
     }
 
     /// True if `id` (or the wire entity behind a synthetic special-target id) is the camera entity.
-    pub(in crate::game::client_side) fn is_pick_camera(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game::client_side) fn is_pick_camera(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         let Some(camera) = self.pick_camera_id(lp) else {
             return false;
         };
@@ -69,12 +82,19 @@ impl ClientGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game) fn client_pick_camera_id(&self, lp: &crate::game::ClientTurn) -> Option<u32> {
+    pub(in crate::game) fn client_pick_camera_id(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<u32> {
         self.pick_camera_id(lp)
     }
 
     #[inline(always)]
-    pub(in crate::game) fn client_is_pick_camera(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game) fn client_is_pick_camera(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         self.is_pick_camera(lp, id)
     }
 
@@ -113,14 +133,19 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn pick_shares_vehicle(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game::client_side) fn pick_shares_vehicle(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         let camera_root = self
             .pick_camera_id(lp)
             .and_then(|camera| self.pick_vehicle_root(lp, camera))
             .or_else(|| {
                 self.controls_camera()
                     .then(|| {
-                        lp.common.pl
+                        lp.common
+                            .pl
                             .riding
                             .and_then(|v| self.pick_vehicle_root(lp, v))
                     })

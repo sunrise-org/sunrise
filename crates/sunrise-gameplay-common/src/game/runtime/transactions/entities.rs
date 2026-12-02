@@ -203,7 +203,11 @@ impl EntityJournal {
 impl crate::game::CommonGame<'_> {
     /// Holds `announcement` for the root commit when a transaction is open in the level the game
     /// is in, or for the end of the commit being told in it: true when it waits.
-    pub fn hold_announcement(&mut self, lp: &mut crate::game::CommonTurn, announcement: Announcement) -> bool {
+    pub fn hold_announcement(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        announcement: Announcement,
+    ) -> bool {
         let dim = lp.lv.dim;
         if let Some(level) = open_in(&mut self.transactions, dim) {
             level.lifetimes.announce(announcement);
@@ -253,7 +257,13 @@ impl crate::game::CommonGame<'_> {
     }
     /// `entity_remove` of `target`, which `entity` names, inside a transaction: marked now and
     /// removed at the root commit. False, with nothing done, when none is open in this level.
-    pub fn journal_removal(&mut self, lp: &mut crate::game::CommonTurn, entity: EntityRef, target: Target, killed: bool) -> bool {
+    pub fn journal_removal(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        entity: EntityRef,
+        target: Target,
+        killed: bool,
+    ) -> bool {
         let dim = lp.lv.dim;
         let Some(level) = open_in(&mut self.transactions, dim) else {
             return false;
@@ -294,10 +304,15 @@ pub trait EntityRemovalGameExt<'g>: crate::game::SideGame<'g> {
     }
 
     /// Transactions keep pending removals when their level is parked.
-    fn removal_pending_in(&self, lp: &crate::game::Turn<Self::TurnSide>, dimension: Dim, target: &Target) -> bool {
+    fn removal_pending_in(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        dimension: Dim,
+        target: &Target,
+    ) -> bool {
         let Some(id) =
-            <Self::State as crate::game::side_ops::world::SideOps>::side_resident_target_id(lp, 
-                self, *target,
+            <Self::State as crate::game::side_ops::world::SideOps>::side_resident_target_id(
+                lp, self, *target,
             )
         else {
             return false;

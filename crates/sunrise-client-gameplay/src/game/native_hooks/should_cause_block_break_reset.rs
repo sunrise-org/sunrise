@@ -9,7 +9,8 @@ impl crate::game::ClientGame<'_> {
     /// Client-side.
     #[inline(never)]
     pub(in crate::game) fn native_should_cause_block_break_reset(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         held: Option<&ItemStack>,
         reset: &mut bool,

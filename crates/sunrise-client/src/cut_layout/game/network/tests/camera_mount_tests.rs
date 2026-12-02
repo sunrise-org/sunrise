@@ -115,7 +115,7 @@ fn attributes(
 }
 
 fn pin_pose(
-    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    _game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     id: i32,
 ) {

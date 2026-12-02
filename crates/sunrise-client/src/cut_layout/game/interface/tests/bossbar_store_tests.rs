@@ -42,7 +42,7 @@ fn bar(game: &sunrise_gameplay::game::ServerGame<'_>) -> (i32, i32) {
 fn bossbar_store_keeps_the_number_it_is_given() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "bossbar add demo:bar Demo"));
         assert!(game.run_command(lp, "bossbar set demo:bar max 10"));
@@ -79,7 +79,7 @@ fn bossbar_store_keeps_the_number_it_is_given() {
 fn bossbar_name_compares_components_not_their_spelling() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "bossbar add demo:bar Demo"));
         // `{"text":"Demo"}` is the component `Demo`, so the name is unchanged

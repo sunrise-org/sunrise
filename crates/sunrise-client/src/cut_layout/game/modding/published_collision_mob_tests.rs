@@ -60,11 +60,8 @@ fn evoker_fangs_stand_on_the_published_collision_top() {
                         lp: &sunrise_gameplay::game::server_side::ServerTurn,
                         x: f64| {
                 illager::fang_floor(
-                    &sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
-                    }
-                    .mob_world_base(&[]),
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }
+                        .mob_world_base(&[]),
                     x,
                     2.5,
                     64.0,
@@ -125,10 +122,7 @@ fn the_panic_goal_looks_for_water_in_a_published_empty_shape() {
                     pig.fire_ticks = 20;
                     let mut goal = Panic::new(1.0);
                     let mut test_level = sunrise_sim::health::TestLevel::new(0);
-                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
-                    };
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
                     let w = at.mob_world_base(&[]);
                     let mut cx = Cx {
                         w: &w,
@@ -191,11 +185,8 @@ fn an_iron_golem_stands_only_on_a_full_published_top() {
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     let mut random = sunrise_core::random::LegacyRandom::new(1710);
                     villager::summon_golem(
-                        &sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: &*game,
-                            lp: &*lp,
-                        }
-                        .mob_world_base(&[]),
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }
+                            .mob_world_base(&[]),
                         [8, 65, 8],
                         &mut random,
                         |_, at, _| at.y,

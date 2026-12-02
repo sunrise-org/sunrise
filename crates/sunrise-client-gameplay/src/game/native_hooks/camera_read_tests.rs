@@ -44,29 +44,35 @@ fn log_in(
 ) -> sunrise_protocol::connection::Pipe {
     let (pipe, server) = sunrise_protocol::connection::Pipe::pair();
     game.connect_local(lp, pipe, "Steve").unwrap();
-    game.handle_packet(lp, C::Login(play::Login {
-        player_id: 7,
-        hardcore: false,
-        levels: vec!["minecraft:overworld".into()],
-        max_players: 20,
-        chunk_radius: 8,
-        simulation_distance: 8,
-        reduced_debug_info: false,
-        show_death_screen: true,
-        limited_crafting: false,
-        spawn: spawn(),
-        online_mode: false,
-        enforces_secure_chat: false,
-    }))
+    game.handle_packet(
+        lp,
+        C::Login(play::Login {
+            player_id: 7,
+            hardcore: false,
+            levels: vec!["minecraft:overworld".into()],
+            max_players: 20,
+            chunk_radius: 8,
+            simulation_distance: 8,
+            reduced_debug_info: false,
+            show_death_screen: true,
+            limited_crafting: false,
+            spawn: spawn(),
+            online_mode: false,
+            enforces_secure_chat: false,
+        }),
+    )
     .unwrap();
-    game.handle_packet(lp, C::PlayerPosition(play::PlayerPosition {
-        teleport: 1,
-        position: [0.5, 65.0, 0.5],
-        delta: [0.0; 3],
-        yaw: 0.0,
-        pitch: 0.0,
-        relatives: 0,
-    }))
+    game.handle_packet(
+        lp,
+        C::PlayerPosition(play::PlayerPosition {
+            teleport: 1,
+            position: [0.5, 65.0, 0.5],
+            delta: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            relatives: 0,
+        }),
+    )
     .unwrap();
     assert!(lp.common.pl.player.is_some(), "in a world");
     server

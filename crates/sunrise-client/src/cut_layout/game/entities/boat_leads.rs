@@ -87,7 +87,7 @@ pub(crate) mod tests {
     fn non_guest_holder_branches_keep_their_existing_velocity_sources() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);

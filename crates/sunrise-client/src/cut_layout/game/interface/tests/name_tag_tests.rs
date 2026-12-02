@@ -242,7 +242,13 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     // from the player who used the tag.
     game.with_turn(|game, lp| {
         lp.common.pl.inventory[0] = Some(named_tag("Bessie"));
-        let cow = spawn(&game.res, &mut lp.common, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
+        let cow = spawn(
+            &game.res,
+            &mut lp.common,
+            "minecraft:cow",
+            7,
+            [2.5, 64.0, 2.5],
+        );
         assert!(
             game.interact_mob(lp, target(7)).unwrap(),
             "the tag names the cow"
@@ -319,7 +325,13 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
                 .add_to_team(&uuid_text(stand_uuid), "hidden")
         );
         // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
-        let cow = spawn(&game.common.res, &mut lp.common, "minecraft:cow", 9, [1.0, 64.0, 4.0]);
+        let cow = spawn(
+            &game.common.res,
+            &mut lp.common,
+            "minecraft:cow",
+            9,
+            [1.0, 64.0, 4.0],
+        );
         lp.common.lv.entities.mobs[cow].custom_name = Some("Moo".into());
         lp.common.lv.entities.mobs[cow].name_visible = true;
         let cow_uuid = [0, 0, 0, 9];

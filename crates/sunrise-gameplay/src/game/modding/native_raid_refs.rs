@@ -13,7 +13,8 @@ impl crate::game::ServerGame<'_> {
     // Diverges from upstream: handles resolve the requested server level without
     // swapping it into place, including during hooks for another level.
     fn native_level_raid_collections<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Result<(&'a Raids, &'a [Mob]), LevelReadError> {
         self.native_level_world_result(lp, level)?;
@@ -33,7 +34,11 @@ impl crate::game::ServerGame<'_> {
         };
         Ok((raids.ok_or(LevelReadError::Unavailable)?, mobs))
     }
-    pub fn native_level_raids_mut<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'a mut Raids> {
+    pub fn native_level_raids_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<&'a mut Raids> {
         self.native_level_world(lp, level)?;
         if level.dimension() == lp.common.lv.dim.key() {
             lp.lv.raiding.raids_mut(level.dimension_id())
@@ -47,19 +52,28 @@ impl crate::game::ServerGame<'_> {
                 .raids_mut(level.dimension_id())
         }
     }
-    fn native_raid_collections<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, raid: RaidRef) -> Result<(&'a Raid, &'a [Mob]), RaidReadError> {
+    fn native_raid_collections<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Result<(&'a Raid, &'a [Mob]), RaidReadError> {
         let (raids, mobs) = self.native_level_raid_collections(lp, raid.level())?;
         Ok((raids.get(raid.id()).ok_or(RaidReadError::Stale)?, mobs))
     }
     fn native_raid_members<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
         raid: RaidRef,
     ) -> Result<impl Iterator<Item = &'a Mob>, RaidReadError> {
         let (_, mobs) = self.native_raid_collections(lp, raid)?;
         Ok(super::raids::members(mobs, raid.id()))
     }
     /// The raid a handle names now, or None for a stale or foreign one.
-    fn native_raid_data<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<&'a Raid> {
+    fn native_raid_data<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<&'a Raid> {
         self.native_raid_collections(lp, raid)
             .ok()
             .map(|(raid, _)| raid)
@@ -67,14 +81,24 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raids.get(id)`: the raid saved under `id` in the requested level, if
     /// `Raids` still holds it (a stopped raid goes at its next tick).
-    pub fn level_raid(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, id: i32) -> Option<RaidRef> {
+    pub fn level_raid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        id: i32,
+    ) -> Option<RaidRef> {
         let raid = RaidRef::new(level, id);
         self.native_raid_data(lp, raid).map(|_| raid)
     }
 
     /// `ServerLevel.getRaidAt(pos)`: the closest active raid whose centre is
     /// less than 96 blocks away (`Raids.getNearbyRaid`, 9216 squared).
-    pub fn level_raid_at(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<RaidRef> {
+    pub fn level_raid_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> Option<RaidRef> {
         let (id, _) = self
             .native_level_raid_collections(lp, level)
             .ok()?
@@ -85,7 +109,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Every raid `Raids` holds, in map order, including stopped raids until their next tick.
     pub fn level_visit_raids(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut(RaidRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
@@ -98,11 +123,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raider.getCurrentRaid`: the raid a raider belongs to, even a stopped
     /// one. None for a mob that is no raider or in no raid.
-    pub fn mob_raid(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<RaidRef> {
+    pub fn mob_raid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<RaidRef> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let raider = lp.common.lv
+        let raider = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -113,43 +144,72 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Raid.getCenter`.
-    pub fn raid_center(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<[i32; 3]> {
+    pub fn raid_center(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<[i32; 3]> {
         Some(self.native_raid_data(lp, raid)?.center)
     }
 
     /// `Raid.getRaidOmenLevel`: 0 to 5 in play, any value a mod set.
-    pub fn raid_omen_level(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<i32> {
+    pub fn raid_omen_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<i32> {
         Some(self.native_raid_data(lp, raid)?.omen_level)
     }
 
     /// `Raid.setRaidOmenLevel`: any value, as vanilla assigns it (only
     /// `absorbRaidOmen` clamps, to 0 to 5). The raid is saved with it.
-    pub fn raid_set_omen_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, raid: RaidRef, level: i32) -> bool {
+    pub fn raid_set_omen_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+        level: i32,
+    ) -> bool {
         self.native_level_raids_mut(lp, raid.level())
             .and_then(|raids| raids.set_omen_level(raid.id(), level))
             .is_some()
     }
 
     /// `Raid.getGroupsSpawned`: the waves spawned so far.
-    pub fn raid_groups_spawned(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<i32> {
+    pub fn raid_groups_spawned(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<i32> {
         Some(self.native_raid_data(lp, raid)?.groups_spawned)
     }
 
     /// `Raid.numGroups`, set from `getNumGroups(difficulty)` when the raid
     /// began: 0, 3, 5 or 7. A raid of omen level 2 or more adds a bonus wave
     /// (`hasBonusWave`).
-    pub fn raid_num_groups(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<i32> {
+    pub fn raid_num_groups(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<i32> {
         Some(self.native_raid_data(lp, raid)?.num_groups)
     }
 
     /// Whether the omen level is above 1, which adds a wave after the last
     /// (`Raid.hasBonusWave`).
-    pub fn raid_has_bonus_wave(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<bool> {
+    pub fn raid_has_bonus_wave(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<bool> {
         Some(self.native_raid_data(lp, raid)?.omen_level > 1)
     }
 
     /// `Raid.isStarted`.
-    pub fn raid_is_started(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> bool {
+    pub fn raid_is_started(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> bool {
         self.native_raid_data(lp, raid).is_some_and(|r| r.started)
     }
 
@@ -159,7 +219,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Raid.RaidStatus`.
-    pub fn raid_status(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<RaidStatus> {
+    pub fn raid_status(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<RaidStatus> {
         Some(match self.native_raid_data(lp, raid)?.status {
             Status::Ongoing => RaidStatus::Ongoing,
             Status::Victory => RaidStatus::Victory,
@@ -170,12 +234,20 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raid.getTotalHealth`: the health of every raider that joined, which
     /// the boss bar divides by.
-    pub fn raid_total_health(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<f32> {
+    pub fn raid_total_health(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<f32> {
         Some(self.native_raid_data(lp, raid)?.total_health)
     }
 
     /// `Raid.getHealthOfLivingRaiders`.
-    pub fn raid_living_health(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<f32> {
+    pub fn raid_living_health(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<f32> {
         Some(
             self.native_raid_members(lp, raid)
                 .ok()?
@@ -184,13 +256,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The boss bar's progress, 0 to 1 (`Raid.raidEvent.getProgress`).
-    pub fn raid_bar_progress(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<f32> {
+    pub fn raid_bar_progress(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> Option<f32> {
         Some(self.native_raid_data(lp, raid)?.bar.progress)
     }
 
     /// `Raid.getAllRaiders`: the living raiders that joined, in mob-list order.
     pub fn raid_visit_raiders(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, RaidReadError> {
@@ -203,7 +280,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The living raiders of one wave (`groupRaiderMap.get(wave)`).
     pub fn raid_visit_wave_raiders(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
         wave: i32,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
@@ -218,7 +296,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raid.heroesOfTheVillage`: every recorded UUID in the vanilla set's order.
     pub fn raid_visit_heroes(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
         visit: &mut dyn FnMut(u128) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, RaidReadError> {
@@ -229,8 +308,15 @@ impl crate::game::ServerGame<'_> {
     /// `Raid.stop`: the raid ends as `stopped` and its boss bar leaves the
     /// players; the `raid_state_change` hook fires. False if the raid is
     /// already stopped.
-    pub fn raid_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn, raid: RaidRef) -> bool {
-        if self.native_raid_data(lp, raid).is_none_or(|r| r.is_stopped()) {
+    pub fn raid_stop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        raid: RaidRef,
+    ) -> bool {
+        if self
+            .native_raid_data(lp, raid)
+            .is_none_or(|r| r.is_stopped())
+        {
             return false;
         }
         let Some(center) = self

@@ -17,7 +17,8 @@ fn knot_position(block: [i32; 3]) -> [f64; 3] {
 }
 
 /// Server-only entity section walk without client stores (`remote`, `client.remote_knots`, `client.interactions`).
-pub(in crate::game) fn visit_server_section_members(lp: &crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn visit_server_section_members(
+    lp: &crate::game::server_side::ServerTurn,
     _game: &crate::game::ServerGame<'_>,
     visit: &mut impl FnMut(PickKind, usize, u32, [f64; 3]),
 ) {
@@ -102,7 +103,10 @@ pub(in crate::game) fn visit_server_section_members(lp: &crate::game::server_sid
 
 impl ServerGame<'_> {
     /// Authoritative server entity hit from `server_pick_ray_decision`.
-    pub fn server_crosshair_entity_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<CrosshairEntityHit> {
+    pub fn server_crosshair_entity_hit(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<CrosshairEntityHit> {
         let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };
@@ -114,7 +118,8 @@ impl ServerGame<'_> {
             && sunrise_gameplay_common::game::pick_entity_common::has_pick_result(
                 self.level_entity(lp, id),
             );
-        let suggest_uuid = !is_synthetic_dragon_part && self.resident_dragon_part(lp, hit.id).is_none();
+        let suggest_uuid =
+            !is_synthetic_dragon_part && self.resident_dragon_part(lp, hit.id).is_none();
         Some(CrosshairEntityHit {
             id,
             distance: hit.distance_sq.sqrt(),
@@ -124,7 +129,11 @@ impl ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_entity_is_taken(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    pub(in crate::game) fn server_entity_is_taken(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
         matches!(
             self.server_resident_entity(lp, id),
             sunrise_sim::join_seq::residency::table::EntityLookup::Taken
@@ -132,9 +141,14 @@ impl ServerGame<'_> {
     }
 
     /// The fence of a natural knot or an explicitly summoned/loaded leash knot.
-    pub(in crate::game) fn server_pick_knot_fence(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<[i32; 3]> {
+    pub(in crate::game) fn server_pick_knot_fence(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<[i32; 3]> {
         self.natural_knot(lp, id).or_else(|| {
-            let knot = lp.lv
+            let knot = lp
+                .lv
                 .others
                 .0
                 .iter()

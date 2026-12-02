@@ -94,14 +94,16 @@ fn save_additional(
 
 pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn capture_block_entity_payload(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         pos: Pos,
         block: &str,
         row: &ModBlockEntity,
         items: &Items,
     ) -> Option<Compound> {
         // A detached unload column still has its live slots until after capture.
-        self.capture_block_entity_payload_at(lp, 
+        self.capture_block_entity_payload_at(
+            lp,
             pos,
             lp.common.lv.world.block_entities.generation(&pos),
             block,
@@ -111,7 +113,8 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     }
 
     fn capture_block_entity_payload_at(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         pos: Pos,
         generation: Option<u64>,
         block: &str,
@@ -122,7 +125,7 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
             && mod_api::__private::has_part_hook(HookId::BlockEntitySaveAdditional)
             && let Some(level) = self.level(lp, lp.common.lv.dim.id())
         {
-            let host = ReadLevel::new(&*lp, self, level, &lp.common.lv.world);
+            let host = ReadLevel::new(lp, self, level, &lp.common.lv.world);
             save_additional(
                 level,
                 pos,
@@ -145,7 +148,8 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     /// Save the retained block entity only once the removed block's loot will roll.
     /// The handle still names the captured generation, but its level slot may be gone.
     fn encode_removed_block_entity(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         pos: Pos,
         entity: &BlockEntity,
         generation: Option<u64>,
@@ -159,7 +163,8 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
 
     /// Save the live entity for a command, a template, an item or a loot copy.
     fn encode_live_block_entity(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         pos: Pos,
         entity: &BlockEntity,
         block: &str,

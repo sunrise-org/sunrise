@@ -28,7 +28,12 @@ pub(in crate::game) struct Win {
     frame: Instant,
 }
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn open_win_screen(&mut self, lp: &mut crate::game::ClientTurn, poem: bool, finish: Finish) {
+    pub(in crate::game::client_side) fn open_win_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        poem: bool,
+        finish: Finish,
+    ) {
         let screen = WinScreen::new(
             poem,
             &self.common.pack.source,
@@ -67,10 +72,22 @@ impl crate::game::ClientGame<'_> {
         win.frame = now;
         win.screen.advance(delta_ticks);
     }
-    pub(in crate::game::client_side) fn draw_win_screen(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_win_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let Some(win) = self.client.win.as_ref() else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         sunrise_client::widgets::begin_screen(|| win.screen.screen_info());
@@ -91,18 +108,27 @@ impl crate::game::ClientGame<'_> {
         };
         win.screen
             .draw_background(batch, &self.client.gui.atlas, fill);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         self.client
             .win
             .as_ref()
             .unwrap()
             .screen
             .draw_contents(batch, &self.client.gui.atlas);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
     /// `WinScreen.keyPressed` / `keyReleased`; Escape closes it (`onClose`).
     pub(in crate::game::client_side) fn win_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         code: KeyCode,
         pressed: bool,
     ) -> Result<bool> {
@@ -120,7 +146,10 @@ impl crate::game::ClientGame<'_> {
         Ok(false)
     }
     /// `WinScreen.tick`: done once everything has rolled past the top.
-    pub(in crate::game::client_side) fn tick_win_screen(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn tick_win_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         let height = self.gui_size().1;
         if self
             .client
@@ -133,7 +162,10 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// `WinScreen.respawn` (`onFinished`) and `removed`: the credits music stops.
-    pub(in crate::game::client_side) fn close_win_screen(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn close_win_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         let Some(win) = self.client.win.take() else {
             return Ok(());
         };

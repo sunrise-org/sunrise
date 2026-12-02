@@ -44,7 +44,7 @@ pub(crate) fn only(said: &[String]) -> &str {
 fn modifier_add_on_an_attribute_the_player_lacks_is_the_no_attribute_error() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let (ok, said) = run(
             game,
@@ -99,7 +99,7 @@ fn modifier_add_on_an_attribute_the_player_lacks_is_the_no_attribute_error() {
 fn modifier_remove_on_an_attribute_the_player_lacks_is_the_no_attribute_error() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let (ok, said) = run(
             game,

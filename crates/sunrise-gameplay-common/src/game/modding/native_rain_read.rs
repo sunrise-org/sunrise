@@ -88,7 +88,11 @@ impl LevelAccess for RainView<'_> {
 
 pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Level.getSkyDarken` for an active or parked level, without switching dimensions.
-    fn level_get_sky_darken(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<i32> {
+    fn level_get_sky_darken(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        level: LevelRef,
+    ) -> Option<i32> {
         let world = self.native_level_read_world(lp, level)?;
         if level.dimension() == self.native_level_key(lp) {
             return Some(self.sky_darken(lp));
@@ -97,7 +101,11 @@ pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Dimension shape of a loaded server level, including parked levels.
-    fn level_dimension_shape(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<LevelDimensionShape> {
+    fn level_dimension_shape(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        level: LevelRef,
+    ) -> Option<LevelDimensionShape> {
         let shape = self.native_level_world(lp, level)?.shape;
         Some(LevelDimensionShape::new(
             shape.min_y,
@@ -109,7 +117,11 @@ pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The level's dimension type with its gameplay attributes, from the facts the game uses.
-    fn level_dimension_type<'a>(&'a self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<LevelDimensionType<'a>>
+    fn level_dimension_type<'a>(
+        &'a self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        level: LevelRef,
+    ) -> Option<LevelDimensionType<'a>>
     where
         '__sg: 'a,
     {
@@ -173,7 +185,11 @@ pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
 
-    fn level_read_is_raining(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<bool> {
+    fn level_read_is_raining(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        level: LevelRef,
+    ) -> Option<bool> {
         Some(weather_flags(self.level_weather(lp, level)?).0)
     }
 
@@ -181,7 +197,11 @@ pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `getThunderLevel` at partial tick 1.0): both 0 in a level with no weather.
     /// Reads any open server level or the client's current synchronized level;
     /// None for a stale handle, an unavailable level or a client not logged in.
-    fn level_weather(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<(f32, f32)> {
+    fn level_weather(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        level: LevelRef,
+    ) -> Option<(f32, f32)> {
         let world = self.native_level_read_world(lp, level)?;
         Some(weather_for_world(
             world,

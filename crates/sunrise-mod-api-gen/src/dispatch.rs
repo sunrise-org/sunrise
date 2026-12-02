@@ -1086,14 +1086,24 @@ pub(super) fn emit<'a>(
                 && matches!(&owner, FireOwner::Game)
                 && matches!(
                     host.as_ref().map(|(_, param)| &param.argument),
-                    Some(host_param::HostArgument::Receiver | host_param::HostArgument::SharedReborrow)
+                    Some(
+                        host_param::HostArgument::Receiver
+                            | host_param::HostArgument::SharedReborrow
+                    )
                 );
             let native_host = if game_host {
-                Some(if receiver_mut == Some(true) {
-                    "&mut crate::game::SideGame::at(self, lp)".to_owned()
-                } else {
-                    "&crate::game::SideGame::at_ref(self, lp)".to_owned()
-                })
+                Some(
+                    if receiver_mut == Some(true)
+                        && !matches!(
+                            host.as_ref().map(|(_, param)| &param.argument),
+                            Some(host_param::HostArgument::SharedReborrow)
+                        )
+                    {
+                        "&mut crate::game::SideGame::at(self, lp)".to_owned()
+                    } else {
+                        "&crate::game::SideGame::at_ref(self, lp)".to_owned()
+                    },
+                )
             } else {
                 native_host
             };
@@ -1104,7 +1114,10 @@ pub(super) fn emit<'a>(
                 || (package.is_some()
                     && matches!(
                         host.as_ref().map(|(_, param)| &param.argument),
-                        Some(host_param::HostArgument::SharedGame | host_param::HostArgument::GameSide)
+                        Some(
+                            host_param::HostArgument::SharedGame
+                                | host_param::HostArgument::GameSide
+                        )
                     ));
             if host_takes_turn {
                 let mutable = if game_host {
@@ -1117,7 +1130,9 @@ pub(super) fn emit<'a>(
                 };
                 let turn = match (&owner, package) {
                     (FireOwner::Shared, _) => "crate::game::Turn<Self::TurnSide>",
-                    (_, Some(crate::GameplayPackage::Server)) => "crate::game::server_side::ServerTurn",
+                    (_, Some(crate::GameplayPackage::Server)) => {
+                        "crate::game::server_side::ServerTurn"
+                    }
                     (_, Some(crate::GameplayPackage::Client)) => "crate::game::ClientTurn",
                     _ => "crate::game::CommonTurn",
                 };
@@ -1126,7 +1141,10 @@ pub(super) fn emit<'a>(
                 } else {
                     "_lp"
                 };
-                parameters.push(format!("{lp_name}: &{}{turn}", if mutable { "mut " } else { "" }));
+                parameters.push(format!(
+                    "{lp_name}: &{}{turn}",
+                    if mutable { "mut " } else { "" }
+                ));
             }
             let mut forwarded = Vec::new();
             let mut parameter = |name: &str, ty: &str| {

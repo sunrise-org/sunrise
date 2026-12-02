@@ -31,7 +31,7 @@ mod tests {
 
     /// The player's columns, sorted.
     fn own(
-        game: &sunrise_client_gameplay::game::ClientGame<'_>,
+        _game: &sunrise_client_gameplay::game::ClientGame<'_>,
         lp: &sunrise_client_gameplay::game::ClientTurn,
     ) -> Vec<(i32, i32)> {
         let mut keys: Vec<_> = lp.common.lv.world.chunks.keys().copied().collect();
@@ -317,7 +317,7 @@ mod tests {
 
     /// The diamonds of the chest at `pos` in the player's world, if it has them.
     fn diamonds_at(
-        game: &sunrise_client_gameplay::game::ClientGame<'_>,
+        _game: &sunrise_client_gameplay::game::ClientGame<'_>,
         lp: &sunrise_client_gameplay::game::ClientTurn,
         pos: (i32, i32, i32),
     ) -> Option<u32> {

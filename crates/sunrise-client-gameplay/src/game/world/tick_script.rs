@@ -12,7 +12,11 @@ pub(in crate::game) use sunrise_client_gameplay::tick_script::{TickScript, parse
 
 impl ClientGame<'_> {
     /// Before a client tick: start the scenario the harness handed over, or play this tick's lines.
-    pub(in crate::game::client_side) fn tick_script_step(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &dyn EventLoopCtl) {
+    pub(in crate::game::client_side) fn tick_script_step(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+    ) {
         let Some(path) = self
             .client
             .tick_script
@@ -67,7 +71,10 @@ impl ClientGame<'_> {
         } else {
             sunrise_sim::menu::Input::Pickup
         };
-        self.remote_menu_ops(lp, &[(Some(slot), i32::from(words.contains(&"right")), input)]);
+        self.remote_menu_ops(
+            lp,
+            &[(Some(slot), i32::from(words.contains(&"right")), input)],
+        );
         true
     }
 }

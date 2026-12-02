@@ -37,7 +37,8 @@ impl ServerGame<'_> {
     /// horizontal neighbours of the cell in front. `hit` is the block and
     /// `face` the face it was hit on.
     pub(in crate::game::server_side) fn potion_hit_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         hit: [i32; 3],
         face: Direction,
@@ -68,14 +69,21 @@ impl ServerGame<'_> {
     /// `AbstractThrownPotion.douseFire`: a fire block is destroyed without
     /// drops, a lit candle or candle cake goes out, and a lit campfire goes
     /// out after level event 1009 and its block-change game event.
-    pub fn douse_fire(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], owner: Option<Who>) {
+    pub fn douse_fire(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        owner: Option<Who>,
+    ) {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let fire = self.named_block_in_tag("minecraft:fire", &name);
         if fire {
             // Level.destroyBlock(pos, false, this).
-            self.with_level(lp, |b, level, ticks| b.destroy_block(level, ticks, at, false));
+            self.with_level(lp, |b, level, ticks| {
+                b.destroy_block(level, ticks, at, false)
+            });
         }
         let candle =
             !fire && self.with_level(lp, |b, level, ticks| b.extinguish_candle(level, ticks, at));
@@ -118,7 +126,13 @@ impl ServerGame<'_> {
     /// (`Enderman.hurtServer`); one in `#extinguishes_entities` puts out
     /// those that burn; one in `#rehydrates_axolotls` refills the air of
     /// the axolotls in the box.
-    pub fn affect_entities_around(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, at: Vec3, by_player: bool) {
+    pub fn affect_entities_around(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        at: Vec3,
+        by_player: bool,
+    ) {
         let hurts = self.potion_in_tag(stack, "minecraft:hurts_water_sensitive_entities");
         let extinguishes = self.potion_in_tag(stack, "minecraft:extinguishes_entities");
         // The potion's box is 0.25 wide and high.
@@ -162,7 +176,7 @@ impl ServerGame<'_> {
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     let m = &mut lp.common.lv.entities.mobs[index];
                     m.damage(
-                        crate::game::server_side::entity_server::damage_level_of!(lp; 
+                        crate::game::server_side::entity_server::damage_level_of!(lp;
                             self,
                             &attack,
                             &mut credit,
@@ -223,7 +237,9 @@ impl ServerGame<'_> {
                 [at.x - 0.125 - 4.0, at.y - 2.0, at.z - 0.125 - 4.0],
                 [at.x + 0.125 + 4.0, at.y + 0.25 + 2.0, at.z + 0.125 + 4.0],
             );
-            for m in lp.common.lv
+            for m in lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -248,7 +264,12 @@ impl ServerGame<'_> {
     /// `Entity.extinguishFire` for the player in place (the host's or a
     /// guest's) when it burns, is alive and is in a splash's reach: the
     /// extinguish sound, then the fire out.
-    fn extinguish_player_in_splash(&mut self, lp: &mut crate::game::server_side::ServerTurn, reach: Aabb, at: Vec3) {
+    fn extinguish_player_in_splash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        reach: Aabb,
+        at: Vec3,
+    ) {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };

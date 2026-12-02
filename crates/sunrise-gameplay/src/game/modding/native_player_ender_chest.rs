@@ -16,7 +16,8 @@ const SLOTS: usize = 27;
 impl crate::game::ServerGame<'_> {
     /// Lend `PlayerEnderChestContainer.getItem` over the live or saved slots.
     pub(in crate::game) fn player_ender_chest(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         read: &mut dyn for<'a> FnMut(InventoryView<'a>),
     ) -> Option<()> {
@@ -25,7 +26,8 @@ impl crate::game::ServerGame<'_> {
         }
         let items = match self.player_handle_read(lp, player)? {
             // An open ender chest menu holds the live copy until it closes.
-            PlayerRead::Acting { .. } => match lp.pl
+            PlayerRead::Acting { .. } => match lp
+                .pl
                 .ender_open
                 .and_then(|key| lp.common.lv.world.block_entities.get(&key))
             {
@@ -45,7 +47,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `PlayerEnderChestContainer.setItem`, in the player's turn.
     pub(in crate::game) fn player_set_ender_chest_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         slot: u32,
         stack: Option<ItemStack>,
@@ -65,7 +68,11 @@ impl crate::game::ServerGame<'_> {
             if lp.pl.ender_items.len() < SLOTS {
                 lp.pl.ender_items.resize(SLOTS, None);
             }
-            game.slot_set(lp, &Slot::Ender(slot as usize), stack.filter(|s| s.count > 0))
+            game.slot_set(
+                lp,
+                &Slot::Ender(slot as usize),
+                stack.filter(|s| s.count > 0),
+            )
         });
         if set == Some(true) {
             Ok(())
@@ -79,7 +86,8 @@ impl crate::game::ServerGame<'_> {
     /// ender chest is in `Game` and their record holds the lender's, so the menu waits
     /// for the turn's end (`open_turn_ender_menus`), as a block's menu the turn opened does.
     pub(in crate::game) fn player_open_ender_chest(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         title: Text,
     ) -> Result<bool, OpenMenuError> {
@@ -102,7 +110,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn finish_open_ender_chest(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         player: PlayerRef,
         title: Text,
@@ -115,7 +124,12 @@ impl crate::game::ServerGame<'_> {
         Ok(self.request_ender_menu(lp, conn, component_nbt(&title.component())))
     }
 
-    fn request_ender_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, title: Tag) -> bool {
+    fn request_ender_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        title: Tag,
+    ) -> bool {
         if self.server.lan_guest_swaps.contains(&conn) {
             self.server.lan_ender_menus.push((conn, title));
             return true;
@@ -125,7 +139,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The ender chest menus `player_open_ender_chest` asked for in guest `conn`'s turn,
     /// opened now that the turn is over, in the order asked (the last one stays open).
-    pub(in crate::game::server_side) fn open_turn_ender_menus(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game::server_side) fn open_turn_ender_menus(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         if !self.server.lan_ender_menus.iter().any(|(c, _)| *c == conn) {
             return;
         }
@@ -141,12 +159,24 @@ impl crate::game::ServerGame<'_> {
     /// Opens the ender chest menu for guest `conn` out of every turn: the mods may cancel it,
     /// the menu they had open closes as `ServerPlayer.openMenu` closes it, and the slots are
     /// the guest's own 27 (`Slots::Ender`, no block), which the game's container clicks move.
-    fn open_ender_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, title: Tag) -> bool {
-        self.in_menu_owner_level(lp, conn, |game, lp| game.install_ender_menu(lp, conn, title))
-            .unwrap_or(false)
+    fn open_ender_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        title: Tag,
+    ) -> bool {
+        self.in_menu_owner_level(lp, conn, |game, lp| {
+            game.install_ender_menu(lp, conn, title)
+        })
+        .unwrap_or(false)
     }
 
-    fn install_ender_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, title: Tag) -> bool {
+    fn install_ender_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        title: Tag,
+    ) -> bool {
         const MENU: &str = "minecraft:generic_9x3";
         if self
             .server

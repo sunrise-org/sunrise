@@ -32,7 +32,7 @@ pub(crate) fn put_portal(
 fn armor_stands_in_a_nether_portal_go_through_and_cool_down() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,

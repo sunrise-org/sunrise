@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// and nothing was hurt. Listen only. Once for each landing, after the fall's
     /// block reaction. The player's state is swapped in. Server-side.
     pub(in crate::game) fn native_player_flyable_fall(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         name: &str,

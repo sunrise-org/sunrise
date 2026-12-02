@@ -54,7 +54,8 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Raw provider answer. The explicit read returns it as given.
     fn enchant_power(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: Option<LevelRef>,
         state: BlockStateId,
         pos: BlockPos,
@@ -78,19 +79,21 @@ pub trait BookshelvesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Offers and particles ignore non-finite overrides and keep the tag default.
     fn enchant_power_for_table(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: Option<LevelRef>,
         state: BlockStateId,
         pos: BlockPos,
         table: BlockPos,
     ) -> Option<f32> {
-        self.enchant_power(lp, level, state, pos, table).map(|power| {
-            if power.is_finite() {
-                power
-            } else {
-                self.default_enchant_power(state)
-            }
-        })
+        self.enchant_power(lp, level, state, pos, table)
+            .map(|power| {
+                if power.is_finite() {
+                    power
+                } else {
+                    self.default_enchant_power(state)
+                }
+            })
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> BookshelvesCommonGameExt1<'__sg> for G {}

@@ -184,7 +184,8 @@ impl ClientGame<'_> {
 
     /// Draw an item stack with custom count/decoration text (or None) at `at` in GUI units.
     pub(in crate::game) fn native_gui_draw_item_with(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &EngineStack,
         at: [f32; 2],

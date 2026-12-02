@@ -322,21 +322,23 @@ fn an_unregistered_experience_orb_is_byte_identical_to_the_vanilla_route() {
         assert!(status.success());
         return;
     }
-    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-        game.resolve_entity_renderers(lp);
-        let first = orb_frame(game, lp, 92);
-        assert!(!first.is_empty(), "its vanilla quad");
-        assert!(
-            first.iter().all(|v| above(v) < 2.0),
-            "near the entity: {first:?}"
-        );
-        let second = orb_frame(game, lp, 92);
-        assert_eq!(
-            verts(&first),
-            verts(&second),
-            "two frames of the same orb match byte for byte"
-        );
-    }));
+    super::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.resolve_entity_renderers(lp);
+            let first = orb_frame(game, lp, 92);
+            assert!(!first.is_empty(), "its vanilla quad");
+            assert!(
+                first.iter().all(|v| above(v) < 2.0),
+                "near the entity: {first:?}"
+            );
+            let second = orb_frame(game, lp, 92);
+            assert_eq!(
+                verts(&first),
+                verts(&second),
+                "two frames of the same orb match byte for byte"
+            );
+        })
+    });
 }
 
 /// A renderer returning `Err` falls back to the quad for that frame only and stays active for

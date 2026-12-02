@@ -80,7 +80,7 @@ pub(crate) mod tests {
                     }),
                     Some(0)
                 );
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_guest(lp, 13, |_game, lp| {
                     lp.common.pl.player.as_mut().unwrap().health.tick_count = 314;
                 })
                 .unwrap();
@@ -711,18 +711,18 @@ pub(crate) mod tests {
                         stand.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*g, lp: &*lp } as &dyn mod_api::ClientHost),
                         Some(flag != 0)
                     );
-                    assert!(local.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: g, lp }, true));
-                    assert_eq!(local.fire_immune(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: g, lp: &*lp }), Some(true));
-                    assert_eq!(local.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: g, lp: &*lp }), Some(false));
-                    assert!(local.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: g, lp }, false));
-                    assert_eq!(local.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: g, lp: &*lp }), Some(flag != 0));
+                    assert!(local.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g, lp }, true));
+                    assert_eq!(local.fire_immune(&sunrise_client_gameplay::game::client_side::ClientAtRef { g, lp: &*lp }), Some(true));
+                    assert_eq!(local.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g, lp: &*lp }), Some(false));
+                    assert!(local.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g, lp }, false));
+                    assert_eq!(local.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g, lp: &*lp }), Some(flag != 0));
                     // Revoking while the server flag is unchanged must reveal the
                     // existing flame again, both in the handle and in the draw state.
                     for (grant, burning) in [(true, false), (false, flag != 0)] {
-                        assert!(zombie.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: g, lp }, grant));
-                        assert!(stand.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: g, lp }, grant));
-                        assert_eq!(zombie.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: g, lp: &*lp }), Some(burning));
-                        assert_eq!(stand.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: g, lp: &*lp }), Some(burning));
+                        assert!(zombie.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g, lp }, grant));
+                        assert!(stand.set_client_fire_immunity(&mut sunrise_client_gameplay::game::client_side::ClientAt { g, lp }, grant));
+                        assert_eq!(zombie.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g, lp: &*lp }), Some(burning));
+                        assert_eq!(stand.is_on_fire(&sunrise_client_gameplay::game::client_side::ClientAtRef { g, lp: &*lp }), Some(burning));
                         assert_eq!(
                             lp.common.lv.entities
                                 .mobs
@@ -1138,7 +1138,7 @@ pub(crate) mod tests {
                         let host: &dyn mod_api::ClientHost =
                             &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                 g: game,
-                                lp: &*lp,
+                                lp,
                             };
                         entity.main_arm(host)
                     };

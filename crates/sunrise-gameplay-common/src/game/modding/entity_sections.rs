@@ -515,7 +515,13 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Entity `id` was put from `from` (when known) at `to`; tell it immediately after filing.
-    fn entity_section_moved(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: Option<[f64; 3]>, to: [f64; 3]) {
+    fn entity_section_moved(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        id: u32,
+        from: Option<[f64; 3]>,
+        to: [f64; 3],
+    ) {
         self.side_pick_section_move(id, to);
         if let Some(from) = from {
             self.entity_section_entered(id, from, to);
@@ -560,7 +566,8 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// this gives listeners the same position they would see at the write and
     /// preserves a listener's own position change.
     fn entity_sections_ticked_live(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         moves: &mut Vec<PositionWrite>,
         mut hint: Option<usize>,
     ) -> bool {
@@ -575,7 +582,8 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             let Some(index) = hint
                 .filter(|&index| {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .mobs
                         .get(index)
@@ -604,7 +612,8 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let final_position = lp.common.lv.entities.mobs[index].core.position;
             let staged = final_position != write.to;
             if staged {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .update(index, |mob| mob.core.position = write.to);
@@ -613,7 +622,9 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.tell_entity_sections(lp);
             written |= lp.common.lv.entities.mobs.stamp() != staged_stamp;
             if staged {
-                let restore = if lp.common.lv
+                let restore = if lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .get(index)
@@ -628,7 +639,8 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     if !lp.common.lv.entities.mobs[index].removed
                         && lp.common.lv.entities.mobs[index].core.position == write.to
                     {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .mobs
                             .update(index, |mob| mob.core.position = final_position);
@@ -641,7 +653,13 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Entity `id`'s position was written from `from` to `to` (`setPosRaw`) inside a family tick
     /// or while a rider is carried by a vehicle teleport. File and tell it at this write.
-    fn entity_section_step(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: [f64; 3], to: [f64; 3]) {
+    fn entity_section_step(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        id: u32,
+        from: [f64; 3],
+        to: [f64; 3],
+    ) {
         if crossed(from, to) {
             self.side_pick_section_move(id, to);
         }
@@ -658,7 +676,13 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Tell a write whose row is temporarily lent to a family pass. The callback sees the
     /// committed position without removing and reinserting the surrounding list tail.
-    fn entity_section_step_visible(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, from: [f64; 3], to: [f64; 3]) -> bool {
+    fn entity_section_step_visible(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        id: u32,
+        from: [f64; 3],
+        to: [f64; 3],
+    ) -> bool {
         let scope = self.entity_section_scope(lp);
         self.native_lifecycle.entity_sections.write_position = Some((id, to));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -678,7 +702,12 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// An entity joined (`addEntity`): filed untold where it is now, which a join listener may
     /// have changed from `at`, where it joined.
-    fn entity_section_joined(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32, at: [f64; 3]) {
+    fn entity_section_joined(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        id: u32,
+        at: [f64; 3],
+    ) {
         let Some(scope) = self.entity_section_scope(lp) else {
             return;
         };
@@ -704,7 +733,8 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .entity_sections
                     .write_position
                     .replace((c.id, c.at));
-                self.native_entity_entering_section(lp, 
+                self.native_entity_entering_section(
+                    lp,
                     EntityRef::new(epoch, c.id),
                     c.old,
                     c.new,

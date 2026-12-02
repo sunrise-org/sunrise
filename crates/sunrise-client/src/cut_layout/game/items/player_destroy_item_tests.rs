@@ -443,12 +443,13 @@ fn run_isolated() {
                 ));
                 lp.common.pl.offhand = Some(named_stack("minecraft:wheat", 1));
                 assert!(
-                    game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(lp, Some(
-                        InteractTarget {
+                    game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(
+                        lp,
+                        Some(InteractTarget {
                             id: 42,
                             location: [0.0, 1.0, 0.0],
-                        }
-                    )))
+                        })
+                    ))
                     .unwrap()
                 );
                 assert!(lp.common.pl.offhand.is_none());

@@ -68,7 +68,9 @@ impl crate::game::ServerGame<'_> {
             if drops {
                 self.spawn_orbs(lp, [p.x, p.y, p.z], (xp as f32 * 0.2) as u32);
             }
-            let (id, at) = lp.common.lv
+            let (id, at) = lp
+                .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -96,7 +98,8 @@ impl crate::game::ServerGame<'_> {
     /// catalyst blooms (`CatalystListener`). It takes no experience: the
     /// dragon's `xpReward` is 0, its orbs come from `tickDeath`.
     pub(in crate::game::server_side) fn dragon_died_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         at: Vec3,
         targetable: bool,

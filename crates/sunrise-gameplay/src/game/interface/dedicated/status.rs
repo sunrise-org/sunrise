@@ -57,7 +57,11 @@ impl ServerState {
 
 impl ServerGame<'_> {
     /// Answers the requests waiting on the control endpoint.
-    pub(super) fn poll_server_control(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState) {
+    pub(super) fn poll_server_control(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        state: &mut ServerState,
+    ) {
         while let Some(request) = self.common.control.as_ref().and_then(|c| c.try_recv()) {
             // A `console stop` just before stops this server for the next request too.
             self.note_stopping(state.lists.lock().unwrap().stop);
@@ -129,7 +133,8 @@ impl ServerGame<'_> {
     /// The entities of the level in place: mobs, items, orbs, projectiles, vehicles, falling blocks,
     /// hangings, armor stands, cushions, tridents, rockets and primed TNT.
     fn entity_count(&self, lp: &crate::game::server_side::ServerTurn) -> usize {
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -150,7 +155,11 @@ impl ServerGame<'_> {
             + lp.common.lv.entities.tnts.len()
     }
 
-    fn server_status(&self, lp: &crate::game::server_side::ServerTurn, state: &ServerState) -> Value {
+    fn server_status(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        state: &ServerState,
+    ) -> Value {
         let millis = |nanos: u64| nanos as f64 / 1e6;
         let samples = self.common.clock.sorted_samples();
         // The percentiles `/tick query` prints (TickCommand.percentileToString).

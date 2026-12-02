@@ -2,7 +2,11 @@
 use crate::game::ServerGame;
 
 impl ServerGame<'_> {
-    pub fn prepare_recipe_join(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub fn prepare_recipe_join(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         self.ask_recipe_for_conn(lp, conn);
     }
 
@@ -27,12 +31,19 @@ impl ServerGame<'_> {
         }
     }
 
-    fn ask_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: mod_api::PlayerRef) -> Vec<String> {
+    fn ask_for(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: mod_api::PlayerRef,
+    ) -> Vec<String> {
         let mut recipe_types = Vec::new();
-        self.native_datapack_sync(lp, mod_api::__private::DatapackSyncCall {
-            player,
-            recipe_types: &mut recipe_types,
-        });
+        self.native_datapack_sync(
+            lp,
+            mod_api::__private::DatapackSyncCall {
+                player,
+                recipe_types: &mut recipe_types,
+            },
+        );
         recipe_types
     }
 

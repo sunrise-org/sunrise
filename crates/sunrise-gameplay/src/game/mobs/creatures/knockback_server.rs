@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// direction (`xd`, `zd`), less its knockback resistance, and up only from
     /// the ground.
     pub fn knock_back_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         power: f64,
         xd: f64,
         zd: f64,
@@ -19,7 +20,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Full living knockback entry. Effect pushes enter here directly.
     pub fn knock_back_player_full(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         power: f64,
         xd: f64,
         zd: f64,
@@ -38,7 +40,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             attack
         };
-        let plan = self.prepare_knockback_credit(lp, 
+        let plan = self.prepare_knockback_credit(
+            lp,
             lp.common.pl.player.as_ref().map_or(0, |p| p.entity_id),
             None,
             attack,

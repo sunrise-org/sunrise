@@ -10,7 +10,10 @@ use sunrise_sim::stations;
 
 impl ServerGame<'_> {
     /// Server arm of [`Game::side_station_changed`].
-    pub(in crate::game) fn server_station_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn server_station_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(mut s) = lp.common.pl.station.take() else {
             return;
         };
@@ -77,7 +80,8 @@ impl ServerGame<'_> {
 
     /// Server arm of [`Game::side_combiner_take_effects`].
     pub(in crate::game) fn server_combiner_take_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: Kind,
         pos: [i32; 3],
         level_change: i32,
@@ -93,7 +97,12 @@ impl ServerGame<'_> {
     /// `AnvilMenu.onTake`'s level part: out of creative a 12% chance
     /// (`AnvilBlock.damage`) to wear the anvil a stage, or break a damaged one
     /// (level event 1029); otherwise level event 1030. True when it broke.
-    pub fn anvil_used(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], creative: bool) -> bool {
+    pub fn anvil_used(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        creative: bool,
+    ) -> bool {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let anvil = matches!(
@@ -104,7 +113,8 @@ impl ServerGame<'_> {
             match &*name {
                 "minecraft:anvil" => {
                     let _ = self.set_state_named(lp, pos, "minecraft:chipped_anvil", &["facing"]);
-                    self.native_anvil_damaged(lp, 
+                    self.native_anvil_damaged(
+                        lp,
                         lp.common.lv.dim.id(),
                         pos,
                         &name,
@@ -113,7 +123,8 @@ impl ServerGame<'_> {
                 }
                 "minecraft:chipped_anvil" => {
                     let _ = self.set_state_named(lp, pos, "minecraft:damaged_anvil", &["facing"]);
-                    self.native_anvil_damaged(lp, 
+                    self.native_anvil_damaged(
+                        lp,
                         lp.common.lv.dim.id(),
                         pos,
                         &name,
@@ -121,15 +132,23 @@ impl ServerGame<'_> {
                     );
                 }
                 _ => {
-                    let _ =
-                        lp.common.lv
-                            .world
-                            .set(pos[0], pos[1], pos[2], lp.common.lv.world.air);
-                    lp.common.lv
+                    let _ = lp
+                        .common
+                        .lv
+                        .world
+                        .set(pos[0], pos[1], pos[2], lp.common.lv.world.air);
+                    lp.common
+                        .lv
                         .world
                         .modified
                         .insert((pos[0] >> 4, pos[2] >> 4));
-                    self.native_anvil_damaged(lp, lp.common.lv.dim.id(), pos, &name, "minecraft:air");
+                    self.native_anvil_damaged(
+                        lp,
+                        lp.common.lv.dim.id(),
+                        pos,
+                        &name,
+                        "minecraft:air",
+                    );
                     self.server_level_event_at(lp, 1029, pos, 0);
                     return true;
                 }
@@ -143,21 +162,38 @@ impl ServerGame<'_> {
     /// `getExperienceAmount` sum): the orbs at the block's centre
     /// (`ExperienceOrb.award`), then level event 1042, the grindstone's sound
     /// for everyone around.
-    pub(in crate::game) fn grindstone_taken(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], amount: i32) {
+    pub(in crate::game) fn grindstone_taken(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        amount: i32,
+    ) {
         let xp = stations::grindstone_xp_roll(amount, &mut lp.common.lv.world.random);
         self.grindstone_award(lp, pos, xp);
     }
 
     /// The rest of `onTake` with the experience `xp` decided: the orbs and
     /// level event 1042.
-    pub(in crate::game) fn grindstone_award(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], xp: u32) {
+    pub(in crate::game) fn grindstone_award(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        xp: u32,
+    ) {
         if xp > 0 {
             self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), xp);
         }
-        self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::GrindstoneEvent(pos));
+        self.after_commit(
+            lp,
+            sunrise_gameplay_common::game::transactions::After::GrindstoneEvent(pos),
+        );
     }
 
-    pub(in crate::game) fn give_or_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: ItemStack) {
+    pub(in crate::game) fn give_or_drop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: ItemStack,
+    ) {
         if let Some(rest) = self.add_stack_to_inventory(lp, stack)
             && let Some(eye) = self.common.eye_position(&lp.common)
         {
@@ -167,7 +203,11 @@ impl ServerGame<'_> {
     }
 
     /// `Player.giveExperienceLevels`, and the level change reported to the mods.
-    pub(in crate::game) fn give_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, levels: i32) {
+    pub(in crate::game) fn give_levels(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        levels: i32,
+    ) {
         let old_level = lp.common.pl.experience.level;
         self.add_experience_levels(lp, levels);
         self.native_player_level_changed(lp, old_level);
@@ -176,15 +216,17 @@ impl ServerGame<'_> {
     /// `ServerPlayer.giveExperienceLevels`: the mods of a server player may change
     /// or cancel the levels, and every fifth level gained plays the level-up sound
     /// (at most every 100 ticks).
-    pub(in crate::game) fn add_experience_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut levels: i32) {
+    pub(in crate::game) fn add_experience_levels(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut levels: i32,
+    ) {
         if levels == 0 {
             return;
         }
         if mod_api::__private::listened(mod_api::HookId::PlayerXpLevelChange)
-            && let (Some(player), Some(name)) = (
-                lp.pl.lan_acting_uuid,
-                lp.pl.lan_acting_name.clone(),
-            )
+            && let (Some(player), Some(name)) =
+                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
         {
             let mut cancel = false;
             self.native_player_xp_level_change(lp, player, &name, &mut levels, &mut cancel);
@@ -198,12 +240,17 @@ impl ServerGame<'_> {
     }
 
     /// `AbstractContainerMenu.clearContainer`: inputs go back to the player.
-    pub(in crate::game) fn close_station_server(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn close_station_server(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         assert!(
             self.is_logical_server(),
             "close_station_server called on Client role"
         );
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Merchant)
@@ -224,12 +271,21 @@ impl ServerGame<'_> {
 
     /// `Player.onEnchantmentPerformed`: the cost leaves the level directly, not
     /// through `giveExperienceLevels`, and the mods hear of the level change.
-    pub fn enchantment_performed(&mut self, lp: &mut crate::game::server_side::ServerTurn, cost: i32) {
+    pub fn enchantment_performed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cost: i32,
+    ) {
         self.give_levels(lp, -cost);
     }
 
     /// Opens a workstation menu for the block; false when it is not one.
-    pub(in crate::game) fn open_station(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], name: &str) -> bool {
+    pub(in crate::game) fn open_station(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        name: &str,
+    ) -> bool {
         let Some(kind) = Kind::from_block(name) else {
             return false;
         };
@@ -274,18 +330,26 @@ impl ServerGame<'_> {
     }
 
     /// `Player.giveExperienceLevels`: all players near its feet hear the sound.
-    pub(in crate::game::server_side) fn play_level_up(&mut self, lp: &mut crate::game::server_side::ServerTurn, amount: i32, level: i32) {
+    pub(in crate::game::server_side) fn play_level_up(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        amount: i32,
+        level: i32,
+    ) {
         let Some(volume) = lp.pl.level_up_sound.give_levels(amount, level) else {
             return;
         };
         let event = "minecraft:entity.player.levelup";
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
         if let (Some(host), Some(at)) = (self.server.lan.as_ref(), at) {
             // A native write can borrow a guest's body without swapping in their level.
-            let dimension = lp.pl
+            let dimension = lp
+                .pl
                 .lan_acting
                 .and_then(|conn| host.hub.guest(conn))
                 .map_or(lp.common.lv.dim, |guest| {
@@ -303,10 +367,13 @@ impl ServerGame<'_> {
 
     /// `BrewingStandBlockEntity.serverTick` of the brewing stand at `pos`, in
     /// its place among the level's block entity tickers.
-    pub fn tick_brewing_stand(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) -> sunrise_game_data::Result<()> {
+    pub fn tick_brewing_stand(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+    ) -> sunrise_game_data::Result<()> {
         let fuel = self.brewing_fuel_remainder(lp, pos);
-        let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos)
-        else {
+        let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos) else {
             return Ok(());
         };
         let was_idle = b.brew_time <= 0;
@@ -366,10 +433,7 @@ impl ServerGame<'_> {
                     b.finish_brew(ingredient, rest, &mut out);
                 }
             }
-            lp.common.lv
-                .world
-                .modified
-                .insert((pos.0 >> 4, pos.2 >> 4));
+            lp.common.lv.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
         }
         if out.fuel_taken
             && let Some(item) = fuel_item
@@ -392,8 +456,7 @@ impl ServerGame<'_> {
         if out.brewed {
             self.play_at("minecraft:block.brewing_stand.brew", at, 1.0, 1.0);
         }
-        let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos)
-        else {
+        let Some(BlockEntity::Brewing(b)) = lp.common.lv.world.block_entities.get_mut(&pos) else {
             return Ok(());
         };
         b.sync_bottles(&mut out);
@@ -409,7 +472,8 @@ impl ServerGame<'_> {
                             .insert(format!("has_bottle_{i}"), has.to_string());
                     }
                     if let Ok(id) = self.common.pack.assets.registry.resolve(&s) {
-                        self.level_set_with_flags(lp, 
+                        self.level_set_with_flags(
+                            lp,
                             [x, y, z],
                             id,
                             sunrise_world::level::flags::UPDATE_CLIENTS,

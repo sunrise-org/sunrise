@@ -21,7 +21,8 @@ impl SceneTicks {
     }
 
     pub(super) fn before_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         game: &mut ServerGame<'_>,
         state: &mut ServerState,
     ) -> Result<bool> {
@@ -103,8 +104,7 @@ impl SceneTicks {
                             )
                             .into());
                         }
-                        if !streaming.busy() && !streaming.has_pending_light(&lp.common.lv.world)
-                        {
+                        if !streaming.busy() && !streaming.has_pending_light(&lp.common.lv.world) {
                             break;
                         }
                         streaming.wait(Duration::from_millis(5));

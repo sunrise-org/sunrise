@@ -20,7 +20,8 @@ impl crate::game::ClientGame<'_> {
     /// The client's `Allay.mobInteract` runs before the server's response.
     /// Whether `predict_allay_interaction` would act, on a copy of the allay.
     pub(in crate::game::client_side) fn allay_would_take(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         index: usize,
         hand: Hand,
         offered: Option<ItemStack>,
@@ -42,7 +43,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn predict_allay_interaction(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         index: usize,
         hand: Hand,
         offered: Option<ItemStack>,

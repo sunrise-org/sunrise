@@ -1,7 +1,9 @@
 use super::Target;
 
 pub fn target_exists(
-    _game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, target: Target,
+    _game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    target: Target,
 ) -> bool {
     match target {
         Target::Other(id) => lp.lv.others.0.iter().any(|o| o.id == id),
@@ -31,7 +33,10 @@ pub fn target_exists(
     }
 }
 
-pub fn tick_fire_entities(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+pub fn tick_fire_entities(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     game.server.ticked_entities_through = u32::MAX;
     game.tick_summoned_eyes(lp);
     game.tick_fangs(lp);

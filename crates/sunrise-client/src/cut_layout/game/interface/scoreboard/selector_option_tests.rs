@@ -44,7 +44,7 @@ fn game<'a>(
 fn name_compares_the_plain_name() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // The team prefix shows in the display name, never in the plain one.
     game.with_turn(|game, lp| {
         assert_eq!(game.target_name(lp, Target::Player).plain(), "[R] Player");
@@ -60,7 +60,7 @@ fn name_compares_the_plain_name() {
 fn gamemode_compares_the_real_mode() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "gamemode adventure"));
         assert_eq!(
@@ -82,7 +82,7 @@ fn gamemode_compares_the_real_mode() {
 fn team_falls_back_to_the_owners_team() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // `Owner` tames a wolf (TamableAnimal.readAdditionalSaveData).
     game.with_turn(|game, lp| {
         let owner = game.acting_player_uuid(lp);

@@ -13,7 +13,8 @@ impl crate::game::ServerGame<'_> {
     /// living entity or target, one outside the level in place, or on a
     /// client.
     pub(in crate::game) fn living_has_line_of_sight(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
         target: EntityRef,
     ) -> Option<bool> {
@@ -28,7 +29,7 @@ impl crate::game::ServerGame<'_> {
         let feet = self.entity_position(lp, living.entity())?;
         let from = self.entity_eye_position(lp, living.entity())?;
         let to = self.entity_eye_position(lp, target)?;
-        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
         let w = mob_at.mob_world_base(&[]);
         Some(w.line_of_sight_for(
             Some(feet[1]),
@@ -52,7 +53,8 @@ impl crate::game::ServerGame<'_> {
     /// non-finite point, a fake player, a player in another level, an armor
     /// stand or the dragon, a stale handle, or on a client.
     pub fn living_random_teleport(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         at: [f64; 3],
         avoid: Option<&str>,
@@ -71,7 +73,9 @@ impl crate::game::ServerGame<'_> {
                 })
             }
             Some(Target::Mob(id)) => {
-                if !lp.common.lv
+                if !lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -79,12 +83,18 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                let (moved, events, teleported) = self.with_lifted_mobs(lp, 
+                let (moved, events, teleported) = self.with_lifted_mobs(
+                    lp,
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
                     |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
-                        crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                        let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                        crate::game::server_side::entity_server::taken_pass_tests::after_take(
+                            game, lp,
+                        );
+                        let mob_at = crate::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        };
                         let w = mob_at.mob_world_base(&[]);
                         let mut events = Vec::new();
                         let mut teleported = None;

@@ -6,7 +6,8 @@ impl crate::game::ClientGame<'_> {
     /// The pose of the arm holding `stack` in `hand` (`IClientItemExtensions.getArmPose`); set
     /// `pose` to replace what the item would give. Client-side.
     pub(in crate::game) fn native_get_arm_pose(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         hand: Hand,
         stack: &mod_api::ItemStack,

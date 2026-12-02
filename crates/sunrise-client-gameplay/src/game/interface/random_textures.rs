@@ -8,7 +8,10 @@ use sunrise_core::geometry::Vec3;
 use sunrise_optifine::random::Weather;
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn tick_random_textures(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_random_textures(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let client_res = self.client.client_res.clone();
         let textures = crate::game::client_side::ClientState::expect_client_res(&client_res)
             .client_mob_data()
@@ -27,7 +30,10 @@ impl ClientGame<'_> {
             let m = &lp.common.lv.entities.mobs[i];
             let seed = seed(m, lp.common.lv.persist.uuids.get(&id).copied());
             let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, m.core.position));
-            let names = sunrise_client::mobs::render::drawn_textures(m, &crate::game::client_side::ClientAtRef { g: self, lp: &*lp });
+            let names = sunrise_client::mobs::render::drawn_textures(
+                m,
+                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+            );
             choose(
                 &mut lp.common.lv.entities.mobs[i],
                 &textures,
@@ -64,11 +70,7 @@ impl ClientGame<'_> {
             biome: self.biome_name_at(lp, at),
             y,
             blocks: [block(y - 1), block(y)].into_iter().flatten().collect(),
-            moon_phase: lp.common.lv
-                .world
-                .day_time
-                .div_euclid(24_000)
-                .rem_euclid(8) as i32,
+            moon_phase: lp.common.lv.world.day_time.div_euclid(24_000).rem_euclid(8) as i32,
             day_time: lp.common.lv.world.day_time.rem_euclid(24_000) as i32,
             weather: if weather.thundering {
                 Weather::Thunder

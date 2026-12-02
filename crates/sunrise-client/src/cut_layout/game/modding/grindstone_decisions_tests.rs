@@ -261,7 +261,7 @@ fn inventory(game: &sunrise_gameplay::game::ServerGame<'_>, index: usize) -> u32
 }
 
 fn total_orb_xp(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> u32 {
     lp.common

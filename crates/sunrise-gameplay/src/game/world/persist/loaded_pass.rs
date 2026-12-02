@@ -35,7 +35,8 @@ impl crate::game::ServerGame<'_> {
     /// the notifications), not any completed chunk loads still waiting for
     /// `PersistentEntitySectionManager.processPendingLoads`.
     pub(in crate::game) fn spawn_fresh_entity_tree(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         mut tree: StagedEntityTree,
         origin: FreshTree,
@@ -44,7 +45,8 @@ impl crate::game::ServerGame<'_> {
         let mut waiting = std::mem::take(&mut lp.common.lv.world.loaded_entities);
         mark_fresh(&mut tree.0);
         let command = origin == FreshTree::Command;
-        self.publish_entity_tree(lp, 
+        self.publish_entity_tree(
+            lp,
             key,
             tree,
             None,
@@ -79,7 +81,12 @@ impl crate::game::ServerGame<'_> {
                 self.spawn_loaded_entity_reason(lp, key, tag, None, reason);
             }
             if skipped == 0 || skipped < count {
-                self.native_entities_load(lp, lp.common.lv.dim.id(), [key.0, key.1], count - skipped);
+                self.native_entities_load(
+                    lp,
+                    lp.common.lv.dim.id(),
+                    [key.0, key.1],
+                    count - skipped,
+                );
             }
         }
     }
@@ -104,7 +111,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn spawn_loaded_entity_reason(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         tag: Tag,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -116,7 +124,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn publish_entity_tree(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         StagedEntityTree(mut tag): StagedEntityTree,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
@@ -155,10 +164,12 @@ impl crate::game::ServerGame<'_> {
             // Admission is irreversible: a duplicate is rejected now,
             // not retried after its current owner has left the level.
             let duplicate = entity_nbt::uuid(&tag).is_some_and(|uuid| {
-                self.restored_vehicle(lp, uuid).is_some() || self.target_with_uuid(lp, uuid).is_some()
+                self.restored_vehicle(lp, uuid).is_some()
+                    || self.target_with_uuid(lp, uuid).is_some()
             });
             if !duplicate {
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .unknown
                     .entry(key)
@@ -196,7 +207,9 @@ impl crate::game::ServerGame<'_> {
         ) && let Some(at) = entity_nbt::position(&tag)
         {
             let key = anon_key(&kind, at);
-            let was = lp.common.lv
+            let was = lp
+                .common
+                .lv
                 .persist
                 .anon
                 .insert(key.clone(), (at, tag.clone()));
@@ -236,7 +249,8 @@ impl crate::game::ServerGame<'_> {
                     self.load_other(lp, tag, &kind);
                 }
             } else {
-                lp.common.lv
+                lp.common
+                    .lv
                     .persist
                     .unknown
                     .entry(key)

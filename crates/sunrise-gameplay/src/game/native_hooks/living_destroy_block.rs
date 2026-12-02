@@ -11,7 +11,8 @@ impl crate::game::ServerGame<'_> {
     /// enderman then holds nothing). Asked once per block, only while a mod is
     /// loaded. Server-side.
     pub fn native_living_destroy_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: u32,
         kind: &str,
         pos: [i32; 3],

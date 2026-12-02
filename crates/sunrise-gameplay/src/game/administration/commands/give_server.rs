@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// Effects go to the player's level, even if the turn borrows them into another one.
     /// If their level is unavailable, return what did not fit rather than drop it elsewhere.
     pub(in crate::game) fn give_acting_stack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut stack: ItemStack,
         owner: Option<[i32; 4]>,
     ) -> Option<ItemStack> {
@@ -24,7 +25,8 @@ impl crate::game::ServerGame<'_> {
         }
         if left {
             let eye = self.give_eye(lp);
-            self.after_commit(lp, 
+            self.after_commit(
+                lp,
                 sunrise_gameplay_common::game::transactions::After::GiveRest {
                     uuid,
                     rest: stack,
@@ -34,7 +36,8 @@ impl crate::game::ServerGame<'_> {
                 },
             );
         } else {
-            self.after_commit(lp, 
+            self.after_commit(
+                lp,
                 sunrise_gameplay_common::game::transactions::After::GivePickup {
                     uuid,
                     dim,
@@ -46,7 +49,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `GiveCommand.giveItem` configures the drop before `addFreshEntity`, without `Player.drop`.
     pub(in crate::game::server_side) fn join_give_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         eye: [f64; 3],
         velocity: [f64; 3],

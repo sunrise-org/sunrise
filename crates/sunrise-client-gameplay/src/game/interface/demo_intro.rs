@@ -96,7 +96,11 @@ pub struct Layout {
 }
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn apply_demo_event(&mut self, lp: &mut crate::game::ClientTurn, param: f32) {
+    pub(in crate::game::client_side) fn apply_demo_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        param: f32,
+    ) {
         // DEMO_EVENT compares the raw float; signed zero matches, but rounded
         // neighbors, unknown phases and NaN do not.
         if param == 0.0 {
@@ -126,11 +130,19 @@ impl crate::game::ClientGame<'_> {
             .map(|mapping| display_name(self.client.settings.keys.get(mapping)))
             .collect();
         let message = Text::translate(message, &args);
-        self.add_chat_line(lp, message.clone(), sunrise_client::chat::ChatSource::Client);
+        self.add_chat_line(
+            lp,
+            message.clone(),
+            sunrise_client::chat::ChatSource::Client,
+        );
         self.say_system_queued(&message);
     }
 
-    pub(in crate::game::client_side) fn draw_demo_intro(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_demo_intro(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let Some(intro) = &self.client.demo_intro else {
             return;
         };
@@ -149,7 +161,11 @@ impl crate::game::ClientGame<'_> {
             height,
             u32::MAX,
         );
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         widgets::begin_screen(|| {
             // PopupScreen.getNarrationMessage joins the title with both sections.
             let [controls, info] = &intro.messages;
@@ -186,10 +202,18 @@ impl crate::game::ClientGame<'_> {
                 );
             });
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
     }
 
-    pub(in crate::game) fn demo_intro_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
+    pub(in crate::game) fn demo_intro_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> bool {
         if self.client.demo_intro.is_none() || tag > 1 {
             return false;
         }
@@ -232,7 +256,10 @@ impl crate::game::ClientGame<'_> {
     /// `MouseHandler.grabMouse`, and Later's button calls `grabMouse` before
     /// `onClose`. The grab is asked for once the screen hooks let the close go
     /// ahead, as every other close to the HUD asks for it.
-    pub(in crate::game::client_side) fn close_demo_intro(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn close_demo_intro(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.set_screen(lp, Screen::Playing);
         if self.client.screen == Screen::Playing {
             self.capture(lp, true);

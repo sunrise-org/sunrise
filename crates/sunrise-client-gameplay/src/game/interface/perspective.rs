@@ -191,7 +191,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Apply the last shared-host request through the same path as F5.
-    pub(in crate::game) fn apply_requested_camera_type(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game) fn apply_requested_camera_type(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(camera_type) = self.client.requested_camera_type.take() else {
             return false;
         };
@@ -200,7 +203,11 @@ impl crate::game::ClientGame<'_> {
         changed
     }
     /// Resolve the camera entity snapshot and collision context inputs for `Camera.alignWithEntity`.
-    fn camera_alignment_source(&mut self, lp: &mut crate::game::ClientTurn, partial: f32) -> Option<CameraAlignment> {
+    fn camera_alignment_source(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        partial: f32,
+    ) -> Option<CameraAlignment> {
         let subject = self.camera_subject(lp)?;
         let mut entity = subject.camera;
         let minecart_position = self.remote_minecart_camera_position(lp, &subject, partial);
@@ -211,7 +218,9 @@ impl crate::game::ClientGame<'_> {
             entity.previous = position;
         }
         let descending = subject.is_local_player
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.shift_key_down);
@@ -224,7 +233,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn align_view_with_angles(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         source: &CameraAlignment,
         partial: f32,
         angles: (f32, f32, f32),
@@ -265,7 +275,8 @@ impl crate::game::ClientGame<'_> {
             kind,
             angles,
             |mut distance| {
-                self.native_camera_distance(lp, 
+                self.native_camera_distance(
+                    lp,
                     partial,
                     kind.is_mirrored(),
                     &source.entity,
@@ -294,9 +305,14 @@ impl crate::game::ClientGame<'_> {
     /// front of) it, pulled in where visual shapes are in the way. Returns the
     /// position, yaw and pitch to render from (without `compute_camera_angles`
     /// or `camera_position` mod hooks).
-    pub fn camera_view(&mut self, lp: &mut crate::game::ClientTurn, partial: f32) -> Option<(glam::DVec3, f32, f32)> {
+    pub fn camera_view(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        partial: f32,
+    ) -> Option<(glam::DVec3, f32, f32)> {
         let source = self.camera_alignment_source(lp, partial)?;
-        let view = self.align_view_with_angles(lp, 
+        let view = self.align_view_with_angles(
+            lp,
             &source,
             partial,
             (
@@ -320,7 +336,11 @@ impl crate::game::ClientGame<'_> {
     /// entity alignment, not in `Camera.alignWithEntity`'s interpolating minecart branch. The
     /// final `camera_position` stage sees the placed entity view.
     /// Neither callback runs for the title panorama.
-    pub fn frame_camera(&mut self, lp: &mut crate::game::ClientTurn, partial: f32) -> Option<(glam::DVec3, f32, f32, f32)> {
+    pub fn frame_camera(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        partial: f32,
+    ) -> Option<(glam::DVec3, f32, f32, f32)> {
         self.apply_requested_camera_type(lp);
         let run_hooks = !self.shows_panorama(lp);
         let source = self.camera_alignment_source(lp, partial)?;
@@ -373,7 +393,10 @@ impl crate::game::ClientGame<'_> {
         )
     }
     /// The player as `Camera.alignWithEntity` sees it.
-    pub fn player_camera_entity(&mut self, lp: &mut crate::game::ClientTurn) -> Option<CameraEntity> {
+    pub fn player_camera_entity(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<CameraEntity> {
         let (scale, distance) = {
             let p = lp.common.pl.player.as_mut()?;
             (
@@ -400,40 +423,27 @@ impl crate::game::ClientGame<'_> {
                 _ => None,
             })
         });
-        let mount = lp.common.pl
+        let mount = lp
+            .common
+            .pl
             .riding
-            .and_then(|id| {
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-            })
+            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
             .map(Mob::camera_scale_and_distance);
         // AbstractBoat.positionRider turns a passenger by the boat's
         // deltaRotation after its yRotO was saved, and LocalPlayer.getViewYRot
         // interpolates a passenger's yaw: the boat's turn is spread over the
         // frames of a tick.
-        let ride_turn = lp.common.pl
+        let ride_turn = lp
+            .common
+            .pl
             .riding
-            .and_then(|id| {
-                lp.common.lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)
-            })
+            .and_then(|id| lp.common.lv.entities.boats.iter().find(|b| b.core.id == id))
             .map_or_else(
                 || {
-                    lp.common.pl
+                    lp.common
+                        .pl
                         .riding
-                        .and_then(|id| {
-                            lp.common.lv
-                                .entities
-                                .carts
-                                .iter()
-                                .find(|c| c.core.id == id)
-                        })
+                        .and_then(|id| lp.common.lv.entities.carts.iter().find(|c| c.core.id == id))
                         .map_or(0.0, |c| c.passenger_yaw_delta)
                 },
                 |b| b.delta_rotation,
@@ -491,7 +501,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn tick_player_model_with_rider_movement(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         rider_movement: Option<Vec3>,
     ) {
         let (scale, nameplate) = lp.common.pl.player.as_mut().map_or_else(
@@ -516,14 +527,20 @@ impl crate::game::ClientGame<'_> {
         let position = p.position;
         let (fall_flying, fly_ticks, velocity) = (p.fall_flying, p.fall_fly_ticks, p.velocity);
         let spinning = p.auto_spin_attack_ticks > 0;
-        let using = lp.common.pl
+        let using = lp
+            .common
+            .pl
             .using
             .map(|(_, ticks)| ticks as i32 + 1)
             .unwrap_or(0);
-        let using_off_hand = lp.common.pl
+        let using_off_hand = lp
+            .common
+            .pl
             .using
             .is_some_and(|(slot, _)| slot == super::held_items::OFFHAND_SLOT);
-        let use_animation = lp.common.pl
+        let use_animation = lp
+            .common
+            .pl
             .using
             .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
             .map_or_else(Default::default, |stack| self.item_use_animation(lp, stack));
@@ -561,12 +578,15 @@ impl crate::game::ClientGame<'_> {
         let previous_position = self.common.previous_position;
         // LivingEntity.getBedOrientation: the model lies in the bed as
         // another player's does (`villager::sleep_pose`).
-        let bed = lp.common.pl
+        let bed = lp
+            .common
+            .pl
             .sleeping
             .map_or(0, |head| self.common.bed_facing(&lp.common, head));
         let spectator = self.own_player_is_spectator(lp);
         let boat_yaw = lp.common.pl.riding.and_then(|id| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -690,7 +710,9 @@ impl crate::game::ClientGame<'_> {
             m.extra.avatar.cloak_o[1] -= 0.125;
         }
         m.extra.swing_right_arm = swing_right_arm;
-        m.extra.swing_stab = lp.common.pl
+        m.extra.swing_stab = lp
+            .common
+            .pl
             .swing
             .current
             .is_some_and(|c| c.animation.kind == 2);
@@ -709,7 +731,8 @@ impl crate::game::ClientGame<'_> {
         let Some(model) = self.client.player_model.as_ref() else {
             return;
         };
-        let poses = self.held_arm_poses_with_stacks(lp, 
+        let poses = self.held_arm_poses_with_stacks(
+            lp,
             self.own_entity_id(lp) as u32,
             model,
             [lp.common.pl.selected, super::held_items::OFFHAND_SLOT]
@@ -727,12 +750,23 @@ impl crate::game::ClientGame<'_> {
     /// agent's `turn`.
     /// The model's old pitch is the player's `xRotO`, which the turn moves
     /// with `xRot` (`turn_rotation`).
-    pub(in crate::game::client_side) fn apply_player_turn(&mut self, lp: &mut crate::game::ClientTurn, mut xo: f64, mut yo: f64) {
+    pub(in crate::game::client_side) fn apply_player_turn(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mut xo: f64,
+        mut yo: f64,
+    ) {
         if lp.common.pl.player.is_some()
             && mod_api::__private::listened(mod_api::HookId::PlayerTurn)
         {
             let (orig_x, orig_y) = (xo, yo);
-            self.native_player_turn(lp, self.own_entity_id(lp), self.own_uuid(lp), &mut xo, &mut yo);
+            self.native_player_turn(
+                lp,
+                self.own_entity_id(lp),
+                self.own_uuid(lp),
+                &mut xo,
+                &mut yo,
+            );
             xo = finite_turn_delta("x", orig_x, xo);
             yo = finite_turn_delta("y", orig_y, yo);
         }
@@ -765,13 +799,12 @@ impl crate::game::ClientGame<'_> {
         // Entity.turn ends in AbstractBoat.onPassengerTurned: clampRotation
         // keeps the view within 105 degrees of the boat at every turn, not
         // only at the tick, so it never swings past and back.
-        if let Some(b) = lp.common.pl.riding.and_then(|id| {
-            lp.common.lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-        }) {
+        if let Some(b) = lp
+            .common
+            .pl
+            .riding
+            .and_then(|id| lp.common.lv.entities.boats.iter().find(|b| b.core.id == id))
+        {
             let (yaw, clamped) =
                 sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, b.yaw);
             lp.common.pl.yaw = yaw;
@@ -794,7 +827,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `LevelExtractor` submits the local player only when it holds the camera, and
     /// skips the first-person body unless it is sleeping.
-    pub(in crate::game::client_side) fn own_body_in_view(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn own_body_in_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         self.controls_camera()
             && (!self.client.camera_type.is_first_person() || lp.common.pl.sleeping.is_some())
     }
@@ -808,7 +844,9 @@ impl crate::game::ClientGame<'_> {
                     self.client.pack_ids.is_some(),
                     self.own_player_is_spectator(lp),
                 )))
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| !p.health.dead_or_dying())
@@ -830,21 +868,33 @@ impl crate::game::ClientGame<'_> {
         )
     }
     /// Whether the player's own body is drawn (`body_visible`).
-    pub(in crate::game::client_side) fn own_body_visible(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn own_body_visible(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         body_visible(self.own_invisible(lp), self.own_team())
     }
 
     /// LivingEntityRenderer.solveBodyRot uses the current vehicle, even when a passenger
     /// packet arrived between ticks. These pose inputs do not change the live body angle.
-    pub(in crate::game) fn extract_local_player_vehicle(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn extract_local_player_vehicle(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.client.player_model.is_none() {
             return;
         }
         let vehicle_body = lp.common.pl.riding.and_then(|id| {
-            if let Some(mob) = self.common.mob_object(&lp.common, id).filter(|mob| !mob.removed) {
+            if let Some(mob) = self
+                .common
+                .mob_object(&lp.common, id)
+                .filter(|mob| !mob.removed)
+            {
                 return Some((id, mob.previous_body_yaw, mob.body_yaw));
             }
-            let stand = lp.common.lv
+            let stand = lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -858,7 +908,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// The local player's body in the ordered entity pass.
     pub(in crate::game::client_side) fn local_player_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
     ) {
@@ -878,7 +929,8 @@ impl crate::game::ClientGame<'_> {
 
     /// The player's model for the entity pass in third person.
     pub fn player_model_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
@@ -889,7 +941,9 @@ impl crate::game::ClientGame<'_> {
         let Some(m) = self.client.player_model.as_ref() else {
             return;
         };
-        let eye = lp.common.pl
+        let eye = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or_else(|| m.eye_height(), |p| f64::from(p.dimensions.eye_height));
@@ -910,7 +964,8 @@ impl crate::game::ClientGame<'_> {
         };
         let listened = self.mob_render_listened();
         let mut frame_draw = FrameDraw::default();
-        if !self.mod_render_pre(lp, 
+        if !self.mod_render_pre(
+            lp,
             m,
             Some(who),
             listened,
@@ -1009,7 +1064,8 @@ impl crate::game::ClientGame<'_> {
                 supported: resolved.supported,
                 hidden,
             };
-            self.mod_layer_geometry_with_state(lp, 
+            self.mod_layer_geometry_with_state(
+                lp,
                 m,
                 Some(who),
                 model,
@@ -1026,7 +1082,9 @@ impl crate::game::ClientGame<'_> {
         // The post hooks, whether or not the layers drew (a spectator draws none).
         self.mod_render_post(lp, m, Some(who), model, alpha as f32, camera, packed, out);
         // LivingEntity.isCurrentlyGlowing: the Glowing effect.
-        let vanilla = lp.common.pl
+        let vanilla = lp
+            .common
+            .pl
             .potion_effects
             .get("glowing")
             .map(|_| super::glowing::team_color(self.own_team()));
@@ -1055,7 +1113,8 @@ impl crate::game::ClientGame<'_> {
     /// cursor; drawn with a depth buffer and back-face culling.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn draw_player_preview(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         x0: f32,
         y0: f32,
@@ -1067,7 +1126,9 @@ impl crate::game::ClientGame<'_> {
         let Some(m) = self.client.player_model.as_ref() else {
             return;
         };
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.health.dead_or_dying())
@@ -1103,7 +1164,8 @@ impl crate::game::ClientGame<'_> {
         let layers = resolved.layers;
         let mut frame_draw = FrameDraw::new(layers.is_some());
         let (data, armour) = (
-            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp } as &dyn sunrise_client::mobs::render::RenderDataSource,
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp }
+                as &dyn sunrise_client::mobs::render::RenderDataSource,
             self.player_armor_layers(lp, hidden),
         );
         let light = 240 | 240 << 8;
@@ -1180,7 +1242,8 @@ impl crate::game::ClientGame<'_> {
             supported: resolved.supported,
             hidden,
         };
-        if let Some(redrawn_wings) = self.mod_layer_geometry(lp, 
+        if let Some(redrawn_wings) = self.mod_layer_geometry(
+            lp,
             &m,
             Some(who),
             frame_draw.model(),
@@ -1201,7 +1264,9 @@ impl crate::game::ClientGame<'_> {
             * glam::Mat4::from_translation(glam::Vec3::new(0.0, height / 2.0 + offset_y, 0.0))
             * glam::Mat4::from_rotation_z(std::f32::consts::PI)
             * glam::Mat4::from_rotation_x((y_angle * 20.0).to_radians());
-        let fire = lp.common.pl
+        let fire = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.is_on_fire() && !p.spectator)
@@ -1212,13 +1277,15 @@ impl crate::game::ClientGame<'_> {
     }
     /// The survival inventory's player box (`InventoryScreen`).
     pub(in crate::game::client_side) fn draw_inventory_player(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         ox: f32,
         oy: f32,
     ) {
         if self.client.screen == Screen::Inventory {
-            self.draw_player_preview(lp, 
+            self.draw_player_preview(
+                lp,
                 batch,
                 ox + 26.0,
                 oy + 8.0,
@@ -1382,7 +1449,8 @@ impl crate::game::ClientGame<'_> {
     /// `CapeLayer` for a player wearing `chest`: no cape under an elytra's
     /// wings, and moved out over a chestplate.
     pub(in crate::game::client_side) fn player_cape_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         m: &Mob,
         chest: Option<&str>,
         camera: glam::DVec3,
@@ -1427,14 +1495,15 @@ impl crate::game::ClientGame<'_> {
             base,
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
-            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp },
             out,
         );
     }
     /// `Deadmau5EarsLayer` (`AbstractClientPlayer.showExtraEars`): the ears
     /// of a player whose profile name is `deadmau5`, in the player's skin.
     pub(in crate::game::client_side) fn player_ears_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         m: &Mob,
         name: &str,
         camera: glam::DVec3,
@@ -1461,18 +1530,20 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::mobs::render::base_transform(m, partial, camera),
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
-            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp },
             out,
         );
     }
     /// Decide in the render layer, fire with a ClientHost, then stage the answer
     /// on this tick's model. Stack snapshots are converted only with subscribers.
     pub fn held_arm_poses(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         m: &Mob,
     ) -> [Option<sunrise_core::arm_pose::ArmPose>; 2] {
-        self.held_arm_poses_with_stacks(lp, 
+        self.held_arm_poses_with_stacks(
+            lp,
             entity_id,
             m,
             [
@@ -1484,7 +1555,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn held_arm_poses_with_stacks(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         m: &Mob,
         stacks: [Option<&sunrise_items::items::ItemStack>; 2],
@@ -1542,7 +1614,8 @@ impl crate::game::ClientGame<'_> {
     /// the arrows and bee stingers stuck in the body, placed from the entity
     /// id `id`.
     pub(in crate::game::client_side) fn stuck_in_body_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         m: &Mob,
         id: i32,
         view: MobView,
@@ -1584,7 +1657,7 @@ impl crate::game::ClientGame<'_> {
                 id,
                 partial,
                 camera,
-                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp },
                 count,
                 on_surface,
                 model,

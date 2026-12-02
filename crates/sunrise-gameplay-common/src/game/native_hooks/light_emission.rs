@@ -5,7 +5,8 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// One dynamic provider answer: outer `None` refuses an active cycle, `Some(None)` keeps
     /// the state's own value. Publication is separate from reading this raw answer.
     fn query_dynamic_light_emission(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         pos: BlockPos,
         state: BlockStateId,
         dimension: impl FnOnce() -> LevelDimension,
@@ -26,14 +27,15 @@ pub trait GameHooks<'__sg>: crate::game::SideGame<'__sg> {
     /// Raw Part dispatch shared by contextual reads and the light publication path.
     #[inline(always)]
     fn native_light_emission(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         dimension: LevelDimension,
         pos: BlockPos,
         state: BlockStateId,
         emission: &mut Option<u8>,
     ) {
         crate::game::native_hooks::fire::FireHooks::fire_light_emission(
-            self,lp,  dimension, pos, state, emission,
+            self, lp, dimension, pos, state, emission,
         );
     }
 }

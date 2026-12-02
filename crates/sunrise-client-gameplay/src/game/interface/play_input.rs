@@ -126,13 +126,20 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Apply a physical key to every mapping bound to it.
-    pub fn mapped_key_event(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, pressed: bool, repeat: bool) -> Result<()> {
+    pub fn mapped_key_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        pressed: bool,
+        repeat: bool,
+    ) -> Result<()> {
         self.mapped_key_event_from(lp, key, pressed, repeat, Source::Keyboard)
     }
     /// Apply a physical key edge from `source` to every mapping bound to it, once per binding
     /// (`KeyboardHandler.keyPress` -> `KeyMapping.set` / `KeyMapping.click`).
     pub(in crate::game::client_side) fn mapped_key_event_from(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         pressed: bool,
         repeat: bool,
@@ -188,7 +195,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Apply a physical mouse button to every mapping bound to it.
     pub fn mapped_mouse_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: MouseButton,
         input: &str,
         pressed: bool,
@@ -198,7 +206,8 @@ impl crate::game::ClientGame<'_> {
     /// Apply a physical mouse button edge from `source` to every mapping bound to `input`,
     /// once per binding (`MouseHandler.onButton` -> `KeyMapping.set` / `KeyMapping.click`).
     pub(in crate::game::client_side) fn mapped_mouse_event_from(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: MouseButton,
         input: &str,
         pressed: bool,
@@ -228,14 +237,16 @@ impl crate::game::ClientGame<'_> {
     /// another mapping's rebound key. `source` is the device the event came
     /// from: a key stays held while any device holds it.
     pub fn mapped_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         pressed: bool,
         repeat: bool,
         raw: KeyCode,
         source: Source,
     ) -> Result<()> {
-        self.mapped_key_dispatch(lp, 
+        self.mapped_key_dispatch(
+            lp,
             key,
             pressed,
             repeat,
@@ -245,7 +256,8 @@ impl crate::game::ClientGame<'_> {
         )
     }
     fn mapped_key_dispatch(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         pressed: bool,
         repeat: bool,
@@ -333,7 +345,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `MouseHandler.onScroll`: the hotbar (or the spectator menu) takes the wheel only when no
     /// screen is open; a book, lectern, sign or prompt drawn over gameplay is one.
-    pub(in crate::game::client_side) fn hotbar_takes_wheel(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn hotbar_takes_wheel(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         self.client.screen == Screen::Playing
             && !self.screen_over_playing()
             && lp.common.pl.sleeping.is_none()
@@ -341,7 +356,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A mod's `MouseScrolling` cancels the step about to turn the hotbar.
     pub(in crate::game::client_side) fn hotbar_scroll_canceled(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         scroll: [f64; 2],
         steps: [i32; 2],
     ) -> bool {
@@ -349,7 +365,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         let mut canceled = false;
-        self.native_mouse_scrolling(lp, 
+        self.native_mouse_scrolling(
+            lp,
             scroll,
             steps,
             [
@@ -366,7 +383,8 @@ impl crate::game::ClientGame<'_> {
     /// What one whole wheel step does in play (`MouseHandler.onScroll`): a spectator's menu or
     /// flying speed, else the selected hotbar slot.
     pub(in crate::game::client_side) fn hotbar_wheel_step(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         wheel: i32,
         vertical_steps: i32,
     ) {
@@ -395,7 +413,8 @@ impl crate::game::ClientGame<'_> {
     /// the mapping, so letting go of one can't end what the other still presses, as for keys
     /// (`HeldKeys`).
     pub fn mouse_mapping(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         button: MouseButton,
         pressed: bool,
         source: Source,
@@ -454,7 +473,12 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// A translated mouse mapping (`Left` = attack, `Right` = use, `Middle` = middle pair) while playing.
-    pub fn play_mouse(&mut self, lp: &mut crate::game::ClientTurn, button: MouseButton, pressed: bool) -> Result<()> {
+    pub fn play_mouse(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        button: MouseButton,
+        pressed: bool,
+    ) -> Result<()> {
         if lp.common.pl.sleeping.is_some() {
             return Ok(());
         }
@@ -482,7 +506,12 @@ impl crate::game::ClientGame<'_> {
     /// Asks the mods about each gameplay mapping a physical input (a key's or a mouse button's
     /// name) is bound to, before the game acts on it: true when one cancels a press. Only while
     /// playing, and nothing is asked with no mod listening.
-    pub fn key_mapping_canceled(&mut self, lp: &mut crate::game::ClientTurn, input: Option<&str>, pressed: bool) -> bool {
+    pub fn key_mapping_canceled(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        input: Option<&str>,
+        pressed: bool,
+    ) -> bool {
         let Some(input) = input else {
             return false;
         };
@@ -513,7 +542,13 @@ impl crate::game::ClientGame<'_> {
     /// press that is cancelled never happened, so `restore_held_keys` must not hold it (nor its
     /// repeats); a cancelled repeat only drops its own action and keeps the hold an accepted
     /// press made.
-    pub fn key_press_canceled(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, pressed: bool, repeat: bool) -> bool {
+    pub fn key_press_canceled(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        pressed: bool,
+        repeat: bool,
+    ) -> bool {
         if !repeat {
             self.client.rejected_keys.remove(&key);
         }

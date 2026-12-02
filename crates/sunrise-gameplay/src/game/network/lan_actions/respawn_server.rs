@@ -3,7 +3,11 @@ use crate::game::{commands::Target, server_travel::SpawnAction};
 
 impl crate::game::ServerGame<'_> {
     /// `handleClientCommand(PERFORM_RESPAWN)` calls PlayerList, not ServerPlayer.teleport.
-    pub(in crate::game) fn commit_player_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game) fn commit_player_respawn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -16,7 +20,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if end_conquered || dead {
-            self.queue_spawn_trip(lp, 
+            self.queue_spawn_trip(
+                lp,
                 conn,
                 SpawnAction::Replace {
                     was_death: !end_conquered,
@@ -28,7 +33,8 @@ impl crate::game::ServerGame<'_> {
     /// death: for the player the dying guest's combat record credits
     /// (`LivingEntity.getKillCredit`), with the death's `killing_blow`.
     pub(in crate::game::server_side) fn guest_catalyst_trigger(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         conn: u32,
         at: [f64; 3],
@@ -44,7 +50,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             combat.and_then(|c| c.kill_credit(now)).and_then(|id| {
                 if lp.pl.lan_acting.is_none()
-                    && lp.common.pl
+                    && lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.entity_id as u32 == id)
@@ -84,7 +92,9 @@ impl crate::game::ServerGame<'_> {
         // a mob (`DamageSource.getEntity`).
         let source = attacker.and_then(|id| {
             if lp.pl.lan_acting.is_none()
-                && lp.common.pl
+                && lp
+                    .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.entity_id as u32 == id)
@@ -103,7 +113,8 @@ impl crate::game::ServerGame<'_> {
                         ..Default::default()
                     })
                     .or_else(|| {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -136,12 +147,16 @@ impl crate::game::ServerGame<'_> {
         };
         // CatalystListener: trigger(player, killedEntity, damageSource).
         match who {
-            None => {
-                self.trigger_killed_as(lp, "minecraft:kill_mob_near_sculk_catalyst", &view, Some(&blow))
-            }
+            None => self.trigger_killed_as(
+                lp,
+                "minecraft:kill_mob_near_sculk_catalyst",
+                &view,
+                Some(&blow),
+            ),
             Some(kconn) => {
                 self.as_guest(lp, kconn, |g, lp| {
-                    g.trigger_killed_as(lp, 
+                    g.trigger_killed_as(
+                        lp,
                         "minecraft:kill_mob_near_sculk_catalyst",
                         &view,
                         Some(&blow),
@@ -152,7 +167,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The combat history follows the body into and out of an acting turn.
     pub(in crate::game) fn guest_combat_record<'a>(
-        &'a self, lp: &'a crate::game::server_side::ServerTurn,
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> Option<&'a crate::game::combat::CombatTracker> {
         if lp.pl.lan_acting == Some(conn) {
@@ -164,7 +180,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// The scalar death-tail/death-message source. `living_death` uses the
     /// full accepted hit retained on the body instead.
-    pub(in crate::game::server_side) fn guest_damage_source(&self, lp: &crate::game::server_side::ServerTurn, conn: u32) -> (String, u32) {
+    pub(in crate::game::server_side) fn guest_damage_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> (String, u32) {
         let cause = if lp.pl.lan_acting == Some(conn) {
             lp.common.pl.death_cause.as_deref()
         } else {
@@ -186,7 +206,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.die`'s message from a guest's own `CombatTracker`, which
     /// sits in the guest's boxes between turns.
     pub(in crate::game::server_side) fn guest_death_message(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         me: sunrise_game_data::text::Text,
     ) -> sunrise_game_data::text::Text {
@@ -217,7 +238,13 @@ impl crate::game::ServerGame<'_> {
         text
     }
     /// Use the killed player's random when computing their experience reward.
-    fn guest_kill_experience(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, killer: Option<u32>, amount: i32) -> i32 {
+    fn guest_kill_experience(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        killer: Option<u32>,
+        amount: i32,
+    ) -> i32 {
         let Some(killer) = killer else { return amount };
         let mut value = amount;
         self.with_dying_guest(lp, conn, |game, lp| {
@@ -240,17 +267,24 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerPlayer.die` for a guest whose health has run out: the death
     /// message, the loot and experience, the death screen.
-    pub fn guest_die(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize, conn: u32) {
+    pub fn guest_die(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        gi: usize,
+        conn: u32,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let guest = &host.hub.guests[gi];
         let id = guest.entity_id;
         let acting = lp.pl.lan_acting == Some(conn);
-        let dying = |lp: &crate::game::server_side::ServerTurn, guest: &sunrise_sim::lan::guest::Guest| {
+        let dying = |lp: &crate::game::server_side::ServerTurn,
+                     guest: &sunrise_sim::lan::guest::Guest| {
             !guest.dead
                 && if acting {
-                    lp.common.pl
+                    lp.common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|body| body.health.health() <= 0.0)
@@ -493,22 +527,26 @@ impl crate::game::ServerGame<'_> {
             if let Some(fatal) = &fatal
                 && mod_api::__private::listened(mod_api::HookId::LivingDeathPost)
             {
-                self.native_living_death_post(lp, mod_api::__private::LivingDeathPostCall {
-                    entity: id as u32,
-                    kind: "minecraft:player",
-                    damage_type: &fatal.damage_type,
-                    attacker: fatal.causing,
-                    player: Some(uuid),
-                    credited_player: None,
-                    message_key: cause.as_deref(),
-                });
+                self.native_living_death_post(
+                    lp,
+                    mod_api::__private::LivingDeathPostCall {
+                        entity: id as u32,
+                        kind: "minecraft:player",
+                        damage_type: &fatal.damage_type,
+                        attacker: fatal.causing,
+                        player: Some(uuid),
+                        credited_player: None,
+                        message_key: cause.as_deref(),
+                    },
+                );
             }
         }
     }
     /// The entity behind a combat record's id, as `trigger`'s predicates see
     /// it: an installed, displaced or parked player, or a mob.
     pub(in crate::game) fn guest_entity_view(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         trigger: &str,
     ) -> Option<sunrise_sim::advancements::EntityView> {
@@ -528,7 +566,9 @@ impl crate::game::ServerGame<'_> {
                 input_sneak: g.input & 32 != 0,
                 ..Default::default()
             }),
-            None => lp.common.lv
+            None => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -541,24 +581,24 @@ impl crate::game::ServerGame<'_> {
     /// guest), a mob (one gone already credits nobody, as vanilla's reference
     /// no longer resolves), a mob whose own blast this tick killed the guest,
     /// or the ender dragon.
-    pub(in crate::game::server_side) fn guest_kill_credit_type(&self, lp: &crate::game::server_side::ServerTurn, conn: u32) -> Option<String> {
+    pub(in crate::game::server_side) fn guest_kill_credit_type(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<String> {
         let id = self
             .guest_combat_record(lp, conn)?
             .kill_credit(lp.common.lv.world.game_time)?;
         if self.combat_player(lp, id).is_some() {
             return Some("minecraft:player".into());
         }
-        if let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
             return Some(m.kind.id.clone());
         }
         // A mob that blew up this tick has left the list, but vanilla's player
         // dies inside that blast, before the source is discarded.
-        if let Some((_, kind)) = lp.pl
+        if let Some((_, kind)) = lp
+            .pl
             .combat
             .0
             .exploded_kinds
@@ -567,7 +607,8 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(kind.clone());
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -575,11 +616,15 @@ impl crate::game::ServerGame<'_> {
             .map(|_| "minecraft:ender_dragon".into())
     }
     pub fn guest_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
-        self.after_commit(lp, sunrise_gameplay_common::game::transactions::After::PlayerRespawn(conn));
+        self.after_commit(
+            lp,
+            sunrise_gameplay_common::game::transactions::After::PlayerRespawn(conn),
+        );
     }
     /// PlayerList.respawn, after its TeleportTransition and NeoForge's redirect are final.
     pub(in crate::game::server_side) fn place_cloned_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         to: crate::game::respawn_position::Respawn,
         was_death: bool,
@@ -604,7 +649,8 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::KEEP_INVENTORY);
         let motion = self.common.motion;
-        if !self.restore_cloned_player(lp, 
+        if !self.restore_cloned_player(
+            lp,
             conn,
             to.dim,
             was_death,
@@ -728,7 +774,9 @@ impl crate::game::ServerGame<'_> {
             spawn_angle: self.common.level.world_spawn_angle,
             spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(&self.common.level)
                 .id(),
-            sea_level: lp.common.lv
+            sea_level: lp
+                .common
+                .lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
@@ -764,12 +812,15 @@ impl crate::game::ServerGame<'_> {
             && let Some(guest) = self.command_guest(conn)
         {
             let (uuid, name) = (guest.uuid, guest.name.clone());
-            self.as_guest(lp, conn, |g, lp| g.native_player_respawned(lp, uuid, &name, !was_death));
+            self.as_guest(lp, conn, |g, lp| {
+                g.native_player_respawned(lp, uuid, &name, !was_death)
+            });
         }
         self.adopt_respawned_body(conn);
         if !was_death {
             self.as_guest(lp, conn, |g, lp| {
-                g.trigger_changed_dimension(lp, 
+                g.trigger_changed_dimension(
+                    lp,
                     sunrise_gameplay_common::game::Dim::End,
                     sunrise_gameplay_common::game::Dim::Overworld,
                 )
@@ -813,7 +864,8 @@ impl crate::game::ServerGame<'_> {
                 // Send only to this connection, using the placement level's RNG.
                 if anchor {
                     let seed = lp.common.lv.world.random.next_long();
-                    self.play_sound_to(lp, 
+                    self.play_sound_to(
+                        lp,
                         Target::Guest(conn),
                         "minecraft:block.respawn_anchor.deplete",
                         config.pos.map(f64::from),
@@ -856,7 +908,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Player.remove in the source level. The close hook still writes the old player's map.
-    pub fn remove_old_player_for_clone(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, was_death: bool) {
+    pub fn remove_old_player_for_clone(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        was_death: bool,
+    ) {
         let Some(entity) = self
             .server
             .lan
@@ -868,7 +925,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.eject_player_riders(lp, Some(entity));
-        self.guest_close_menus(lp, 
+        self.guest_close_menus(
+            lp,
             conn,
             if was_death {
                 MenuRemoval::Killed
@@ -889,7 +947,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Run part of `ServerPlayer.die` on the victim's body. A hit that already
     /// has the body installed must not try to enter the same guest again.
-    pub(in crate::game) fn with_dying_guest(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn)) {
+    pub(in crate::game) fn with_dying_guest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
+    ) {
         if lp.pl.lan_acting == Some(conn) {
             f(self, lp);
         } else {

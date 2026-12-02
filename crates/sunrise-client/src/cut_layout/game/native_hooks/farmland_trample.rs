@@ -789,10 +789,7 @@ pub(crate) mod tests {
                             game.test_set_creative_catalog(check_catalog);
                             assert_eq!(
                                 ItemsHost::built_creative_tabs(
-                                    &mut sunrise_gameplay::game::server_side::ServerAt {
-                                        g: game,
-                                        lp
-                                    }
+                                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                                 ),
                                 Ok(None)
                             );
@@ -848,10 +845,7 @@ pub(crate) mod tests {
                             );
                             assert!(
                                 ItemsHost::built_creative_tabs(
-                                    &mut sunrise_gameplay::game::server_side::ServerAt {
-                                        g: game,
-                                        lp
-                                    }
+                                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                                 )
                                 .unwrap()
                                 .is_some()

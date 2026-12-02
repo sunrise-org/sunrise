@@ -78,7 +78,10 @@ impl ServerGame<'_> {
     /// `ServerPlayer.handleShoulderEntities`: the parrots leave the shoulder
     /// of a player who falls, swims, flies, sleeps, is hurt, dying, a
     /// spectator or spinning with a riptide.
-    pub(in crate::game::server_side) fn handle_shoulder_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn handle_shoulder_entities(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for key in KEYS {
             self.play_shoulder_entity_ambient_sound(lp, key);
         }
@@ -109,7 +112,11 @@ impl ServerGame<'_> {
     /// `ServerPlayer.playShoulderEntityAmbientSound`: a parrot that is not
     /// `Silent` chirps or imitates a mob within 20 blocks, one tick in 200
     /// (drawn from the level's random; the player's own is not kept).
-    fn play_shoulder_entity_ambient_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: &str) {
+    fn play_shoulder_entity_ambient_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: &str,
+    ) {
         let Some(Tag::Compound(tag)) = self
             .common
             .level
@@ -139,7 +146,9 @@ impl ServerGame<'_> {
         let area = p.bounds().inflate(Vec3::new(20.0, 20.0, 20.0));
         let at = [p.position.x, p.position.y, p.position.z];
         let alive = !p.health.dead_or_dying();
-        let nearby: Vec<_> = lp.common.lv
+        let nearby: Vec<_> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()

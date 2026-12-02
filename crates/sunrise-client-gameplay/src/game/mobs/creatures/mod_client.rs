@@ -112,7 +112,8 @@ impl crate::game::ClientGame<'_> {
                 sound,
                 volume,
                 pitch,
-            } => self.play_audio_on(lp, 
+            } => self.play_audio_on(
+                lp,
                 6,
                 arrow_sound_name(sound),
                 Some([at.x, at.y, at.z]),
@@ -124,13 +125,15 @@ impl crate::game::ClientGame<'_> {
     }
     /// The level as remote client arrows see it (no server hooks or owner table).
     pub(in crate::game) fn client_arrow_scene<'s>(
-        &'s self, lp: &'s crate::game::ClientTurn,
+        &'s self,
+        lp: &'s crate::game::ClientTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
         self.common.arrow_scene_with(&lp.common, rain, None, &())
     }
     pub(in crate::game) fn client_shulker_lid_push(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         shulker: u32,
         area: Aabb,
         delta: [f64; 3],
@@ -140,14 +143,20 @@ impl crate::game::ClientGame<'_> {
         self.lid_push_local(lp, lid, area, movement);
     }
     pub(in crate::game) fn client_handle_mob_events_reusable(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         events: &mut Vec<MobEvent>,
     ) -> Result<()> {
         self.handle_client_mob_events(lp, events);
         Ok(())
     }
     /// A beam target's centre (half its height), interpolated.
-    pub(in crate::game) fn beam_target(&self, lp: &crate::game::ClientTurn, who: Option<Who>, alpha: f64) -> Option<glam::DVec3> {
+    pub(in crate::game) fn beam_target(
+        &self,
+        lp: &crate::game::ClientTurn,
+        who: Option<Who>,
+        alpha: f64,
+    ) -> Option<glam::DVec3> {
         match who? {
             Who::Player => {
                 let p = lp.common.pl.player.as_ref()?;
@@ -159,7 +168,9 @@ impl crate::game::ClientGame<'_> {
                 ))
             }
             Who::Mob(id) => {
-                let m = lp.common.lv
+                let m = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -175,7 +186,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub fn mob_run_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         frame: &MobDrawFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
@@ -187,7 +199,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game) fn mob_run<const PRECHECK: bool>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         frame: &LivingFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
@@ -196,7 +209,12 @@ impl crate::game::ClientGame<'_> {
             self.living_geometry::<PRECHECK>(lp, mob, frame, out);
         }
     }
-    pub fn begin_mob_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, alpha: f64) -> MobDrawFrame<'_> {
+    pub fn begin_mob_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+    ) -> MobDrawFrame<'_> {
         // The coarse mob bounds pay off only in dense async scenes; otherwise,
         // keep the existing exact mesh-culling path.
         let precheck = self.client.settings.sunrise.entity_culling
@@ -223,12 +241,9 @@ impl crate::game::ClientGame<'_> {
                 Dim::Nether => -1.0,
                 Dim::End => 1.0,
             },
-            player: lp.common.pl
-                .player
-                .as_ref()
-                .map_or(camera.to_array(), |p| {
-                    [p.position.x, p.position.y, p.position.z]
-                }),
+            player: lp.common.pl.player.as_ref().map_or(camera.to_array(), |p| {
+                [p.position.x, p.position.y, p.position.z]
+            }),
             player_rot: [lp.common.pl.pitch, lp.common.pl.yaw],
             paused: self.common.pause,
             first_person: self.client.camera_type.is_first_person(),
@@ -362,7 +377,10 @@ impl crate::game::ClientGame<'_> {
     /// `Guardian.aiStep` on a client: two bubbles a tick trailing a guardian
     /// that swims along, and bubbles up the beam to its target. The server
     /// never draws them, so the mob's own random stays untouched.
-    pub(in crate::game::client_side) fn guardian_bubbles(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn guardian_bubbles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
         use sunrise_sim::mobs::guardian;
         let mut swimming = Vec::new();
@@ -414,7 +432,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Handle client-produced `MobEvent` visuals and local movement effects.
-    pub fn handle_client_mob_events(&mut self, lp: &mut crate::game::ClientTurn, events: &mut Vec<sunrise_sim::mobs::MobEvent>) {
+    pub fn handle_client_mob_events(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        events: &mut Vec<sunrise_sim::mobs::MobEvent>,
+    ) {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
         use sunrise_sim::mobs::MobEvent;
         for event in events.drain(..) {
@@ -446,7 +468,13 @@ impl crate::game::ClientGame<'_> {
                     at,
                     count,
                     speed,
-                } => self.client_landing_dust(lp, state, Vec3::new(at[0], at[1], at[2]), count, speed),
+                } => self.client_landing_dust(
+                    lp,
+                    state,
+                    Vec3::new(at[0], at[1], at[2]),
+                    count,
+                    speed,
+                ),
                 MobEvent::PowderSnowParticle { at, velocity } => {
                     self.client.particles.0.add(
                         &ParticleOptions::simple(ParticleType::Snowflake),
@@ -518,7 +546,12 @@ impl crate::game::ClientGame<'_> {
     /// `Snowball`/`ThrownEgg.handleEntityEvent(3)`: eight crumbs of the
     /// thrown item where it broke, at rest for a snowball, scattered by the
     /// client entity's random (the particle engine's here) for an egg.
-    pub(in crate::game::client_side) fn item_burst(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3], item: &str) {
+    pub(in crate::game::client_side) fn item_burst(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        at: [f64; 3],
+        item: &str,
+    ) {
         let options = self.item_particle(lp, &sunrise_items::items::ItemStack::new(item, 1));
         let egg = item == "minecraft:egg";
         for _ in 0..8 {
@@ -536,7 +569,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn pickup_arrow_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -555,7 +589,8 @@ impl crate::game::ClientGame<'_> {
         self.projectile_geometry(lp, camera, alpha, taken, out);
     }
     pub(in crate::game) fn projectile_geometry<'a>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         projectiles: impl Iterator<Item = (&'a Projectile, [f64; 3])>,
@@ -845,21 +880,30 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|r| r.skins_entities() && r.skinned_models().is_some())
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn mob_geometry(&self, lp: &mut crate::game::ClientTurn, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub fn mob_geometry(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         let frame = self.begin_mob_geometry(lp, camera, alpha);
         self.mob_run_geometry(lp, &frame, 0..lp.common.lv.entities.mobs.len(), out);
         self.mark_motion(out.len(), 0);
         self.other_creature_geometry(lp, camera, alpha, out);
     }
     pub(in crate::game) fn other_creature_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
         self.elder_apparition_geometry(lp, alpha, out);
         self.spawner_geometry(lp, camera, alpha, out);
-        let live = lp.common.lv
+        let live = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()

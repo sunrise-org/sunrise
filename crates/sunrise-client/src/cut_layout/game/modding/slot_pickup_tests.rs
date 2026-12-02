@@ -5,7 +5,7 @@
 //! prepared resources.
 use mod_api::{
     BlockEntityPart, BlockPart, Hooks, MenuContainer, MenuPart, MenuPickAllEvent,
-    MenuQuickMoveEvent, MenuSlotRulesEvent, ModEntry, Mods, Registrar, prelude::PlayersHost as _,
+    MenuQuickMoveEvent, MenuSlotRulesEvent, ModEntry, Mods, Registrar,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -491,8 +491,16 @@ fn asked_by_both(
     let mut menu = prediction(slots, carried);
     serve(game, lp, &menu);
     asked();
-    menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), action.0, action.1, action.2)
-        .unwrap();
+    menu.click(
+        &game.menu_env(
+            lp,
+            &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+        ),
+        action.0,
+        action.1,
+        action.2,
+    )
+    .unwrap();
     let predicted = asked();
     click(game, lp, rx, action, Vec::new(), None);
     (menu, predicted, asked())
@@ -510,8 +518,16 @@ fn refused(
     let mut menu = prediction(slots, carried);
     serve(game, lp, &menu);
     let before = predicted(&menu);
-    menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), action.0, action.1, action.2)
-        .unwrap();
+    menu.click(
+        &game.menu_env(
+            lp,
+            &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+        ),
+        action.0,
+        action.1,
+        action.2,
+    )
+    .unwrap();
     assert_eq!(predicted(&menu), before, "the prediction refuses the take");
     let carried = menu.carried.as_ref().map(|c| c.count);
     let carried = carried.and_then(|count| claim(game, count));
@@ -544,8 +560,16 @@ fn a_refused_pickup_click_takes_and_merges_nothing_and_the_slot_is_sent_back() {
             // A client that predicted the five stone on its cursor is sent the empty cursor.
             let mut menu = prediction(&held, None);
             serve(game, lp, &menu);
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), SHOWN as i32, 0, Input::Pickup)
-                .unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                SHOWN as i32,
+                0,
+                Input::Pickup,
+            )
+            .unwrap();
             let cursor = claim(game, 5);
             let sent = click(
                 game,
@@ -568,7 +592,16 @@ fn an_allowed_pickup_takes_the_stack_on_both_sides() {
             let mut menu = prediction(&[(0, stone(5))], None);
             serve(game, lp, &menu);
             asked();
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), 0, 0, Input::Pickup).unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                0,
+                0,
+                Input::Pickup,
+            )
+            .unwrap();
             let predicted_asks = asked();
             assert_eq!(menu.slot(0), None);
             assert_eq!(menu.carried.as_ref().map(|c| c.count), Some(5));
@@ -605,8 +638,16 @@ fn a_refused_quick_move_moves_nothing_and_asks_before_menu_quick_move() {
             // stack moves to the inventory, as the prediction moved it.
             let mut menu = prediction(&[(0, stone(5))], None);
             serve(game, lp, &menu);
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), 0, 0, Input::QuickMove)
-                .unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                0,
+                0,
+                Input::QuickMove,
+            )
+            .unwrap();
             click(game, lp, rx, (0, 0, Input::QuickMove), Vec::new(), None);
             assert_eq!(MOVED.with(|moved| moved.borrow().clone()), [0]);
             assert_eq!(served(game, lp), predicted(&menu));
@@ -673,7 +714,15 @@ fn a_refused_quick_move_moves_nothing_and_asks_before_menu_quick_move() {
             serve(game, lp, &expected);
             SLOT0_PICKUP.with(|seq| *seq.borrow_mut() = vec![true]);
             expected
-                .click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), 0, 0, Input::QuickMove)
+                .click(
+                    &game.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                    ),
+                    0,
+                    0,
+                    Input::QuickMove,
+                )
                 .unwrap();
             asked();
             SLOT0_PICKUP.with(|seq| *seq.borrow_mut() = vec![true, false]);
@@ -1393,8 +1442,16 @@ fn pick_all_on_a_refusing_slot_gathers_from_the_others_and_skips_it() {
             for clicked in [SHOWN, 5] {
                 let mut menu = prediction(&[(0, stone(3)), (SHOWN, stone(5))], stone(1));
                 serve(game, lp, &menu);
-                menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), clicked as i32, 0, Input::PickupAll)
-                    .unwrap();
+                menu.click(
+                    &game.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                    ),
+                    clicked as i32,
+                    0,
+                    Input::PickupAll,
+                )
+                .unwrap();
                 assert_eq!(menu.slot(0), None);
                 assert_eq!(menu.slot(SHOWN).map(|s| s.count), Some(5));
                 assert_eq!(menu.carried.as_ref().map(|c| c.count), Some(4));
@@ -1419,8 +1476,16 @@ fn a_menu_part_keeps_a_slot_out_of_pick_all() {
             PICK_ALL_ASKED.take();
             let mut menu = prediction(&[(0, stone(3)), (5, stone(2))], stone(1));
             serve(game, lp, &menu);
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), 6, 0, Input::PickupAll)
-                .unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                6,
+                0,
+                Input::PickupAll,
+            )
+            .unwrap();
             assert_eq!(menu.slot(0).map(|s| s.count), Some(3));
             assert_eq!(menu.slot(5), None);
             assert_eq!(menu.carried.as_ref().map(|c| c.count), Some(3));
@@ -1442,8 +1507,16 @@ fn a_menu_part_keeps_a_slot_out_of_pick_all() {
             // Without the part's refusal both slots are gathered.
             PICK_ALL_KEEPS.set(None);
             let mut menu = prediction(&[(0, stone(3)), (5, stone(2))], stone(1));
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), 6, 0, Input::PickupAll)
-                .unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                6,
+                0,
+                Input::PickupAll,
+            )
+            .unwrap();
             assert_eq!((menu.slot(0), menu.slot(5)), (None, None));
             assert_eq!(menu.carried.as_ref().map(|c| c.count), Some(6));
         });
@@ -1462,8 +1535,16 @@ fn a_drag_that_ends_on_one_slot_is_a_pickup_click_and_asks() {
             let before = predicted(&menu);
             asked();
             for (slot, button) in [(-999, 0), (KEEPS as i32, 1), (-999, 2)] {
-                menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), slot, button, Input::QuickCraft)
-                    .unwrap();
+                menu.click(
+                    &game.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                    ),
+                    slot,
+                    button,
+                    Input::QuickCraft,
+                )
+                .unwrap();
                 click(
                     game,
                     lp,
@@ -1498,8 +1579,16 @@ fn a_result_slot_gives_all_or_nothing_to_a_matching_cursor() {
             // With room for all ten, the cursor takes them.
             let mut menu = prediction(&held, stone(50));
             serve(game, lp, &menu);
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), RESULT as i32, 0, Input::Pickup)
-                .unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                RESULT as i32,
+                0,
+                Input::Pickup,
+            )
+            .unwrap();
             assert_eq!(menu.carried.as_ref().map(|c| c.count), Some(60));
             click(
                 game,
@@ -1530,7 +1619,16 @@ fn an_ordinary_slot_gives_on_every_path_as_predicted() {
             ] {
                 let mut menu = prediction(&[(0, stone(5))], None);
                 serve(game, lp, &menu);
-                menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), 0, button, input).unwrap();
+                menu.click(
+                    &game.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                    ),
+                    0,
+                    button,
+                    input,
+                )
+                .unwrap();
                 assert_ne!(menu.slot(0).map(|s| s.count), Some(5), "{button}");
                 click(game, lp, rx, (0, button, input), Vec::new(), None);
                 assert_eq!(served(game, lp), predicted(&menu), "{button}");
@@ -1551,8 +1649,16 @@ fn a_drag_and_a_creative_clone_never_ask_the_pickup_rule() {
             serve(game, lp, &menu);
             asked();
             for (slot, button) in [(-999, 0), (0, 1), (SHOWN as i32, 1), (3, 1), (-999, 2)] {
-                menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), slot, button, Input::QuickCraft)
-                    .unwrap();
+                menu.click(
+                    &game.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                    ),
+                    slot,
+                    button,
+                    Input::QuickCraft,
+                )
+                .unwrap();
                 click(
                     game,
                     lp,
@@ -1582,8 +1688,16 @@ fn a_drag_and_a_creative_clone_never_ask_the_pickup_rule() {
                 .update(0, |guest| {
                     guest.game_mode = sunrise_sim::lan::guest::CREATIVE;
                 });
-            menu.click(&game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp)), SHOWN as i32, 2, Input::Clone)
-                .unwrap();
+            menu.click(
+                &game.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp),
+                ),
+                SHOWN as i32,
+                2,
+                Input::Clone,
+            )
+            .unwrap();
             click(
                 game,
                 lp,
@@ -1632,10 +1746,16 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
                 });
             let player = game.player(lp, 12).unwrap();
             let menu = player
-                .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp,
+                })
                 .unwrap();
             let result = menu
-                .slot(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, RESULT)
+                .slot(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    RESULT,
+                )
                 .unwrap()
                 .unwrap();
             assert_eq!(
@@ -1643,7 +1763,10 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
                 Some("minecraft:diamond")
             );
             assert_eq!(
-                menu.slot_gives(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, 0),
+                menu.slot_gives(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    0
+                ),
                 Some(false)
             );
             MOVED.with(|moved| moved.borrow_mut().clear());
@@ -1660,7 +1783,10 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
                 .unwrap()
                 .slots_mut()[5] = Some(ItemStack::new("minecraft:oak_log", 1));
             assert_eq!(
-                menu.slot_gives(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, 0),
+                menu.slot_gives(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    0
+                ),
                 Some(true)
             );
             click(game, lp, rx, (0, 0, Input::QuickMove), vec![], None);
@@ -1670,5 +1796,5 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
     });
 }
 
-use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
+use sunrise_gameplay_common::game::tables::WorldTablesExt as _;

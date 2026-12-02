@@ -505,7 +505,7 @@ fn villager_tick(
 /// The mob's own random and the level random after a run of ticks: what the
 /// zero-cost test compares.
 fn random_states(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     level: &mut DamageLevel<'_>,

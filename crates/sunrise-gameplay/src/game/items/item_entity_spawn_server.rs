@@ -9,7 +9,8 @@ impl ServerGame<'_> {
     /// `new ItemEntity(..)`: the item at the end of `dropped`, not yet joined
     /// (`join_item_entity`). Returns its motion.
     pub fn push_item_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         position: [f64; 3],
         velocity: Option<[f64; 3]>,
@@ -19,13 +20,15 @@ impl ServerGame<'_> {
         let random = random.unwrap_or_else(|| spill::prepare_item_random(velocity));
         advance_entity_id_counter(&mut self.server.next_entity);
         let p = Vec3::new(position[0], position[1], position[2]);
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .uuids
             .insert(self.server.next_entity, random.uuid);
         let (bob, yaw) = (random.bob, random.yaw);
         let velocity = velocity.unwrap_or(random.velocity);
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .dropped
             .push(random.state.apply(ItemEntity {

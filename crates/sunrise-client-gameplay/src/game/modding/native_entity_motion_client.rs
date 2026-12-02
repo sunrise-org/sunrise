@@ -16,7 +16,9 @@ use sunrise_world::{entity_move::MoverType, move_gate::MoveGate};
 
 impl crate::game::ClientGame<'_> {
     fn client_walk_entity(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<EntityHandle> {
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -24,7 +26,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Mob(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -32,7 +36,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Item(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -40,7 +46,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Boat(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -48,7 +56,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Cart(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -56,7 +66,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::ArmorStand(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -64,7 +76,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Tnt(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -72,7 +86,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Falling(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -80,7 +96,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Orb(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -88,7 +106,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Projectile(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -96,7 +116,9 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Rocket(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -104,7 +126,8 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Trident(i));
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .general
             .rows
@@ -132,7 +155,9 @@ impl crate::game::ClientGame<'_> {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.tracked_entity(id).is_some() || r.general.rows.contains_key(&id))
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -140,29 +165,26 @@ impl crate::game::ClientGame<'_> {
             || self.resident_dragon_part(lp, uid).is_some()
             || lp.common.lv.entities.crystals.iter().any(|c| c.id == uid)
             || lp.common.lv.entities.cushions.iter().any(|c| c.id == uid)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
                 .any(|f| f.id == uid)
-            || lp.common.lv
-                .entities
-                .paintings
-                .iter()
-                .any(|p| p.id == uid)
-            || lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .any(|f| f.id == uid)
+            || lp.common.lv.entities.paintings.iter().any(|p| p.id == uid)
+            || lp.common.lv.entities.fangs.list.iter().any(|f| f.id == uid)
             || lp.common.lv.entities.bolts.iter().any(|b| b.id == uid)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
                 .any(|c| c.id == uid)
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -176,7 +198,8 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::set_pos`]: places the local player or any tracked client
     /// entity at `pos` in place without sending a packet.
     pub fn entity_set_pos(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         pos: [f64; 3],
     ) -> Result<(), MoveWriteError> {
@@ -187,7 +210,9 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let v = Vec3::new(pos[0], pos[1], pos[2]);
         if is_local {
-            let player = lp.common.pl
+            let player = lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -197,16 +222,14 @@ impl crate::game::ClientGame<'_> {
             return Ok(());
         }
         if self.resident_dragon_part(lp, uid).is_some()
-            || lp.common.lv
+            || lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
                 .any(|f| f.id == uid)
-            || lp.common.lv
-                .entities
-                .paintings
-                .iter()
-                .any(|p| p.id == uid)
+            || lp.common.lv.entities.paintings.iter().any(|p| p.id == uid)
         {
             return Err(MoveWriteError::Unavailable);
         }
@@ -241,7 +264,9 @@ impl crate::game::ClientGame<'_> {
                 _ => with_entity_mut!(lp.common, handle, e => *e.position_mut() = v),
             }
             updated = true;
-        } else if let Some(d) = lp.common.lv
+        } else if let Some(d) = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_mut()
@@ -250,7 +275,9 @@ impl crate::game::ClientGame<'_> {
             d.position = v;
             self.common.place_dragon_parts(&mut lp.common);
             updated = true;
-        } else if let Some(c) = lp.common.lv
+        } else if let Some(c) = lp
+            .common
+            .lv
             .entities
             .crystals
             .iter_mut()
@@ -258,7 +285,9 @@ impl crate::game::ClientGame<'_> {
         {
             c.position = v;
             updated = true;
-        } else if let Some(c) = lp.common.lv
+        } else if let Some(c) = lp
+            .common
+            .lv
             .entities
             .cushions
             .iter_mut()
@@ -267,45 +296,44 @@ impl crate::game::ClientGame<'_> {
             c.position = v;
             c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
             updated = true;
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .fangs
             .list
             .iter()
             .position(|f| f.id == uid)
         {
-            lp.common.lv
-                .entities
-                .fangs
-                .list
-                .update(i, |f| f.pos = pos);
+            lp.common.lv.entities.fangs.list.update(i, |f| f.pos = pos);
             updated = true;
-        } else if let Some(i) = lp.common.lv
-            .entities
-            .bolts
-            .iter()
-            .position(|b| b.id == uid)
-        {
+        } else if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == uid) {
             lp.common.lv.entities.bolts.update(i, |b| b.at = pos);
             updated = true;
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .breath_clouds
             .iter()
             .position(|c| c.id == uid)
         {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .breath_clouds
                 .update(i, |c| c.at = pos);
             updated = true;
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
             .position(|s| s.id == uid)
         {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .ominous_spawners
                 .update(i, |s| s.position = pos);
@@ -340,7 +368,8 @@ impl crate::game::ClientGame<'_> {
     /// check only when `cause == MoveCause::SelfMovement`, and runs collided movement without
     /// sending a packet.
     pub fn entity_move_by(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         delta: [f64; 3],
         cause: MoveCause,
@@ -379,7 +408,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn client_move_listed_entity(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         handle: EntityHandle,
         id: i32,
         uid: u32,
@@ -480,7 +510,8 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::set_delta_movement`]: replaces the client copy's velocity
     /// without sending a packet.
     pub fn entity_set_delta_movement(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         velocity: [f64; 3],
     ) -> Result<(), MoveWriteError> {
@@ -491,7 +522,9 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let v = Vec3::new(velocity[0], velocity[1], velocity[2]);
         if is_local {
-            let player = lp.common.pl
+            let player = lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -533,7 +566,8 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::push`]: adds `delta` to the client copy's velocity without
     /// sending a packet.
     pub fn entity_push(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         delta: [f64; 3],
     ) -> Result<(), MoveWriteError> {
@@ -544,7 +578,9 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let add = Vec3::new(delta[0], delta[1], delta[2]);
         if is_local {
-            let player = lp.common.pl
+            let player = lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -602,7 +638,8 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::set_on_ground`]: updates the client copy's ground flag and
     /// retained supporting block without moving it or sending a packet.
     pub fn entity_set_on_ground(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         on_ground: bool,
     ) -> Result<(), MoveWriteError> {
@@ -615,7 +652,9 @@ impl crate::game::ClientGame<'_> {
             let position = body.position;
             let bounds = body.bounds();
             let descending = body.shift_key_down;
-            let held = lp.common.pl
+            let held = lp
+                .common
+                .pl
                 .inventory
                 .get(lp.common.pl.selected)
                 .and_then(Option::as_ref)
@@ -690,11 +729,17 @@ impl crate::game::ClientGame<'_> {
 
     /// Client arm of [`EntityRef::reset_fall_distance`]: clears the client copy's accumulated
     /// fall distance without sending a packet.
-    pub fn entity_reset_fall_distance(&mut self, lp: &mut crate::game::ClientTurn, entity: EntityRef) -> Result<(), MoveWriteError> {
+    pub fn entity_reset_fall_distance(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Result<(), MoveWriteError> {
         let (is_local, id) = self.client_move_write_context(entity)?;
         let uid = entity.id();
         if is_local {
-            let player = lp.common.pl
+            let player = lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -713,7 +758,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_delta_movement(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<[f64; 3]> {
         let t = self.native_client_entity_target(lp, entity)?;
@@ -728,7 +774,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_bounding_box(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<[[f64; 3]; 2]> {
         if let Some(pos) = self.side_client_display_position(entity) {
@@ -762,12 +809,9 @@ impl crate::game::ClientGame<'_> {
                     .map(corners);
             }
             Target::Crystal(id) => {
-                let c = lp.common.lv
-                    .entities
-                    .crystals
-                    .iter()
-                    .find(|c| c.id == id)?;
-                return Some(corners(self.client_copy_box(lp,
+                let c = lp.common.lv.entities.crystals.iter().find(|c| c.id == id)?;
+                return Some(corners(self.client_copy_box(
+                    lp,
                     id,
                     c.projected_position(),
                     c.projected_bounds()?,
@@ -787,7 +831,11 @@ impl crate::game::ClientGame<'_> {
         Some([lo, hi])
     }
 
-    pub(in crate::game) fn client_entity_eye_height(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<f64> {
+    pub(in crate::game) fn client_entity_eye_height(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<f64> {
         if let Some(target) = self.native_client_entity_target(lp, entity) {
             return Some(self.target_eye_height(lp, target));
         }
@@ -818,64 +866,66 @@ mod tests {
         use crate::game::client_side::native_entity_refs::tests::with_client_game;
         use crate::game::client_side::remote_client::Tracked;
 
-        with_client_game(|game| game.with_here(|game, lp| {
-            let _server = logged_client(game, lp);
-            let id = 901;
-            lp.common.lv.entities.paintings.push(Painting {
-                attachment_lifetime: Default::default(),
-                join: Default::default(),
-                id,
-                pos: [10, 65, -3],
-                facing: 2,
-                variant: Some(Arc::from("minecraft:kebab")),
-                asset: None,
-                width: 1,
-                height: 1,
-                check_interval: 0,
-                ticks: 0,
-            });
-            game.remote_object_data(
-                lp,
-                id as i32,
-                &[(
-                    9,
-                    0,
-                    Value::PaintingVariant(PaintingHolder::Direct(PaintingVariant {
-                        width: -2,
-                        height: 1,
-                        asset_id: "minecraft:kebab".to_owned(),
-                        title: None,
-                        author: None,
-                    })),
-                )],
-            );
-            game.client.remote.as_mut().unwrap().entities.insert(
-                id as i32,
-                Tracked {
-                    previous_yaw: 180.0,
-                    ..Tracked::new(
-                        "minecraft:painting".to_owned(),
-                        [10.5, 65.5, -2.5],
-                        180.0,
-                        0.0,
-                    )
-                },
-            );
-            let (lo, hi) = lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .find(|p| p.id == id)
-                .unwrap()
-                .bounds();
-            assert!(lo[0] > hi[0]);
-            let epoch = game.common.native_lifecycle.epoch().unwrap();
-            assert_eq!(
-                game.client_entity_bounding_box(lp, EntityRef::new(epoch, id)),
-                Some([lo, hi])
-            );
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                let id = 901;
+                lp.common.lv.entities.paintings.push(Painting {
+                    attachment_lifetime: Default::default(),
+                    join: Default::default(),
+                    id,
+                    pos: [10, 65, -3],
+                    facing: 2,
+                    variant: Some(Arc::from("minecraft:kebab")),
+                    asset: None,
+                    width: 1,
+                    height: 1,
+                    check_interval: 0,
+                    ticks: 0,
+                });
+                game.remote_object_data(
+                    lp,
+                    id as i32,
+                    &[(
+                        9,
+                        0,
+                        Value::PaintingVariant(PaintingHolder::Direct(PaintingVariant {
+                            width: -2,
+                            height: 1,
+                            asset_id: "minecraft:kebab".to_owned(),
+                            title: None,
+                            author: None,
+                        })),
+                    )],
+                );
+                game.client.remote.as_mut().unwrap().entities.insert(
+                    id as i32,
+                    Tracked {
+                        previous_yaw: 180.0,
+                        ..Tracked::new(
+                            "minecraft:painting".to_owned(),
+                            [10.5, 65.5, -2.5],
+                            180.0,
+                            0.0,
+                        )
+                    },
+                );
+                let (lo, hi) = lp
+                    .common
+                    .lv
+                    .entities
+                    .paintings
+                    .iter()
+                    .find(|p| p.id == id)
+                    .unwrap()
+                    .bounds();
+                assert!(lo[0] > hi[0]);
+                let epoch = game.common.native_lifecycle.epoch().unwrap();
+                assert_eq!(
+                    game.client_entity_bounding_box(lp, EntityRef::new(epoch, id)),
+                    Some([lo, hi])
+                );
+            })
+        });
     }
 }

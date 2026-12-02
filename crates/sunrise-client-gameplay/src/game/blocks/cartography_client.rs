@@ -7,8 +7,16 @@ use sunrise_gameplay_common::game::maps::{
 
 impl ClientGame<'_> {
     /// `CartographyTableScreen.extractBackground` after the background.
-    pub(in crate::game) fn draw_cartography(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, ox: f32, oy: f32) {
-        let Some((map, extra)) = lp.common.pl
+    pub(in crate::game) fn draw_cartography(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        ox: f32,
+        oy: f32,
+    ) {
+        let Some((map, extra)) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .map(|s| (s.inputs[0].clone(), s.inputs[1].clone()))
@@ -77,7 +85,15 @@ impl ClientGame<'_> {
     /// `(x, y)` drawn `scale` GUI pixels per map pixel. Only those with
     /// `renderOnFrame` (`MapDecorationType.showOnItemFrame`) are drawn: the
     /// screen's `map` skips the player arrows and the two markers.
-    fn draw_map_decorations(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch, id: i32, x: f32, y: f32, scale: f32) {
+    fn draw_map_decorations(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        id: i32,
+        x: f32,
+        y: f32,
+        scale: f32,
+    ) {
         let Some(map) = self.common.maps.data.get(&id) else {
             return;
         };

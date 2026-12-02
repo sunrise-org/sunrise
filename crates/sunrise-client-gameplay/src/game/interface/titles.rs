@@ -57,8 +57,13 @@ impl ClientGame<'_> {
         hud_layout::paint(batch, &self.client.gui.atlas, &draws);
     }
     /// The selected stack as `Hud.tick` compares it for the name highlight.
-    pub(in crate::game::client_side) fn held_name(&self, lp: &crate::game::ClientTurn) -> Option<HeldName> {
-        let stack = lp.common.pl
+    pub(in crate::game::client_side) fn held_name(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<HeldName> {
+        let stack = lp
+            .common
+            .pl
             .inventory
             .get(lp.common.pl.selected)?
             .as_ref()?;
@@ -103,12 +108,17 @@ impl ClientGame<'_> {
     }
     /// `IItemExtension.getHighlightTip` of the selected stack, while its name
     /// shows and a part of its item listens.
-    pub(in crate::game::client_side) fn highlight_tip(&self, lp: &crate::game::ClientTurn) -> Option<Text> {
+    pub(in crate::game::client_side) fn highlight_tip(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<Text> {
         let last = self.client.tool_highlight.last.as_ref()?;
         if self.client.tool_highlight.timer <= 0 {
             return None;
         }
-        let stack = lp.common.pl
+        let stack = lp
+            .common
+            .pl
             .inventory
             .get(lp.common.pl.selected)?
             .as_ref()?;

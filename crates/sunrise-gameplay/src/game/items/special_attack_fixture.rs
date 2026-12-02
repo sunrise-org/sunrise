@@ -12,7 +12,8 @@ use sunrise_sim::{
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fixture_special_attack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         op: &Value,
     ) -> Result<Vec<String>> {
         let kind = op["target"]
@@ -59,9 +60,10 @@ impl crate::game::ServerGame<'_> {
         self.common.potions = Default::default();
         lp.common.pl.reset_potions();
         if op["weakness"].as_bool().unwrap_or(false) {
-            self.add_player_effect(lp, sunrise_level::effects::EffectInstance::new(
-                "weakness", 200, 0,
-            ));
+            self.add_player_effect(
+                lp,
+                sunrise_level::effects::EffectInstance::new("weakness", 200, 0),
+            );
         }
         lp.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
         lp.common.lv.world.game_time = 100;
@@ -70,7 +72,8 @@ impl crate::game::ServerGame<'_> {
         let center = match kind {
             "boat" => {
                 let id = self.take_entity_id();
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .boats
                     .push(Boat::new(id, "oak".into(), at, 0.0));
@@ -78,7 +81,8 @@ impl crate::game::ServerGame<'_> {
             }
             "cart" => {
                 let id = self.take_entity_id();
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .carts
                     .push(Minecart::new(id, CartKind::Rideable, at));
@@ -171,39 +175,43 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
         self.attack(lp);
         // A ray miss must not pass as an accepted hit with an unchanged cost.
-        let accepted = match kind {
-            "boat" => Some(
-                lp.common.lv
-                    .entities
-                    .boats
-                    .first()
-                    .is_none_or(|b| b.hurt_time > 0),
-            ),
-            "cart" => Some(
-                lp.common.lv
-                    .entities
-                    .carts
-                    .first()
-                    .is_none_or(|c| c.hurt_time > 0),
-            ),
-            "stand" => Some(
-                lp.common.lv
-                    .entities
-                    .armor_stands
-                    .first()
-                    .is_none_or(|s| !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100),
-            ),
-            "dragon" => Some(
-                lp.common.lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .is_some_and(|d| d.health < 200.0),
-            ),
-            _ => None,
-        };
+        let accepted =
+            match kind {
+                "boat" => Some(
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .first()
+                        .is_none_or(|b| b.hurt_time > 0),
+                ),
+                "cart" => Some(
+                    lp.common
+                        .lv
+                        .entities
+                        .carts
+                        .first()
+                        .is_none_or(|c| c.hurt_time > 0),
+                ),
+                "stand" => {
+                    Some(lp.common.lv.entities.armor_stands.first().is_none_or(|s| {
+                        !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100
+                    }))
+                }
+                "dragon" => Some(
+                    lp.common
+                        .lv
+                        .entities
+                        .dragon
+                        .as_ref()
+                        .is_some_and(|d| d.health < 200.0),
+                ),
+                _ => None,
+            };
         let outcome = accepted.map_or("control", |hit| if hit { "accepted" } else { "unchanged" });
-        let player = lp.common.pl
+        let player = lp
+            .common
+            .pl
             .player
             .take()
             .ok_or("special attack player missing")?;

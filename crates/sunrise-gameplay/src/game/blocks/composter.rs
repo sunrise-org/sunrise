@@ -26,7 +26,11 @@ impl Drop for ScopedRandom<'_, '_> {
 
 impl crate::game::ServerGame<'_> {
     /// The composter's `level` at `pos`, None when it isn't a composter.
-    pub fn composter_level(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<i32> {
+    pub fn composter_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<i32> {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let s = self.common.pack.assets.registry.state(state)?;
         if !is_composter(&s.name) {
@@ -40,7 +44,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The shared `ComposterBlock.addLayer` block-interaction loot context and level random.
     fn composter_layers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         provider: &serde_json::Value,
         interacting: Option<Target>,
@@ -59,7 +64,8 @@ impl crate::game::ServerGame<'_> {
     /// provider. Sunrise initializes the owner from the current level stream once; it never
     /// advances or rewinds the regular level stream while evaluating this capability.
     pub fn composter_transactional_layers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         provider: &serde_json::Value,
     ) -> i32 {
@@ -68,13 +74,17 @@ impl crate::game::ServerGame<'_> {
         let scope = ScopedRandom {
             game: self,
             pos,
-            world_random: Some(random), lp: &mut *lp
+            world_random: Some(random),
+            lp: &mut *lp,
         };
-        scope.game.composter_layers(&mut *scope.lp, pos, provider, None)
+        scope
+            .game
+            .composter_layers(&mut *scope.lp, pos, provider, None)
     }
     /// `ComposterBlock.addLayer` and level event 1500 for immediate vanilla callers.
     fn composter_add(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         layers: &serde_json::Value,
         interacting: Option<Target>,
@@ -82,8 +92,11 @@ impl crate::game::ServerGame<'_> {
         let layers = self.composter_layers(lp, pos, layers, interacting);
         let before = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        let after = self.with_level(lp, |b, level, ticks| b.composter_insert(level, ticks, at, layers));
-        lp.common.lv
+        let after = self.with_level(lp, |b, level, ticks| {
+            b.composter_insert(level, ticks, at, layers)
+        });
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -94,7 +107,12 @@ impl crate::game::ServerGame<'_> {
     /// `ComposterBlock.useItemOn` with the main-hand stack: true when it
     /// consumed the action (SUCCESS; a full composter falls through to
     /// `useWithoutItem`, which empties it).
-    pub fn use_composter(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
+    pub fn use_composter(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        held: Option<&ItemStack>,
+    ) -> bool {
         let Some(level) = self.composter_level(lp, pos) else {
             return false;
         };
@@ -120,7 +138,8 @@ impl crate::game::ServerGame<'_> {
     /// `HopperBlockEntity.addItem` into the composter's `InputContainer`
     /// (levels 0 to 6; one item, compostable, from above): the remainder.
     pub(in crate::game) fn composter_container_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         mut stack: ItemStack,
         from_above: bool,
@@ -144,7 +163,8 @@ impl crate::game::ServerGame<'_> {
     /// `InputContainer.setChanged` through an ITEMS port. Slot acceptance and the one-item
     /// limit are the shared container rules; only the state write and feedback are deferred.
     pub(in crate::game::server_side) fn composter_capability_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         stack: &ItemStack,
     ) -> bool {
@@ -164,7 +184,8 @@ impl crate::game::ServerGame<'_> {
         if after != before && !self.journal_set_block(lp, pos, after) {
             return false;
         }
-        self.after_commit(lp, 
+        self.after_commit(
+            lp,
             sunrise_gameplay_common::game::transactions::After::Composter(Effects::Insert {
                 pos,
                 before,
@@ -176,7 +197,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `OutputContainer.setChanged` through an ITEMS port: no item entity or hand sound.
     pub(in crate::game::server_side) fn composter_capability_extract(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         max: u32,
     ) -> Option<ItemStack> {
@@ -192,7 +214,8 @@ impl crate::game::ServerGame<'_> {
         if !self.journal_set_block(lp, pos, after) {
             return None;
         }
-        self.after_commit(lp, 
+        self.after_commit(
+            lp,
             sunrise_gameplay_common::game::transactions::After::Composter(Effects::Empty {
                 pos,
                 after,
@@ -201,7 +224,11 @@ impl crate::game::ServerGame<'_> {
         Some(ItemStack::new("minecraft:bone_meal", 1))
     }
 
-    pub(in crate::game) fn commit_composter_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, effects: Effects) {
+    pub(in crate::game) fn commit_composter_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        effects: Effects,
+    ) {
         self.with_level(lp, |b, level, ticks| match effects {
             Effects::Insert { pos, before, after } => {
                 b.composter_insert_effects(
@@ -228,7 +255,8 @@ impl crate::game::ServerGame<'_> {
     /// (keeping 10 of each kind) until the composter reaches level 7. Level
     /// event 1500 plays once, at the end.
     pub(in crate::game::server_side) fn villager_compost_items(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: usize,
         pos: [i32; 3],
     ) {
@@ -282,7 +310,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ComposterBlock.insertItem` with a villager's stack: below level 7 a
     /// compostable item is used up and may add a layer.
-    fn villager_insert_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: usize, slot: usize, stack: &ItemStack, pos: [i32; 3]) {
+    fn villager_insert_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: usize,
+        slot: usize,
+        stack: &ItemStack,
+        pos: [i32; 3],
+    ) {
         if self.composter_level(lp, pos).is_none_or(|level| level >= 7) {
             return;
         }
@@ -292,8 +327,11 @@ impl crate::game::ServerGame<'_> {
         let interacting = Some(Target::Mob(lp.common.lv.entities.mobs[mob].core.id));
         let layers = self.composter_layers(lp, pos, &layers, interacting);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(lp, |b, level, ticks| b.composter_layer(level, ticks, at, layers));
-        lp.common.lv
+        self.with_level(lp, |b, level, ticks| {
+            b.composter_layer(level, ticks, at, layers)
+        });
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));

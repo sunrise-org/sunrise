@@ -14,7 +14,8 @@ use winit::keyboard::KeyCode;
 fn native_movement_input_keys_axes_and_sprint() {
     let mods = vec![mod_api::ModEntry::new("movement", Box::new(Native))];
     mod_platform::testing::with_mods(mods.into(), || {
-        with_client_game(|game| { game.with_here(|game, lp2| {
+        with_client_game(|game| {
+            game.with_here(|game, lp2| {
             let server = connect(game, lp2);
             // Key-only edits don't replace the sampled controller vector.
             let keys = game.update_movement_input(lp2, Keys {
@@ -123,7 +124,8 @@ fn native_movement_input_keys_axes_and_sprint() {
             assert!(!lp2.common.pl.player.as_ref().unwrap().sprinting);
 
             server.shutdown();
-        });});
+        });
+        });
     });
 }
 

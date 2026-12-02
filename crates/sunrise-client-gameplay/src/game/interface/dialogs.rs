@@ -268,7 +268,8 @@ impl ClientGame<'_> {
     /// `showDialog`: the dialog replaces an open one (and a waiting screen);
     /// under the warning screen, it is what Back returns to.
     pub(in crate::game::client_side) fn show_dialog_in_phase(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: &Tag,
         configuration: Option<Arc<Dynamic>>,
     ) {
@@ -304,7 +305,12 @@ impl ClientGame<'_> {
     }
 
     /// The parsed dialog's screen, its inputs at their initial values.
-    fn open_dialog(&mut self, lp: &mut crate::game::ClientTurn, dialog: Dialog, configuration: Option<Arc<Dynamic>>) {
+    fn open_dialog(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dialog: Dialog,
+        configuration: Option<Arc<Dynamic>>,
+    ) {
         let values = dialog.inputs.iter().map(|i| i.control.initial()).collect();
         let font = &self.client.gui.atlas.font;
         let fields = dialog
@@ -402,7 +408,11 @@ impl ClientGame<'_> {
     }
 
     /// The confirmation's no: the dialog again, with what was typed in it.
-    pub(in crate::game::client_side) fn reopen_dialog(&mut self, lp: &mut crate::game::ClientTurn, dialog: ClosedDialog) {
+    pub(in crate::game::client_side) fn reopen_dialog(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dialog: ClosedDialog,
+    ) {
         self.open_screen_overlay(lp, "dialog", |game, _lp| {
             game.client.dialogs.0.revision = game.client.dialogs.0.revision.wrapping_add(1);
             game.client.dialogs.0.open = Some(*dialog.0);
@@ -413,7 +423,12 @@ impl ClientGame<'_> {
 
     /// `DialogScreen.runAction`: the click event, then the screen the dialog's
     /// `after_action` leaves.
-    fn run_dialog_action(&mut self, lp: &mut crate::game::ClientTurn, click: Option<Click>, after: AfterAction) -> Result<()> {
+    fn run_dialog_action(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        click: Option<Click>,
+        after: AfterAction,
+    ) -> Result<()> {
         // defaultHandleClickEvent: an open_url never sets the screen itself, so
         // the dialog stays unless the confirmation takes over (Web Links off,
         // or Prompt on Links off, opens nothing or the browser behind it).
@@ -527,11 +542,20 @@ impl ClientGame<'_> {
     }
 
     /// A `show_dialog` click event's dialog: a registry id or the dialog itself.
-    pub(in crate::game::client_side) fn show_dialog_ref(&mut self, lp: &mut crate::game::ClientTurn, dialog: &Tag) {
+    pub(in crate::game::client_side) fn show_dialog_ref(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dialog: &Tag,
+    ) {
         self.show_dialog_ref_in_phase(lp, dialog, None);
     }
 
-    fn show_dialog_ref_in_phase(&mut self, lp: &mut crate::game::ClientTurn, dialog: &Tag, configuration: Option<Arc<Dynamic>>) {
+    fn show_dialog_ref_in_phase(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dialog: &Tag,
+        configuration: Option<Arc<Dynamic>>,
+    ) {
         if let Tag::String(id) = dialog {
             let id = id.to_string_lossy();
             let Ok(name) = sunrise_core::identifier::Identifier::parse(&id) else {
@@ -555,7 +579,8 @@ impl ClientGame<'_> {
 
     /// `ClientboundShowDialogPacket` in play: a registry entry or the dialog.
     pub(in crate::game) fn show_play_dialog(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         dialog: &sunrise_protocol::packets::play::DialogHolder,
     ) {
         use sunrise_protocol::packets::play::DialogHolder;
@@ -598,7 +623,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn draw_dialog(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_dialog(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         if !self.dialog_open() {
             return;
         }
@@ -1083,7 +1112,9 @@ impl ClientGame<'_> {
     /// `DialogScreen.WarningScreen`: Back opens its return dialog if still live.
     fn return_from_dialog_warning(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.client.dialogs.0.open.is_some() || self.client.dialogs.0.waiting.is_some() {
-            self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = false);
+            self.open_screen_overlay(lp, "dialog", |game, _lp| {
+                game.client.dialogs.0.warning = false
+            });
         } else {
             self.client.dialogs.0.warning = false;
             self.dialog_receiver_changed(lp);
@@ -1137,7 +1168,9 @@ impl ClientGame<'_> {
         let [wx, wy, ww, wh] = layout.warning;
         if ui::hovered(cursor, wx, wy, ww, wh) {
             self.play_audio_button_click(lp);
-            self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = true);
+            self.open_screen_overlay(lp, "dialog", |game, _lp| {
+                game.client.dialogs.0.warning = true
+            });
             return Ok(true);
         }
         let shift = self.client.modifiers.shift_key();
@@ -1376,7 +1409,8 @@ impl ClientGame<'_> {
     /// `capture_drag` is true only for a live primary-button pointer press, so a programmatic
     /// `press(id)` never retargets an in-flight physical field selection or slider drag.
     pub(in crate::game) fn dialog_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         mapped_cursor: (f32, f32),
         original_rect: [f32; 4],
@@ -1411,7 +1445,9 @@ impl ClientGame<'_> {
         }
         if kind == 2 {
             self.play_audio_button_click(lp);
-            self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = true);
+            self.open_screen_overlay(lp, "dialog", |game, _lp| {
+                game.client.dialogs.0.warning = true
+            });
             return Ok(true);
         }
         let shift = self.client.modifiers.shift_key();
@@ -1543,7 +1579,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn dialog_release_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
+    pub(in crate::game) fn dialog_release_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> bool {
         if self.client.dialogs.0.warning || self.client.dialogs.0.waiting.is_some() {
             return false;
         }
@@ -1581,7 +1621,10 @@ impl ClientGame<'_> {
     }
 
     /// The left button released: a held slider lets go and clicks.
-    pub(in crate::game::client_side) fn dialog_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn dialog_release(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         if self.client.dialogs.0.warning || self.client.dialogs.0.waiting.is_some() {
             return false;
         }
@@ -1603,7 +1646,12 @@ impl ClientGame<'_> {
     /// A key pressed on a dialog screen: Escape closes what allows it, the
     /// rest goes to the focused input before the screen's shared navigation
     /// (`shortcut`: the press as an edit shortcut).
-    pub fn dialog_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, shortcut: Option<EditShortcut>) -> Result<bool> {
+    pub fn dialog_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        shortcut: Option<EditShortcut>,
+    ) -> Result<bool> {
         let escape = key == KeyCode::Escape;
         if self.client.dialogs.0.warning {
             if escape {

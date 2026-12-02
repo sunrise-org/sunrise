@@ -36,7 +36,8 @@ impl crate::game::ServerGame<'_> {
 
     /// A chunk pass for each idle level held by a view or a spawn preparation ticket.
     pub(in crate::game::server_side) fn run_view_passes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ticked: &[Dim],
         running: bool,
     ) -> Result<()> {
@@ -86,7 +87,9 @@ impl crate::game::ServerGame<'_> {
         let states = self.view_pass_states(lp);
         let spawn = self.world_spawn_position();
         let clock_rate = self.network_clock_rate();
-        let sea_level = lp.common.lv
+        let sea_level = lp
+            .common
+            .lv
             .end
             .locator()
             .map_or(63, |terrain| terrain.sea_level());
@@ -118,7 +121,10 @@ impl crate::game::ServerGame<'_> {
 
     /// The level's entities as `tick_lan` describes them for the tracking pass: nobody is in the
     /// level, so no player rides one.
-    fn view_pass_states(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_sim::lan::entity::States {
+    fn view_pass_states(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> sunrise_sim::lan::entity::States {
         let mut states = sunrise_sim::lan::entity::States::default();
         if !self
             .server

@@ -11,10 +11,16 @@ use sunrise_sim::merchant::{self, MerchantOffer, TradeContext};
 
 impl ClientGame<'_> {
     /// `MerchantScreen` rendering.
-    pub fn draw_merchant(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) -> bool {
+    pub fn draw_merchant(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) -> bool {
         let (ox, oy) = self.inventory_origin(lp, batch);
         let local = (self.client.cursor.0 - ox, self.client.cursor.1 - oy);
-        let Some(m) = lp.common.pl
+        let Some(m) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -45,7 +51,11 @@ impl ClientGame<'_> {
             r.v1 = r.v0 + 166.0 * dv;
             batch.rect_uv(ox + SHIFT, oy, 276.0, 166.0, r, u32::MAX);
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let tr = |k: &str, f: &str| sunrise_game_data::lang::get_or(k, f);
         let name = merchant_display_name(progress, &profession, custom);
         // The screen's title is the merchant's name; its label adds the level.
@@ -163,7 +173,8 @@ impl ClientGame<'_> {
                 self.draw_item(lp, batch, &cost_a, x, y);
             } else {
                 // Discounted: the base price struck through, then the new price.
-                self.draw_item(lp, 
+                self.draw_item(
+                    lp,
                     batch,
                     &ItemStack {
                         count: 1,
@@ -251,7 +262,11 @@ impl ClientGame<'_> {
             None
         };
         let browser_tip = self.draw_mod_browser(lp, batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if lp.common.pl.carried.is_some() {
             self.draw_carried(lp, batch);
         }
@@ -264,11 +279,23 @@ impl ClientGame<'_> {
             );
             let lines: Vec<(String, u32)> =
                 text.split('\n').map(|l| (l.to_owned(), u32::MAX)).collect();
-            self.draw_tooltip_lines(lp, batch, &lines, self.client.cursor.0, self.client.cursor.1);
+            self.draw_tooltip_lines(
+                lp,
+                batch,
+                &lines,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         } else if let Some(stack) =
             offer_tooltip.or_else(|| slot_tooltip.filter(|s| self.tooltip_with_carried(lp, s)))
         {
-            self.draw_stack_tooltip(lp, batch, &stack, self.client.cursor.0, self.client.cursor.1);
+            self.draw_stack_tooltip(
+                lp,
+                batch,
+                &stack,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         }
         if let Some(tooltip) = browser_tip {
             self.draw_mod_browser_tooltip(lp, batch, tooltip);
@@ -277,8 +304,14 @@ impl ClientGame<'_> {
     }
     /// Directly press a merchant trade offer button by its bound row index (`0..7`), without
     /// coordinate re-hit-testing (`MerchantScreen.TradeOfferButton.onPress`).
-    pub(in crate::game) fn merchant_press_child(&mut self, lp: &mut crate::game::ClientTurn, row: usize) -> bool {
-        let Some(index) = lp.common.pl
+    pub(in crate::game) fn merchant_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        row: usize,
+    ) -> bool {
+        let Some(index) = lp
+            .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -298,8 +331,14 @@ impl ClientGame<'_> {
     }
     /// Clicks on the offer list; true when one was hit. A press on the
     /// scroller holds it (`MerchantScreen.mouseClicked`).
-    pub(in crate::game::client_side) fn merchant_click(&mut self, lp: &mut crate::game::ClientTurn, local: (f32, f32)) -> bool {
-        let Some(m) = lp.common.pl
+    pub(in crate::game::client_side) fn merchant_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        local: (f32, f32),
+    ) -> bool {
+        let Some(m) = lp
+            .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -319,7 +358,9 @@ impl ClientGame<'_> {
                 && i + m.scroll < m.session.offers.len()
             {
                 let index = i + m.scroll;
-                if let Some(m) = lp.common.pl
+                if let Some(m) = lp
+                    .common
+                    .pl
                     .station
                     .as_mut()
                     .and_then(|s| s.merchant.as_mut())
@@ -334,7 +375,10 @@ impl ClientGame<'_> {
         false
     }
     /// `MerchantScreen.mouseDragged`: the held scroller follows the cursor.
-    pub(in crate::game::client_side) fn merchant_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn merchant_drag(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(size) = self
             .client
             .renderer
@@ -344,12 +388,14 @@ impl ClientGame<'_> {
         else {
             return false;
         };
-        let (_, oy) = self.inventory_origin(lp, &HudBatch::new(
-            size,
-            self.client.settings.gui_scale_inputs(),
-        ));
+        let (_, oy) = self.inventory_origin(
+            lp,
+            &HudBatch::new(size, self.client.settings.gui_scale_inputs()),
+        );
         let y = self.client.cursor.1 - oy;
-        if let Some(m) = lp.common.pl
+        if let Some(m) = lp
+            .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -365,14 +411,17 @@ impl ClientGame<'_> {
     /// refills the payment slots after every trade. Focus stays on the
     /// button through slot clicks (`ContainerEventHandler.mouseClicked`).
     pub(in crate::game::client_side) fn merchant_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: winit::keyboard::KeyCode,
     ) -> bool {
         use winit::keyboard::KeyCode;
         if !matches!(key, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space) {
             return false;
         }
-        let Some(m) = lp.common.pl
+        let Some(m) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -392,8 +441,13 @@ impl ClientGame<'_> {
         true
     }
     /// The offer buttons a controller can focus (GUI origin relative).
-    pub(in crate::game::client_side) fn merchant_targets(&self, lp: &crate::game::ClientTurn) -> Vec<[f32; 4]> {
-        let Some(m) = lp.common.pl
+    pub(in crate::game::client_side) fn merchant_targets(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<[f32; 4]> {
+        let Some(m) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -406,7 +460,8 @@ impl ClientGame<'_> {
             .collect()
     }
     pub(in crate::game::client_side) fn open_merchant_state_client(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         state: MerchantState,
     ) {
         assert!(
@@ -422,7 +477,8 @@ impl ClientGame<'_> {
     }
     /// Opens a client-only merchant preview without a mob (`sunrise-ctl trade`).
     pub(in crate::game::client_side) fn open_preview_merchant(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         profession: &str,
         variant: &str,
         level: i32,
@@ -438,7 +494,9 @@ impl ClientGame<'_> {
         };
         let variant = format!("minecraft:{}", variant.trim_start_matches("minecraft:"));
         let level = level.clamp(1, 5);
-        let origin = lp.common.pl
+        let origin = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
@@ -467,25 +525,36 @@ impl ClientGame<'_> {
         session.level = level;
         session.xp = merchant::min_xp(level);
         session.origin = origin;
-        self.open_merchant_state_client(lp, MerchantState {
-            session: Box::new(session),
-            scroll: 0,
-            dragging: false,
-            focused: None,
-            mob: None,
-            name: None,
-        });
+        self.open_merchant_state_client(
+            lp,
+            MerchantState {
+                session: Box::new(session),
+                scroll: 0,
+                dragging: false,
+                focused: None,
+                mob: None,
+                name: None,
+            },
+        );
     }
     /// A server's trading window (no mob here: the server keeps it).
-    pub fn open_remote_merchant(&mut self, lp: &mut crate::game::ClientTurn, session: merchant::Session, name: Option<Text>) {
-        self.open_merchant_state_client(lp, MerchantState {
-            session: Box::new(session),
-            scroll: 0,
-            dragging: false,
-            focused: None,
-            mob: None,
-            name,
-        });
+    pub fn open_remote_merchant(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        session: merchant::Session,
+        name: Option<Text>,
+    ) {
+        self.open_merchant_state_client(
+            lp,
+            MerchantState {
+                session: Box::new(session),
+                scroll: 0,
+                dragging: false,
+                focused: None,
+                mob: None,
+                name,
+            },
+        );
     }
     /// `MerchantScreen.postButtonClick`: predict payment move locally and send SelectTrade.
     pub fn try_move_items(&mut self, lp: &mut crate::game::ClientTurn, index: usize) {
@@ -494,16 +563,21 @@ impl ClientGame<'_> {
             Some(true)
         });
         if self.client.remote.is_some() {
-            if let Some(m) = lp.common.pl
+            if let Some(m) = lp
+                .common
+                .pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())
             {
                 m.session.selection_hint = index;
             }
-            self.send(lp, sunrise_protocol::packets::play::Serverbound::SelectTrade(
-                sunrise_protocol::packets::play::SelectTrade { item: index as i32 },
-            ));
+            self.send(
+                lp,
+                sunrise_protocol::packets::play::Serverbound::SelectTrade(
+                    sunrise_protocol::packets::play::SelectTrade { item: index as i32 },
+                ),
+            );
         }
     }
 }

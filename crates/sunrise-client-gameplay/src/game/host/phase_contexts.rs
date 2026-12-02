@@ -1,5 +1,3 @@
-#[cfg(feature = "client")]
-use super::ClientGame;
 use mod_api::prelude;
 use mod_api::{
     CameraType, ClientModifiers, HudMode, MappingError, ModKeyMappingRef, ModKeyRefusal, ScreenId,

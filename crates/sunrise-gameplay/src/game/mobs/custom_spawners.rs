@@ -11,7 +11,11 @@ impl ServerGame<'_> {
     /// Build `dim`'s custom spawner list once per open logical-server level, firing
     /// `modify_custom_spawners` when the level opens (or lazily if ticked without
     /// `native_level_opened`). Does nothing on a logical client.
-    pub fn init_custom_spawners(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub fn init_custom_spawners(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         if !self.common.is_logical_server() {
             return;
         }
@@ -80,8 +84,16 @@ impl ServerGame<'_> {
                     self.tick_phantom_spawner(lp, spawn_enemies);
                 }
                 mod_api::__private::CustomSpawnerStep::Mod(mut spawner) => {
-                    let _ = self
-                        .storage_transaction(lp, |game, lp, _| spawner.tick(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, level, spawn_enemies));
+                    let _ = self.storage_transaction(lp, |game, lp, _| {
+                        spawner.tick(
+                            &mut crate::game::server_side::ServerAt {
+                                g: &mut *game,
+                                lp: &mut *lp,
+                            },
+                            level,
+                            spawn_enemies,
+                        )
+                    });
                     if let Some(list) = self.common.creatures.custom_spawners.get_mut(&dim) {
                         list.put_back(at, spawner);
                     }

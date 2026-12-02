@@ -62,7 +62,7 @@ mod tests {
         game.res.facts().get(state).name.to_string()
     }
     fn carried(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         item: &str,
     ) -> u32 {
@@ -70,7 +70,7 @@ mod tests {
         held.filter(|s| &*s.item == item).map(|s| s.count).sum()
     }
     fn popped(
-        game: &sunrise_gameplay::game::ServerGame<'_>,
+        _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         item: &str,
     ) -> bool {

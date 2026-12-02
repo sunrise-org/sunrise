@@ -39,12 +39,15 @@ impl crate::game::ServerGame<'_> {
     /// `StructureUtils.findTestBlocks`: the test instance blocks within
     /// `radius` of `center` (the POI search is a sphere).
     pub(in crate::game::server_side) fn find_test_instance_blocks(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         center: Pos,
         radius: i32,
     ) -> Vec<Pos> {
         let limit = i64::from(radius) * i64::from(radius);
-        let mut found: Vec<Pos> = lp.common.lv
+        let mut found: Vec<Pos> = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()
@@ -65,7 +68,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The block of the source's position (`BlockPos.containing`).
-    pub(in crate::game::server_side) fn test_source_block(&self, lp: &crate::game::server_side::ServerTurn) -> Pos {
+    pub(in crate::game::server_side) fn test_source_block(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Pos {
         let p = self.source_position(lp);
         (
             p[0].floor() as i32,
@@ -76,7 +82,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `StructureUtils.lookedAtTestPos`: the test whose box the player's
     /// view ray (250 blocks) meets, the nearest to the source.
-    pub(in crate::game::server_side) fn looked_at_test(&self, lp: &crate::game::server_side::ServerTurn, center: Pos) -> Option<Pos> {
+    pub(in crate::game::server_side) fn looked_at_test(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        center: Pos,
+    ) -> Option<Pos> {
         let player = lp.common.pl.player.as_ref()?;
         let eye = [
             player.position.x,
@@ -109,7 +119,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The test instance blocks a finder gives (`findTestPos`).
-    pub(in crate::game::server_side) fn finder_positions(&self, lp: &crate::game::server_side::ServerTurn, finder: &Finder) -> Vec<Pos> {
+    pub(in crate::game::server_side) fn finder_positions(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        finder: &Finder,
+    ) -> Vec<Pos> {
         let center = self.test_source_block(lp);
         match finder {
             Finder::Radius(radius) => self.find_test_instance_blocks(lp, center, *radius),
@@ -128,19 +142,29 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `verifyStructureExists`.
-    pub(in crate::game::server_side) fn verify_test_structure(&mut self, lp: &mut crate::game::server_side::ServerTurn, structure: &str) -> bool {
+    pub(in crate::game::server_side) fn verify_test_structure(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        structure: &str,
+    ) -> bool {
         if self.template_entry(structure).is_some() {
             return true;
         }
-        self.test_failure(lp, Text::translate(
-            "commands.test.error.structure_not_found",
-            &[Text::literal(structure.to_owned())],
-        ));
+        self.test_failure(
+            lp,
+            Text::translate(
+                "commands.test.error.structure_not_found",
+                &[Text::literal(structure.to_owned())],
+            ),
+        );
         false
     }
 
     /// The column `createTestPositionAround` starts from: the source's.
-    pub(in crate::game::server_side) fn test_around(&self, lp: &crate::game::server_side::ServerTurn) -> (i32, i32) {
+    pub(in crate::game::server_side) fn test_around(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> (i32, i32) {
         let p = self.source_position(lp);
         (p[0].floor() as i32, p[2].floor() as i32)
     }
@@ -148,23 +172,32 @@ impl crate::game::ServerGame<'_> {
     /// `createTestPositionAround`: three blocks south of the source, on the
     /// surface of the level in place (`playerAndTestInfo` loads the chunk of
     /// the source's column in that level first).
-    pub(in crate::game) fn test_position_in_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, (x, z): (i32, i32)) -> Pos {
+    pub(in crate::game) fn test_position_in_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        (x, z): (i32, i32),
+    ) -> Pos {
         self.load_test_chunks(lp, &BoundingBox::new([x, 0, z], [x, 0, z]));
         let facts = self.common.res.facts();
-        let surface = lp.common.lv
-            .world
-            .world_surface(x, z, |s| facts.is_air(s));
+        let surface = lp.common.lv.world.world_surface(x, z, |s| facts.is_air(s));
         (x, surface, z + 3)
     }
 
     /// `createTestPositionAround` in the level in place.
-    pub(in crate::game::server_side) fn test_position_around(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Pos {
+    pub(in crate::game::server_side) fn test_position_around(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Pos {
         let around = self.test_around(lp);
         self.test_position_in_level(lp, around)
     }
 
     /// `TestCommand.reset`.
-    pub(in crate::game::server_side) fn reset_tests(&mut self, lp: &mut crate::game::server_side::ServerTurn, finder: &Finder) -> R<i32> {
+    pub(in crate::game::server_side) fn reset_tests(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        finder: &Finder,
+    ) -> R<i32> {
         self.clear_game_tests(lp);
         let mut count = 0;
         for pos in self.finder_positions(lp, finder) {
@@ -177,15 +210,22 @@ impl crate::game::ServerGame<'_> {
         if count == 0 {
             return Err(err("commands.test.clear.error.no_tests", &[]));
         }
-        self.feedback(lp, Text::translate(
-            "commands.test.reset.success",
-            &[Text::literal(count.to_string())],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.test.reset.success",
+                &[Text::literal(count.to_string())],
+            ),
+        );
         Ok(count)
     }
 
     /// `TestCommand.clear`.
-    pub(in crate::game::server_side) fn clear_tests(&mut self, lp: &mut crate::game::server_side::ServerTurn, finder: &Finder) -> R<i32> {
+    pub(in crate::game::server_side) fn clear_tests(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        finder: &Finder,
+    ) -> R<i32> {
         self.clear_game_tests(lp);
         let tests = self.finder_positions(lp, finder);
         for &pos in &tests {
@@ -194,7 +234,8 @@ impl crate::game::ServerGame<'_> {
             }
             self.remove_test_barriers(lp, pos);
             // level.destroyBlock(pos, false)
-            self.set_test_block_state(lp, 
+            self.set_test_block_state(
+                lp,
                 pos,
                 "minecraft:air",
                 sunrise_world::level::flags::UPDATE_ALL,
@@ -203,15 +244,23 @@ impl crate::game::ServerGame<'_> {
         if tests.is_empty() {
             return Err(err("commands.test.clear.error.no_tests", &[]));
         }
-        self.feedback(lp, Text::translate(
-            "commands.test.clear.success",
-            &[Text::literal(tests.len().to_string())],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.test.clear.success",
+                &[Text::literal(tests.len().to_string())],
+            ),
+        );
         Ok(tests.len() as i32)
     }
 
     /// The `/test` subcommands that run, reset and clear tests.
-    pub(in crate::game) fn cmd_test_runs(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game) fn cmd_test_runs(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         let int = |name: &str| match ctx.get(name) {
             Some(Arg::Int(v)) => Some(*v),
             _ => None,
@@ -249,7 +298,8 @@ impl crate::game::ServerGame<'_> {
                     1
                 };
                 let finder = Finder::Selection { tests, copies };
-                self.run_tests(lp, 
+                self.run_tests(
+                    lp,
                     &finder,
                     if has("runmultiple") {
                         Retry::none()
@@ -271,7 +321,8 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     Finder::AllNearby
                 };
-                self.run_tests(lp, 
+                self.run_tests(
+                    lp,
                     &finder,
                     retry,
                     int("rotationSteps").unwrap_or(0),

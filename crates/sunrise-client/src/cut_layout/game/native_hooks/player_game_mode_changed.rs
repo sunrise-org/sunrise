@@ -102,8 +102,10 @@ mod player_game_mode_changed_tests {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
                     let sent = watch_modes(game);
-                    game.as_guest(lp, 13, |g, lp| assert!(g.set_game_mode(lp, GameMode::Creative)))
-                        .unwrap();
+                    game.as_guest(lp, 13, |g, lp| {
+                        assert!(g.set_game_mode(lp, GameMode::Creative))
+                    })
+                    .unwrap();
                     // Adventure's id is 2.
                     assert_eq!(sent(), [2.0]);
                     let changed = game
@@ -143,8 +145,10 @@ mod player_game_mode_changed_tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    game.as_guest(lp, 13, |g, lp| assert!(g.set_game_mode(lp, GameMode::Creative)))
-                        .unwrap();
+                    game.as_guest(lp, 13, |g, lp| {
+                        assert!(g.set_game_mode(lp, GameMode::Creative))
+                    })
+                    .unwrap();
                     assert_eq!(*heard.lock().unwrap(), [GameMode::Adventure]);
                 });
             });

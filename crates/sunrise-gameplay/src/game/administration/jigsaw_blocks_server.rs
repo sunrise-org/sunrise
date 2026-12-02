@@ -8,7 +8,11 @@ use sunrise_protocol::packets::play;
 use {sunrise_core::nbt::Tag, sunrise_world::worldgen::generator::JigsawQuery};
 
 impl ServerGame<'_> {
-    pub(in crate::game) fn jigsaw_block_mut<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, pos: Pos) -> Option<&'a mut JigsawBlock> {
+    pub(in crate::game) fn jigsaw_block_mut<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<&'a mut JigsawBlock> {
         match lp.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::JigsawBlock(b) => Some(b),
             _ => None,
@@ -20,13 +24,16 @@ impl ServerGame<'_> {
     /// facing gives (`JigsawBlockEntity.loadAdditional`), which the decode
     /// alone cannot know.
     pub(in crate::game) fn decode_block_entity_at(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: Pos,
         tag: &Tag,
     ) -> Option<(Pos, BlockEntity)> {
         let (key, mut entity) = sunrise_sim::save::decode_block_entity_replacing(
             tag,
-            &self.common.data_block_name(&lp.common, [pos.0, pos.1, pos.2]),
+            &self
+                .common
+                .data_block_name(&lp.common, [pos.0, pos.1, pos.2]),
             lp.common.lv.world.block_entities.get(&pos),
         )?;
         if let BlockEntity::JigsawBlock(b) = &mut entity
@@ -38,7 +45,11 @@ impl ServerGame<'_> {
         Some((key, entity))
     }
 
-    pub fn apply_set_jigsaw_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &play::SetJigsawBlock) {
+    pub fn apply_set_jigsaw_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &play::SetJigsawBlock,
+    ) {
         let pos = (p.pos[0], p.pos[1], p.pos[2]);
         let Some(b) = self.jigsaw_block_mut(lp, pos) else {
             return;
@@ -57,7 +68,8 @@ impl ServerGame<'_> {
     /// `handleSetJigsawBlock` for a guest: only a creative player with game
     /// master commands edits the block.
     pub(in crate::game::server_side) fn lan_set_jigsaw_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: play::SetJigsawBlock,
     ) {
@@ -78,7 +90,12 @@ impl ServerGame<'_> {
     }
 
     /// `handleJigsawGenerate` for a guest.
-    pub(in crate::game) fn lan_jigsaw_generate(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, p: play::JigsawGenerate) {
+    pub(in crate::game) fn lan_jigsaw_generate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        p: play::JigsawGenerate,
+    ) {
         let Some(g) = self
             .server
             .lan
@@ -97,10 +114,13 @@ impl ServerGame<'_> {
 
     /// `JigsawBlockEntity.generate`: the pool is built from the block's
     /// front neighbour, `levels` deep.
-    pub(in crate::game) fn generate_jigsaw_block(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &play::JigsawGenerate) {
+    pub(in crate::game) fn generate_jigsaw_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &play::JigsawGenerate,
+    ) {
         let pos = (p.pos[0], p.pos[1], p.pos[2]);
-        let Some(BlockEntity::JigsawBlock(b)) = lp.common.lv.world.block_entities.get(&pos)
-        else {
+        let Some(BlockEntity::JigsawBlock(b)) = lp.common.lv.world.block_entities.get(&pos) else {
             return;
         };
         let (pool, target) = (b.pool.clone(), b.target.clone());

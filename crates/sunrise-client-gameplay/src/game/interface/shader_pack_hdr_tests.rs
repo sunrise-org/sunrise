@@ -87,81 +87,83 @@ fn a_served_answer_change_drops_the_stale_build_and_loads_once() {
         ],
     );
     let properties = path.join("shaders/shaders.properties");
-    with_client_game(|game| game.with_here(|game, lp| {
-        game.client.settings.sunrise.hdr = sunrise_client::graphics::HdrMode::On;
-        game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
-        // The material maps already on: no resource reload, whose overlay would cover the frame.
-        sunrise_client::sprites::set_labpbr_maps(true);
-        let _event_loop = frame_scene(game, lp);
-        // The first frames start the build for the pack's curve.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while game
-            .client
-            .renderer
-            .0
-            .as_ref()
-            .unwrap()
-            .shader_pack_loaded_for()
-            != Some((0, Some(Tonemap::Pack)))
-        {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the pack never loaded"
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.client.settings.sunrise.hdr = sunrise_client::graphics::HdrMode::On;
+            game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
+            // The material maps already on: no resource reload, whose overlay would cover the frame.
+            sunrise_client::sprites::set_labpbr_maps(true);
+            let _event_loop = frame_scene(game, lp);
+            // The first frames start the build for the pack's curve.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while game
+                .client
+                .renderer
+                .0
+                .as_ref()
+                .unwrap()
+                .shader_pack_loaded_for()
+                != Some((0, Some(Tonemap::Pack)))
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the pack never loaded"
+                );
+                loader_frame(game, lp);
+            }
+            built(game);
+            let loads = game
+                .client
+                .renderer
+                .0
+                .as_ref()
+                .unwrap()
+                .test_hooks
+                .pack_loads;
+            // The pick now asks for Sunrise's curve; a scan of the packs reads it again.
+            std::fs::write(
+                &properties,
+                "sunrise.hdr = true\nsunrise.hdr.tonemap = sunrise\n",
+            )
+            .unwrap();
+            game.client.native_shaders.pick_hdr.get_mut().forget();
+            settle(game, lp, (0, Some(Tonemap::Sunrise)));
+            let renderer = game.client.renderer.0.as_ref().unwrap();
+            assert_eq!(renderer.pack_hdr, Some(Tonemap::Sunrise));
+            assert_eq!(
+                renderer.test_hooks.pack_loads,
+                loads + 1,
+                "one replacement build"
             );
-            loader_frame(game, lp);
-        }
-        built(game);
-        let loads = game
-            .client
-            .renderer
-            .0
-            .as_ref()
-            .unwrap()
-            .test_hooks
-            .pack_loads;
-        // The pick now asks for Sunrise's curve; a scan of the packs reads it again.
-        std::fs::write(
-            &properties,
-            "sunrise.hdr = true\nsunrise.hdr.tonemap = sunrise\n",
-        )
-        .unwrap();
-        game.client.native_shaders.pick_hdr.get_mut().forget();
-        settle(game, lp, (0, Some(Tonemap::Sunrise)));
-        let renderer = game.client.renderer.0.as_ref().unwrap();
-        assert_eq!(renderer.pack_hdr, Some(Tonemap::Sunrise));
-        assert_eq!(
-            renderer.test_hooks.pack_loads,
-            loads + 1,
-            "one replacement build"
-        );
-        assert_eq!(
-            renderer.shader_pack_loaded_for(),
-            Some((0, Some(Tonemap::Sunrise)))
-        );
-        assert_eq!(renderer.shader_pack_kind(), Some("iris"), "the pack runs");
-        assert_eq!(
-            game.client.settings.sunrise.shader_pack,
-            path.to_str().unwrap()
-        );
-        assert_ne!(
-            outcome(
-                &path,
-                game.client
-                    .settings
-                    .sunrise
-                    .iris_compat_of(path.to_str().unwrap())
-            ),
-            Some(false),
-            "not remembered as refused"
-        );
-        // Later frames leave it running, with no other build.
-        for _ in 0..5 {
-            loader_frame(game, lp);
-        }
-        let renderer = game.client.renderer.0.as_ref().unwrap();
-        assert_eq!(renderer.test_hooks.pack_loads, loads + 1);
-        assert_eq!(renderer.shader_pack_kind(), Some("iris"));
-    }));
+            assert_eq!(
+                renderer.shader_pack_loaded_for(),
+                Some((0, Some(Tonemap::Sunrise)))
+            );
+            assert_eq!(renderer.shader_pack_kind(), Some("iris"), "the pack runs");
+            assert_eq!(
+                game.client.settings.sunrise.shader_pack,
+                path.to_str().unwrap()
+            );
+            assert_ne!(
+                outcome(
+                    &path,
+                    game.client
+                        .settings
+                        .sunrise
+                        .iris_compat_of(path.to_str().unwrap())
+                ),
+                Some(false),
+                "not remembered as refused"
+            );
+            // Later frames leave it running, with no other build.
+            for _ in 0..5 {
+                loader_frame(game, lp);
+            }
+            let renderer = game.client.renderer.0.as_ref().unwrap();
+            assert_eq!(renderer.test_hooks.pack_loads, loads + 1);
+            assert_eq!(renderer.shader_pack_kind(), Some("iris"));
+        })
+    });
 }
 
 /// Not served (no switch): a build for the overworld that ends refused, still waiting to be
@@ -182,65 +184,67 @@ fn an_unserved_build_is_still_taken_across_a_dimension_change() {
         "refused",
         &[("composite.fsh", &colortex0_pack("MC_VERSION"))],
     );
-    with_client_game(|game| game.with_here(|game, lp| {
-        game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
-        // The material maps already on: no resource reload, whose overlay would cover the frame.
-        sunrise_client::sprites::set_labpbr_maps(true);
-        let _event_loop = frame_scene(game, lp);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while game
-            .client
-            .renderer
-            .0
-            .as_ref()
-            .unwrap()
-            .shader_pack_loaded_for()
-            != Some((0, None))
-        {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the pack never loaded"
-            );
-            loader_frame(game, lp);
-        }
-        built(game);
-        let loads = game
-            .client
-            .renderer
-            .0
-            .as_ref()
-            .unwrap()
-            .test_hooks
-            .pack_loads;
-        lp.common.lv.dim = super::Dim::Nether;
-        loader_frame(game, lp);
-        assert_eq!(
-            outcome(
-                &path,
-                game.client
-                    .settings
-                    .sunrise
-                    .iris_compat_of(path.to_str().unwrap())
-            ),
-            Some(false),
-            "the refusal is remembered"
-        );
-        assert!(
-            game.client.settings.sunrise.shader_pack.is_empty(),
-            "the pick is turned off"
-        );
-        // Then, in the same frame, the loader starts the Nether's build, as it always has.
-        assert_eq!(
-            game.client
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
+            // The material maps already on: no resource reload, whose overlay would cover the frame.
+            sunrise_client::sprites::set_labpbr_maps(true);
+            let _event_loop = frame_scene(game, lp);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while game
+                .client
+                .renderer
+                .0
+                .as_ref()
+                .unwrap()
+                .shader_pack_loaded_for()
+                != Some((0, None))
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the pack never loaded"
+                );
+                loader_frame(game, lp);
+            }
+            built(game);
+            let loads = game
+                .client
                 .renderer
                 .0
                 .as_ref()
                 .unwrap()
                 .test_hooks
-                .pack_loads,
-            loads + 1
-        );
-    }));
+                .pack_loads;
+            lp.common.lv.dim = super::Dim::Nether;
+            loader_frame(game, lp);
+            assert_eq!(
+                outcome(
+                    &path,
+                    game.client
+                        .settings
+                        .sunrise
+                        .iris_compat_of(path.to_str().unwrap())
+                ),
+                Some(false),
+                "the refusal is remembered"
+            );
+            assert!(
+                game.client.settings.sunrise.shader_pack.is_empty(),
+                "the pick is turned off"
+            );
+            // Then, in the same frame, the loader starts the Nether's build, as it always has.
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .test_hooks
+                    .pack_loads,
+                loads + 1
+            );
+        })
+    });
 }
 
 /// A frame kept for another pick (as a failed rebuild leaves it: `Renderer::pack_hdr` still
@@ -266,47 +270,49 @@ fn a_load_under_a_kept_frame_names_the_served_answer() {
             ),
         ],
     );
-    with_client_game(|game| game.with_here(|game, lp| {
-        game.client.settings.sunrise.hdr = sunrise_client::graphics::HdrMode::On;
-        game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
-        sunrise_client::sprites::set_labpbr_maps(true);
-        let _event_loop = frame_scene(game, lp);
-        let renderer = game.client.renderer.0.as_mut().unwrap();
-        assert_eq!(renderer.pack_hdr, Some(Tonemap::Pack));
-        "another pick".clone_into(&mut renderer.pack_hdr_pick);
-        // The loader alone: `follow_frame` would make the frame again for this pick.
-        let sky = sunrise_level::environment::Sky::default();
-        let camera = glam::DVec3::new(0.5, 65.5, 0.5);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while game
-            .client
-            .renderer
-            .0
-            .as_ref()
-            .unwrap()
-            .shader_pack_loaded_for()
-            != Some((0, None))
-        {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the pack never loaded"
-            );
-            game.shader_pack_inputs(lp, camera, camera, 0.0, &sky);
-        }
-        assert_eq!(
-            game.client
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.client.settings.sunrise.hdr = sunrise_client::graphics::HdrMode::On;
+            game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
+            sunrise_client::sprites::set_labpbr_maps(true);
+            let _event_loop = frame_scene(game, lp);
+            let renderer = game.client.renderer.0.as_mut().unwrap();
+            assert_eq!(renderer.pack_hdr, Some(Tonemap::Pack));
+            "another pick".clone_into(&mut renderer.pack_hdr_pick);
+            // The loader alone: `follow_frame` would make the frame again for this pick.
+            let sky = sunrise_level::environment::Sky::default();
+            let camera = glam::DVec3::new(0.5, 65.5, 0.5);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while game
+                .client
                 .renderer
                 .0
                 .as_ref()
                 .unwrap()
-                .test_hooks
-                .loaded_log,
-            [
-                "shaders.properties asks for Sunrise's HDR as Some(Pack) with the renderer's \
+                .shader_pack_loaded_for()
+                != Some((0, None))
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the pack never loaded"
+                );
+                game.shader_pack_inputs(lp, camera, camera, 0.0, &sky);
+            }
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .test_hooks
+                    .loaded_log,
+                [
+                    "shaders.properties asks for Sunrise's HDR as Some(Pack) with the renderer's \
                  macros, but it is served None: the served answer counts"
-            ]
-        );
-    }));
+                ]
+            );
+        })
+    });
 }
 
 /// The HDR10 copy's red code at a pixel left of the hotbar and the crosshair, and whether the
@@ -419,49 +425,54 @@ fn the_tone_curve_follows_the_pack_that_drew_the_frame() {
         ],
     );
     let properties = path.join("shaders/shaders.properties");
-    with_client_game(|game| game.with_here(|game, lp| {
-        game.client.settings.sunrise.hdr = sunrise_client::graphics::HdrMode::On;
-        game.client.settings.sunrise.hdr_paper_white = 203;
-        game.client.settings.sunrise.hdr_peak = 1000;
-        game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
-        // The material maps already on: no resource reload, whose overlay would cover the frame.
-        sunrise_client::sprites::set_labpbr_maps(true);
-        let _event_loop = frame_scene(game, lp);
-        // HDR output on the renderer, as the game's start applies its settings.
-        game.apply_ui_settings(lp);
-        let owner = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, tonemap: &str, answer| {
-            std::fs::write(&properties, owned(tonemap)).unwrap();
-            game.client.native_shaders.pick_hdr.get_mut().forget();
-            settle(game, lp, (0, Some(answer)));
-            let renderer = game.client.renderer.0.as_ref().unwrap();
-            assert_eq!(renderer.shader_pack_loaded_for(), Some((0, Some(answer))));
-            assert_eq!(renderer.shader_pack_kind(), Some("iris"));
-            drawn(game, lp)
-        };
-        let (pack, pack_curve) = owner(game, lp, "pack", Tonemap::Pack);
-        let (sunrise, sunrise_curve) = owner(game, lp, "sunrise", Tonemap::Sunrise);
-        assert!(!pack_curve, "the pack's own curve: Sunrise's doesn't run");
-        // 5.0 × 203 nits held at the 1000-nit peak: ST 2084's 10-bit code for 1000 nits is
-        // 769 (769.12), 49264 as the PNG's 16 bits repeat it.
-        assert_eq!(pack, 49264);
-        assert_eq!(pq16(curved(5.0, 0) * 203.0), 49264);
-        assert!(sunrise_curve, "Sunrise's curve runs for it");
-        // The curve once: 753, 48239 in 16 bits (twice it would be 744).
-        assert_eq!(sunrise, pq16(curved(5.0, 1) * 203.0));
-        assert_ne!(pq16(curved(5.0, 2) * 203.0), sunrise);
-        // Back to the pack's curve, then a frame drawn without its passes.
-        assert_eq!(owner(game, lp, "pack", Tonemap::Pack), (pack, false));
-        game.client
-            .renderer
-            .0
-            .as_mut()
-            .unwrap()
-            .test_hooks
-            .fail_scaled_targets = true;
-        let (_, fallback_curve) = drawn(game, lp);
-        assert!(
-            fallback_curve,
-            "drawn without the pack's passes: Sunrise's curve runs"
-        );
-    }));
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.client.settings.sunrise.hdr = sunrise_client::graphics::HdrMode::On;
+            game.client.settings.sunrise.hdr_paper_white = 203;
+            game.client.settings.sunrise.hdr_peak = 1000;
+            game.client.settings.sunrise.shader_pack = path.to_str().unwrap().to_owned();
+            // The material maps already on: no resource reload, whose overlay would cover the frame.
+            sunrise_client::sprites::set_labpbr_maps(true);
+            let _event_loop = frame_scene(game, lp);
+            // HDR output on the renderer, as the game's start applies its settings.
+            game.apply_ui_settings(lp);
+            let owner = |game: &mut crate::game::ClientGame<'_>,
+                         lp: &mut crate::game::ClientTurn,
+                         tonemap: &str,
+                         answer| {
+                std::fs::write(&properties, owned(tonemap)).unwrap();
+                game.client.native_shaders.pick_hdr.get_mut().forget();
+                settle(game, lp, (0, Some(answer)));
+                let renderer = game.client.renderer.0.as_ref().unwrap();
+                assert_eq!(renderer.shader_pack_loaded_for(), Some((0, Some(answer))));
+                assert_eq!(renderer.shader_pack_kind(), Some("iris"));
+                drawn(game, lp)
+            };
+            let (pack, pack_curve) = owner(game, lp, "pack", Tonemap::Pack);
+            let (sunrise, sunrise_curve) = owner(game, lp, "sunrise", Tonemap::Sunrise);
+            assert!(!pack_curve, "the pack's own curve: Sunrise's doesn't run");
+            // 5.0 × 203 nits held at the 1000-nit peak: ST 2084's 10-bit code for 1000 nits is
+            // 769 (769.12), 49264 as the PNG's 16 bits repeat it.
+            assert_eq!(pack, 49264);
+            assert_eq!(pq16(curved(5.0, 0) * 203.0), 49264);
+            assert!(sunrise_curve, "Sunrise's curve runs for it");
+            // The curve once: 753, 48239 in 16 bits (twice it would be 744).
+            assert_eq!(sunrise, pq16(curved(5.0, 1) * 203.0));
+            assert_ne!(pq16(curved(5.0, 2) * 203.0), sunrise);
+            // Back to the pack's curve, then a frame drawn without its passes.
+            assert_eq!(owner(game, lp, "pack", Tonemap::Pack), (pack, false));
+            game.client
+                .renderer
+                .0
+                .as_mut()
+                .unwrap()
+                .test_hooks
+                .fail_scaled_targets = true;
+            let (_, fallback_curve) = drawn(game, lp);
+            assert!(
+                fallback_curve,
+                "drawn without the pack's passes: Sunrise's curve runs"
+            );
+        })
+    });
 }

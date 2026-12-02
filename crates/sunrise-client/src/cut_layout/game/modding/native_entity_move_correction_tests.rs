@@ -74,7 +74,7 @@ fn hosted_guest_starting<R>(
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let (rx, at) = game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);

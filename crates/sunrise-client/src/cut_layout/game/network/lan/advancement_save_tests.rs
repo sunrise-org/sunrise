@@ -42,7 +42,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
         let mut game_resources = None;
         let mut fixture =
             sunrise_gameplay::game::game_tests::tests::server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.execution_role = ExecutionRole::DedicatedServer;
             game.options.dedicated = Some(Vec::new());
@@ -221,7 +221,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
         let mut game_resources = None;
         let mut fixture =
             sunrise_gameplay::game::game_tests::tests::server_game(&mut game_resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.execution_role = ExecutionRole::DedicatedServer;
             // Let a legacy launch-config gate reach the wrong-role control below.

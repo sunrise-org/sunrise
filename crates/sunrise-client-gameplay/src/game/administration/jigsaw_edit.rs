@@ -266,9 +266,12 @@ impl Editor for JigsawEditor {
 
 impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.openJigsawBlock`.
-    pub(in crate::game::client_side) fn open_jigsaw_block(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
-        let Some(BlockEntity::JigsawBlock(b)) = lp.common.lv.world.block_entities.get(&pos)
-        else {
+    pub(in crate::game::client_side) fn open_jigsaw_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
+        let Some(BlockEntity::JigsawBlock(b)) = lp.common.lv.world.block_entities.get(&pos) else {
             return;
         };
         let vertical = self

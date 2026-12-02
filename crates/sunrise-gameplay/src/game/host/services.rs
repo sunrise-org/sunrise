@@ -15,11 +15,17 @@ impl Commands for crate::game::server_side::ServerAt<'_, '_> {
         broadcast_to_admins: bool,
     ) -> Result<(), mod_api::text::TextFormError> {
         let line = sunrise_sim::api_text::to_serialized_engine(&line)?;
-        CallbackOwner::call_host(|| self.g.native_feedback(&mut *self.lp, line, broadcast_to_admins));
+        CallbackOwner::call_host(|| {
+            self.g
+                .native_feedback(&mut *self.lp, line, broadcast_to_admins)
+        });
         Ok(())
     }
     fn failure(&mut self, line: Text) -> Result<(), mod_api::text::TextFormError> {
-        self.g.native_failure(&mut *self.lp, sunrise_sim::api_text::to_serialized_engine(&line)?);
+        self.g.native_failure(
+            &mut *self.lp,
+            sunrise_sim::api_text::to_serialized_engine(&line)?,
+        );
         Ok(())
     }
     fn run_command(&mut self, line: &str) -> bool {
@@ -34,7 +40,8 @@ impl Commands for crate::game::server_side::ServerAt<'_, '_> {
         output: Sender<Result<CommandFeedback, TextFormError>>,
     ) -> bool {
         CallbackOwner::call_host(|| {
-            self.g.run_console_command(&mut *self.lp, line, Some(Output::Stream(output)))
+            self.g
+                .run_console_command(&mut *self.lp, line, Some(Output::Stream(output)))
                 .success
         })
     }
@@ -54,7 +61,7 @@ impl Levels for crate::game::server_side::ServerAtRef<'_, '_> {
         visit: &mut dyn FnMut(LevelRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, ServerReadError> {
         // The caller's visitor runs inside its own callback scope.
-        Ok(self.g.native_visit_levels(&*self.lp, visit))
+        Ok(self.g.native_visit_levels(self.lp, visit))
     }
 }
 impl Messages for crate::game::server_side::ServerAt<'_, '_> {
@@ -80,7 +87,8 @@ impl Players for crate::game::server_side::ServerAt<'_, '_> {
     }
 
     fn profile_by_uuid(&self, uuid: u128) -> Option<GameProfile<'_>> {
-        self.g.lookup_profile(|player| player.uuid == uuid, |cache| cache.find_by_id(uuid))
+        self.g
+            .lookup_profile(|player| player.uuid == uuid, |cache| cache.find_by_id(uuid))
     }
 
     fn profile_by_name(&self, name: &str) -> Option<GameProfile<'_>> {
@@ -118,7 +126,8 @@ impl Players for crate::game::server_side::ServerAtRef<'_, '_> {
     }
 
     fn profile_by_uuid(&self, uuid: u128) -> Option<GameProfile<'_>> {
-        self.g.lookup_profile(|player| player.uuid == uuid, |cache| cache.find_by_id(uuid))
+        self.g
+            .lookup_profile(|player| player.uuid == uuid, |cache| cache.find_by_id(uuid))
     }
 
     fn profile_by_name(&self, name: &str) -> Option<GameProfile<'_>> {
@@ -177,22 +186,26 @@ impl ServerGame<'_> {
 }
 impl Profiles for crate::game::server_side::ServerAt<'_, '_> {
     fn resolve_name(&self, name: &str) -> ProfileResolution {
-        self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Name(
-            name.to_owned(),
-        ))
+        self.g
+            .native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Name(
+                name.to_owned(),
+            ))
     }
     fn resolve_id(&self, uuid: u128) -> ProfileResolution {
-        self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Id(uuid))
+        self.g
+            .native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Id(uuid))
     }
 }
 impl Profiles for crate::game::server_side::ServerAtRef<'_, '_> {
     fn resolve_name(&self, name: &str) -> ProfileResolution {
-        self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Name(
-            name.to_owned(),
-        ))
+        self.g
+            .native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Name(
+                name.to_owned(),
+            ))
     }
     fn resolve_id(&self, uuid: u128) -> ProfileResolution {
-        self.g.native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Id(uuid))
+        self.g
+            .native_resolve_profile(sunrise_level::profile_lookup::NameOrId::Id(uuid))
     }
 }
 impl RuntimeLevels for crate::game::server_side::ServerAt<'_, '_> {

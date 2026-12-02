@@ -7,7 +7,10 @@ impl SideOps for crate::game::client_side::ClientState {
         self.remote.is_some()
     }
 
-    fn side_fire_pending_block_entity_loads(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
+    fn side_fire_pending_block_entity_loads(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+    ) {
         {
             game.client_fire_pending_block_entity_loads(lp);
         }
@@ -40,7 +43,11 @@ impl SideOps for crate::game::client_side::ClientState {
         game.sync_native_setting_ui_row(owner, spec, value);
     }
 
-    fn side_ask_swim_eligibility(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, check: SwimmingCheck) -> Option<bool> {
+    fn side_ask_swim_eligibility(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        check: SwimmingCheck,
+    ) -> Option<bool> {
         game.client_ask_swim_eligibility(lp, check)
     }
     fn side_acting_id(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> u128 {
@@ -49,7 +56,10 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_clicker(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> (u128, i32) {
         game.client_clicker(lp)
     }
-    fn side_acting_or_local_player(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<PlayerRef> {
+    fn side_acting_or_local_player(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<PlayerRef> {
         game.client_acting_or_local_player()
     }
     fn side_chunks_loaded(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
@@ -57,12 +67,20 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_chunks_loaded(lp);
         }
     }
-    fn side_chunks_unloaded(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]) {
+    fn side_chunks_unloaded(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        unloaded: &[Arc<Chunk>],
+    ) {
         {
             game.client_chunks_unloaded(unloaded);
         }
     }
-    fn side_apply_after_use_components(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_apply_after_use_components(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    ) {
         {
             game.client_apply_after_use_components(lp, stack);
         }

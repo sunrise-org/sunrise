@@ -137,7 +137,7 @@ pub(crate) mod game_event_tests {
     fn putting_and_rotating_a_frame_item_posts_block_change() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.lv.entities.item_frames.clear();
             lp.common
@@ -179,7 +179,7 @@ pub(crate) mod game_event_tests {
     fn taking_a_frame_item_out_posts_block_change_from_the_player() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.lv.entities.item_frames.clear();
             lp.common.lv.entities.item_frames.extend(vec![frame(
@@ -226,7 +226,7 @@ pub(crate) mod game_event_tests {
     fn a_frame_that_falls_posts_block_change_without_source() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let mut f = frame(1, [0, 64, 1], None);
         // BlockAttachedEntity.tick checks every 100 ticks.
         f.check_interval = 99;

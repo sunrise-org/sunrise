@@ -5,7 +5,8 @@ use sunrise_world::registry::BlockStateId;
 impl crate::game::ServerGame<'_> {
     /// The block's own `Block.setPlacedBy`, before the separate item notice.
     pub(in crate::game) fn native_set_placed_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,

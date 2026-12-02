@@ -25,7 +25,8 @@ pub struct MobWorldSideParams<'s> {
 
 pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
     fn mob_world_base_with<'s>(
-        &'s self, lp: &'s crate::game::Turn<Self::TurnSide>,
+        &'s self,
+        lp: &'s crate::game::Turn<Self::TurnSide>,
         others: &'s [Seen],
         params: MobWorldSideParams<'s>,
     ) -> MobWorld<'s>
@@ -123,8 +124,17 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Level.getEntity`: revenge goals must resolve the dragon too.
-    fn dragon_target(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(u32, sunrise_sim::mobs::TargetInfo)> {
-        let d = lp.common.lv.entities.dragon.as_ref().filter(|d| d.alive())?;
+    fn dragon_target(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> Option<(u32, sunrise_sim::mobs::TargetInfo)> {
+        let d = lp
+            .common
+            .lv
+            .entities
+            .dragon
+            .as_ref()
+            .filter(|d| d.alive())?;
         let p = d.position;
         let bounds = Aabb::new(
             Vec3::new(p.x - 8.0, p.y, p.z - 8.0),

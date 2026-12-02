@@ -7,7 +7,8 @@ use sunrise_gameplay_common::game::tnt_common::PrimedTnt;
 impl ClientGame<'_> {
     /// `TntRenderer`: swelling over the last 10 ticks and flashing white every 5 ticks.
     pub fn tnt_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -80,7 +81,8 @@ impl ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(lp, 
+                self.apply_render_state_modifiers(
+                    lp,
                     "minecraft:tnt",
                     None,
                     (t.core.id != 0).then_some(t.core.id),
@@ -98,7 +100,8 @@ impl ClientGame<'_> {
                         at.y.floor() as i32,
                         at.z.floor() as i32,
                     ];
-                    if self.mod_entity_renderer_geometry_prepared(lp, 
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
                         &resolved,
                         &entity,
                         "minecraft:tnt",

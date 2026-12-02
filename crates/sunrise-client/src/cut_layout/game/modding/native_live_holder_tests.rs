@@ -223,7 +223,7 @@ fn data_slot_sizing_after_creation_and_load_joins_the_existing_journal() {
                     Ok(true)
                 );
                 let revision =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         let BlockEntity::Mod(entity) =
                             lp.common.lv.world.block_entities.get(&pos).unwrap()

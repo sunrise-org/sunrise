@@ -627,7 +627,8 @@ macro_rules! impl_goal_host {
 
             fn merchant_offers_lent(&self, mob: &Mob) -> Option<Vec<mod_api::MerchantOffer>> {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
-                self.g.merchant_read_lent(mob, |offers, _, _| offers.try_into_api().ok())
+                self.g
+                    .merchant_read_lent(mob, |offers, _, _| offers.try_into_api().ok())
             }
 
             fn merchant_trading_player_lent(&self, mob: &Mob) -> Option<mod_api::PlayerRef> {
@@ -648,7 +649,7 @@ macro_rules! impl_goal_host {
             }
 
             fn next_passenger_seat(&self, vehicle: u32, after: Option<u32>) -> Option<u32> {
-                ServerGame::next_passenger_seat(self.g,&*self.lp,  vehicle, after)
+                ServerGame::next_passenger_seat(self.g, &*self.lp, vehicle, after)
             }
 
             fn passenger_vehicle(&self, rider: u32) -> Option<u32> {
@@ -662,14 +663,18 @@ macro_rules! impl_goal_host {
                 rider: Option<&Mob>,
                 passenger: EntityRef,
             ) -> Option<[f64; 3]> {
-                self.g.scoped_mob_dismount_location(&*self.lp, vehicle, vehicle_id, rider, passenger)
+                self.g
+                    .scoped_mob_dismount_location(&*self.lp, vehicle, vehicle_id, rider, passenger)
             }
 
             fn mob_player_controls(&self, mob: &Mob, player: u32) -> bool {
                 let Some(epoch) = self.g.common.native_lifecycle.epoch() else {
                     return false;
                 };
-                let Some(target) = self.g.native_entity_target(&*self.lp, EntityRef::new(epoch, player)) else {
+                let Some(target) = self
+                    .g
+                    .native_entity_target(&*self.lp, EntityRef::new(epoch, player))
+                else {
                     return false;
                 };
                 matches!(
@@ -679,7 +684,10 @@ macro_rules! impl_goal_host {
             }
 
             fn mob_tags(&self, mob: &Mob) -> Option<EntityTags<'_>> {
-                Some(self.g.saved_entity_tags(&*self.lp, super::commands::Target::Mob(mob.core.id)))
+                Some(
+                    self.g
+                        .saved_entity_tags(&*self.lp, super::commands::Target::Mob(mob.core.id)),
+                )
             }
 
             fn mob_name(&self, mob: &Mob, actor: &Mob, world: &MobWorld<'_>) -> String {
@@ -691,7 +699,9 @@ macro_rules! impl_goal_host {
             }
 
             fn mob_added_to_level(&self, mob: &Mob) -> bool {
-                self.lp.common.lv
+                self.lp
+                    .common
+                    .lv
                     .persist
                     .live
                     .binary_search_by_key(&mob.core.id, |entry| entry.0)
@@ -699,7 +709,8 @@ macro_rules! impl_goal_host {
             }
 
             fn mob_portal_cooldown(&self, mob: &Mob) -> i32 {
-                self.lp.lv
+                self.lp
+                    .lv
                     .portal_states
                     .entities
                     .get(&mob.core.id)
@@ -724,25 +735,38 @@ macro_rules! impl_goal_host {
 
             fn mob_in_other_level(&self, entity: EntityRef) -> bool {
                 self.g.common.native_lifecycle.epoch() == Some(entity.epoch())
-                    && NativeEntityRefsCommonGameExt5::mob_in_other_level(self.g,&*self.lp,  entity.id()).is_some()
+                    && NativeEntityRefsCommonGameExt5::mob_in_other_level(
+                        self.g,
+                        &*self.lp,
+                        entity.id(),
+                    )
+                    .is_some()
             }
 
             fn living_last_hurt_record(&self, living: LivingRef) -> Option<(u32, i32)> {
-                crate::game::ServerGame::living_last_hurt_record(self.g,&*self.lp,  living)
+                crate::game::ServerGame::living_last_hurt_record(self.g, &*self.lp, living)
             }
 
             fn mob_player_credit(&self, mob: &Mob) -> Option<Option<u32>> {
                 let credit = *self.g.server.last_hurt_by_player.get(&mob.core.id)?;
                 Some(
-                    self.g.resolve_player_credit(&*self.lp, credit)
+                    self.g
+                        .resolve_player_credit(&*self.lp, credit)
                         .and_then(|conn| self.g.player_entity_id_by_connection(&*self.lp, conn))
                         .and_then(|id| u32::try_from(id).ok()),
                 )
             }
 
-            fn mob_target(&self, mob: &Mob, actor: &Mob, world: &MobWorld<'_>) -> Option<LivingRef> {
+            fn mob_target(
+                &self,
+                mob: &Mob,
+                actor: &Mob,
+                world: &MobWorld<'_>,
+            ) -> Option<LivingRef> {
                 if mob.species() == mobs::Species::Warden {
-                    let (id, _) = self.g.warden_attack_target(&*self.lp, mob, Some((actor, world)))?;
+                    let (id, _) =
+                        self.g
+                            .warden_attack_target(&*self.lp, mob, Some((actor, world)))?;
                     return Some(LivingRef::new(EntityRef::new(
                         self.g.common.native_lifecycle.epoch()?,
                         id,
@@ -757,7 +781,9 @@ macro_rules! impl_goal_host {
                         // selection while the persisted binding is still borrowed.
                         let redirected = world
                             .player_selection
-                            .filter(|selection| mob.core.id == actor.core.id && selection.has_switched())
+                            .filter(|selection| {
+                                mob.core.id == actor.core.id && selection.has_switched()
+                            })
                             .and_then(|selection| selection.selected())
                             .map(|player| player.entity_id);
                         let id = match redirected {
@@ -771,7 +797,12 @@ macro_rules! impl_goal_host {
                             }
                         };
                         let entity = self.g.entity(&*self.lp, id)?;
-                        self.g.native_mob_valid_target(&*self.lp, mob, self.g.native_entity_target(&*self.lp, entity)?)
+                        self.g
+                            .native_mob_valid_target(
+                                &*self.lp,
+                                mob,
+                                self.g.native_entity_target(&*self.lp, entity)?,
+                            )
                             .then(|| self.g.living(&*self.lp, entity))?
                     }
                     Who::Mob(id) => {
@@ -819,11 +850,17 @@ macro_rules! impl_goal_host {
             ) -> Option<bool> {
                 let own = match entity_mob {
                     Some(mob) => self.g.mob_team_scoped(&*self.lp, mob, actor, world),
-                    None => self.g.native_target_team(&*self.lp, self.g.native_entity_target(&*self.lp, entity)?)?,
+                    None => self.g.native_target_team(
+                        &*self.lp,
+                        self.g.native_entity_target(&*self.lp, entity)?,
+                    )?,
                 };
                 let other = match source_mob {
                     Some(mob) => self.g.mob_team_scoped(&*self.lp, mob, actor, world),
-                    None => self.g.native_target_team(&*self.lp, self.g.native_entity_target(&*self.lp, source)?)?,
+                    None => self.g.native_target_team(
+                        &*self.lp,
+                        self.g.native_entity_target(&*self.lp, source)?,
+                    )?,
                 };
                 Some(sunrise_game_data::scoreboard::teams_allow_damage(
                     own, other,
@@ -881,7 +918,9 @@ macro_rules! impl_goal_host {
                 part: &'static str,
             ) -> Option<bool> {
                 let call = match op {
-                    BehaviorOp::CheckExtraStartConditions => "behavior_check_extra_start_conditions",
+                    BehaviorOp::CheckExtraStartConditions => {
+                        "behavior_check_extra_start_conditions"
+                    }
                     BehaviorOp::Start => "behavior_start",
                     BehaviorOp::CanStillUse => "behavior_can_still_use",
                     BehaviorOp::Tick => "behavior_tick",
@@ -929,7 +968,8 @@ impl crate::game::ServerGame<'_> {
     /// game has lent its mob list to the tick and `Game` itself would answer
     /// nothing for any of them.
     pub(in crate::game::server_side) fn native_mob_despawn_in_tick(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         world: &MobWorld<'_>,
         dimension: &str,
@@ -973,7 +1013,8 @@ impl crate::game::ServerGame<'_> {
     /// game has lent its mob list to the tick, so using `Game` itself as the
     /// host here would make the actor and other mob handles unresolvable.
     pub fn native_mob_change_target_in_tick(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         world: &MobWorld<'_>,
         is_brain: bool,

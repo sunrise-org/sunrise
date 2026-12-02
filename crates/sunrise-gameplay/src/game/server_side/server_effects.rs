@@ -189,7 +189,8 @@ impl ServerGame<'_> {
     /// `Level.playSound(except, mob, ...)`: the category and actor exclusion
     /// belong to the call site, not to the event's name.
     pub(in crate::game) fn play_mob_bound_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         event: &str,
         source: usize,
@@ -212,7 +213,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_particle_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         particle: sunrise_sim::lan::server_effects::ServerParticle,
         at: [f64; 3],
         velocity: [f64; 3],

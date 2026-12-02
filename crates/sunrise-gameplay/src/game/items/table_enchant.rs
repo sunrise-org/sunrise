@@ -25,7 +25,8 @@ impl crate::game::ServerGame<'_> {
     /// nothing. A result whose count isn't the input's is refused for vanilla's. An item with
     /// no such part costs one table lookup.
     pub fn table_enchant(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         seed: i32,
         row: usize,
         cost: i32,

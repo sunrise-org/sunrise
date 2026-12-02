@@ -81,7 +81,8 @@ impl crate::game::ServerGame<'_> {
     /// velocity, rotation and owner `spawn` gives. None, with nothing spawned,
     /// for every refusal `level_spawn_entity`'s declaration lists.
     pub fn level_spawn_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [f64; 3],
@@ -150,7 +151,8 @@ impl crate::game::ServerGame<'_> {
     /// `LevelRef::spawn_mob`: [`level_spawn_entity`](Self::level_spawn_entity)'s
     /// living route for a mob at rest, with no owner.
     pub fn level_spawn_mob(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [f64; 3],
@@ -165,7 +167,8 @@ impl crate::game::ServerGame<'_> {
     /// (`setOwner`), carrying one of `stack`. None for a type that isn't a
     /// thrown one or a stack whose spawn effects the engine can't all apply.
     fn spawn_thrown_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         pos: [f64; 3],
         velocity: Vec3,
@@ -219,7 +222,8 @@ impl crate::game::ServerGame<'_> {
     /// to mods as it joins. None for a type the registry doesn't hold, or a row
     /// a mod kept out.
     fn spawn_general_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         pos: [f64; 3],
         velocity: [f64; 3],
@@ -260,27 +264,46 @@ impl crate::game::ServerGame<'_> {
         self.native_joins_flush(lp, false, id).then_some(id)
     }
     /// The level's natural spawning limits. None for a stale handle or on a client.
-    pub fn level_spawn_limits(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<SpawnLimits> {
+    pub fn level_spawn_limits(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<SpawnLimits> {
         self.native_level_world(lp, level)?;
         Some(self.spawn_policy(level.dimension()).limits)
     }
     /// The level's natural spawning flags. None for a stale handle or on a client.
-    pub fn level_spawn_flags(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<SpawnFlags> {
+    pub fn level_spawn_flags(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<SpawnFlags> {
         self.native_level_world(lp, level)?;
         Some(self.spawn_policy(level.dimension()).flags)
     }
     /// Sets the level's natural spawning limits for the rest of the open. False for a
     /// stale handle or on a client.
-    pub fn level_set_spawn_limits(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, limits: SpawnLimits) -> bool {
+    pub fn level_set_spawn_limits(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        limits: SpawnLimits,
+    ) -> bool {
         self.native_set_spawn_policy(lp, level, |policy| policy.limits = limits)
     }
     /// Sets the level's natural spawning flags for the rest of the open. False as for
     /// `level_set_spawn_limits`.
-    pub fn level_set_spawn_flags(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, flags: SpawnFlags) -> bool {
+    pub fn level_set_spawn_flags(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        flags: SpawnFlags,
+    ) -> bool {
         self.native_set_spawn_policy(lp, level, |policy| policy.flags = flags)
     }
     fn native_set_spawn_policy(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         set: impl FnOnce(&mut natural_spawning::SpawnPolicy),
     ) -> bool {
@@ -301,7 +324,8 @@ impl crate::game::ServerGame<'_> {
     /// out of `world.random` (`LevelRandomLent`) is refused too: the field holds a placeholder.
     #[inline(always)]
     pub fn level_check_spawn_rules(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [i32; 3],
@@ -341,7 +365,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.canSpawnEntitiesInChunk` as natural spawning answers it. None for a
     /// stale handle or on a client.
     pub fn level_can_spawn_entities_in_chunk(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 2],
     ) -> Option<bool> {

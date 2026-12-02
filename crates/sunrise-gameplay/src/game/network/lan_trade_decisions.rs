@@ -33,7 +33,11 @@ pub(in crate::game) struct TakePlan {
 impl crate::game::ServerGame<'_> {
     /// Any write to an open merchant menu, including a MerchantRef edit to another guest,
     /// belongs to the transaction that first changed it.
-    pub(in crate::game) fn journal_guest_merchant(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game) fn journal_guest_merchant(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(level) = self.common.transactions.last() else {
             return;
         };
@@ -111,19 +115,18 @@ impl crate::game::ServerGame<'_> {
 
     /// Keep the fields merchant operations own, not the mob's health, equipment or effects,
     /// which belong to their owning journals.
-    pub(in crate::game) fn journal_merchant_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game) fn journal_merchant_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         let Some(level) = self.common.transactions.last_mut() else {
             return;
         };
         let std::collections::hash_map::Entry::Vacant(entry) = level.trades.mobs.entry(id) else {
             return;
         };
-        let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return;
         };
         let random = m.random.clone();
@@ -151,7 +154,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn merchant_drops(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         stacks: Vec<sunrise_items::items::ItemStack>,
     ) {
@@ -169,7 +173,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn merchant_orb(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3], value: u32) {
+    pub(in crate::game) fn merchant_orb(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+        value: u32,
+    ) {
         if self.merchant_take_active() {
             self.after_commit(lp, After::Trade(Box::new(Effect::Orb(at, value))));
         } else {
@@ -179,25 +188,31 @@ impl crate::game::ServerGame<'_> {
 
     // The criterion and its listener run tentatively. Rewards can spawn entities and run
     // arbitrary functions, so their publication belongs to the successful root commit.
-    pub(in crate::game) fn defer_merchant_reward(&mut self, lp: &mut crate::game::server_side::ServerTurn, advancement: &Advancement) -> bool {
+    pub(in crate::game) fn defer_merchant_reward(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        advancement: &Advancement,
+    ) -> bool {
         if !self.merchant_take_active() {
             return false;
         }
         let uuid = self.native_acting_id(lp);
-        self.after_commit(lp, After::Trade(Box::new(Effect::Reward(
-            uuid,
-            advancement.clone(),
-        ))));
+        self.after_commit(
+            lp,
+            After::Trade(Box::new(Effect::Reward(uuid, advancement.clone()))),
+        );
         true
     }
     pub(in crate::game) fn merchant_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         sound: &'static str,
         at: [f64; 3],
         pitch: f32,
     ) {
         if self.merchant_take_active() {
-            self.defer_effect(lp, 
+            self.defer_effect(
+                lp,
                 sunrise_gameplay_common::game::transactions::DeferredEffect::Sound {
                     sound,
                     at,

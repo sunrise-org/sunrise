@@ -10,7 +10,7 @@ const STAND: i32 = 21;
 
 /// A stand with arms at the origin and a guest acting on it, holding an iron helmet.
 fn set_up(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     let mut stand = ArmorStand::new(STAND as u32, Vec3::new(0.5, 64.0, 0.5), 0.0);

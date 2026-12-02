@@ -256,7 +256,10 @@ impl ServerGame<'_> {
     }
 
     /// On the server thread, between two ticks: begins and ends the captures guests asked for.
-    pub(in crate::game::server_side) fn serve_perf_asked(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn serve_perf_asked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.pump_perf_files();
         for asked in self.take_perf_asked() {
             match asked {

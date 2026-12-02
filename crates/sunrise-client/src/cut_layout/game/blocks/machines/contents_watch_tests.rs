@@ -348,11 +348,12 @@ fn watches_journal_nested_changes_and_preserve_explicit_abort_notices() {
                 assert_eq!(
                     game.storage_transaction(lp, |host, lp, _| {
                         assert!(
-                            sunrise_gameplay::game::server_side::ServerAt { g: host, lp }.transaction(|host, _| {
-                                observer.watch_contents(host, source_pos(), false).unwrap();
-                                Err::<(), ()>(())
-                            })
-                            .is_err()
+                            sunrise_gameplay::game::server_side::ServerAt { g: host, lp }
+                                .transaction(|host, _| {
+                                    observer.watch_contents(host, source_pos(), false).unwrap();
+                                    Err::<(), ()>(())
+                                })
+                                .is_err()
                         );
                         Ok::<_, ()>(())
                     }),

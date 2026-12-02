@@ -9,7 +9,12 @@ use sunrise_game_data::{nbt_path::NbtPath, text::Text};
 impl crate::game::ServerGame<'_> {
     /// `ExecuteCommand.isChunkLoaded`: an entity-ticking loading status and
     /// completed entity loading, rather than merely a retained lit column.
-    pub(in crate::game::server_side) fn command_chunk_loaded(&self, lp: &crate::game::server_side::ServerTurn, x: i32, z: i32) -> bool {
+    pub(in crate::game::server_side) fn command_chunk_loaded(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        x: i32,
+        z: i32,
+    ) -> bool {
         lp.lv.chunk_ticking.tickets.levels().loaded_entity_ticking(x, z)
             && lp.common.lv.world.chunks.contains_key(&(x, z))
             && lp.lv.streaming.is_lit(x, z)
@@ -18,7 +23,8 @@ impl crate::game::ServerGame<'_> {
             && !lp.common.lv.world.loaded_entities.iter().any(|(key, _)| *key == (x, z))
     }
     pub(in crate::game::server_side) fn condition_matches(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         c: &Context,
     ) -> R<(bool, i32)> {
         let flag = |b: bool| (b, i32::from(b));
@@ -101,7 +107,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `CommandResultCallback`s of a source's `store` chain, oldest first.
     pub(in crate::game::server_side) fn deliver(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         store: Option<u32>,
         success: bool,
         value: i32,
@@ -134,7 +141,11 @@ impl crate::game::ServerGame<'_> {
     /// place when it rides it, then the other players of the server riding it.
     /// A server's players are its guests, so a datapack running with no player
     /// in place still finds them.
-    pub(in crate::game::server_side) fn player_passengers(&self, lp: &crate::game::server_side::ServerTurn, vehicle: Target) -> Vec<Target> {
+    pub(in crate::game::server_side) fn player_passengers(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: Target,
+    ) -> Vec<Target> {
         let id = match vehicle {
             Target::Mob(id) | Target::Boat(id) | Target::Cart(id) => id,
             _ => return Vec::new(),
@@ -159,7 +170,12 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     /// `ExecuteCommand.createRelationOperations`: the entities `on <relation>` reaches.
-    pub(in crate::game::server_side) fn relation(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context, s: Source) -> Vec<Source> {
+    pub(in crate::game::server_side) fn relation(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: &Context,
+        s: Source,
+    ) -> Vec<Source> {
         let Some(entity) = s.entity else {
             return Vec::new();
         };
@@ -167,14 +183,18 @@ impl crate::game::ServerGame<'_> {
             Some("owner") => match entity {
                 // OwnableEntity.getOwner → EntityReference.getLivingEntity:
                 // a marker or a display with that UUID is not an owner.
-                Target::Mob(id) => lp.common.lv
+                Target::Mob(id) => lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)
                     .and_then(|m| m.extra.owner)
                     // A guest owner too, not only the player in place.
-                    .and_then(|u| self.target_by_uuid(lp, sunrise_sim::lan::playerdata::ints_uuid(u)))
+                    .and_then(|u| {
+                        self.target_by_uuid(lp, sunrise_sim::lan::playerdata::ints_uuid(u))
+                    })
                     .filter(|owner| {
                         matches!(
                             owner,
@@ -193,13 +213,17 @@ impl crate::game::ServerGame<'_> {
             // saved UUID that is still waiting for tickLeash to restore it.
             Some("leasher") => {
                 let leash = match entity {
-                    Target::Mob(id) => lp.common.lv
+                    Target::Mob(id) => lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
                         .find(|m| m.core.id == id)
                         .and_then(|m| m.extra.leash.map(|holder| (holder, m.extra.leash_player))),
-                    Target::Boat(id) => lp.common.lv
+                    Target::Boat(id) => lp
+                        .common
+                        .lv
                         .entities
                         .boats
                         .iter()
@@ -224,7 +248,9 @@ impl crate::game::ServerGame<'_> {
             // TraceableEntity.getOwner: who shot a projectile, who threw an
             // item, who summoned a vex.
             Some("origin") => match entity {
-                Target::Projectile(id) => lp.common.lv
+                Target::Projectile(id) => lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -234,7 +260,10 @@ impl crate::game::ServerGame<'_> {
                         // including loaded owners that cannot be a Who.
                         let Some(owner) = p.owner else {
                             return p.owner_uuid.and_then(|uuid| {
-                                self.target_by_uuid(lp, sunrise_sim::lan::playerdata::ints_uuid(uuid))
+                                self.target_by_uuid(
+                                    lp,
+                                    sunrise_sim::lan::playerdata::ints_uuid(uuid),
+                                )
                             });
                         };
                         match (owner, p.guest) {
@@ -253,7 +282,9 @@ impl crate::game::ServerGame<'_> {
                     })
                     .into_iter()
                     .collect(),
-                Target::Item(id) => lp.common.lv
+                Target::Item(id) => lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -267,7 +298,9 @@ impl crate::game::ServerGame<'_> {
                     })
                     .into_iter()
                     .collect(),
-                Target::Mob(id) => lp.common.lv
+                Target::Mob(id) => lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -286,7 +319,8 @@ impl crate::game::ServerGame<'_> {
                 // not modeled; retain the existing mob collection order here.
                 if let Target::Mob(id) | Target::Boat(id) = entity {
                     passengers.extend(
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -296,7 +330,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 if let Some(id) = self.resident_target_id(lp, entity) {
                     passengers.extend(
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .bolts
                             .iter()
@@ -308,7 +343,9 @@ impl crate::game::ServerGame<'_> {
             }
             Some("controller") => match entity {
                 Target::Mob(id)
-                    if lp.common.lv
+                    if lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -321,7 +358,9 @@ impl crate::game::ServerGame<'_> {
             Some("target") | Some("attacker") => {
                 let attacker = c.literals.last().is_some_and(|l| l == "attacker");
                 match entity {
-                    Target::Mob(id) => lp.common.lv
+                    Target::Mob(id) => lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -345,16 +384,16 @@ impl crate::game::ServerGame<'_> {
                                         // `getLastHurtByMob`: the player who hit it,
                                         // not whichever client is reading it.
                                         self.server.last_hurt_by_player.get(&id).and_then(
-                                            |credit| self.resolve_player_credit(lp, *credit).flatten(),
+                                            |credit| {
+                                                self.resolve_player_credit(lp, *credit).flatten()
+                                            },
                                         )
                                     } else {
                                         None
                                     };
                                     Some(
-                                        conn.filter(|&conn| {
-                                            lp.pl.lan_acting != Some(conn)
-                                        })
-                                        .map_or(Target::Player, Target::Guest),
+                                        conn.filter(|&conn| lp.pl.lan_acting != Some(conn))
+                                            .map_or(Target::Player, Target::Guest),
                                     )
                                 }
                                 Who::Mob(i) if attacker => Some(Target::Mob(i)),
@@ -379,7 +418,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Run a parsed command (`root` is the first context; `ctx` the one with
     /// the executable node): `execute` and `return` walk their own chains.
-    pub fn run_chain(&mut self, lp: &mut crate::game::server_side::ServerTurn, root: &Context, ctx: &Context) -> R<i32> {
+    pub fn run_chain(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        root: &Context,
+        ctx: &Context,
+    ) -> R<i32> {
         self.server.exec.0.commands += 1;
         let limit = self
             .common
@@ -403,7 +447,8 @@ impl crate::game::ServerGame<'_> {
     /// `CommandSourceStack.handleError`: error delivery depends on the fork flag,
     /// including a fork that yielded only one source; success feedback is unchanged.
     pub(in crate::game::server_side) fn run_conditional_terminal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         c: &Context,
         sources: Vec<Source>,
         want: bool,
@@ -417,20 +462,21 @@ impl crate::game::ServerGame<'_> {
         let mut failure: Option<CommandError> = None;
         for s in sources {
             self.server.exec.0.callback = None;
-            let (keep, count) = match self.with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want)) {
-                Ok(v) => v,
-                Err(e) => {
-                    self.deliver(lp, s.store, false, 0);
-                    if !forked {
-                        if many {
-                            self.command_failure(lp, e.message);
-                        } else {
-                            failure = Some(e);
+            let (keep, count) =
+                match self.with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.deliver(lp, s.store, false, 0);
+                        if !forked {
+                            if many {
+                                self.command_failure(lp, e.message);
+                            } else {
+                                failure = Some(e);
+                            }
                         }
+                        continue;
                     }
-                    continue;
-                }
-            };
+                };
             if keep {
                 let n = if want && numeric { count } else { 1 };
                 let message = if want && numeric {
@@ -467,7 +513,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// ExecuteCommand: `ctx` is the context holding the `execute` literal.
-    pub(in crate::game::server_side) fn run_execute(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn run_execute(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         // BuildContexts: a modifier may not bring the sources to this many.
         let fork_limit = self
             .common
@@ -520,7 +570,8 @@ impl crate::game::ServerGame<'_> {
                     for s in sources {
                         let result = if let Some(tasks) = prepared.as_mut() {
                             self.server.exec.0.prepared_function = tasks.next();
-                            let result = self.with_source(lp, s, |g, lp| g.run_chain(lp, command, last));
+                            let result =
+                                self.with_source(lp, s, |g, lp| g.run_chain(lp, command, last));
                             // Includes a command-cost rejection before the leaf and
                             // a return/error after the slot was consumed.
                             self.server.exec.0.prepared_function = None;
@@ -566,7 +617,8 @@ impl crate::game::ServerGame<'_> {
                         // silent and drops its source (`handleError` with
                         // `forked`); one that is not a `CommandSyntaxException`
                         // still reaches `Commands.performCommand`.
-                        let (keep, _) = match self.with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want))
+                        let (keep, _) = match self
+                            .with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want))
                         {
                             Ok(v) => v,
                             Err(e) if !e.unexpected => continue,
@@ -596,7 +648,8 @@ impl crate::game::ServerGame<'_> {
                     };
                     let mut next = Vec::new();
                     for s in sources {
-                        let new = self.with_source(lp, s.clone(), |g, lp| g.modify(lp, word, c, s))?;
+                        let new =
+                            self.with_source(lp, s.clone(), |g, lp| g.modify(lp, word, c, s))?;
                         if next.len() + new.len() >= fork_limit {
                             return fork_limit_reached(forked, fork_limit);
                         }
@@ -612,7 +665,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Run a leaf command and report its outcome to the `store` callbacks.
-    pub(in crate::game::server_side) fn run_leaf(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn run_leaf(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         self.server.exec.0.callback = None;
         let store = self.server.command_source.as_ref().and_then(|s| s.store);
         let result = self.execute_command(lp, id, ctx);
@@ -631,7 +689,11 @@ impl crate::game::ServerGame<'_> {
         result
     }
     /// `return run <command>`: run it and return its result from the frame.
-    pub(in crate::game::server_side) fn run_return_run(&mut self, lp: &mut crate::game::server_side::ServerTurn, root: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn run_return_run(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        root: &Context,
+    ) -> R<i32> {
         let Some(command) = root.child.as_deref() else {
             return Err(err("command.unknown.command", &[]));
         };
@@ -651,7 +713,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A `store` modifier: a new callback in the source's chain.
     pub(in crate::game::server_side) fn store_source(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         c: &Context,
         s: Source,
     ) -> R<Source> {
@@ -711,7 +774,12 @@ impl crate::game::ServerGame<'_> {
     /// Evaluate `f` with `source` as the command source, in the source's
     /// level (`CommandSourceStack.getLevel`): a server puts that level in
     /// place for it.
-    pub fn with_source<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: Source, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
+    pub fn with_source<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        source: Source,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> T {
         let dim = source.dimension;
         let previous = self.server.command_source.replace(source);
         let back = self.enter_command_level(lp, dim);

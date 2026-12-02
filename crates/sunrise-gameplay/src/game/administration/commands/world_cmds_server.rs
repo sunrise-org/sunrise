@@ -19,7 +19,12 @@ impl crate::game::ServerGame<'_> {
     /// ServerRecipeBook.addRecipes/removeRecipes for the player in place: how
     /// many recipe book displays changed (a transmute recipe has one per
     /// material count).
-    pub fn change_recipes(&mut self, lp: &mut crate::game::server_side::ServerTurn, give: bool, recipes: &[String]) -> i32 {
+    pub fn change_recipes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        give: bool,
+        recipes: &[String],
+    ) -> i32 {
         let (recipes, custom_count) = self.change_mod_crafting_recipes(give, recipes);
         if give {
             if custom_count != 0 {
@@ -45,7 +50,11 @@ impl crate::game::ServerGame<'_> {
         }
         count
     }
-    pub(in crate::game::server_side) fn cmd_particle(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_particle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         use sunrise_level::particle_options::ParticleType;
         use sunrise_sim::lan::server_effects::{ServerParticle, ServerQueuedParticle};
         let (name, particle) = match ctx.get("name") {
@@ -185,7 +194,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             let acting = lp.pl.lan_acting;
             let guests = self.server.lan.iter().flat_map(|h| h.hub.online_players());
-            lp.common.pl
+            lp.common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| !lp.pl.lan_acting_fake)
@@ -280,13 +290,17 @@ impl crate::game::ServerGame<'_> {
         if sent == 0 {
             return Err(err("commands.particle.failed", &[]));
         }
-        self.feedback(lp, Text::translate(
-            "commands.particle.success",
-            &[Text::literal(name)],
-        ));
+        self.feedback(
+            lp,
+            Text::translate("commands.particle.success", &[Text::literal(name)]),
+        );
         Ok(sent)
     }
-    pub(in crate::game::server_side) fn cmd_rotate(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_rotate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let targets = super::without_knots(self.entities(lp, ctx, "target", false)?)?;
         let Some(t) = targets.first().copied() else {
             return Ok(0);
@@ -341,7 +355,11 @@ impl crate::game::ServerGame<'_> {
         self.feedback(lp, Text::translate("commands.rotate.success", &[name]));
         Ok(1)
     }
-    pub(in crate::game::server_side) fn cmd_spreadplayers(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_spreadplayers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let centre = self
             .position_arg(lp, ctx, "center")
             .unwrap_or_else(|| self.source_position(lp));
@@ -367,7 +385,10 @@ impl crate::game::ServerGame<'_> {
         }
         // SpreadPlayersCommand: one position per entity, or per team (every
         // non-player and team-less player sharing one) with respectTeams.
-        let team_of = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn, t: Target| -> Option<String> {
+        let team_of = |g: &mut Self,
+                       lp: &mut crate::game::server_side::ServerTurn,
+                       t: Target|
+         -> Option<String> {
             if t != Target::Player {
                 return None;
             }
@@ -523,7 +544,8 @@ impl crate::game::ServerGame<'_> {
                     Target::Guest(conn) => self.command_guest(conn).map(|g| g.uuid),
                     _ => None,
                 };
-                self.native_spread_players_teleport(lp, 
+                self.native_spread_players_teleport(
+                    lp,
                     lp.common.lv.dim.id(),
                     entity as u32,
                     uuid,
@@ -557,18 +579,25 @@ impl crate::game::ServerGame<'_> {
         } else {
             "commands.spreadplayers.success.entities"
         };
-        self.feedback(lp, Text::translate(
-            key,
-            &[
-                num(points.len()),
-                float(centre_f[0]),
-                float(centre_f[1]),
-                Text::literal(super::percent_f(average, 2)),
-            ],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                key,
+                &[
+                    num(points.len()),
+                    float(centre_f[0]),
+                    float(centre_f[1]),
+                    Text::literal(super::percent_f(average, 2)),
+                ],
+            ),
+        );
         Ok(points.len() as i32)
     }
-    pub(in crate::game::server_side) fn cmd_swing(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_swing(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
             self.entities(lp, ctx, "targets", false)?
         } else {
@@ -585,7 +614,9 @@ impl crate::game::ServerGame<'_> {
             match t {
                 Target::Player => self.swing_arm(lp),
                 Target::Mob(id) => {
-                    if let Some(m) = lp.common.lv
+                    if let Some(m) = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -619,25 +650,24 @@ impl crate::game::ServerGame<'_> {
     /// `DamageCommand.damage`: retain the accepted hit's player context and run
     /// `Zombie.hurtServer`'s reinforcement requests before the command returns.
     /// Health-changing hits also raise their damage vibration before return.
-    pub fn command_damage_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, amount: f32, damage: Damage) -> bool {
-        let Some(index) = self
-            .common
-            .mob_index
-            .find(&lp.common.lv.entities.mobs, id)
-        else {
+    pub fn command_damage_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        amount: f32,
+        damage: Damage,
+    ) -> bool {
+        let Some(index) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) else {
             return false;
         };
-        let plan = self.prepare_knockback_credit(lp, 
-            id as i32,
-            damage.attacker,
-            lp.pl.combat.0.attack(),
-        );
+        let plan =
+            self.prepare_knockback_credit(lp, id as i32, damage.attacker, lp.pl.combat.0.attack());
         let attack = lp.pl.combat.0.attack();
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         let mob = &mut lp.common.lv.entities.mobs[index];
         let (queued, old_health) = (mob.outbox.len(), mob.health);
         let hurt = mob.damage(
-            crate::game::server_side::entity_server::damage_level_of!(lp; 
+            crate::game::server_side::entity_server::damage_level_of!(lp;
                 self,
                 attack,
                 &mut credit,
@@ -688,7 +718,8 @@ impl crate::game::ServerGame<'_> {
     /// `VehicleEntity.hurtServer`: report acceptance even when the vehicle survives.
     /// `by` is the `DamageSource`'s direct entity, `causing` its causing entity.
     pub(in crate::game::server_side) fn command_damage_vehicle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         amount: f32,
         damage_type: &str,
@@ -709,13 +740,17 @@ impl crate::game::ServerGame<'_> {
         let ignites = registry.in_tag(kind, "minecraft:is_fire")
             || registry.in_tag(kind, "minecraft:is_explosion");
         let entity_kind = match target {
-            Target::Boat(_) => lp.common.lv
+            Target::Boat(_) => lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)
                 .map(|b| b.entity_type()),
-            Target::Cart(_) => lp.common.lv
+            Target::Cart(_) => lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -740,7 +775,7 @@ impl crate::game::ServerGame<'_> {
             position,
             direct_type: None,
         };
-        if crate::game::server_side::entity_server::damage_level_of!(lp; 
+        if crate::game::server_side::entity_server::damage_level_of!(lp;
             self,
             lp.pl.combat.0.attack(),
             no_push,
@@ -753,19 +788,24 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         match target {
-            Target::Boat(_) => lp.common.lv
+            Target::Boat(_) => lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .position(|b| b.core.id == id)
                 .is_some_and(|i| self.hurt_boat_result(lp, i, amount, creative).is_some()),
-            Target::Cart(_) => lp.common.lv
+            Target::Cart(_) => lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
                 .position(|c| c.core.id == id)
                 .is_some_and(|i| {
-                    self.hurt_cart_result(lp, 
+                    self.hurt_cart_result(
+                        lp,
                         i,
                         amount,
                         creative,
@@ -778,11 +818,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// Mob attributes share the saved map used by effects, including modifiers restored from disk.
     pub fn generic_attributes<'a>(
-        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<&'a mut sunrise_world::attributes::entity::EntityAttributes> {
         if let Target::Mob(id) = t {
-            let mob = lp.common.lv
+            let mob = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -800,7 +843,8 @@ impl crate::game::ServerGame<'_> {
         self.server.cmds.0.attributes.get_mut(&t)
     }
     pub(in crate::game::server_side) fn hurt_target_from_source(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         amount: f32,
         ty: &str,
@@ -841,7 +885,8 @@ impl crate::game::ServerGame<'_> {
                         if let Some(name) = named {
                             g.note_direct_entity(lp, ty, name);
                         }
-                        let hurt = g.hurt_player_from(lp, amount, from, ty, attacker, creative_source);
+                        let hurt =
+                            g.hurt_player_from(lp, amount, from, ty, attacker, creative_source);
                         if hurt && let Some(credit) = by_player {
                             lp.pl.combat.0.note_hurt_by_player(credit, now);
                         }
@@ -857,7 +902,9 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 });
                 let attacker_species = match attacker {
-                    Some(Who::Mob(i)) => lp.common.lv
+                    Some(Who::Mob(i)) => lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -876,16 +923,16 @@ impl crate::game::ServerGame<'_> {
                 // DamageSource.getEntity is the causing player, even when
                 // another client issued the command or supplied the direct entity.
                 let guest = match cause {
-                    Some(Target::Guest(conn)) if lp.pl.lan_acting != Some(conn) => {
-                        Some(conn)
-                    }
+                    Some(Target::Guest(conn)) if lp.pl.lan_acting != Some(conn) => Some(conn),
                     _ => None,
                 };
                 if let Some(conn) = guest {
                     let attack = self.current_attack(lp);
                     let hurt = self
                         .as_guest(lp, conn, |g, lp| {
-                            g.with_attack(lp, attack, |g, lp| g.command_damage_mob(lp, id, amount, damage))
+                            g.with_attack(lp, attack, |g, lp| {
+                                g.command_damage_mob(lp, id, amount, damage)
+                            })
                         })
                         .unwrap_or(false);
                     if hurt && let Some(host) = self.server.lan.as_mut() {
@@ -900,7 +947,8 @@ impl crate::game::ServerGame<'_> {
             Target::Boat(_) | Target::Cart(_) => {
                 self.command_damage_vehicle(lp, target, amount, ty, by, cause, from)
             }
-            Target::Dragon(id) => self.command_damage_dragon(lp, 
+            Target::Dragon(id) => self.command_damage_dragon(
+                lp,
                 id,
                 amount,
                 ty,
@@ -911,7 +959,8 @@ impl crate::game::ServerGame<'_> {
                     from.map(|[x, y, z]| sunrise_core::geometry::Vec3::new(x, y, z)),
                 ),
             ),
-            Target::Crystal(id) => self.command_damage_crystal(lp, 
+            Target::Crystal(id) => self.command_damage_crystal(
+                lp,
                 id,
                 ty,
                 Self::damage_kind(&self.common.health_resources.damage, ty),
@@ -924,7 +973,9 @@ impl crate::game::ServerGame<'_> {
                 let direct_type = by.map(|t| self.target_type(lp, t));
                 let source = sunrise_sim::health::HurtSource {
                     damage_type: ty,
-                    causing: cause.and_then(|t| self.network_entity_id(lp, t)).unwrap_or(0),
+                    causing: cause
+                        .and_then(|t| self.network_entity_id(lp, t))
+                        .unwrap_or(0),
                     direct: by.and_then(|t| self.network_entity_id(lp, t)).unwrap_or(0),
                     position: from,
                     direct_type: direct_type.as_deref(),
@@ -935,12 +986,17 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Entity.getVehicle: the player's mount, or a mob's.
-    pub(in crate::game::server_side) fn ride_vehicle(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<Target> {
+    pub(in crate::game::server_side) fn ride_vehicle(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<Target> {
         let id = match t {
             Target::Player => lp.common.pl.riding?,
             Target::Guest(conn) => self.command_guest(conn)?.vehicle?,
             Target::Mob(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -949,7 +1005,8 @@ impl crate::game::ServerGame<'_> {
                     .mount?
             }
             Target::Bolt(id) => {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .bolts
                     .iter()
@@ -959,21 +1016,13 @@ impl crate::game::ServerGame<'_> {
             _ => return None,
         };
         Some(
-            if lp.common.lv
-                .entities
-                .boats
-                .iter()
-                .any(|b| b.core.id == id)
-            {
+            if lp.common.lv.entities.boats.iter().any(|b| b.core.id == id) {
                 Target::Boat(id)
-            } else if lp.common.lv
-                .entities
-                .carts
-                .iter()
-                .any(|c| c.core.id == id)
-            {
+            } else if lp.common.lv.entities.carts.iter().any(|c| c.core.id == id) {
                 Target::Cart(id)
-            } else if lp.common.lv
+            } else if lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -988,7 +1037,8 @@ impl crate::game::ServerGame<'_> {
         )
     }
     pub(in crate::game::server_side) fn send_player_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         sound: &str,
         at: [f64; 3],
@@ -1024,7 +1074,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn send_player_stop_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         targets: &[Target],
         sound: Option<&str>,
         source: Option<usize>,
@@ -1069,7 +1120,12 @@ pub mod datapack_damage_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::Mob;
 
-    pub fn pig(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, at: Vec3) {
+    pub fn pig(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        at: Vec3,
+    ) {
         game.server.next_entity = game.server.next_entity.max(id);
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut pig = Mob::new(id, kind, at, 0.0);

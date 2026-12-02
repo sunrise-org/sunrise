@@ -138,7 +138,11 @@ impl StartupMenu {
         }
     }
 
-    pub fn handoff(&mut self, lp: &mut crate::game::ClientTurn, game: &mut crate::game::ClientGame<'_>) {
+    pub fn handoff(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        game: &mut crate::game::ClientGame<'_>,
+    ) {
         let registry = Arc::new(game_rule_registry());
         if let Some(PendingWorldEntry::Local {
             create: Some(options),
@@ -182,7 +186,11 @@ impl StartupMenu {
         game.client.clipboard.0 = std::mem::take(&mut self.clipboard);
         game.client.text_selection = std::mem::take(&mut self.selection);
         if let Some(toast) = self.pending_narrator_toast.take() {
-            game.add_system_toast(lp, Some(super::toast_manager::SystemToastId::Narrator), toast);
+            game.add_system_toast(
+                lp,
+                Some(super::toast_manager::SystemToastId::Narrator),
+                toast,
+            );
         }
         game.client.narration = std::mem::take(&mut self.narration);
         // Preserve an existing resource-error screen opened by start_game.

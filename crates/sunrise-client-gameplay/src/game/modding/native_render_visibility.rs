@@ -22,7 +22,11 @@ impl crate::game::ClientGame<'_> {
             (0..self.common.pack.assets.registry.len())
                 .map(|state| {
                     let mut hidden = false;
-                    self.native_block_render_visibility(lp, BlockStateId(state as u32), &mut hidden);
+                    self.native_block_render_visibility(
+                        lp,
+                        BlockStateId(state as u32),
+                        &mut hidden,
+                    );
                     hidden
                 })
                 .collect()

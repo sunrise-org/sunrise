@@ -92,7 +92,7 @@ pub(crate) fn boat(
 }
 
 pub(crate) fn boat_speed(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> f64 {

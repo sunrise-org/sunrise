@@ -322,7 +322,8 @@ impl crate::game::ServerGame<'_> {
     /// the menu's last reported snapshot becomes the result. `false` means the caller undoes its
     /// action: a listener failed, an output was invalid, or a slot can't be reported.
     pub(in crate::game) fn mod_menu_slot_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         live: Option<&mut Menu>,
         snapshots: SlotSnapshots<'_>,
@@ -360,7 +361,8 @@ impl crate::game::ServerGame<'_> {
     /// with the live container items (including linked slots and the recomputed crafting result),
     /// so every path presents listeners the same snapshot.
     fn slot_changed_context(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         items: &[Option<ItemStack>],
         live: Option<&Menu>,
@@ -407,7 +409,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn with_slot_changed_guard<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: SlotChangedTarget,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
@@ -422,7 +425,8 @@ impl crate::game::ServerGame<'_> {
     /// Invoke `menu_slot_changed` as `menu`'s guest and return the validated writes, or `None`
     /// on a listener panic or an invalid write.
     fn fire_slot_changed_for_guest(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         changed: &[MenuSlotChange],
         context: &SlotChangedSnapshot,
@@ -439,7 +443,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn fire_validated_slot_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         changed: &[MenuSlotChange],
         context: &SlotChangedSnapshot,
@@ -448,12 +453,15 @@ impl crate::game::ServerGame<'_> {
         let mut outputs = Vec::new();
         let failures = mod_api::runtime::isolated_failures();
         context.with_context(|context| {
-            self.native_menu_slot_changed(lp, mod_api::__private::MenuSlotChangedCall {
-                menu: menu_id,
-                changed,
-                context,
-                outputs: &mut outputs,
-            });
+            self.native_menu_slot_changed(
+                lp,
+                mod_api::__private::MenuSlotChangedCall {
+                    menu: menu_id,
+                    changed,
+                    context,
+                    outputs: &mut outputs,
+                },
+            );
         });
         if mod_api::runtime::isolated_failures() != failures {
             log::error!("menu_slot_changed: a listener failed for {menu_id}; the change is undone");
@@ -490,7 +498,8 @@ impl crate::game::ServerGame<'_> {
     /// listener closed or replaced keeps nothing; a block's is the block entity's, kept while it
     /// is the one the menu was admitted on.
     fn apply_slot_writes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         writes: &[(usize, Option<ItemStack>)],
         live: Option<&mut Menu>,
@@ -566,7 +575,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Remember what `menu`'s own storage holds now as its last reported snapshot (every listening
     /// viewer's, for a block), journaled inside a transaction so a rollback restores the previous.
-    fn record_slot_changed_seen(&mut self, lp: &mut crate::game::server_side::ServerTurn, menu: &SlotChangedMenu) {
+    fn record_slot_changed_seen(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        menu: &SlotChangedMenu,
+    ) {
         match menu.backing {
             SlotChangedBacking::Owned { generation } => {
                 let Some(seen) = self
@@ -659,7 +672,8 @@ impl crate::game::ServerGame<'_> {
     /// transaction changed (`ItemPlace::MenuSlot`). The committed write stands: the listener's
     /// outputs share a transaction of their own, which a failure aborts.
     pub(in crate::game::server_side) fn notify_owned_menu_slot_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         generation: u64,
         fallback_before: &[Option<ItemStack>],
     ) {
@@ -708,9 +722,13 @@ impl crate::game::ServerGame<'_> {
     /// snapshot, no `fallback_before`, no menu context. `fallback_before` gives what the block
     /// held before a committed transaction, for viewers with nothing reported yet.
     pub(in crate::game::server_side) fn notify_block_menu_slot_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
-        fallback_before: impl FnOnce(&Self, &crate::game::server_side::ServerTurn) -> Option<Vec<Option<ItemStack>>>,
+        fallback_before: impl FnOnce(
+            &Self,
+            &crate::game::server_side::ServerTurn,
+        ) -> Option<Vec<Option<ItemStack>>>,
     ) {
         if self
             .server
@@ -764,7 +782,8 @@ impl crate::game::ServerGame<'_> {
     /// their own (the write itself stands), and whatever the menu then holds is its last reported
     /// snapshot even if the listener failed, so the same change is not reported twice.
     fn notify_slot_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         menu: &SlotChangedMenu,
         before: &[Option<ItemStack>],
         after: &[Option<ItemStack>],

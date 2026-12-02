@@ -94,14 +94,17 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let id = self
             .resident_dragon_part(lp, id)
             .map_or(id, |(dragon, _)| dragon.id);
-        let mob_kind = lp.common.lv
+        let mob_kind = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .find(|m| m.core.id == id)
             .map(|m| m.kind.id.as_str())
             .or_else(|| {
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -116,7 +119,9 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             b.entity_type()
         } else if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
             c.kind.item().to_owned()
-        } else if lp.common.lv
+        } else if lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -125,7 +130,14 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             "minecraft:armor_stand".to_owned()
         } else if let Some(c) = lp.common.lv.entities.cushions.iter().find(|c| c.id == id) {
             c.item()
-        } else if let Some(f) = lp.common.lv.entities.item_frames.iter().find(|f| f.id == id) {
+        } else if let Some(f) = lp
+            .common
+            .lv
+            .entities
+            .item_frames
+            .iter()
+            .find(|f| f.id == id)
+        {
             // ItemFrame.getPickResult: what it frames, else the frame itself.
             return Some(
                 f.item
@@ -155,7 +167,9 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .map(|(lo, hi, _)| (lo, hi))
             .or_else(|| {
                 let uid = id as u32;
-                let bounds = lp.common.lv
+                let bounds = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()

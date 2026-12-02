@@ -9,7 +9,12 @@ impl crate::game::ServerGame<'_> {
     /// The fluid state at `pos` of the level `level` names (`BlockGetter.getFluidState`). None
     /// for a stale handle, a chunk that isn't loaded or a `y` outside the world: a read never
     /// loads a chunk.
-    pub fn level_fluid_state(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<FluidState> {
+    pub fn level_fluid_state(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> Option<FluidState> {
         let state = self.level_block_state(lp, level, pos)?;
         super::native_block_tables::BlockTables::of(self)
             .block_state_fluid_state(state)
@@ -23,7 +28,8 @@ impl crate::game::ServerGame<'_> {
     /// another level, a stale handle, a client, an unloaded or out-of-height position and a
     /// fluid with no world form.
     pub(in crate::game) fn level_fluid_tick_delay(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         fluid: FluidKey,
         pos: [i32; 3],
@@ -34,20 +40,16 @@ impl crate::game::ServerGame<'_> {
         }
         let kind = engine_fluid_kind(fluid)?;
         let view = ReadLevel::new(lp, self, level, &lp.common.lv.world);
-        Some(fluid_tick_delay(
-            kind,
-            lp.common.lv.world.fast_lava,
-            || {
-                let fluid = kind.mod_fluid()?;
-                Some(GameLevel::answered_fluid_rules(
-                    lp.common.lv.dim.level(),
-                    BlockPos::new(x, y, z),
-                    fluid,
-                    fluid.get().rules,
-                    |call| mod_api::dispatch_fluid_rules(&view, call),
-                ))
-            },
-        ))
+        Some(fluid_tick_delay(kind, lp.common.lv.world.fast_lava, || {
+            let fluid = kind.mod_fluid()?;
+            Some(GameLevel::answered_fluid_rules(
+                lp.common.lv.dim.level(),
+                BlockPos::new(x, y, z),
+                fluid,
+                fluid.get().rules,
+                |call| mod_api::dispatch_fluid_rules(&view, call),
+            ))
+        }))
     }
 }
 

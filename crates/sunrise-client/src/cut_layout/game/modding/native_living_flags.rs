@@ -36,10 +36,15 @@ pub(crate) mod tests {
 
     #[cfg(test)]
     /// A live cow `id` at `(5.5, 64, 5.5)`, with its handle.
-    fn cow(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> LivingRef {
+    fn cow(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> LivingRef {
         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
         let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .push(Mob::new(id, kind, Vec3::new(5.5, 64.0, 5.5), 0.0));
@@ -50,29 +55,35 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn start_gliding_sets_the_live_flag_and_refuses_other_kinds() {
         with_game(|game| {
-             game.with_turn(|game, lp| {let mob = cow(game, lp, 12);assert_eq!(game.living_is_gliding(lp, mob), Some(false));
-            assert!(game.living_start_gliding(lp, mob));
-            assert!(lp.common.lv.entities.mobs[0].extra.fall_flying);
-            assert_eq!(game.living_is_gliding(lp, mob), Some(true));
-            // An armor stand has no glide state, so the write changes nothing.
-            lp.common.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
-            let living = game.living(lp, game.entity(lp, 13).unwrap()).unwrap();
-            assert!(!game.living_start_gliding(lp, living));
-            // The player in place and a guest start their own body's flag.
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 20);
-            let player = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
-            assert!(game.living_start_gliding(lp, player));
-            assert!(lp.common.pl.player.as_ref().unwrap().fall_flying);
-            guest_server(game, lp, false, true);
-            let (guest, _rx) = guest(game, lp, 21);
-            assert!(game.living_start_gliding(lp, guest));
-            assert!(game.command_guest(21).unwrap().fall_flying);
-            assert!(game.living_stop_gliding(lp, guest));
-            assert!(!game.command_guest(21).unwrap().fall_flying);});
+            game.with_turn(|game, lp| {
+                let mob = cow(game, lp, 12);
+                assert_eq!(game.living_is_gliding(lp, mob), Some(false));
+                assert!(game.living_start_gliding(lp, mob));
+                assert!(lp.common.lv.entities.mobs[0].extra.fall_flying);
+                assert_eq!(game.living_is_gliding(lp, mob), Some(true));
+                // An armor stand has no glide state, so the write changes nothing.
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
+                let living = game.living(lp, game.entity(lp, 13).unwrap()).unwrap();
+                assert!(!game.living_start_gliding(lp, living));
+                // The player in place and a guest start their own body's flag.
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 20,
+                );
+                let player = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
+                assert!(game.living_start_gliding(lp, player));
+                assert!(lp.common.pl.player.as_ref().unwrap().fall_flying);
+                guest_server(game, lp, false, true);
+                let (guest, _rx) = guest(game, lp, 21);
+                assert!(game.living_start_gliding(lp, guest));
+                assert!(game.command_guest(21).unwrap().fall_flying);
+                assert!(game.living_stop_gliding(lp, guest));
+                assert!(!game.command_guest(21).unwrap().fall_flying);
+            });
         })
     }
 
@@ -82,95 +93,102 @@ pub(crate) mod tests {
         with_game(|game| {
             // The mob flags: off, on, and what each write leaves behind.
             // They are MobRef's own methods (Mob.isNoAi and its kin).
-             game.with_turn(|game, lp| {let mob = cow(game, lp, 12);let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
-            assert_eq!(game.mob_no_ai(lp, mob_ref), Some(false));
-            assert!(game.mob_set_no_ai(lp, mob_ref, true));
-            assert!(lp.common.lv.entities.mobs[0].no_ai);
-            assert_eq!(game.mob_no_ai(lp, mob_ref), Some(true));
-            assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(false));
-            assert_eq!(game.mob_requires_custom_persistence(lp, mob_ref), Some(false));
-            assert!(game.mob_set_persistence_required(lp, mob_ref));
-            assert!(lp.common.lv.entities.mobs[0].persistent);
-            assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(true));
-            // The baby age: a full day of growing up, and grown on the spot.
-            assert_eq!(game.living_baby(lp, mob), Some(false));
-            assert!(game.mob_set_baby(lp, mob_ref, true));
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.age, -24000);
-            assert_eq!(game.living_baby(lp, mob), Some(true));
-            let _ = &mob_ref;
-            // The glide flag clears the way the game's own glide end does.
-            lp.common.lv.entities.mobs[0].extra.fall_flying = true;
-            lp.common.lv.entities.mobs[0].extra.fall_fly_ticks = 9;
-            assert_eq!(game.living_is_gliding(lp, mob), Some(true));
-            assert_eq!(game.living_gliding_ticks(lp, mob), Some(9));
-            assert!(game.living_stop_gliding(lp, mob));
-            assert!(!lp.common.lv.entities.mobs[0].extra.fall_flying);
-            // A villager's bed helpers answer for an awake cow.
-            assert!(!villager::sleeping(&lp.common.lv.entities.mobs[0]));
-            assert_eq!(game.living_is_sleeping(lp, mob), Some(false));
-            assert_eq!(game.living_sleeping_pos(lp, mob), None);
-            assert!(!game.living_start_sleeping(lp, mob, [5, 64, 5]));
-            assert!(!game.living_stop_sleeping(lp, mob));
-            // NoAI, PersistenceRequired and Age are the save's own tags.
-            let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                &lp.common.lv.entities.mobs[0],
-                [1, 2, 3, 4],
-                None,
-                Some(game.pack.assets.registry),
-                |_| None,
-                &Default::default(),
-            );
-            let restored = sunrise_sim::entity_nbt::mob_from_nbt(
-                &tag,
-                game.res.mob_types(),
-                7,
-                Some(game.pack.assets.registry),
-            )
-            .unwrap();
-            assert!(restored.no_ai && restored.persistent);
-            assert_eq!(restored.extra.age, -24000);
-            // A zombie keeps its flags through the same cycle (its age
-            // never saves, as vanilla's zombie baby never grows).
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(13, kind, Vec3::new(5.5, 64.0, 5.5), 0.0));
-            let zombie_ref = game.mob(lp, game.entity(lp, 13).unwrap()).unwrap();
-            assert!(game.mob_set_persistence_required(lp, zombie_ref));
-            assert!(game.mob_set_no_ai(lp, zombie_ref, true));
-            let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                &lp.common.lv.entities.mobs[1],
-                [5, 6, 7, 8],
-                None,
-                Some(game.pack.assets.registry),
-                |_| None,
-                &Default::default(),
-            );
-            let restored = sunrise_sim::entity_nbt::mob_from_nbt(
-                &tag,
-                game.res.mob_types(),
-                8,
-                Some(game.pack.assets.registry),
-            )
-            .unwrap();
-            assert!(restored.persistent && restored.no_ai);
-            // A grown-up cow reads back as one, too.
-            assert!(game.mob_set_baby(lp, mob_ref, false));
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.age, 0);
-            assert_eq!(game.living_baby(lp, mob), Some(false));
-            // A stale handle reads None and writes false.
-            let stale = LivingRef::new(EntityRef::new(
-                WorldEpoch::new(mob.entity().epoch().get() + 1),
-                12,
-            ));
-            assert!(game.mob(lp, stale.entity()).is_none());
-            assert_eq!(game.living_is_sleeping(lp, stale), None);});
+            game.with_turn(|game, lp| {
+                let mob = cow(game, lp, 12);
+                let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
+                assert_eq!(game.mob_no_ai(lp, mob_ref), Some(false));
+                assert!(game.mob_set_no_ai(lp, mob_ref, true));
+                assert!(lp.common.lv.entities.mobs[0].no_ai);
+                assert_eq!(game.mob_no_ai(lp, mob_ref), Some(true));
+                assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(false));
+                assert_eq!(
+                    game.mob_requires_custom_persistence(lp, mob_ref),
+                    Some(false)
+                );
+                assert!(game.mob_set_persistence_required(lp, mob_ref));
+                assert!(lp.common.lv.entities.mobs[0].persistent);
+                assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(true));
+                // The baby age: a full day of growing up, and grown on the spot.
+                assert_eq!(game.living_baby(lp, mob), Some(false));
+                assert!(game.mob_set_baby(lp, mob_ref, true));
+                assert_eq!(lp.common.lv.entities.mobs[0].extra.age, -24000);
+                assert_eq!(game.living_baby(lp, mob), Some(true));
+                let _ = &mob_ref;
+                // The glide flag clears the way the game's own glide end does.
+                lp.common.lv.entities.mobs[0].extra.fall_flying = true;
+                lp.common.lv.entities.mobs[0].extra.fall_fly_ticks = 9;
+                assert_eq!(game.living_is_gliding(lp, mob), Some(true));
+                assert_eq!(game.living_gliding_ticks(lp, mob), Some(9));
+                assert!(game.living_stop_gliding(lp, mob));
+                assert!(!lp.common.lv.entities.mobs[0].extra.fall_flying);
+                // A villager's bed helpers answer for an awake cow.
+                assert!(!villager::sleeping(&lp.common.lv.entities.mobs[0]));
+                assert_eq!(game.living_is_sleeping(lp, mob), Some(false));
+                assert_eq!(game.living_sleeping_pos(lp, mob), None);
+                assert!(!game.living_start_sleeping(lp, mob, [5, 64, 5]));
+                assert!(!game.living_stop_sleeping(lp, mob));
+                // NoAI, PersistenceRequired and Age are the save's own tags.
+                let tag = sunrise_sim::entity_nbt::mob_to_nbt(
+                    &lp.common.lv.entities.mobs[0],
+                    [1, 2, 3, 4],
+                    None,
+                    Some(game.pack.assets.registry),
+                    |_| None,
+                    &Default::default(),
+                );
+                let restored = sunrise_sim::entity_nbt::mob_from_nbt(
+                    &tag,
+                    game.res.mob_types(),
+                    7,
+                    Some(game.pack.assets.registry),
+                )
+                .unwrap();
+                assert!(restored.no_ai && restored.persistent);
+                assert_eq!(restored.extra.age, -24000);
+                // A zombie keeps its flags through the same cycle (its age
+                // never saves, as vanilla's zombie baby never grows).
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(13, kind, Vec3::new(5.5, 64.0, 5.5), 0.0));
+                let zombie_ref = game.mob(lp, game.entity(lp, 13).unwrap()).unwrap();
+                assert!(game.mob_set_persistence_required(lp, zombie_ref));
+                assert!(game.mob_set_no_ai(lp, zombie_ref, true));
+                let tag = sunrise_sim::entity_nbt::mob_to_nbt(
+                    &lp.common.lv.entities.mobs[1],
+                    [5, 6, 7, 8],
+                    None,
+                    Some(game.pack.assets.registry),
+                    |_| None,
+                    &Default::default(),
+                );
+                let restored = sunrise_sim::entity_nbt::mob_from_nbt(
+                    &tag,
+                    game.res.mob_types(),
+                    8,
+                    Some(game.pack.assets.registry),
+                )
+                .unwrap();
+                assert!(restored.persistent && restored.no_ai);
+                // A grown-up cow reads back as one, too.
+                assert!(game.mob_set_baby(lp, mob_ref, false));
+                assert_eq!(lp.common.lv.entities.mobs[0].extra.age, 0);
+                assert_eq!(game.living_baby(lp, mob), Some(false));
+                // A stale handle reads None and writes false.
+                let stale = LivingRef::new(EntityRef::new(
+                    WorldEpoch::new(mob.entity().epoch().get() + 1),
+                    12,
+                ));
+                assert!(game.mob(lp, stale.entity()).is_none());
+                assert_eq!(game.living_is_sleeping(lp, stale), None);
+            });
         });
     }
 
@@ -201,44 +219,51 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(
             vec![ModEntry::new("join_persist", Box::new(Joiner))].into(),
             || {
-                with_game(|game| { game.with_turn(|game, lp| {
-                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                    let before = lp.common.lv.entities.mobs.len();
-                    game.spawn_mob_spawned(
-                        lp, "zombie",
-                        [5.0, 64.0, 5.0],
-                        sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
-                            sunrise_sim::mobs::spawn_rules::Reason::Command,
-                        ),
-                    )
-                    .unwrap();
-                    let m = &lp.common.lv.entities.mobs[before];
-                    assert!(m.persistent, "the join hook's write survives");
-                    assert!(m.no_ai && m.is_baby());
-                });});
+                with_game(|game| {
+                    game.with_turn(|game, lp| {
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                        let before = lp.common.lv.entities.mobs.len();
+                        game.spawn_mob_spawned(
+                            lp,
+                            "zombie",
+                            [5.0, 64.0, 5.0],
+                            sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
+                                sunrise_sim::mobs::spawn_rules::Reason::Command,
+                            ),
+                        )
+                        .unwrap();
+                        let m = &lp.common.lv.entities.mobs[before];
+                        assert!(m.persistent, "the join hook's write survives");
+                        assert!(m.no_ai && m.is_baby());
+                    });
+                });
             },
         );
         // Without a mod the summoned mob stays plain vanilla: not
         // persistent, as SummonCommand never calls setPersistenceRequired.
-        with_game(|game| { game.with_turn(|game, lp| {
-            let before = lp.common.lv.entities.mobs.len();
-            game.spawn_mob_spawned(
-                lp, "zombie",
-                [5.0, 64.0, 5.0],
-                sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
-                    sunrise_sim::mobs::spawn_rules::Reason::Command,
-                ),
-            )
-            .unwrap();
-            assert!(
-                !lp.common.lv.entities.mobs[before].persistent,
-                "a summon stays vanilla"
-            );
-        });});
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let before = lp.common.lv.entities.mobs.len();
+                game.spawn_mob_spawned(
+                    lp,
+                    "zombie",
+                    [5.0, 64.0, 5.0],
+                    sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
+                        sunrise_sim::mobs::spawn_rules::Reason::Command,
+                    ),
+                )
+                .unwrap();
+                assert!(
+                    !lp.common.lv.entities.mobs[before].persistent,
+                    "a summon stays vanilla"
+                );
+            });
+        });
     }
 
     pub(crate) fn guest_server(
-        game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         dedicated: bool,
         owner: bool,
     ) {
@@ -288,7 +313,8 @@ pub(crate) mod tests {
 
     #[cfg(test)]
     pub(crate) fn guest(
-        game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         conn: u32,
     ) -> (LivingRef, std::sync::mpsc::Receiver<sunrise_sim::lan::Out>) {
         use std::sync::{
@@ -329,7 +355,12 @@ pub(crate) mod tests {
     }
 
     #[cfg(test)]
-    fn bed(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, name: &str, pos: [i32; 3]) {
+    fn bed(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        name: &str,
+        pos: [i32; 3],
+    ) {
         let head = game
             .pack
             .assets
@@ -342,17 +373,28 @@ pub(crate) mod tests {
                     .collect(),
             })
             .unwrap();
-        lp.common.lv.world.set(pos[0], pos[1], pos[2], head).unwrap();
+        lp.common
+            .lv
+            .world
+            .set(pos[0], pos[1], pos[2], head)
+            .unwrap();
         if name != "minecraft:straw_bed" {
             let mut foot = game.pack.assets.registry.state(head).unwrap().clone();
             foot.properties.insert("part".into(), "foot".into());
             let foot = game.pack.assets.registry.id(&foot).unwrap();
-            lp.common.lv.world.set(pos[0], pos[1], pos[2] + 1, foot).unwrap();
+            lp.common
+                .lv
+                .world
+                .set(pos[0], pos[1], pos[2] + 1, foot)
+                .unwrap();
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn sync_guests(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn) {
+    pub(crate) fn sync_guests(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
         use sunrise_sim::lan::hub::TickCtx;
         let mut ctx = TickCtx {
             world: &mut lp.common.lv.world,
@@ -420,141 +462,143 @@ pub(crate) mod tests {
         // The integrated owner, a LAN guest, and a dedicated guest all act
         // through the real enter/leave path, not a standalone window body.
         for (dedicated, owner) in [(false, true), (false, false), (true, false)] {
-            with_game(|game| { game.with_turn(|game, lp| {
-                guest_server(game, lp, dedicated, owner);
-                let (living, rx) = guest(game, lp, 12);
-                // Outside the turn the client owns jump input. Only the
-                // active body exposes and accepts the controller's state.
-                assert_eq!(game.living_is_jumping(lp, living), Some(false));
-                assert!(!game.living_set_is_jumping(lp, living, true));
-                game.as_guest(lp, 12, |game, lp| {
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    guest_server(game, lp, dedicated, owner);
+                    let (living, rx) = guest(game, lp, 12);
+                    // Outside the turn the client owns jump input. Only the
+                    // active body exposes and accepts the controller's state.
                     assert_eq!(game.living_is_jumping(lp, living), Some(false));
-                    assert!(game.living_set_is_jumping(lp, living, true));
-                    assert!(lp.common.pl.player.as_ref().unwrap().jumping);
-                    assert_eq!(game.living_is_jumping(lp, living), Some(true));
-                    assert!(game.living_set_is_jumping(lp, living, false));
-                    assert!(!lp.common.pl.player.as_ref().unwrap().jumping);
-                    assert_eq!(game.living_is_jumping(lp, living), Some(false));
-                })
-                .unwrap();
-                assert!(
-                    !game
-                        .command_guest(12)
-                        .unwrap()
-                        .motion
-                        .as_ref()
-                        .unwrap()
-                        .jumping
-                );
-                assert!(!game.living_set_is_jumping(lp, living, false));
-                bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
-                let at = game.sleeping_position(lp, [5, 64, 5]).unwrap();
-                assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
-                let g = game.command_guest(12).unwrap();
-                assert_eq!(g.position, [at.x, at.y, at.z]);
-                assert_eq!(g.motion.as_ref().unwrap().velocity, Vec3::ZERO);
-                assert_eq!(g.pose(), Pose::Sleeping);
-                assert_eq!(g.sleep_timer, 0);
-                assert_eq!(game.living_sleeping_pos(lp, living), Some([5, 64, 5]));
-                assert_eq!(
-                    game.pack
-                        .assets
-                        .registry
-                        .state(lp.common.lv.world.block(5, 64, 5))
-                        .unwrap()
-                        .properties
-                        .get("occupied")
-                        .map(String::as_str),
-                    Some("true")
-                );
-                sync_guests(game, lp);
-                let sent = packets(&rx);
-                assert!(has_bed_packet(&sent, Some([5, 64, 5])));
-                assert!(sent.iter().any(|p| matches!(p, C::PlayerPosition(_))));
-                game.as_guest(lp, 12, |game, lp| {
-                    assert_eq!(game.living_is_sleeping(lp, living), Some(true));
-                    assert!(game.living_stop_sleeping(lp, living));
-                    assert_eq!(game.living_sleeping_pos(lp, living), None);
-                    assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
-                })
-                .unwrap();
-                let g = game.command_guest(12).unwrap();
-                assert!(!g.sleeping && g.bed.is_none());
-                // Generic LivingEntity.stopSleeping uses stopSleepInBed(true, true).
-                assert_eq!(g.sleep_timer, 0);
-                assert_eq!(g.pose(), Pose::Standing);
-                assert_ne!(g.position, [at.x, at.y, at.z]);
-                sync_guests(game, lp);
-                let sent = packets(&rx);
-                assert!(has_bed_packet(&sent, None));
-                assert!(
-                    sent.iter()
-                        .any(|p| matches!(p, C::Animate(p) if p.id == 12 && p.action == 0))
-                );
-                assert!(sent.iter().any(|p| matches!(p, C::PlayerPosition(_))));
-                game.free_left_beds(lp);
-                assert_eq!(
-                    game.pack
-                        .assets
-                        .registry
-                        .state(lp.common.lv.world.block(5, 64, 5))
-                        .unwrap()
-                        .properties
-                        .get("occupied")
-                        .map(String::as_str),
-                    Some("false")
-                );
-
-                let before = game.command_guest(12).unwrap().position;
-                // Raw set/clear change only the sleeping data/pose, not the
-                // position or occupancy. Exercise own-turn and outside writes.
-                game.as_guest(lp, 12, |game, lp| {
-                    assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
-                })
-                .unwrap();
-                assert_eq!(game.command_guest(12).unwrap().position, before);
-                assert_eq!(game.command_guest(12).unwrap().pose(), Pose::Sleeping);
-                sync_guests(game, lp);
-                assert!(has_bed_packet(&packets(&rx), Some([6, 64, 6])));
-                assert!(game.living_clear_sleeping_pos(lp, living));
-                game.as_guest(lp, 12, |game, lp| {
-                    assert_eq!(game.living_is_sleeping(lp, living), Some(false));
-                    assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
-                })
-                .unwrap();
-                assert_eq!(game.command_guest(12).unwrap().position, before);
-                sync_guests(game, lp);
-                let sent = packets(&rx);
-                assert!(has_bed_packet(&sent, None));
-                assert!(!sent.iter().any(|p| matches!(p, C::Animate(_))));
-                // The inverse entry points must have the same writeback:
-                // start/clear in the own turn and stop/set from outside.
-                game.as_guest(lp, 12, |game, lp| {
+                    assert!(!game.living_set_is_jumping(lp, living, true));
+                    game.as_guest(lp, 12, |game, lp| {
+                        assert_eq!(game.living_is_jumping(lp, living), Some(false));
+                        assert!(game.living_set_is_jumping(lp, living, true));
+                        assert!(lp.common.pl.player.as_ref().unwrap().jumping);
+                        assert_eq!(game.living_is_jumping(lp, living), Some(true));
+                        assert!(game.living_set_is_jumping(lp, living, false));
+                        assert!(!lp.common.pl.player.as_ref().unwrap().jumping);
+                        assert_eq!(game.living_is_jumping(lp, living), Some(false));
+                    })
+                    .unwrap();
+                    assert!(
+                        !game
+                            .command_guest(12)
+                            .unwrap()
+                            .motion
+                            .as_ref()
+                            .unwrap()
+                            .jumping
+                    );
+                    assert!(!game.living_set_is_jumping(lp, living, false));
+                    bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
+                    let at = game.sleeping_position(lp, [5, 64, 5]).unwrap();
                     assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
-                })
-                .unwrap();
-                assert!(game.living_stop_sleeping(lp, living));
-                assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
-                game.as_guest(lp, 12, |game, lp| {
+                    let g = game.command_guest(12).unwrap();
+                    assert_eq!(g.position, [at.x, at.y, at.z]);
+                    assert_eq!(g.motion.as_ref().unwrap().velocity, Vec3::ZERO);
+                    assert_eq!(g.pose(), Pose::Sleeping);
+                    assert_eq!(g.sleep_timer, 0);
+                    assert_eq!(game.living_sleeping_pos(lp, living), Some([5, 64, 5]));
+                    assert_eq!(
+                        game.pack
+                            .assets
+                            .registry
+                            .state(lp.common.lv.world.block(5, 64, 5))
+                            .unwrap()
+                            .properties
+                            .get("occupied")
+                            .map(String::as_str),
+                        Some("true")
+                    );
+                    sync_guests(game, lp);
+                    let sent = packets(&rx);
+                    assert!(has_bed_packet(&sent, Some([5, 64, 5])));
+                    assert!(sent.iter().any(|p| matches!(p, C::PlayerPosition(_))));
+                    game.as_guest(lp, 12, |game, lp| {
+                        assert_eq!(game.living_is_sleeping(lp, living), Some(true));
+                        assert!(game.living_stop_sleeping(lp, living));
+                        assert_eq!(game.living_sleeping_pos(lp, living), None);
+                        assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
+                    })
+                    .unwrap();
+                    let g = game.command_guest(12).unwrap();
+                    assert!(!g.sleeping && g.bed.is_none());
+                    // Generic LivingEntity.stopSleeping uses stopSleepInBed(true, true).
+                    assert_eq!(g.sleep_timer, 0);
+                    assert_eq!(g.pose(), Pose::Standing);
+                    assert_ne!(g.position, [at.x, at.y, at.z]);
+                    sync_guests(game, lp);
+                    let sent = packets(&rx);
+                    assert!(has_bed_packet(&sent, None));
+                    assert!(
+                        sent.iter()
+                            .any(|p| matches!(p, C::Animate(p) if p.id == 12 && p.action == 0))
+                    );
+                    assert!(sent.iter().any(|p| matches!(p, C::PlayerPosition(_))));
+                    game.free_left_beds(lp);
+                    assert_eq!(
+                        game.pack
+                            .assets
+                            .registry
+                            .state(lp.common.lv.world.block(5, 64, 5))
+                            .unwrap()
+                            .properties
+                            .get("occupied")
+                            .map(String::as_str),
+                        Some("false")
+                    );
+
+                    let before = game.command_guest(12).unwrap().position;
+                    // Raw set/clear change only the sleeping data/pose, not the
+                    // position or occupancy. Exercise own-turn and outside writes.
+                    game.as_guest(lp, 12, |game, lp| {
+                        assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
+                    })
+                    .unwrap();
+                    assert_eq!(game.command_guest(12).unwrap().position, before);
+                    assert_eq!(game.command_guest(12).unwrap().pose(), Pose::Sleeping);
+                    sync_guests(game, lp);
+                    assert!(has_bed_packet(&packets(&rx), Some([6, 64, 6])));
                     assert!(game.living_clear_sleeping_pos(lp, living));
-                })
-                .unwrap();
-                game.wake_woken_guests(lp);
-                assert_eq!(game.living_is_sleeping(lp, living), Some(false));
-                assert_eq!(game.command_guest(12).unwrap().pose(), Pose::Standing);
-                game.free_left_beds(lp);
-                assert_eq!(
-                    game.pack
-                        .assets
-                        .registry
-                        .state(lp.common.lv.world.block(5, 64, 5))
-                        .unwrap()
-                        .properties
-                        .get("occupied")
-                        .map(String::as_str),
-                    Some("false")
-                );
-            });});
+                    game.as_guest(lp, 12, |game, lp| {
+                        assert_eq!(game.living_is_sleeping(lp, living), Some(false));
+                        assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
+                    })
+                    .unwrap();
+                    assert_eq!(game.command_guest(12).unwrap().position, before);
+                    sync_guests(game, lp);
+                    let sent = packets(&rx);
+                    assert!(has_bed_packet(&sent, None));
+                    assert!(!sent.iter().any(|p| matches!(p, C::Animate(_))));
+                    // The inverse entry points must have the same writeback:
+                    // start/clear in the own turn and stop/set from outside.
+                    game.as_guest(lp, 12, |game, lp| {
+                        assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
+                    })
+                    .unwrap();
+                    assert!(game.living_stop_sleeping(lp, living));
+                    assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
+                    game.as_guest(lp, 12, |game, lp| {
+                        assert!(game.living_clear_sleeping_pos(lp, living));
+                    })
+                    .unwrap();
+                    game.wake_woken_guests(lp);
+                    assert_eq!(game.living_is_sleeping(lp, living), Some(false));
+                    assert_eq!(game.command_guest(12).unwrap().pose(), Pose::Standing);
+                    game.free_left_beds(lp);
+                    assert_eq!(
+                        game.pack
+                            .assets
+                            .registry
+                            .state(lp.common.lv.world.block(5, 64, 5))
+                            .unwrap()
+                            .properties
+                            .get("occupied")
+                            .map(String::as_str),
+                        Some("false")
+                    );
+                });
+            });
         }
     }
 
@@ -563,7 +607,8 @@ pub(crate) mod tests {
     fn living_flags_foreign_level_guest_sleep_writes_refuse_without_mutation() {
         for sleeping in [false, true] {
             for acting in [false, true] {
-                with_game(|game| { game.with_turn(|game, lp| {
+                with_game(|game| {
+                    game.with_turn(|game, lp| {
                     guest_server(game, lp, true, false);
                     let (outer, outer_rx) = guest(game, lp, 12);
                     let (foreign, foreign_rx) = guest(game, lp, 13);
@@ -652,7 +697,8 @@ pub(crate) mod tests {
                     assert_eq!(lp.common.lv.world.block(7, 64, 7), outer_bed);
                     assert!(game.server.lan_guest_swaps.is_empty());
                     assert_eq!(lp.common.lv.dim, sunrise_gameplay_common::game::Dim::Overworld);
-                });});
+                });
+                });
             }
         }
     }
@@ -675,7 +721,10 @@ pub(crate) mod tests {
 
     #[cfg(test)]
     impl SleepState {
-        fn acting(game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Self {
+        fn acting(
+            _game: &sunrise_gameplay::game::ServerGame<'_>,
+            lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        ) -> Self {
             Self {
                 position: lp.common.pl.player.as_ref().map(|p| p.position),
                 velocity: lp.common.pl.player.as_ref().map(|p| p.velocity),
@@ -711,7 +760,8 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn living_flags_guest_glide_stop_survives_own_turn_and_vines() {
         use sunrise_sim::pose::Pose;
-        with_game(|game| { game.with_turn(|game, lp| {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
             guest_server(game, lp, false, true);
             let (living, _rx) = guest(game, lp, 12);
             let (_observer, observer_rx) = guest(game, lp, 13);
@@ -780,78 +830,81 @@ pub(crate) mod tests {
                 .unwrap();
             lp.common.lv.world.set(3, 64, 5, ladder).unwrap();
             assert_eq!(game.living_is_climbing(lp, mob), Some(true));
-        });});
+        });
+        });
     }
 
     #[test]
     #[ignore = "daily"]
     fn living_flags_nested_guest_flags_restore_outer_and_refuse_fake_sleep() {
         use sunrise_sim::{lan::guest::Guest, motion::PlayerMotion};
-        with_game(|game| { game.with_turn(|game, lp| {
-            guest_server(game, lp, false, true);
-            let (outer, _rx) = guest(game, lp, 12);
-            let (inner, _rx2) = guest(game, lp, 13);
-            bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
-            let motion = PlayerMotion::new(game.motion, Vec3::ZERO);
-            let mut fake = Guest::connectionless(14, 14, "fake14".into(), 14, [0.0; 3], motion);
-            fake.dimension = lp.common.lv.dim.id().to_owned();
-            game.server.lan.as_mut().unwrap().hub.guests.push(fake);
-            let fake = game.living(lp, game.entity(lp, 14).unwrap()).unwrap();
-            for conn in [12, 13, 14] {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(conn, |guest| guest.fall_flying = true)
-                    .unwrap();
-                game.as_guest(lp, conn, |game, lp| {
-                    lp.common.pl.player.as_mut().unwrap().fall_fly_ticks = conn as i32
-                })
-                .unwrap();
-            }
-            assert!(!game.living_start_sleeping(lp, fake, [5, 64, 5]));
-            assert!(!game.living_stop_sleeping(lp, fake));
-            assert!(!game.living_set_sleeping_pos(lp, fake, [5, 64, 5]));
-            assert!(!game.living_clear_sleeping_pos(lp, fake));
-            game.as_guest(lp, 12, |game, lp| {
-                let outer_pos = lp.common.pl.player.as_ref().unwrap().position;
-                assert!(game.living_set_sleeping_pos(lp, outer, [7, 64, 7]));
-                game.as_guest(lp, 14, |game, lp| {
-                    assert!(lp.pl.lan_acting_fake);
-                    assert_eq!(game.living_gliding_ticks(lp, outer), None);
-                    assert!(!game.living_stop_gliding(lp, outer));
-                    assert!(!game.living_clear_sleeping_pos(lp, outer));
-                    assert!(!game.living_start_sleeping(lp, fake, [5, 64, 5]));
-                    assert!(!game.living_set_sleeping_pos(lp, fake, [5, 64, 5]));
-                    assert!(!game.living_clear_sleeping_pos(lp, fake));
-                    assert!(!game.living_stop_sleeping(lp, fake));
-                    game.as_guest(lp, 13, |game, lp| {
-                        assert!(!lp.pl.lan_acting_fake);
-                        assert!(game.living_stop_gliding(lp, inner));
-                        assert!(game.living_start_sleeping(lp, inner, [5, 64, 5]));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                guest_server(game, lp, false, true);
+                let (outer, _rx) = guest(game, lp, 12);
+                let (inner, _rx2) = guest(game, lp, 13);
+                bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
+                let motion = PlayerMotion::new(game.motion, Vec3::ZERO);
+                let mut fake = Guest::connectionless(14, 14, "fake14".into(), 14, [0.0; 3], motion);
+                fake.dimension = lp.common.lv.dim.id().to_owned();
+                game.server.lan.as_mut().unwrap().hub.guests.push(fake);
+                let fake = game.living(lp, game.entity(lp, 14).unwrap()).unwrap();
+                for conn in [12, 13, 14] {
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .update_guest(conn, |guest| guest.fall_flying = true)
+                        .unwrap();
+                    game.as_guest(lp, conn, |_game, lp| {
+                        lp.common.pl.player.as_mut().unwrap().fall_fly_ticks = conn as i32
                     })
                     .unwrap();
-                    assert!(lp.pl.lan_acting_fake);
-                    assert_eq!(game.living_is_gliding(lp, fake), Some(true));
-                    assert_eq!(game.living_gliding_ticks(lp, fake), Some(14));
-                    assert!(game.living_stop_gliding(lp, fake));
+                }
+                assert!(!game.living_start_sleeping(lp, fake, [5, 64, 5]));
+                assert!(!game.living_stop_sleeping(lp, fake));
+                assert!(!game.living_set_sleeping_pos(lp, fake, [5, 64, 5]));
+                assert!(!game.living_clear_sleeping_pos(lp, fake));
+                game.as_guest(lp, 12, |game, lp| {
+                    let outer_pos = lp.common.pl.player.as_ref().unwrap().position;
+                    assert!(game.living_set_sleeping_pos(lp, outer, [7, 64, 7]));
+                    game.as_guest(lp, 14, |game, lp| {
+                        assert!(lp.pl.lan_acting_fake);
+                        assert_eq!(game.living_gliding_ticks(lp, outer), None);
+                        assert!(!game.living_stop_gliding(lp, outer));
+                        assert!(!game.living_clear_sleeping_pos(lp, outer));
+                        assert!(!game.living_start_sleeping(lp, fake, [5, 64, 5]));
+                        assert!(!game.living_set_sleeping_pos(lp, fake, [5, 64, 5]));
+                        assert!(!game.living_clear_sleeping_pos(lp, fake));
+                        assert!(!game.living_stop_sleeping(lp, fake));
+                        game.as_guest(lp, 13, |game, lp| {
+                            assert!(!lp.pl.lan_acting_fake);
+                            assert!(game.living_stop_gliding(lp, inner));
+                            assert!(game.living_start_sleeping(lp, inner, [5, 64, 5]));
+                        })
+                        .unwrap();
+                        assert!(lp.pl.lan_acting_fake);
+                        assert_eq!(game.living_is_gliding(lp, fake), Some(true));
+                        assert_eq!(game.living_gliding_ticks(lp, fake), Some(14));
+                        assert!(game.living_stop_gliding(lp, fake));
+                    })
+                    .unwrap();
+                    assert!(!lp.pl.lan_acting_fake);
+                    assert_eq!(game.living_is_gliding(lp, outer), Some(true));
+                    assert_eq!(game.living_gliding_ticks(lp, outer), Some(12));
+                    assert_eq!(game.living_sleeping_pos(lp, outer), Some([7, 64, 7]));
+                    assert_eq!(lp.common.pl.player.as_ref().unwrap().position, outer_pos);
                 })
                 .unwrap();
-                assert!(!lp.pl.lan_acting_fake);
-                assert_eq!(game.living_is_gliding(lp, outer), Some(true));
-                assert_eq!(game.living_gliding_ticks(lp, outer), Some(12));
-                assert_eq!(game.living_sleeping_pos(lp, outer), Some([7, 64, 7]));
-                assert_eq!(lp.common.pl.player.as_ref().unwrap().position, outer_pos);
-            })
-            .unwrap();
-            assert!(game.command_guest(12).unwrap().fall_flying);
-            assert!(!game.command_guest(13).unwrap().fall_flying);
-            assert!(!game.command_guest(14).unwrap().fall_flying);
-            assert_eq!(game.living_sleeping_pos(lp, inner), Some([5, 64, 5]));
-            assert_eq!(game.living_is_sleeping(lp, fake), Some(false));
-            assert!(game.server.lan_guest_swaps.is_empty());
-        });});
+                assert!(game.command_guest(12).unwrap().fall_flying);
+                assert!(!game.command_guest(13).unwrap().fall_flying);
+                assert!(!game.command_guest(14).unwrap().fall_flying);
+                assert_eq!(game.living_sleeping_pos(lp, inner), Some([5, 64, 5]));
+                assert_eq!(game.living_is_sleeping(lp, fake), Some(false));
+                assert!(game.server.lan_guest_swaps.is_empty());
+            });
+        });
     }
 
     #[test]
@@ -866,7 +919,8 @@ pub(crate) mod tests {
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .push(Mob::new(20, kind, Vec3::new(3.0, 64.0, 5.0), 0.0));
@@ -963,76 +1017,85 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::ladder_game_thread();
         // The client library asks the mods through the executable's callbacks.
         crate::entry::install_client_hooks();
-        with_game(|game| { game.with_turn(|game, lp| {
-            lp.common.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let registry = game.pack.assets.registry;
-            let state = |name: &str| registry.default_state(name).unwrap();
-            let (glass, vine, ladder, stone) = (
-                state("minecraft:glass"),
-                state("minecraft:vine"),
-                state("minecraft:ladder"),
-                state("minecraft:stone"),
-            );
-            let at = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32| {
-                let mob = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
-                mob.on_climbable(&sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[]))
-            };
-            let even = cow(game, lp, 20);
-            let odd = cow(game, lp, 21);
-            // The cows stand in air: no tag, no part, so neither climbs.
-            for mob in [even, odd] {
-                assert_eq!(game.living_is_climbing(lp, mob), Some(false));
-            }
-            assert!(!at(game, lp, 20) && !at(game, lp, 21));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let registry = game.pack.assets.registry;
+                let state = |name: &str| registry.default_state(name).unwrap();
+                let (glass, vine, ladder, stone) = (
+                    state("minecraft:glass"),
+                    state("minecraft:vine"),
+                    state("minecraft:ladder"),
+                    state("minecraft:stone"),
+                );
+                let at = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                          lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                          id: u32| {
+                    let mob = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == id)
+                        .unwrap();
+                    mob.on_climbable(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }
+                            .mob_world_base(&[]),
+                    )
+                };
+                let even = cow(game, lp, 20);
+                let odd = cow(game, lp, 21);
+                // The cows stand in air: no tag, no part, so neither climbs.
+                for mob in [even, odd] {
+                    assert_eq!(game.living_is_climbing(lp, mob), Some(false));
+                }
+                assert!(!at(game, lp, 20) && !at(game, lp, 21));
 
-            // Allow: the part makes glass climbable for the even id only, as the flag a mod reads
-            // and as the mob's own climbing decide.
-            lp.common.lv.world.set(5, 64, 5, glass).unwrap();
-            assert_eq!(game.living_is_climbing(lp, even), Some(true));
-            assert_eq!(game.living_is_climbing(lp, odd), Some(false));
-            assert!(at(game, lp, 20) && !at(game, lp, 21));
+                // Allow: the part makes glass climbable for the even id only, as the flag a mod reads
+                // and as the mob's own climbing decide.
+                lp.common.lv.world.set(5, 64, 5, glass).unwrap();
+                assert_eq!(game.living_is_climbing(lp, even), Some(true));
+                assert_eq!(game.living_is_climbing(lp, odd), Some(false));
+                assert!(at(game, lp, 20) && !at(game, lp, 21));
 
-            // Deny: the vine is tagged `climbable`, and its part says no.
-            lp.common.lv.world.set(5, 64, 5, vine).unwrap();
-            for mob in [even, odd] {
-                assert_eq!(game.living_is_climbing(lp, mob), Some(false));
-            }
-            assert!(!at(game, lp, 20) && !at(game, lp, 21));
+                // Deny: the vine is tagged `climbable`, and its part says no.
+                lp.common.lv.world.set(5, 64, 5, vine).unwrap();
+                for mob in [even, odd] {
+                    assert_eq!(game.living_is_climbing(lp, mob), Some(false));
+                }
+                assert!(!at(game, lp, 20) && !at(game, lp, 21));
 
-            // Default: a block with no part keeps vanilla's answer, either way.
-            lp.common.lv.world.set(5, 64, 5, ladder).unwrap();
-            for mob in [even, odd] {
-                assert_eq!(game.living_is_climbing(lp, mob), Some(true));
-            }
-            assert!(at(game, lp, 20) && at(game, lp, 21));
-            lp.common.lv.world.set(5, 64, 5, stone).unwrap();
-            for mob in [even, odd] {
-                assert_eq!(game.living_is_climbing(lp, mob), Some(false));
-            }
+                // Default: a block with no part keeps vanilla's answer, either way.
+                lp.common.lv.world.set(5, 64, 5, ladder).unwrap();
+                for mob in [even, odd] {
+                    assert_eq!(game.living_is_climbing(lp, mob), Some(true));
+                }
+                assert!(at(game, lp, 20) && at(game, lp, 21));
+                lp.common.lv.world.set(5, 64, 5, stone).unwrap();
+                for mob in [even, odd] {
+                    assert_eq!(game.living_is_climbing(lp, mob), Some(false));
+                }
 
-            // The player's own motion asks the same parts, with the player's entity id.
-            lp.common.lv.world.set(5, 64, 5, glass).unwrap();
-            assert_eq!(
-                player_climbs(game, lp, 30),
-                (true, Some(BlockPos::new(5, 64, 5)))
-            );
-            assert_eq!(player_climbs(game, lp, 31), (false, None));
-            lp.common.lv.world.set(5, 64, 5, vine).unwrap();
-            assert_eq!(player_climbs(game, lp, 30), (false, None));
-            lp.common.lv.world.set(5, 64, 5, ladder).unwrap();
-            assert_eq!(
-                player_climbs(game, lp, 31),
-                (true, Some(BlockPos::new(5, 64, 5)))
-            );
-        });});
+                // The player's own motion asks the same parts, with the player's entity id.
+                lp.common.lv.world.set(5, 64, 5, glass).unwrap();
+                assert_eq!(
+                    player_climbs(game, lp, 30),
+                    (true, Some(BlockPos::new(5, 64, 5)))
+                );
+                assert_eq!(player_climbs(game, lp, 31), (false, None));
+                lp.common.lv.world.set(5, 64, 5, vine).unwrap();
+                assert_eq!(player_climbs(game, lp, 30), (false, None));
+                lp.common.lv.world.set(5, 64, 5, ladder).unwrap();
+                assert_eq!(
+                    player_climbs(game, lp, 31),
+                    (true, Some(BlockPos::new(5, 64, 5)))
+                );
+            });
+        });
     }
 
     #[test]
@@ -1041,41 +1104,46 @@ pub(crate) mod tests {
         // The fixture's parts: a ladder is scaffolding, and scaffolding is not.
         mod_platform::__private::part_tests::scaffolding_game_thread();
         crate::entry::install_client_hooks();
-        with_game(|game| { game.with_turn(|game, lp| {
-            lp.common.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let registry = game.pack.assets.registry;
-            let state = |name: &str| registry.default_state(name).unwrap();
-            let (ladder, vine, scaffolding) = (
-                state("minecraft:ladder"),
-                state("minecraft:vine"),
-                state("minecraft:scaffolding"),
-            );
-            // A sneaking player moving down at -0.3 in the block at (5, 64, 5): the climb
-            // limits it to -0.15, and the slide stops (0.0) unless the block is scaffolding.
-            // A ladder with the part keeps sliding, as in real scaffolding.
-            lp.common.lv.world.set(5, 64, 5, ladder).unwrap();
-            assert_eq!(sneaking_slide(game, lp), -0.15f32 as f64);
-            // A vine with no part stops the slide as before.
-            lp.common.lv.world.set(5, 64, 5, vine).unwrap();
-            assert_eq!(sneaking_slide(game, lp), 0.0);
-            // Scaffolding whose part answers false stops it too.
-            lp.common.lv.world.set(5, 64, 5, scaffolding).unwrap();
-            assert_eq!(sneaking_slide(game, lp), 0.0);
-        });});
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let registry = game.pack.assets.registry;
+                let state = |name: &str| registry.default_state(name).unwrap();
+                let (ladder, vine, scaffolding) = (
+                    state("minecraft:ladder"),
+                    state("minecraft:vine"),
+                    state("minecraft:scaffolding"),
+                );
+                // A sneaking player moving down at -0.3 in the block at (5, 64, 5): the climb
+                // limits it to -0.15, and the slide stops (0.0) unless the block is scaffolding.
+                // A ladder with the part keeps sliding, as in real scaffolding.
+                lp.common.lv.world.set(5, 64, 5, ladder).unwrap();
+                assert_eq!(sneaking_slide(game, lp), -0.15f32 as f64);
+                // A vine with no part stops the slide as before.
+                lp.common.lv.world.set(5, 64, 5, vine).unwrap();
+                assert_eq!(sneaking_slide(game, lp), 0.0);
+                // Scaffolding whose part answers false stops it too.
+                lp.common.lv.world.set(5, 64, 5, scaffolding).unwrap();
+                assert_eq!(sneaking_slide(game, lp), 0.0);
+            });
+        });
     }
 
     /// The vertical velocity left to a sneaking player at `(5.5, 64, 5.5)` falling at -0.3
     /// after `handle_on_climbable`.
     #[cfg(test)]
-    fn sneaking_slide(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn) -> f64 {
+    fn sneaking_slide(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> f64 {
         let mut player = PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5));
         player.shift_key_down = true;
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
         let meta = game.side_game_side_meta(lp);
-        let side = game_side!(lp.common; 
+        let side = game_side!(lp.common;
             game.common,
             meta,
             game.common.level.enabled_features.as_arc(),
@@ -1104,14 +1172,15 @@ pub(crate) mod tests {
     /// block it then remembers climbing.
     #[cfg(test)]
     fn player_climbs(
-        game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         id: i32,
     ) -> (bool, Option<BlockPos>) {
         let mut player = PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5));
         player.entity_id = id;
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
         let meta = game.side_game_side_meta(lp);
-        let side = game_side!(lp.common; 
+        let side = game_side!(lp.common;
             game.common,
             meta,
             game.common.level.enabled_features.as_arc(),
@@ -1197,54 +1266,67 @@ pub(crate) mod tests {
         // The client library asks the mods through the executable's callbacks.
         crate::entry::install_client_hooks();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| { game.with_turn(|game, lp| {
-                lp.common.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let registry = game.pack.assets.registry;
-                let state = |name: &str, properties: &[(&str, &str)]| {
-                    registry
-                        .resolve(&sunrise_world::chunk::BlockState {
-                            name: name.into(),
-                            properties: properties
-                                .iter()
-                                .map(|(key, value)| ((*key).into(), (*value).into()))
-                                .collect(),
-                        })
-                        .unwrap()
-                };
-                let open = |name: &str| state(name, &[("facing", "north"), ("open", "true")]);
-                let ladder = |facing: &str| state("minecraft:ladder", &[("facing", facing)]);
-                let living = cow(game, lp, 40);
-                for (trapdoor, below, climbs) in [
-                    // Vanilla: a ladder facing the trapdoor's way, and the part leaves it.
-                    (open("minecraft:oak_trapdoor"), ladder("north"), true),
-                    (open("minecraft:oak_trapdoor"), ladder("south"), false),
-                    // Allow: planks are no ladder, and their part says yes.
-                    (
-                        open("minecraft:oak_trapdoor"),
-                        state("minecraft:oak_planks", &[]),
-                        true,
-                    ),
-                    // Deny: the ladder's part refuses the spruce trapdoor.
-                    (open("minecraft:spruce_trapdoor"), ladder("north"), false),
-                ] {
-                    lp.common.lv.world.set(5, 63, 5, below).unwrap();
-                    lp.common.lv.world.set(5, 64, 5, trapdoor).unwrap();
-                    // The flag a mod reads, the cow's own climbing and the player's motion agree.
-                    assert_eq!(game.living_is_climbing(lp, living), Some(climbs));
-                    let mob = lp.common.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 40)
-                        .unwrap();
-                    assert_eq!(mob.on_climbable(&sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[])), climbs);
-                    let remembered = climbs.then_some(BlockPos::new(5, 64, 5));
-                    assert_eq!(player_climbs(game, lp, 41), (climbs, remembered));
-                }
-            })})
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let registry = game.pack.assets.registry;
+                    let state = |name: &str, properties: &[(&str, &str)]| {
+                        registry
+                            .resolve(&sunrise_world::chunk::BlockState {
+                                name: name.into(),
+                                properties: properties
+                                    .iter()
+                                    .map(|(key, value)| ((*key).into(), (*value).into()))
+                                    .collect(),
+                            })
+                            .unwrap()
+                    };
+                    let open = |name: &str| state(name, &[("facing", "north"), ("open", "true")]);
+                    let ladder = |facing: &str| state("minecraft:ladder", &[("facing", facing)]);
+                    let living = cow(game, lp, 40);
+                    for (trapdoor, below, climbs) in [
+                        // Vanilla: a ladder facing the trapdoor's way, and the part leaves it.
+                        (open("minecraft:oak_trapdoor"), ladder("north"), true),
+                        (open("minecraft:oak_trapdoor"), ladder("south"), false),
+                        // Allow: planks are no ladder, and their part says yes.
+                        (
+                            open("minecraft:oak_trapdoor"),
+                            state("minecraft:oak_planks", &[]),
+                            true,
+                        ),
+                        // Deny: the ladder's part refuses the spruce trapdoor.
+                        (open("minecraft:spruce_trapdoor"), ladder("north"), false),
+                    ] {
+                        lp.common.lv.world.set(5, 63, 5, below).unwrap();
+                        lp.common.lv.world.set(5, 64, 5, trapdoor).unwrap();
+                        // The flag a mod reads, the cow's own climbing and the player's motion agree.
+                        assert_eq!(game.living_is_climbing(lp, living), Some(climbs));
+                        let mob = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == 40)
+                            .unwrap();
+                        assert_eq!(
+                            mob.on_climbable(
+                                &sunrise_gameplay::game::server_side::ServerAtRef {
+                                    g: &*game,
+                                    lp: &*lp
+                                }
+                                .mob_world_base(&[])
+                            ),
+                            climbs
+                        );
+                        let remembered = climbs.then_some(BlockPos::new(5, 64, 5));
+                        assert_eq!(player_climbs(game, lp, 41), (climbs, remembered));
+                    }
+                })
+            })
         });
     }
 }

@@ -38,7 +38,10 @@ impl ClientGame<'_> {
 
     /// `getQuickActionsDialog().ifPresent(showDialog(holder, gui.screen()))`.
     /// Returns whether a dialog screen actually opened.
-    pub(in crate::game::client_side) fn open_quick_actions(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn open_quick_actions(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(dialog) = self.quick_actions_dialog() else {
             return false;
         };

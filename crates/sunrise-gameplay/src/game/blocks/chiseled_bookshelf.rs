@@ -19,7 +19,8 @@ const BLOCK: &str = "minecraft:chiseled_bookshelf";
 impl crate::game::ServerGame<'_> {
     /// The bookshelf's item or empty-hand method, on the captured block state.
     pub(in crate::game) fn use_chiseled_bookshelf(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         hit: &Hit,
         state: sunrise_world::registry::BlockStateId,
         held: Option<&ItemStack>,
@@ -115,7 +116,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The bookshelf's six slots (made if the block has no block entity yet).
-    fn bookshelf_items<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<&'a mut [Option<ItemStack>; 6]> {
+    fn bookshelf_items<'a>(
+        &mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<&'a mut [Option<ItemStack>; 6]> {
         if &*self
             .common
             .res
@@ -126,7 +131,9 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let entity = lp.common.lv
+        let entity = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_or_insert_with((pos[0], pos[1], pos[2]), || {
@@ -141,7 +148,12 @@ impl crate::game::ServerGame<'_> {
     /// `ChiseledBookShelfBlockEntity.updateState`: `slot` becomes the last
     /// one touched, the block state takes the slots' occupancy
     /// (`setBlockAndUpdate`) and `BLOCK_CHANGE` goes out.
-    pub(in crate::game) fn chiseled_bookshelf_update_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], slot: usize) {
+    pub(in crate::game) fn chiseled_bookshelf_update_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        slot: usize,
+    ) {
         let key = (pos[0], pos[1], pos[2]);
         self.journal_block_entity(lp, key);
         let Some(BlockEntity::ChiseledBookshelf(b)) =
@@ -174,7 +186,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.journal_set_block(lp, pos, new);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -184,7 +197,11 @@ impl crate::game::ServerGame<'_> {
     /// The books a hopper or dropper put in or took out: the slot whose
     /// occupancy no longer matches the block state is the one `setItem` or
     /// `removeItem` updated.
-    pub(in crate::game) fn chiseled_bookshelf_synced(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) {
+    pub(in crate::game) fn chiseled_bookshelf_synced(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+    ) {
         let Some(BlockEntity::ChiseledBookshelf(b)) = lp.common.lv.world.block_entities.get(&pos)
         else {
             return;

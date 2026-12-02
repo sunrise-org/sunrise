@@ -22,7 +22,13 @@ impl ClientGame<'_> {
     }
 
     /// The jump bar when it is the contextual bar.
-    pub(in crate::game) fn draw_jump_bar(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch, w: i32, h: i32) {
+    pub(in crate::game) fn draw_jump_bar(
+        &self,
+        lp: &crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        w: i32,
+        h: i32,
+    ) {
         let Some(i) = self.common.mount_index(&lp.common) else {
             return;
         };

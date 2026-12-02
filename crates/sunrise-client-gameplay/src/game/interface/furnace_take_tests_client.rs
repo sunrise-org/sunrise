@@ -189,24 +189,31 @@ fn client_prediction_fires_item_smelted_with_client_host_and_no_xp() {
                     .unwrap()
                     .id("minecraft:iron_ingot")
                     .unwrap();
-                game.handle_packet(lp, Clientbound::OpenScreen(OpenScreen {
-                    container: 7,
-                    menu: furnace_menu,
-                    title: Tag::String("Furnace".into()),
-                }))
+                game.handle_packet(
+                    lp,
+                    Clientbound::OpenScreen(OpenScreen {
+                        container: 7,
+                        menu: furnace_menu,
+                        title: Tag::String("Furnace".into()),
+                    }),
+                )
                 .unwrap();
 
-                let set_result = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, state: i32| {
-                    let mut items = vec![None; 39];
-                    items[2] = Some(Stack::new(iron_ingot, 2));
-                    game.handle_packet(lp, Clientbound::ContainerSetContent(ContainerSetContent {
-                        container: 7,
-                        state,
-                        items,
-                        carried: None,
-                    }))
-                    .unwrap();
-                };
+                let set_result =
+                    |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, state: i32| {
+                        let mut items = vec![None; 39];
+                        items[2] = Some(Stack::new(iron_ingot, 2));
+                        game.handle_packet(
+                            lp,
+                            Clientbound::ContainerSetContent(ContainerSetContent {
+                                container: 7,
+                                state,
+                                items,
+                                carried: None,
+                            }),
+                        )
+                        .unwrap();
+                    };
 
                 // Predicted pickup fires item_smelted with HostSide::Client and spawns no orbs.
                 set_result(game, lp, 1);

@@ -582,7 +582,7 @@ pub(crate) mod tests {
                                     text: None,
                                     shortcut: None,
                                 },
-                                |_, lp| false,
+                                |_, _lp| false,
                             );
                         };
                     window_press(game, lp, KeyCode::Escape);

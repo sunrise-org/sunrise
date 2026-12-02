@@ -5,7 +5,7 @@ use sunrise_gameplay_common::game::{QueuedLevelEvent, World};
 fn with_server_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut g = fixture.game_mut();
+    let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         g.options.dedicated = Some(Vec::new());
         lp.common.lv.world = World::new(g.res.facts().air, 1);

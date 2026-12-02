@@ -39,7 +39,7 @@ mod tests {
                 );
                 lp.common.lv.entities.mobs.clear();
                 let result =
-                    game.with_residency_tick(lp, |_, lp| Err("interrupted client tick".into()));
+                    game.with_residency_tick(lp, |_, _lp| Err("interrupted client tick".into()));
                 assert!(result.is_err());
                 journal.drain_into(&mut remaining);
                 assert!(

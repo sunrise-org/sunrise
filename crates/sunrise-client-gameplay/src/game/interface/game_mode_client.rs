@@ -24,7 +24,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `MultiPlayerGameMode.setLocalMode(GameType, @Nullable GameType)` for `Login` and `Respawn`.
     pub(in crate::game::client_side) fn set_local_mode_with_previous(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         mode: GameMode,
         previous: Option<GameMode>,
     ) {
@@ -32,7 +33,11 @@ impl crate::game::ClientGame<'_> {
         lp.common.pl.previous_mode = previous;
         self.finish_local_mode_update(lp, mode);
     }
-    pub(in crate::game::client_side) fn finish_local_mode_update(&mut self, lp: &mut crate::game::ClientTurn, mode: GameMode) {
+    pub(in crate::game::client_side) fn finish_local_mode_update(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mode: GameMode,
+    ) {
         let r = self
             .client
             .remote
@@ -59,7 +64,10 @@ impl crate::game::ClientGame<'_> {
     /// Reconcile an open player inventory on its screen tick (`InventoryScreen.containerTick`
     /// and `CreativeModeInventoryScreen.containerTick`) against live `instabuild`, keeping
     /// the shared cursor (`carried`) stack across the switch.
-    pub(in crate::game::client_side) fn tick_inventory_screen(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_inventory_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if lp.common.pl.player.is_none() {
             return;
         }

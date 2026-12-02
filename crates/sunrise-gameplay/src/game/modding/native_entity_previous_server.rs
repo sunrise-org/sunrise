@@ -9,12 +9,21 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_sim::join_seq::JoinSeq;
 
 impl ServerGame<'_> {
-    fn native_entity_read_row(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<(Target, Option<JoinSeq>)> {
+    fn native_entity_read_row(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<(Target, Option<JoinSeq>)> {
         let (target, location) = self.native_entity_target_with_location(lp, entity)?;
         Some((target, location.map(|location| location.join)))
     }
 
-    fn target_old(&self, lp: &crate::game::server_side::ServerTurn, target: Target, join: Option<JoinSeq>) -> Option<Old> {
+    fn target_old(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        target: Target,
+        join: Option<JoinSeq>,
+    ) -> Option<Old> {
         let current = || {
             Some(Old {
                 position: self.target_position(lp, target)?,
@@ -47,19 +56,31 @@ impl ServerGame<'_> {
     }
 
     /// `Entity.xo`, `yo`, `zo` of the entity a handle names.
-    pub fn entity_previous_position(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[f64; 3]> {
+    pub fn entity_previous_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]> {
         let (target, join) = self.native_entity_read_row(lp, entity)?;
         Some(self.target_old(lp, target, join)?.position)
     }
 
     /// `Entity.yRotO`, `xRotO` of the entity a handle names.
-    pub fn entity_previous_rotation(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[f32; 2]> {
+    pub fn entity_previous_rotation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<[f32; 2]> {
         let (target, join) = self.native_entity_read_row(lp, entity)?;
         Some(self.target_old(lp, target, join)?.rotation)
     }
 
     /// `Entity.isAlive` of the entity a handle names.
-    pub fn entity_is_alive(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
+    pub fn entity_is_alive(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<bool> {
         let (target, join) = self.native_entity_read_row(lp, entity)?;
         self.target_alive_common(lp, target, join)
     }

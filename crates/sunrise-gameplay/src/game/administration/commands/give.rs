@@ -12,7 +12,11 @@ pub(in crate::game) enum GiveItem {
 
 impl crate::game::ServerGame<'_> {
     /// `GiveCommand.giveItem` adds the fake pickup before drawing the sound pitch.
-    pub(in crate::game) fn give_pickup(&mut self, lp: &mut crate::game::server_side::ServerTurn, prototype: ItemStack) {
+    pub(in crate::game) fn give_pickup(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        prototype: ItemStack,
+    ) {
         let Some(eye) = self.common.eye_position(&lp.common) else {
             return;
         };
@@ -24,14 +28,18 @@ impl crate::game::ServerGame<'_> {
         let at = [player.position.x, player.position.y, player.position.z];
         let r = &mut player.random;
         let pitch = ((r.next_float() - r.next_float()) * 0.7 + 1.0) * 2.0;
-        self.send_level_sound(lp, 
+        self.send_level_sound(
+            lp,
             LevelSound::new("minecraft:entity.item.pickup", at, 0.2, pitch)
                 .in_source(SoundSource::Players),
             None,
         );
     }
     /// The receiving player's eyes, where what did not fit is thrown from.
-    pub(in crate::game::server_side) fn give_eye(&self, lp: &crate::game::server_side::ServerTurn) -> [f64; 3] {
+    pub(in crate::game::server_side) fn give_eye(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> [f64; 3] {
         let p = self
             .target_position(lp, Target::Player)
             .unwrap_or(self.source_position(lp));
@@ -41,7 +49,12 @@ impl crate::game::ServerGame<'_> {
             p[2],
         ])
     }
-    pub(in crate::game) fn give_remainder(&mut self, lp: &mut crate::game::server_side::ServerTurn, rest: ItemStack, owner: Option<[i32; 4]>) {
+    pub(in crate::game) fn give_remainder(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rest: ItemStack,
+        owner: Option<[i32; 4]>,
+    ) {
         let eye = self.give_eye(lp);
         let velocity = self.player_drop_motion(lp, false);
         self.join_give_item(lp, rest, eye, velocity, GiveItem::Overflow(owner));
@@ -52,7 +65,8 @@ impl crate::game::ServerGame<'_> {
     /// only taker. The stack was already taken from its source, so it lands rather than
     /// being lost.
     pub(in crate::game) fn give_remainder_unheld(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         rest: ItemStack,
         owner: Option<[i32; 4]>,
         eye: [f64; 3],

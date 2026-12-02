@@ -332,9 +332,9 @@ fn console_and_command_block_say_can_be_hidden_per_receiver() {
                 lines(&first);
                 lines(&second);
 
-                assert!(
-                    game.as_console_in_spawn_level(lp, |game, lp| game.run_command(lp, "say console secret"))
-                );
+                assert!(game.as_console_in_spawn_level(lp, |game, lp| {
+                    game.run_command(lp, "say console secret")
+                }));
                 assert_eq!(lines(&first), 1);
                 assert_eq!(lines(&second), 0);
                 game.command_block_tick(lp, block);
@@ -348,11 +348,9 @@ fn console_and_command_block_say_can_be_hidden_per_receiver() {
                     .update_guest(13, |guest| {
                         guest.info.chat_visibility = 1; // Commands Only
                     });
-                assert!(
-                    game.as_console_in_spawn_level(lp,
-                        |game, lp| game.run_command(lp, "say public announcement")
-                    )
-                );
+                assert!(game.as_console_in_spawn_level(lp, |game, lp| {
+                    game.run_command(lp, "say public announcement")
+                }));
                 assert_eq!(lines(&first), 1);
                 assert_eq!(lines(&second), 0, "Commands Only does not show /say");
                 assert_eq!(
@@ -511,7 +509,10 @@ fn nested_say_passes_through_the_same_recipient_checks() {
                 let (first, second) = two_guests(game, lp);
                 lines(&first);
                 lines(&second);
-                assert!(game.as_console_in_spawn_level(lp, |game, lp| game.run_command(lp, "say outer")));
+                assert!(
+                    game.as_console_in_spawn_level(lp, |game, lp| game
+                        .run_command(lp, "say outer"))
+                );
                 let result = nested.lock().unwrap().take().unwrap();
                 assert!(result.success, "nested /say is a normal command");
                 assert!(
@@ -579,12 +580,12 @@ fn panicking_chat_filter_is_reported_without_losing_other_vetoes() {
                 let (first, second) = two_guests(game, lp);
                 lines(&first);
                 lines(&second);
-                assert!(
-                    game.as_console_in_spawn_level(lp, |game, lp| game.run_command(lp, "say first secret"))
-                );
-                assert!(
-                    game.as_console_in_spawn_level(lp, |game, lp| game.run_command(lp, "say second secret"))
-                );
+                assert!(game.as_console_in_spawn_level(lp, |game, lp| {
+                    game.run_command(lp, "say first secret")
+                }));
+                assert!(game.as_console_in_spawn_level(lp, |game, lp| {
+                    game.run_command(lp, "say second secret")
+                }));
                 assert_eq!(lines(&first), 2);
                 assert_eq!(lines(&second), 0);
                 assert_eq!(
@@ -739,7 +740,9 @@ fn a_relay_answering_its_own_answer_stops_at_the_repeat() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 two_guests(game, lp);
-                assert!(game.as_console_in_spawn_level(lp, |game, lp| game.run_command(lp, "say ping")));
+                assert!(
+                    game.as_console_in_spawn_level(lp, |game, lp| game.run_command(lp, "say ping"))
+                );
                 let seen: Vec<_> = asked
                     .lock()
                     .unwrap()

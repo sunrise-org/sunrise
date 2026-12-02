@@ -2,7 +2,11 @@
 use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(super) fn draw_mod_book_ghosts(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(super) fn draw_mod_book_ghosts(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let (ox, oy) = self.inventory_origin(lp, batch);
         let ghosts: Vec<GhostView> = self
             .client

@@ -71,19 +71,19 @@ mod tests {
                 let beyond = pig_at(game, lp, 903, 6.5);
                 let seven = pig_at(game, lp, 904, 7.0);
 
-                assert_eq!(reach(game, lp,short, EntityReach::Interact), Some(true));
-                assert_eq!(reach(game, lp,six, EntityReach::Interact), Some(false));
-                assert_eq!(reach(game, lp,beyond, EntityReach::Container), Some(true));
-                assert_eq!(reach(game, lp,seven, EntityReach::Container), Some(false));
-                assert_eq!(reach(game, lp,six, EntityReach::Attack), Some(true));
-                assert_eq!(reach(game, lp,beyond, EntityReach::Attack), Some(false));
+                assert_eq!(reach(game, lp, short, EntityReach::Interact), Some(true));
+                assert_eq!(reach(game, lp, six, EntityReach::Interact), Some(false));
+                assert_eq!(reach(game, lp, beyond, EntityReach::Container), Some(true));
+                assert_eq!(reach(game, lp, seven, EntityReach::Container), Some(false));
+                assert_eq!(reach(game, lp, six, EntityReach::Attack), Some(true));
+                assert_eq!(reach(game, lp, beyond, EntityReach::Attack), Some(false));
                 for rule in [
                     EntityReach::Interact,
                     EntityReach::Container,
                     EntityReach::Attack,
                 ] {
                     assert_eq!(
-                        reach(game, lp,inside, rule),
+                        reach(game, lp, inside, rule),
                         Some(true),
                         "{rule:?}, eyes inside"
                     );
@@ -110,15 +110,21 @@ mod tests {
                 let eight = pig_at(game, lp, 906, 8.0);
                 let beyond_eight = pig_at(game, lp, 907, 8.5);
                 let nine = pig_at(game, lp, 908, 9.0);
-                assert_eq!(reach(game, lp,almost_eight, EntityReach::Interact), Some(true));
-                assert_eq!(reach(game, lp,eight, EntityReach::Interact), Some(false));
                 assert_eq!(
-                    reach(game, lp,beyond_eight, EntityReach::Container),
+                    reach(game, lp, almost_eight, EntityReach::Interact),
                     Some(true)
                 );
-                assert_eq!(reach(game, lp,nine, EntityReach::Container), Some(false));
-                assert_eq!(reach(game, lp,eight, EntityReach::Attack), Some(true));
-                assert_eq!(reach(game, lp,beyond_eight, EntityReach::Attack), Some(false));
+                assert_eq!(reach(game, lp, eight, EntityReach::Interact), Some(false));
+                assert_eq!(
+                    reach(game, lp, beyond_eight, EntityReach::Container),
+                    Some(true)
+                );
+                assert_eq!(reach(game, lp, nine, EntityReach::Container), Some(false));
+                assert_eq!(reach(game, lp, eight, EntityReach::Attack), Some(true));
+                assert_eq!(
+                    reach(game, lp, beyond_eight, EntityReach::Attack),
+                    Some(false)
+                );
                 assert!(game.player_set_game_mode(lp, player, GameMode::Survival));
                 tick_attributes(game, lp);
 
@@ -149,18 +155,18 @@ mod tests {
                 ] {
                     let pig = pig_at(game, lp, id, distance);
                     assert_eq!(
-                        reach(game, lp,pig, EntityReach::Attack),
+                        reach(game, lp, pig, EntityReach::Attack),
                         Some(expected),
                         "distance {distance}"
                     );
                 }
                 // Interact still uses the attribute, not the main hand's attack range.
-                assert_eq!(reach(game, lp,six, EntityReach::Interact), Some(false));
+                assert_eq!(reach(game, lp, six, EntityReach::Interact), Some(false));
                 assert!(game.living_set_hand_item(lp, living, Hand::Main, None));
 
                 // A handle that names nothing real: None.
                 let stale = EntityRef::new(short.epoch(), 424242);
-                assert_eq!(reach(game, lp,stale, EntityReach::Interact), None);
+                assert_eq!(reach(game, lp, stale, EntityReach::Interact), None);
 
                 // A guest of the hub whose level is the nether: another level, None.
                 use sunrise_protocol::packets::configuration::ClientInformation;
@@ -189,7 +195,7 @@ mod tests {
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                 game.reset_entity_residency(lp);
                 let nether = game.entity(lp, 777).unwrap();
-                assert_eq!(reach(game, lp,nether, EntityReach::Interact), None);
+                assert_eq!(reach(game, lp, nether, EntityReach::Interact), None);
 
                 assert_eq!(game.player_may_fly(lp, player), Some(false));
                 let mut abilities = game.player_abilities(lp, player).unwrap();

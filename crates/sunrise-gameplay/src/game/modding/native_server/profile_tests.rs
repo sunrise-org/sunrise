@@ -2,20 +2,20 @@ use crate::game::{
     ServerGame,
     server_side::{dedicated::Lists, native_guest_turn_tests::with_guests},
 };
+use mod_api::Players as _;
 use mod_api::{
     Command, CommandArgumentValue, Flow, Hooks, ModEntry, PermissionLevel, PlayerLoginEvent,
-    RegisterCommandsEvent, ServerHost, prelude::ServicesServerHost as _,
+    RegisterCommandsEvent, ServerHost,
 };
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicI32, AtomicUsize},
     mpsc,
 };
-use sunrise_gameplay_common::game::SideGame as _;
-use mod_api::Players as _;
 use sunrise_command::{Dispatcher, Registries, network::from_packet};
 use sunrise_core::profile::AccountProperty;
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::{
     Dim, chat_common::ChatCommonGameExt1 as _, execution_role::ExecutionRole, in_own_process,
 };
@@ -69,7 +69,14 @@ impl Hooks for ProfileProbe {
     }
 }
 
-fn with_profile_game(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &std::path::Path, &Mutex<Seen>)) {
+fn with_profile_game(
+    test: impl FnOnce(
+        &mut ServerGame<'_>,
+        &mut crate::game::server_side::ServerTurn,
+        &std::path::Path,
+        &Mutex<Seen>,
+    ),
+) {
     let scratch = tempfile::tempdir().unwrap();
     let path = scratch.path().join("usercache.json");
     std::fs::write(
@@ -105,7 +112,12 @@ fn profiles_are_available_online_offline_and_before_login() {
     );
 }
 
-fn check_profile_reads(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, root: &std::path::Path, seen: &Mutex<Seen>) {
+fn check_profile_reads(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    root: &std::path::Path,
+    seen: &Mutex<Seen>,
+) {
     let host = game.server.lan.as_mut().unwrap();
     Arc::get_mut(&mut host.hub.lan.shared)
         .unwrap()
@@ -384,7 +396,11 @@ fn check_client_completion(rx: mpsc::Receiver<Out>) {
     }
 }
 
-fn check_argument_resolution(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, seen: &Mutex<Seen>) {
+fn check_argument_resolution(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    seen: &Mutex<Seen>,
+) {
     for (target, key) in [
         ("Missing", "argument.player.unknown"),
         (

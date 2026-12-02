@@ -122,7 +122,7 @@ fn the_live_settings_are_what_the_interaction_saves() {
         assert!(game.run_command(
         lp, "summon item_display 12.5 100 4.5 {UUID:[I;66,0,0,4],transformation:[1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f]}"
     ));
-        let find = |g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, uuid: [i32; 4]| {
+        let find = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, uuid: [i32; 4]| {
             lp.lv
                 .others
                 .0

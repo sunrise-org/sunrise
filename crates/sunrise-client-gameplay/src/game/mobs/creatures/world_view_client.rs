@@ -20,15 +20,16 @@ static EMPTY_LID_OPENERS: OnceLock<HashMap<(i32, i32, i32), i32>> = OnceLock::ne
 
 impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).is_raining_at(world, pos)
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp))
+            .is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).features
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp)).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).tag_items
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp)).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
@@ -36,7 +37,7 @@ impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
     }
 
     fn living_target_alive(&self, id: u32) -> bool {
-        self.g.side_living_target_alive(&*self.lp, id)
+        self.g.side_living_target_alive(self.lp, id)
     }
 
     fn damage_types(&self) -> &sunrise_world::damage_source::Catalog {
@@ -44,7 +45,8 @@ impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).block_entity(world, pos)
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp))
+            .block_entity(world, pos)
     }
 
     fn block_entity_data(
@@ -53,7 +55,7 @@ impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp))
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp))
             .block_entity_data(world, registry, entity)
     }
 
@@ -67,7 +69,10 @@ impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
 }
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn client_player_view(&self, lp: &crate::game::ClientTurn) -> Option<PlayerView> {
+    pub(in crate::game) fn client_player_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<PlayerView> {
         let p = lp.common.pl.player.as_ref()?;
         let w = f64::from(p.dimensions.width) / 2.0;
         let bounds = Aabb::new(
@@ -84,19 +89,16 @@ impl crate::game::ClientGame<'_> {
             .items()
             .item_tags
             .get("minecraft:piglin_safe_armor");
-        let gold_armor = lp.common.pl
+        let gold_armor = lp
+            .common
+            .pl
             .armor
             .iter()
             .rev()
             .flatten()
             .any(|s| gold_tag.is_some_and(|t| t.contains(&*s.item)));
         let vehicle = lp.common.pl.riding.and_then(|id| {
-            if let Some(b) = lp.common.lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-            {
+            if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
                 let w = 0.6875;
                 return Some(Vehicle {
                     nautilus: false,
@@ -115,7 +117,9 @@ impl crate::game::ClientGame<'_> {
                     velocity: b.core.velocity,
                 });
             }
-            let m = lp.common.lv
+            let m = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -158,11 +162,15 @@ impl crate::game::ClientGame<'_> {
             yaw: lp.common.pl.yaw,
             sprinting: p.sprinting,
             riding: lp.common.pl.riding.is_some(),
-            hero: lp.common.pl
+            hero: lp
+                .common
+                .pl
                 .potion_effects
                 .get("hero_of_the_village")
                 .is_some(),
-            effects: lp.common.pl
+            effects: lp
+                .common
+                .pl
                 .potion_effects
                 .list
                 .iter()
@@ -180,7 +188,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_mob_side<'a>(
-        &'a self, lp: &'a crate::game::ClientTurn,
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
     ) -> sunrise_gameplay_common::game::native_surface::GameSide<'a> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
@@ -231,15 +240,19 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_mob_world_base<'s>(
-        &'s self, lp: &'s crate::game::ClientTurn,
+        &'s self,
+        lp: &'s crate::game::ClientTurn,
         others: &'s [Seen],
         side: &'s dyn sunrise_sim::motion::SideLevel,
     ) -> MobWorld<'s> {
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
-        self.mob_world_base_with(lp, 
+        self.mob_world_base_with(
+            lp,
             others,
             MobWorldSideParams {
                 side,

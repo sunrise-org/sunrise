@@ -13,7 +13,11 @@ fn effect_id(name: &str) -> Option<&'static str> {
 
 impl ServerGame<'_> {
     /// `BeaconBlockEntity.tick` of the beacon at `key`.
-    pub(in crate::game) fn tick_beacon_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32)) {
+    pub(in crate::game) fn tick_beacon_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) {
         let Some((lease, BlockEntity::Beacon(mut b))) =
             lp.common.lv.world.block_entities.take(&key)
         else {
@@ -22,12 +26,14 @@ impl ServerGame<'_> {
         let previous = b.levels;
         self.server_tick_beacon(lp, key, &mut b);
         let current = b.levels;
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beacon(b));
         if (previous == 0) != (current == 0) {
-            self.native_beacon_state_change(lp, 
+            self.native_beacon_state_change(
+                lp,
                 lp.common.lv.dim.id(),
                 [key.0, key.1, key.2],
                 current > 0,
@@ -35,7 +41,12 @@ impl ServerGame<'_> {
         }
     }
 
-    fn server_tick_beacon(&mut self, lp: &mut crate::game::server_side::ServerTurn, key @ (x, y, z): (i32, i32, i32), b: &mut Beacon) {
+    fn server_tick_beacon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key @ (x, y, z): (i32, i32, i32),
+        b: &mut Beacon,
+    ) {
         let (previous, ambient_ready, reached_surface) = self.advance_beacon_beam(lp, key, b);
         if ambient_ready {
             self.beacon_effects(lp, [x, y, z], b);
@@ -54,8 +65,15 @@ impl ServerGame<'_> {
     }
 
     /// `BeaconBlockEntity.tick` after activating: `CONSTRUCT_BEACON` in box.
-    fn beacon_constructed(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: [i32; 3], levels: i32) {
-        let Some(bb) = lp.common.pl
+    fn beacon_constructed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        levels: i32,
+    ) {
+        let Some(bb) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|pl| pl.dimensions.bounds(pl.position))
@@ -85,16 +103,28 @@ impl ServerGame<'_> {
     }
 
     /// `BeaconBlockEntity.applyEffects`: every player in range.
-    fn beacon_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: [i32; 3], b: &Beacon) {
+    fn beacon_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        b: &Beacon,
+    ) {
         self.for_each_player(lp, |g, lp| g.beacon_effects_on_player(lp, p, b));
     }
 
-    fn beacon_effects_on_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: [i32; 3], b: &Beacon) {
+    fn beacon_effects_on_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        b: &Beacon,
+    ) {
         let Some(primary) = b.primary.as_deref().and_then(effect_id) else {
             return;
         };
         let range = f64::from(b.levels * 10 + 10);
-        let Some((pp, pl)) = lp.common.pl
+        let Some((pp, pl)) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| (p.position, p.dimensions))

@@ -45,7 +45,12 @@ impl ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|r| r.reconfiguring.is_some());
         let mut manager = std::mem::take(&mut self.client.music);
-        manager.tick(music.as_ref(), volume, loading, &mut HookedSounds(self, &mut *lp));
+        manager.tick(
+            music.as_ref(),
+            volume,
+            loading,
+            &mut HookedSounds(self, &mut *lp),
+        );
         self.client.music = manager;
         // Options.musicToast's listener: ToastManager.setMusicToastDisplayState.
         let state = self.client.settings.file.int("musicToast").clamp(0, 2) as u8;
@@ -68,7 +73,12 @@ impl ClientGame<'_> {
         sunrise_client::music::track_groups(&self.client.audio.0.engine.registry)
     }
     /// A Music page row: play this track of `event` now.
-    pub(in crate::game::client_side) fn play_music_track(&mut self, lp: &mut crate::game::ClientTurn, event: &str, track: &str) {
+    pub(in crate::game::client_side) fn play_music_track(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event: &str,
+        track: &str,
+    ) {
         let mut manager = std::mem::take(&mut self.client.music);
         manager.play_track(event, track, &mut HookedSounds(self, &mut *lp));
         self.client.music = manager;
@@ -190,7 +200,9 @@ impl ClientGame<'_> {
         let (vehicle, carts) = self.start_cart_sounds(lp);
         let mobs = self.start_mob_sounds(lp);
         let ridden = self.start_riding_sound(lp);
-        let (player_position, player_speed_sqr, player_fall_flying) = lp.common.pl
+        let (player_position, player_speed_sqr, player_fall_flying) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or(([0.0; 3], 0.0, false), |p| {
@@ -288,7 +300,8 @@ impl ClientGame<'_> {
             p[1].floor() as i32,
             p[2].floor() as i32,
         );
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .chunks
             .get(&(x >> 4, z >> 4))
@@ -297,7 +310,13 @@ impl ClientGame<'_> {
             })
     }
     /// `isEyeInFluid(WATER)`: the eye inside the water of its block column.
-    pub(in crate::game::client_side) fn eye_in_water(&self, lp: &crate::game::ClientTurn, x: f64, eye_y: f64, z: f64) -> bool {
+    pub(in crate::game::client_side) fn eye_in_water(
+        &self,
+        lp: &crate::game::ClientTurn,
+        x: f64,
+        eye_y: f64,
+        z: f64,
+    ) -> bool {
         let (bx, by, bz) = (x.floor() as i32, eye_y.floor() as i32, z.floor() as i32);
         let f = self
             .common

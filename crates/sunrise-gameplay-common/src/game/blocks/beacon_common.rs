@@ -59,7 +59,13 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `updateBase`: complete layers of `beacon_base_blocks` below.
-    pub(in crate::game) fn beacon_base(&self, lp: &crate::game::CommonTurn, x: i32, y: i32, z: i32) -> i32 {
+    pub(in crate::game) fn beacon_base(
+        &self,
+        lp: &crate::game::CommonTurn,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> i32 {
         let base = self
             .res
             .items()
@@ -106,7 +112,8 @@ impl crate::game::CommonGame<'_> {
 pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `IBlockStateExtension.getBeaconColorMultiplier` of `state` at `pos` for `beacon`.
     fn beacon_color(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         state: BlockStateId,
         name: &str,
         pos: [i32; 3],
@@ -122,7 +129,8 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut color = own;
         let [x, y, z] = pos;
         let [bx, by, bz] = beacon;
-        self.native_beacon_color_multiplier(lp, 
+        self.native_beacon_color_multiplier(
+            lp,
             state,
             BlockPos::new(x, y, z),
             BlockPos::new(bx, by, bz),
@@ -132,7 +140,12 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Shared 10-block beam & pyramid scan; returns `(previous_levels, ambient_ready, reached_surface)`.
-    fn advance_beacon_beam(&self, lp: &crate::game::Turn<Self::TurnSide>, (x, y, z): (i32, i32, i32), b: &mut Beacon) -> (i32, bool, bool) {
+    fn advance_beacon_beam(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        (x, y, z): (i32, i32, i32),
+        b: &mut Beacon,
+    ) -> (i32, bool, bool) {
         let mut check = if b.last_check_y < y {
             b.checking.clear();
             b.last_check_y = y - 1;

@@ -38,7 +38,12 @@ impl crate::game::ClientGame<'_> {
 
     /// `BundleMouseActions.onMouseScrolled`: the wheel over a bundle moves the selection
     /// through the items its tooltip shows. True when the bundle took the wheel.
-    pub(in crate::game::client_side) fn bundle_scroll(&mut self, lp: &mut crate::game::ClientTurn, x: f64, y: f64) -> bool {
+    pub(in crate::game::client_side) fn bundle_scroll(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        x: f64,
+        y: f64,
+    ) -> bool {
         let Some(slot) = self.inventory_target(lp).0 else {
             return false;
         };
@@ -75,16 +80,23 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_some() {
             let (_, menu) = self.remote_menu();
             if let Some(menu_slot) = Self::menu_slot_index(&menu, slot) {
-                self.send(lp, S::SelectBundleItem(play::SelectBundleItem {
-                    slot: menu_slot as i32,
-                    index,
-                }));
+                self.send(
+                    lp,
+                    S::SelectBundleItem(play::SelectBundleItem {
+                        slot: menu_slot as i32,
+                        index,
+                    }),
+                );
             }
         }
     }
 
     /// `BundleMouseActions.unselectedBundleItem` for the bundle in `slot`, if it has a selection.
-    pub(in crate::game::client_side) fn unselect_bundle(&mut self, lp: &mut crate::game::ClientTurn, slot: usize) {
+    pub(in crate::game::client_side) fn unselect_bundle(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        slot: usize,
+    ) {
         if !self.bundle_slot(lp, slot) {
             return;
         }
@@ -100,7 +112,10 @@ impl crate::game::ClientGame<'_> {
 
     /// `AbstractContainerScreen.onStopHovering` (and `onClose`): leaving a slot, or the
     /// screen, clears the bundle's selection.
-    pub(in crate::game::client_side) fn tick_bundle_hover(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn tick_bundle_hover(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let now = if takes_bundle_wheel(self.client.screen) {
             self.inventory_target(lp).0
         } else {

@@ -6,7 +6,10 @@ impl SideOps for crate::game::server_side::ServerState {
         false
     }
 
-    fn side_fire_pending_block_entity_loads(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
+    fn side_fire_pending_block_entity_loads(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+    ) {
         {
             game.server_fire_pending_block_entity_loads(lp);
         }
@@ -32,29 +35,53 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
     }
 
-    fn side_ask_swim_eligibility(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, check: SwimmingCheck) -> Option<bool> {
+    fn side_ask_swim_eligibility(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        check: SwimmingCheck,
+    ) -> Option<bool> {
         game.server_ask_swim_eligibility(lp, check)
     }
-    fn side_acting_id(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) -> u128 {
+    fn side_acting_id(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+    ) -> u128 {
         game.server_acting_id(lp)
     }
-    fn side_clicker(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) -> (u128, i32) {
+    fn side_clicker(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+    ) -> (u128, i32) {
         game.server_clicker(lp)
     }
-    fn side_acting_or_local_player(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<PlayerRef> {
+    fn side_acting_or_local_player(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<PlayerRef> {
         game.server_acting_or_local_player(lp)
     }
-    fn side_chunks_loaded(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
+    fn side_chunks_loaded(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+    ) {
         {
             game.server_chunks_loaded(lp);
         }
     }
-    fn side_chunks_unloaded(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]) {
+    fn side_chunks_unloaded(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+        unloaded: &[Arc<Chunk>],
+    ) {
         {
             game.server_chunks_unloaded(lp, unloaded);
         }
     }
-    fn side_apply_after_use_components(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_apply_after_use_components(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    ) {
         {
             game.server_apply_after_use_components(lp, stack);
         }

@@ -138,7 +138,9 @@ pub(crate) fn takes_lp(package: GameplayPackage, method: &str) -> Option<bool> {
                 for krate in lp_source_crates(package) {
                     let mut stack = vec![root.join("crates").join(krate).join("src")];
                     while let Some(dir) = stack.pop() {
-                        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+                        let Ok(entries) = std::fs::read_dir(&dir) else {
+                            continue;
+                        };
                         for entry in entries.flatten() {
                             let path = entry.path();
                             if path.is_dir() {
@@ -154,7 +156,9 @@ pub(crate) fn takes_lp(package: GameplayPackage, method: &str) -> Option<bool> {
             }
             cell.borrow_mut().insert(package, found);
         }
-        cell.borrow().get(&package).and_then(|map| map.get(method).copied())
+        cell.borrow()
+            .get(&package)
+            .and_then(|map| map.get(method).copied())
     })
 }
 
@@ -167,9 +171,13 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
         if start > 3 && (bytes[start - 4].is_ascii_alphanumeric() || bytes[start - 4] == b'_') {
             continue;
         }
-        let name_end = text[start..].find(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(text.len(), |n| start + n);
+        let name_end = text[start..]
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .map_or(text.len(), |n| start + n);
         let name = &text[start..name_end];
-        let Some(open) = text[name_end..].find('(').map(|n| name_end + n) else { continue };
+        let Some(open) = text[name_end..].find('(').map(|n| name_end + n) else {
+            continue;
+        };
         if text[name_end..open].contains(['{', ';']) {
             continue;
         }
@@ -222,10 +230,19 @@ fn enclosing_owner(text: &str, at: usize) -> String {
     let mut pos = head.len();
     while let Some(i) = head[..pos].rfind("\n") {
         let line = &head[i + 1..pos];
-        let trimmed = line.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+        let trimmed = line
+            .trim_start_matches("pub(crate) ")
+            .trim_start_matches("pub ");
         if trimmed.starts_with("trait ") || trimmed.starts_with("impl") {
-            let words: Vec<&str> = trimmed.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
-            let pick = if let Some(f) = words.iter().position(|w| *w == "for") { words.get(f.wrapping_sub(1)) } else { words.get(1) };
+            let words: Vec<&str> = trimmed
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .filter(|w| !w.is_empty())
+                .collect();
+            let pick = if let Some(f) = words.iter().position(|w| *w == "for") {
+                words.get(f.wrapping_sub(1))
+            } else {
+                words.get(1)
+            };
             return pick.map(|w| (*w).to_owned()).unwrap_or_default();
         }
         pos = i;
@@ -293,8 +310,18 @@ impl HostRoute {
         };
         let by_view = view && takes_lp(package, &format!("at:{method}")).is_some();
         let receiver = if by_view { Some("self") } else { receiver };
-        let owner_name = ty.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
-        let lp = match (receiver, view && !by_view, takes_lp(package, &format!("{owner_name}::{method}")).or_else(|| takes_lp(package, method))) {
+        let owner_name = ty
+            .path
+            .segments
+            .last()
+            .map(|segment| segment.ident.to_string())
+            .unwrap_or_default();
+        let lp = match (
+            receiver,
+            view && !by_view,
+            takes_lp(package, &format!("{owner_name}::{method}"))
+                .or_else(|| takes_lp(package, method)),
+        ) {
             (Some(_), true, Some(mutable)) => Some(match (self.kind, mutable) {
                 (RouteKind::Common, true) => "&mut self.lp.common",
                 (RouteKind::Common, false) => "&self.lp.common",

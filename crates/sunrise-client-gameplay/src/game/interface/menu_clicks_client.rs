@@ -7,7 +7,11 @@ use sunrise_gameplay_common::game::{
 impl crate::game::ClientGame<'_> {
     /// `quickMoveStack` of the open plain menu for a shift-click.
     #[allow(dead_code)]
-    pub(in crate::game) fn inventory_quick_move(&mut self, lp: &mut crate::game::ClientTurn, slot: usize) -> bool {
+    pub(in crate::game) fn inventory_quick_move(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        slot: usize,
+    ) -> bool {
         self.click_open_inventory(lp, Some(slot), 0, sunrise_sim::menu::Input::QuickMove)
     }
     /// The open menu as the verified engine (`sunrise_client::menu`): the
@@ -16,7 +20,8 @@ impl crate::game::ClientGame<'_> {
     /// (Some(false): handled, nothing kept; None: not handled). False when the
     /// open screen is not one the engine models or `run` did not handle it.
     pub fn menu_session(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         run: impl FnOnce(
             &mut sunrise_sim::menu::Menu,
             &sunrise_sim::menu::Env,
@@ -27,7 +32,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// A sound a menu click made the player play (a bundle's insert or
     /// remove): `Entity.playSound` at the player.
-    pub(in crate::game) fn player_menu_sound(&mut self, lp: &mut crate::game::ClientTurn, sound: &str) {
+    pub(in crate::game) fn player_menu_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        sound: &str,
+    ) {
         if lp.common.pl.player.is_none() {
             return;
         }
@@ -40,7 +49,12 @@ impl crate::game::ClientGame<'_> {
         };
         self.play_client_player_sound(lp, sound, volume, pitch);
     }
-    pub(in crate::game) fn creative_throw_carrying(&mut self, lp: &mut crate::game::ClientTurn, slot: usize, button: i32) {
+    pub(in crate::game) fn creative_throw_carrying(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        slot: usize,
+        button: i32,
+    ) {
         let Some(old) = self
             .slot_mut(lp, slot)
             .as_ref()
@@ -70,7 +84,8 @@ impl crate::game::ClientGame<'_> {
     /// steps so `run` can dispatch live `anvil_update` hooks at every `AnvilMenu.createResult`
     /// without re-running `station_changed` once at the end.
     pub(in crate::game::client_side) fn anvil_menu_session(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         run: impl FnOnce(
             &mut Self,
             &mut crate::game::ClientTurn,
@@ -79,7 +94,9 @@ impl crate::game::ClientGame<'_> {
         ) -> Option<bool>,
     ) -> bool {
         use sunrise_sim::menu::{Env, Kind, Menu};
-        if !lp.common.pl
+        if !lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Anvil)
@@ -168,15 +185,22 @@ impl crate::game::ClientGame<'_> {
             if let Some((_, ui)) = self.station_and_ui_mut(lp) {
                 ui.anvil_sent = Some(name.clone());
             }
-            self.send(lp, sunrise_protocol::packets::play::Serverbound::RenameItem(
-                sunrise_protocol::packets::play::RenameItem { name },
-            ));
+            self.send(
+                lp,
+                sunrise_protocol::packets::play::Serverbound::RenameItem(
+                    sunrise_protocol::packets::play::RenameItem { name },
+                ),
+            );
         }
         self.anvil_session_end(lp, &menu);
         self.apply_equipment(lp);
         true
     }
-    pub(in crate::game::client_side) fn click_inventory(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+    pub(in crate::game::client_side) fn click_inventory(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        right: bool,
+    ) -> bool {
         if self.mount_click(lp, right) {
             return true;
         }
@@ -190,7 +214,8 @@ impl crate::game::ClientGame<'_> {
     /// engine (`sunrise_client::menu`). `slot` None is outside the window.
     /// False when the open screen is not one the engine models.
     pub fn click_open_inventory(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         slot: Option<usize>,
         button: i32,
         input: sunrise_sim::menu::Input,
@@ -222,7 +247,8 @@ impl crate::game::ClientGame<'_> {
     /// A click on an item tab's display slot: the screen's own handling
     /// (`creative::click_display`), never the menu's.
     pub fn creative_display_click(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         slot: usize,
         button: i32,
         input: sunrise_sim::menu::Input,
@@ -274,7 +300,8 @@ impl crate::game::ClientGame<'_> {
     /// Deliver `anvil_update` for a client anvil menu whenever `AnvilMenu.createResult` ran
     /// with a left input (matching NeoForge `CommonHooks.onAnvilUpdate` on the client side).
     pub(in crate::game::client_side) fn deliver_client_anvil_update(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         menu: &mut sunrise_sim::menu::Menu,
     ) -> bool {
         if !menu.anvil_created() || self.common.is_logical_server() || self.client.remote.is_none()
@@ -297,7 +324,10 @@ impl crate::game::ClientGame<'_> {
     }
     #[allow(dead_code)]
     #[inline(always)]
-    pub(in crate::game) fn hovered_inventory_slot(&self, lp: &crate::game::ClientTurn) -> Option<usize> {
+    pub(in crate::game) fn hovered_inventory_slot(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<usize> {
         let size = self
             .client
             .renderer
@@ -308,7 +338,11 @@ impl crate::game::ClientGame<'_> {
         self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
     }
     /// Several clicks on one menu instance (a quick craft drag is three).
-    pub fn menu_ops(&mut self, lp: &mut crate::game::ClientTurn, ops: &[(Option<usize>, i32, sunrise_sim::menu::Input)]) -> bool {
+    pub fn menu_ops(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        ops: &[(Option<usize>, i32, sunrise_sim::menu::Input)],
+    ) -> bool {
         use sunrise_sim::menu::Input;
         // BundleMouseActions.onSlotClicked: a Shift click or a swap clears the bundle's selection.
         for &(slot, _, input) in ops {
@@ -376,23 +410,33 @@ impl crate::game::ClientGame<'_> {
     /// one is open; without it the player's `InventoryMenu` is built, which is the menu a
     /// `MenuRef` names on those tabs too. None when the open screen is not one the engine models.
     pub(in crate::game) fn with_client_menu<R>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         item_picker: bool,
         run: impl FnOnce(ClientMenu, &sunrise_sim::menu::Env) -> R,
     ) -> Option<R> {
         use sunrise_sim::menu::{Env, Kind, Menu};
         // Menu slot -> game slot, for every menu slot.
         let mut plain_map = None;
-        let crafter_open = matches!(self.container_kind(&lp.common), Some(BlockEntity::Crafter(_)));
-        let loom_open = lp.common.pl
+        let crafter_open = matches!(
+            self.container_kind(&lp.common),
+            Some(BlockEntity::Crafter(_))
+        );
+        let loom_open = lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Loom);
-        let merchant_open = lp.common.pl
+        let merchant_open = lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Merchant);
-        let stonecutter_open = lp.common.pl
+        let stonecutter_open = lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Stonecutter);
@@ -601,7 +645,9 @@ impl crate::game::ClientGame<'_> {
                 self.client.station_loom.patterns.clone(),
             )
         });
-        let stone = lp.common.pl
+        let stone = lp
+            .common
+            .pl
             .station
             .as_ref()
             .map(|s| (s.selected.map_or(-1, |i| i as i32), s.stone.clone()));
@@ -610,13 +656,15 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         };
         // The merchant's session, lent to the menu for this click.
-        let session = lp.common.pl
+        let session = lp
+            .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
             .map(|m| m.session.clone());
         let menu_can_equip = self.menu_can_equip(lp);
-        let at = sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp);
+        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let env = Env {
             enchantments: self.item_enchantments(),
             trade: None,
@@ -734,7 +782,8 @@ impl crate::game::ClientGame<'_> {
     /// Like `menu_session`, with read-only access to connection state before
     /// deciding whether to keep the prediction.
     pub(in crate::game) fn menu_session_with_game(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         run: impl FnOnce(
             &Self,
             &crate::game::ClientTurn,
@@ -782,7 +831,9 @@ impl crate::game::ClientGame<'_> {
         }
         // On a client the clicks only predict: the server drops, crafts and makes maps itself.
         if let Some(s) = menu.merchant.take()
-            && let Some(m) = lp.common.pl
+            && let Some(m) = lp
+                .common
+                .pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())
@@ -846,9 +897,12 @@ impl crate::game::ClientGame<'_> {
                 if let Some((_, ui)) = self.station_and_ui_mut(lp) {
                     ui.anvil_sent = Some(name.clone());
                 }
-                self.send(lp, sunrise_protocol::packets::play::Serverbound::RenameItem(
-                    sunrise_protocol::packets::play::RenameItem { name },
-                ));
+                self.send(
+                    lp,
+                    sunrise_protocol::packets::play::Serverbound::RenameItem(
+                        sunrise_protocol::packets::play::RenameItem { name },
+                    ),
+                );
             }
         }
         if kind == Kind::Anvil || kind == Kind::Smithing {
@@ -874,11 +928,14 @@ impl crate::game::ClientGame<'_> {
                 };
                 let project = |metadata| project_stack(stack, metadata).ok();
                 let stack = mod_api::ItemStackView::resident(metadata, &project);
-                self.native_item_smelted(lp, mod_api::__private::ItemSmeltedCall {
-                    player,
-                    stack,
-                    amount_removed: *amount_removed,
-                });
+                self.native_item_smelted(
+                    lp,
+                    mod_api::__private::ItemSmeltedCall {
+                        player,
+                        stack,
+                        amount_removed: *amount_removed,
+                    },
+                );
             }
         }
         true
@@ -891,7 +948,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// Run one client anvil click with live `anvil_update` dispatch at every `createResult`.
     pub(in crate::game::client_side) fn run_client_anvil_click(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         menu: &mut sunrise_sim::menu::Menu,
         slot: i32,
         button: i32,
@@ -913,12 +971,18 @@ impl crate::game::ClientGame<'_> {
                 menu.record_anvil_charge();
                 menu.anvil_take_material(&Env {
                     enchantments: self.item_enchantments(),
-                    ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp))
+                    ..self.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp),
+                    )
                 });
                 self.deliver_client_anvil_update(lp, menu);
                 menu.anvil_take_input(&Env {
                     enchantments: self.item_enchantments(),
-                    ..self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp))
+                    ..self.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp),
+                    )
                 });
                 self.deliver_client_anvil_update(lp, menu);
             }

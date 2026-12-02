@@ -4,7 +4,8 @@ use sunrise_sim::first_person_sim::Hand;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn native_held_item_tint(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         hand: Hand,
         stack: &ItemStack,

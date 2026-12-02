@@ -14,7 +14,11 @@ use sunrise_sim::text_display_data::resident::{
 use sunrise_world::registry::BlockStateId;
 
 impl crate::game::ServerGame<'_> {
-    fn resident_display_index(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<usize> {
+    fn resident_display_index(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<usize> {
         let (Target::Other(_), Some(location)) =
             self.native_entity_target_with_location(lp, display.entity())?
         else {
@@ -23,13 +27,21 @@ impl crate::game::ServerGame<'_> {
         lp.lv.others.0.locate(location.join)
     }
 
-    fn resident_display_state<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<&'a DisplayState> {
+    fn resident_display_state<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<&'a DisplayState> {
         lp.lv.others.0[self.resident_display_index(lp, display)?]
             .display
             .as_deref()
     }
 
-    fn display_text_state<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<&'a DisplayText> {
+    fn display_text_state<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<&'a DisplayText> {
         match &self.resident_display_state(lp, display)?.contents {
             DisplayContents::Text(text) => Some(text),
             _ => None,
@@ -37,7 +49,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn display_edit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         edit: impl FnOnce(&mut DisplayState) -> bool,
     ) -> bool {
@@ -53,7 +66,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn display_edit_text(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         edit: impl FnOnce(&mut DisplayText),
     ) -> bool {
@@ -66,13 +80,21 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub fn display(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<DisplayRef> {
+    pub fn display(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<DisplayRef> {
         let display = DisplayRef::new(entity);
         self.resident_display_state(lp, display)?;
         Some(display)
     }
 
-    pub(in crate::game) fn display_kind(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<DisplayKind> {
+    pub(in crate::game) fn display_kind(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<DisplayKind> {
         Some(match self.resident_display_state(lp, display)?.contents {
             DisplayContents::Block(_) => DisplayKind::Block,
             DisplayContents::Item { .. } => DisplayKind::Item,
@@ -81,14 +103,16 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_transformation(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         display: DisplayRef,
     ) -> Option<Transformation> {
         Some(self.resident_display_state(lp, display)?.transformation)
     }
 
     pub fn display_set_transformation(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: Transformation,
     ) -> bool {
@@ -98,12 +122,17 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn display_billboard(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<Billboard> {
+    pub(in crate::game) fn display_billboard(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<Billboard> {
         Some(self.resident_display_state(lp, display)?.billboard)
     }
 
     pub(in crate::game) fn display_set_billboard(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: Billboard,
     ) -> bool {
@@ -113,12 +142,17 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn display_brightness(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<(u8, u8)> {
+    pub(in crate::game) fn display_brightness(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<(u8, u8)> {
         self.resident_display_state(lp, display)?.brightness
     }
 
     pub(in crate::game) fn display_set_brightness(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: Option<(u8, u8)>,
     ) -> bool {
@@ -132,12 +166,17 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn display_view_range(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<f32> {
+    pub(in crate::game) fn display_view_range(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<f32> {
         Some(self.resident_display_state(lp, display)?.view_range)
     }
 
     pub(in crate::game) fn display_set_view_range(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: f32,
     ) -> bool {
@@ -147,23 +186,37 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn display_shadow_radius(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<f32> {
+    pub(in crate::game) fn display_shadow_radius(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<f32> {
         Some(self.resident_display_state(lp, display)?.shadow_radius)
     }
 
-    pub fn display_set_shadow_radius(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: f32) -> bool {
+    pub fn display_set_shadow_radius(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: f32,
+    ) -> bool {
         self.display_edit(lp, display, |state| {
             state.shadow_radius = value;
             true
         })
     }
 
-    pub(in crate::game) fn display_shadow_strength(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<f32> {
+    pub(in crate::game) fn display_shadow_strength(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<f32> {
         Some(self.resident_display_state(lp, display)?.shadow_strength)
     }
 
     pub(in crate::game) fn display_set_shadow_strength(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: f32,
     ) -> bool {
@@ -173,34 +226,60 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn display_width(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<f32> {
+    pub(in crate::game) fn display_width(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<f32> {
         Some(self.resident_display_state(lp, display)?.width)
     }
 
-    pub(in crate::game) fn display_set_width(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: f32) -> bool {
+    pub(in crate::game) fn display_set_width(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: f32,
+    ) -> bool {
         self.display_edit(lp, display, |state| {
             state.width = value;
             true
         })
     }
 
-    pub(in crate::game) fn display_height(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<f32> {
+    pub(in crate::game) fn display_height(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<f32> {
         Some(self.resident_display_state(lp, display)?.height)
     }
 
-    pub(in crate::game) fn display_set_height(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: f32) -> bool {
+    pub(in crate::game) fn display_set_height(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: f32,
+    ) -> bool {
         self.display_edit(lp, display, |state| {
             state.height = value;
             true
         })
     }
 
-    pub(in crate::game) fn display_glow_color_override(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<i32> {
-        Some(self.resident_display_state(lp, display)?.glow_color_override)
+    pub(in crate::game) fn display_glow_color_override(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<i32> {
+        Some(
+            self.resident_display_state(lp, display)?
+                .glow_color_override,
+        )
     }
 
     pub(in crate::game) fn display_set_glow_color_override(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: i32,
     ) -> bool {
@@ -211,24 +290,45 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_interpolation_duration(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         display: DisplayRef,
     ) -> Option<i32> {
-        Some(self.resident_display_state(lp, display)?.interpolation_duration)
+        Some(
+            self.resident_display_state(lp, display)?
+                .interpolation_duration,
+        )
     }
 
-    pub fn display_set_interpolation_duration(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: i32) -> bool {
+    pub fn display_set_interpolation_duration(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: i32,
+    ) -> bool {
         self.display_edit(lp, display, |state| {
             state.interpolation_duration = value;
             true
         })
     }
 
-    pub(in crate::game) fn display_start_interpolation(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<i32> {
-        Some(self.resident_display_state(lp, display)?.start_interpolation)
+    pub(in crate::game) fn display_start_interpolation(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<i32> {
+        Some(
+            self.resident_display_state(lp, display)?
+                .start_interpolation,
+        )
     }
 
-    pub fn display_set_start_interpolation(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: i32) -> bool {
+    pub fn display_set_start_interpolation(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: i32,
+    ) -> bool {
         if !self.display_edit(lp, display, |state| {
             state.start_interpolation = value;
             true
@@ -240,11 +340,20 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    pub(in crate::game) fn display_teleport_duration(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<i32> {
+    pub(in crate::game) fn display_teleport_duration(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<i32> {
         Some(self.resident_display_state(lp, display)?.teleport_duration)
     }
 
-    pub fn display_set_teleport_duration(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: i32) -> bool {
+    pub fn display_set_teleport_duration(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: i32,
+    ) -> bool {
         // Same range as in `Display.readAdditionalSaveData`.
         self.display_edit(lp, display, |state| {
             state.teleport_duration = value.clamp(0, 59);
@@ -252,101 +361,153 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn display_text(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<Text> {
-        Some(self.display_text_state(lp, display)?.component.project_text())
+    pub(in crate::game) fn display_text(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<Text> {
+        Some(
+            self.display_text_state(lp, display)?
+                .component
+                .project_text(),
+        )
     }
 
-    pub(in crate::game) fn display_set_text(&mut self, lp: &mut crate::game::server_side::ServerTurn, display: DisplayRef, value: Text) -> bool {
+    pub(in crate::game) fn display_set_text(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: Text,
+    ) -> bool {
         self.display_edit_text(lp, display, |text| {
             text.component = Arc::new(DisplayComponent::from_text(&value));
         })
     }
 
-    pub(in crate::game) fn display_line_width(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<i32> {
+    pub(in crate::game) fn display_line_width(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<i32> {
         Some(self.display_text_state(lp, display)?.line_width)
     }
 
     pub(in crate::game) fn display_set_line_width(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: i32,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.line_width = value)
     }
 
-    pub(in crate::game) fn display_background(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<i32> {
+    pub(in crate::game) fn display_background(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<i32> {
         Some(self.display_text_state(lp, display)?.background)
     }
 
     pub(in crate::game) fn display_set_background(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: i32,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.background = value)
     }
 
-    pub(in crate::game) fn display_text_opacity(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<i8> {
+    pub(in crate::game) fn display_text_opacity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<i8> {
         Some(self.display_text_state(lp, display)?.opacity)
     }
 
     pub(in crate::game) fn display_set_text_opacity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: i8,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.opacity = value)
     }
 
-    pub(in crate::game) fn display_text_shadow(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<bool> {
+    pub(in crate::game) fn display_text_shadow(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<bool> {
         Some(self.display_text_state(lp, display)?.shadow)
     }
 
     pub(in crate::game) fn display_set_text_shadow(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: bool,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.shadow = value)
     }
 
-    pub(in crate::game) fn display_see_through(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<bool> {
+    pub(in crate::game) fn display_see_through(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<bool> {
         Some(self.display_text_state(lp, display)?.see_through)
     }
 
     pub(in crate::game) fn display_set_see_through(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: bool,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.see_through = value)
     }
 
-    pub(in crate::game) fn display_default_background(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<bool> {
+    pub(in crate::game) fn display_default_background(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<bool> {
         Some(self.display_text_state(lp, display)?.default_background)
     }
 
     pub(in crate::game) fn display_set_default_background(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: bool,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.default_background = value)
     }
 
-    pub(in crate::game) fn display_alignment(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<TextAlignment> {
+    pub(in crate::game) fn display_alignment(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<TextAlignment> {
         Some(self.display_text_state(lp, display)?.alignment)
     }
 
     pub(in crate::game) fn display_set_alignment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: TextAlignment,
     ) -> bool {
         self.display_edit_text(lp, display, |text| text.alignment = value)
     }
 
-    pub(in crate::game) fn display_block_state(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<BlockStateId> {
+    pub(in crate::game) fn display_block_state(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+    ) -> Option<BlockStateId> {
         match self.resident_display_state(lp, display)?.contents {
             DisplayContents::Block(state) => Some(state),
             _ => None,
@@ -354,7 +515,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_set_block_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         state: BlockStateId,
     ) -> bool {
@@ -368,7 +530,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_item_stack(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         display: DisplayRef,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {
@@ -385,7 +548,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_set_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: Option<ItemStack>,
     ) -> bool {
@@ -401,7 +565,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_item_context(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         display: DisplayRef,
     ) -> Option<ItemDisplayContext> {
         match self.resident_display_state(lp, display)?.contents {
@@ -411,7 +576,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn display_set_item_context(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         display: DisplayRef,
         value: ItemDisplayContext,
     ) -> bool {

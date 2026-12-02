@@ -12,7 +12,11 @@ impl ClientGame<'_> {
     }
 
     /// A `sunrise:passage_sync` payload the server sent the window.
-    pub fn remote_passage_sync(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) -> Vec<(u64, HeldRefusal)> {
+    pub fn remote_passage_sync(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) -> Vec<(u64, HeldRefusal)> {
         let message = match sunrise_protocol::passage_sync::decode(data) {
             Ok(message) => message,
             Err(e) => {
@@ -41,7 +45,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn hold_passage(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         f: &PassageForm,
     ) -> Result<(), HeldRefusal> {
         let p = passage(f);

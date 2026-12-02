@@ -15,7 +15,8 @@ impl crate::game::ClientGame<'_> {
     /// Draws the resolved standalone `model` under `draw`'s pose from the block sprite arrays.
     /// See `BlockEntityDrawContext::terrain_model`.
     pub(in crate::game) fn native_draw_terrain_model(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw,
         model: ModelRef,
         options: TerrainModelOptions<'_>,

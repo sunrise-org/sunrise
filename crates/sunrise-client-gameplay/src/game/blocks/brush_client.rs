@@ -12,7 +12,12 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl crate::game::ClientGame<'_> {
     /// Level event 3008 (`LevelEventHandler`): the finished block's sound
     /// and break particles.
-    pub(in crate::game) fn brush_complete_event(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], data: i32) {
+    pub(in crate::game) fn brush_complete_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        data: i32,
+    ) {
         let state = sunrise_world::registry::BlockStateId(data as u32);
         let sound = match &*self.common.res.facts().get(state).name {
             "minecraft:suspicious_sand" => "minecraft:item.brush.brushing.sand.complete",
@@ -27,10 +32,13 @@ impl crate::game::ClientGame<'_> {
         self.destroy_particles(lp, pos, state);
     }
     /// `BrushItem.spawnDustParticles`.
-    pub(in crate::game::client_side) fn brush_dust(&mut self, lp: &mut crate::game::ClientTurn, hit: &Hit, off_hand: bool) {
-        let state = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+    pub(in crate::game::client_side) fn brush_dust(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        hit: &Hit,
+        off_hand: bool,
+    ) {
+        let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let Some((sprite, tint)) = self.particle_sprite(lp, state, hit.pos) else {
             return;
         };
@@ -73,13 +81,23 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `BrushableBlockRenderer`: reveal the item from the first brushed face.
-    pub fn brushable_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, out: &mut Vec<Vertex>) {
+    pub fn brushable_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        out: &mut Vec<Vertex>,
+    ) {
         self.brushable_items(lp, camera, |d| {
             self.submit_item_world(lp, d.state, d.pose, d.light, out);
         });
     }
     /// The items [`Self::brushable_geometry`] draws.
-    pub fn brushable_items(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, mut draw: impl FnMut(BlockItemDraw)) {
+    pub fn brushable_items(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        mut draw: impl FnMut(BlockItemDraw),
+    ) {
         use sunrise_assets::item_model::DisplayContext;
         let _items = sunrise_level::spans::raw_flight_guard("block_entity_items");
         let reach = Reach::Default;

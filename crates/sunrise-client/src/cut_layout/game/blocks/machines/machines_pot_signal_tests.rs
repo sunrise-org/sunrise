@@ -26,7 +26,7 @@ fn signal(
 }
 
 fn saved_count(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: Pos,
 ) -> u32 {
@@ -41,7 +41,7 @@ fn saved_count(
 fn a_pot_feeds_a_comparator_from_its_saved_slot_like_a_chest() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
@@ -87,7 +87,7 @@ fn a_pot_feeds_a_comparator_from_its_saved_slot_like_a_chest() {
 fn a_hopper_inserted_item_updates_the_comparator_beside_the_pot() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
@@ -101,7 +101,7 @@ fn a_hopper_inserted_item_updates_the_comparator_beside_the_pot() {
         lp, "setblock 8 200 8 minecraft:decorated_pot{item:{id:\"minecraft:stone\",count:63}}"
     ));
     assert!(game.run_command(lp, "setblock 9 200 8 minecraft:comparator[facing=west]"));
-    let output = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+    let output = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
         lp.common.lv
             .block_ticks
             .comparator_outputs

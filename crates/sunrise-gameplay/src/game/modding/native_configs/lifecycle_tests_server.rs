@@ -145,8 +145,10 @@ fn panicking_config_hooks_keep_live_writes_and_do_not_stop_later_listeners() {
                     for (name, key) in [("reload", reload), ("unload", unload)] {
                         assert_eq!(game.setting(key), Ok(SettingValue::Toggle(expected)));
                         assert_eq!(
-                            fs::read_to_string(game.native_settings_root().join("fault").join(name))
-                                .unwrap(),
+                            fs::read_to_string(
+                                game.native_settings_root().join("fault").join(name)
+                            )
+                            .unwrap(),
                             expected.to_string()
                         );
                     }
@@ -397,9 +399,9 @@ fn owner_bound_config_lifecycle_isolates_owners_refusals_and_panics() {
                 );
                 let notices = mod_api::__private::take_hook_panics();
                 assert!(
-                    notices
-                        .iter()
-                        .any(|notice| { notice.mod_id == "beta" && notice.hook == "config_reloading" }),
+                    notices.iter().any(|notice| {
+                        notice.mod_id == "beta" && notice.hook == "config_reloading"
+                    }),
                     "missing panic notice for beta: {notices:?}"
                 );
 

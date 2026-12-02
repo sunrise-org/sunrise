@@ -21,7 +21,8 @@ impl crate::game::ServerGame<'_> {
     /// (`checkBedExists`), or for a player (`Player.tick`) a bed rule that no longer lets
     /// them sleep.
     pub(in crate::game::server_side) fn sleep_problem(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         bed_exists: bool,
         player: bool,
     ) -> Option<SleepProblem> {
@@ -35,7 +36,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `setBlockAndUpdate(head, state.setValue(OCCUPIED, occupied))`, when
     /// the block at `head` is still a bed and not already so.
-    pub fn set_bed_occupied(&mut self, lp: &mut crate::game::server_side::ServerTurn, head: [i32; 3], occupied: bool) {
+    pub fn set_bed_occupied(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+        occupied: bool,
+    ) {
         let registry = &self.common.pack.assets.registry;
         let Some(mut state) = registry
             .state(lp.common.lv.world.block(head[0], head[1], head[2]))
@@ -58,13 +64,13 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.startSleeping` for the player in place (the host, or
     /// a guest during its turn): the bed it lies in is occupied.
-    pub(in crate::game::server_side) fn occupy_bed(&mut self, lp: &mut crate::game::server_side::ServerTurn, head: [i32; 3]) {
+    pub(in crate::game::server_side) fn occupy_bed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) {
         self.set_bed_occupied(lp, head, true);
-        if !self
-            .server
-            .player_beds
-            .contains(&(lp.common.lv.dim, head))
-        {
+        if !self.server.player_beds.contains(&(lp.common.lv.dim, head)) {
             self.server.player_beds.push((lp.common.lv.dim, head));
         }
     }
@@ -123,7 +129,10 @@ impl crate::game::ServerGame<'_> {
     /// leaves (`ServerPlayer.disconnect` stops its sleep), so no bed is
     /// saved occupied by a player who is not in it when the world opens
     /// again. Each bed is freed in its own level.
-    pub(in crate::game::server_side) fn free_player_beds(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub(in crate::game::server_side) fn free_player_beds(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         if self.server.player_beds.is_empty() {
             return Ok(());
         }

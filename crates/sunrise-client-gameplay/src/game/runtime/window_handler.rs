@@ -129,7 +129,8 @@ impl crate::game::ClientGame<'_> {
     /// winit's `window_event`. The control socket and the pad menu call it too, with the
     /// input they make up.
     pub fn handle_window_event(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         event: WindowEvent,
@@ -139,7 +140,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn handle_window_event_with_sample(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         event: WindowEvent,
@@ -150,7 +152,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn handle_window_event_as(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         mut event: WindowEvent,
@@ -281,7 +284,8 @@ impl crate::game::ClientGame<'_> {
         let mouse_press_millis = (origin == input_trace::InputOrigin::User
             && mouse.is_some_and(|(_, pressed, _)| pressed))
         .then(|| self.millis());
-        let title_settled = self.handle_window_event_inner_as(lp, 
+        let title_settled = self.handle_window_event_inner_as(
+            lp,
             event_loop,
             event,
             cursor_sample,
@@ -357,7 +361,8 @@ impl crate::game::ClientGame<'_> {
             }
             return;
         }
-        if let Err(error) = sunrise_level::spans::time("world_entry", || self.resume_world_entry(lp))
+        if let Err(error) =
+            sunrise_level::spans::time("world_entry", || self.resume_world_entry(lp))
         {
             self.common.error = Some(error);
             event_loop.exit();
@@ -409,7 +414,8 @@ impl crate::game::ClientGame<'_> {
                 // Offscreen frames don't wait for the window to be drawn: an
                 // occluded window (a locked macOS session) gets no redraws.
                 let id = w.id();
-                self.handle_window_event(lp, 
+                self.handle_window_event(
+                    lp,
                     event_loop,
                     id,
                     WindowEvent::RedrawRequested,
@@ -420,7 +426,8 @@ impl crate::game::ClientGame<'_> {
             }
         } else if self.common.options.headless {
             // The headless loop paces the frames itself (`run_headless`).
-            self.handle_window_event(lp, 
+            self.handle_window_event(
+                lp,
                 event_loop,
                 WindowId::dummy(),
                 WindowEvent::RedrawRequested,
@@ -452,7 +459,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.with_here(|g, lp| g.about_to_wait_in(lp, event_loop));
     }
-    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.with_here(|g, lp| g.exiting_in(lp));
     }
 }
@@ -574,7 +581,13 @@ impl crate::game::ClientGame<'_> {
         self.apply_settings(lp);
         self.common.previous = Instant::now();
     }
-    fn window_event_in(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn window_event_in(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &ActiveEventLoop,
+        id: WindowId,
+        event: WindowEvent,
+    ) {
         self.apply_pointer_grab_request(lp);
         let key = if self.client.window.0.as_ref().is_some_and(|w| w.id() == id)
             && !self.scripted_run()
@@ -609,7 +622,13 @@ impl crate::game::ClientGame<'_> {
             self.key_input(lp, name, layout_key, raw_code, action, modifiers);
         }
     }
-    fn device_event_in(&mut self, lp: &mut crate::game::ClientTurn, _event_loop: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+    fn device_event_in(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        _event_loop: &ActiveEventLoop,
+        _: DeviceId,
+        event: DeviceEvent,
+    ) {
         self.apply_pointer_grab_request(lp);
         // Offscreen runs do not use native pointer motion.
         if self.client.pending_save.0.is_none()

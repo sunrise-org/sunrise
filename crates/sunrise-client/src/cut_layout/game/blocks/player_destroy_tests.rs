@@ -65,14 +65,14 @@ fn place(
 }
 
 fn at(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> BlockStateId {
     lp.common.lv.world.block(POS[0], POS[1], POS[2])
 }
 
 fn dropped(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     item: &str,
 ) -> u32 {

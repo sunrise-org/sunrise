@@ -33,7 +33,8 @@ fn a_pour_is_heard_by_bucket_empty_alone_and_a_pickup_by_fill_bucket_alone() {
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 crate::game::native_item_places::tests::open_to_lan(game, lp);
-                lp.common.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));

@@ -255,7 +255,7 @@ fn player_pong_observes_order_and_sends_typed_ping() {
 
     let mut resources = None;
     let (mut server_fixture, receivers) = fixture(&mut resources);
-    let mut game = server_fixture.game_mut();
+    let game = server_fixture.game_mut();
     game.with_turn(|game, lp| {
         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
         guests
@@ -318,7 +318,7 @@ fn player_pong_observes_order_and_sends_typed_ping() {
 fn registered_play_ping_echoes_exact_long_to_only_its_connection() {
     let mut resources = None;
     let (mut server_fixture, receivers) = fixture(&mut resources);
-    let mut game = server_fixture.game_mut();
+    let game = server_fixture.game_mut();
     game.with_turn(|game, lp| {
         for (turn, time) in [
             1,
@@ -374,7 +374,7 @@ fn registered_play_ping_echoes_exact_long_to_only_its_connection() {
 fn dead_guest_play_ping_is_transport_not_an_action() {
     let mut resources = None;
     let (mut server_fixture, receivers) = fixture(&mut resources);
-    let mut game = server_fixture.game_mut();
+    let game = server_fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server
             .lan
@@ -407,7 +407,7 @@ fn dead_guest_play_ping_is_transport_not_an_action() {
 fn held_guest_play_ping_survives_the_acknowledgement_filter() {
     let mut resources = None;
     let (mut server_fixture, receivers) = fixture(&mut resources);
-    let mut game = server_fixture.game_mut();
+    let game = server_fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server
             .lan
@@ -442,7 +442,7 @@ fn held_guest_play_ping_survives_the_acknowledgement_filter() {
 fn handover_guest_play_ping_survives_the_acknowledgement_filter() {
     let mut resources = None;
     let (mut server_fixture, receivers) = fixture(&mut resources);
-    let mut game = server_fixture.game_mut();
+    let game = server_fixture.game_mut();
     let handover = sunrise_sim::lan::arrivals::Handover {
         id: 0x1234,
         since: 123,

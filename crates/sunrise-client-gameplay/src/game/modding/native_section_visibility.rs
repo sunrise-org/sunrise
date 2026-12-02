@@ -7,7 +7,10 @@ use sunrise_client::mesher::SectionPlanBuilder;
 
 impl ClientGame<'_> {
     /// Ask mods about the admitted requests and submit their combined answers to the workers.
-    pub(in crate::game::client_side) fn prepare_section_visibility(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn prepare_section_visibility(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let requests = self.client.streaming.take_visibility_requests();
         if requests.is_empty() {
             return;

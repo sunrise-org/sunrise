@@ -6,7 +6,12 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl ClientGame<'_> {
     /// Level event 2013 (`ParticleUtils.spawnSmashAttackParticles`): dust
     /// pillars of the block at `pos`, a cluster over it and a ring 3.5 out.
-    pub(in crate::game) fn smash_dust(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos, count: i32) {
+    pub(in crate::game) fn smash_dust(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: BlockPos,
+        count: i32,
+    ) {
         let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let Some((sprite, tint)) = self.particle_sprite(lp, state, [pos.x, pos.y, pos.z]) else {
             return;

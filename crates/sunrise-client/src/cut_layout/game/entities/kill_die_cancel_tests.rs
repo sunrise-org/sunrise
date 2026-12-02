@@ -39,7 +39,7 @@ impl Hooks for ProbeMod {
 }
 
 fn porkchops(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> usize {
     lp.common

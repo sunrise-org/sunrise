@@ -721,7 +721,8 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub(in crate::game) fn bolt_plain_name(&self, lp: &crate::game::CommonTurn, id: u32) -> Text {
-        if let Some(name) = lp.lv
+        if let Some(name) = lp
+            .lv
             .entities
             .bolts
             .iter()
@@ -738,7 +739,8 @@ impl crate::game::CommonGame<'_> {
     /// of `getName()`, then `withHoverEvent(createHoverEvent())` (a `ShowEntity`
     /// of the type, UUID and name) and `withInsertion(getStringUUID())`.
     fn decorate_entity_display_name(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         id: u32,
         kind: &str,
         team: Option<&sunrise_game_data::scoreboard::Team>,
@@ -762,7 +764,8 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         use crate::game::entity::{EntityProjection, with_common_entity_projection};
         use sunrise_sim::entity_nbt::loaded_rotation;
         let saved_rotation = |id| {
-            lp.common.lv
+            lp.common
+                .lv
                 .persist
                 .raw
                 .get(&id)
@@ -774,7 +777,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .command_guest(conn)
                 .and_then(EntityProjection::projected_rotation)
                 .unwrap_or([0.0; 2]),
-            Target::Painting(id) => lp.common.lv
+            Target::Painting(id) => lp
+                .common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -782,7 +787,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .map_or([0.0; 2], |a| {
                     [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
                 }),
-            Target::Fangs(id) => lp.common.lv
+            Target::Fangs(id) => lp
+                .common
+                .lv
                 .entities
                 .fangs
                 .list
@@ -790,26 +797,31 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .find(|f| f.id == id)
                 .map_or([0.0; 2], |f| [f.yaw, saved_rotation(id)[1]]),
             Target::Cloud(id) => saved_rotation(id),
-            Target::Cushion(id) => lp.common.lv
+            Target::Cushion(id) => lp
+                .common
+                .lv
                 .entities
                 .cushions
                 .iter()
                 .find(|a| a.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
             Target::Hook(id) => {
-                <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(lp, 
-                    self, id,
+                <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(
+                    lp, self, id,
                 )
                 .unwrap_or([0.0; 2])
             }
             Target::Other(id) => {
                 crate::game::side_ops::player::SideOps::side_other_entity_rotation(
-                    self.side_state(),lp, 
+                    self.side_state(),
+                    lp,
                     id,
                 )
                 .unwrap_or([0.0; 2])
             }
-            Target::General(id) => lp.common.lv
+            Target::General(id) => lp
+                .common
+                .lv
                 .entities
                 .general
                 .row(id)
@@ -835,7 +847,11 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// only mobs (displays, armor stands, items...). The map is keyed by id,
     /// so a killed entity and a later summon of the same UUID can both be
     /// in it; the one the level still holds is the entity.
-    fn target_with_uuid(&self, lp: &crate::game::Turn<Self::TurnSide>, uuid: [i32; 4]) -> Option<Target> {
+    fn target_with_uuid(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        uuid: [i32; 4],
+    ) -> Option<Target> {
         if is_player_in_place(
             uuid,
             crate::game::Side::lan_acting_uuid(self.side_state(), lp),
@@ -858,8 +874,8 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// id, players aside.
     fn level_entity(&self, lp: &crate::game::Turn<Self::TurnSide>, id: i32) -> Option<Target> {
         let id = id as u32;
-        match <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(lp, 
-            self, id,
+        match <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
+            lp, self, id,
         ) {
             sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
                 if location.owner.dimension == lp.common.lv.dim.key()
@@ -888,7 +904,10 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The name of the player the game acts for: a guest's own while their
     /// command or action runs (`Player.getName`).
-    fn acting_player_name<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>) -> &'__loan str
+    fn acting_player_name<'__loan>(
+        &'__loan self,
+        lp: &'__loan crate::game::Turn<Self::TurnSide>,
+    ) -> &'__loan str
     where
         '__sg: '__loan,
     {
@@ -920,7 +939,10 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `PlayerList.getPlayers` but the player in place: the guests who
     /// joined the world.
-    fn command_players<'__loan>(&'__loan self, lp: &crate::game::Turn<Self::TurnSide>) -> impl Iterator<Item = &'__loan Guest>
+    fn command_players<'__loan>(
+        &'__loan self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> impl Iterator<Item = &'__loan Guest>
     where
         '__sg: '__loan,
     {
@@ -931,7 +953,11 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Native console calls cannot reach an outer turn's displaced player.
     /// Ordinary command resolution is unchanged, including nested turns.
-    fn native_command_player_available(&self, lp: &crate::game::Turn<Self::TurnSide>, guest: &Guest) -> bool {
+    fn native_command_player_available(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        guest: &Guest,
+    ) -> bool {
         !crate::game::Side::native_command_filter(self.side_state())
             || self.entity(lp, guest.entity_id as u32).is_some()
     }
@@ -961,7 +987,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn target_type(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> String {
         match t {
             Target::Player | Target::Guest(_) => "minecraft:player".into(),
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -971,7 +999,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 }),
             Target::Item(_) => "minecraft:item".into(),
             Target::Orb(_) => "minecraft:experience_orb".into(),
-            Target::Projectile(id) => lp.common.lv
+            Target::Projectile(id) => lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -982,7 +1012,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .general_kind(lp, id)
                 .map_or_else(String::new, str::to_owned),
             Target::Frame(id) => {
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -994,20 +1026,25 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             Target::Painting(_) => "minecraft:painting".into(),
-            Target::Boat(id) => lp.common.lv
+            Target::Boat(id) => lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)
                 .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type()),
-            Target::Cart(id) => lp.common.lv
+            Target::Cart(id) => lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
                 .find(|c| c.core.id == id)
                 .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
-                self.side_state(),lp, 
+                self.side_state(),
+                lp,
                 id,
             )
             .map_or_else(String::new, str::to_owned),
@@ -1036,7 +1073,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .map_or_else(Text::empty, |g| Text::literal(&g.name)),
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1048,7 +1087,14 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 if let Some(name) = self.custom_name_of(&lp.common, id) {
                     return name;
                 }
-                match lp.common.lv.entities.dropped.iter().find(|i| i.core.id == id) {
+                match lp
+                    .common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .find(|i| i.core.id == id)
+                {
                     Some(item) => self.stack_item_name_text(&item.stack),
                     None => Text::literal(self.pack.names.display_item("")),
                 }
@@ -1056,20 +1102,27 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             // FallingBlockEntity.getTypeName: `entity.minecraft.falling_block_type`
             // with the block's name.
             Target::Falling(id) => {
-                let custom = lp.common.lv
+                let custom = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
                     .find(|f| f.core.id == id)
                     .and_then(|f| f.saved.as_ref())
                     .and_then(|saved| saved.1.get("CustomName"))
-                    .or_else(|| self.persist_raw(&lp.common, id).and_then(|r| r.get("CustomName")))
+                    .or_else(|| {
+                        self.persist_raw(&lp.common, id)
+                            .and_then(|r| r.get("CustomName"))
+                    })
                     .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
                     .map(|text| sunrise_game_data::scoreboard::remove_click_events(&text));
                 if let Some(name) = custom {
                     return name;
                 }
-                let block = lp.common.lv
+                let block = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -1082,7 +1135,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Bolt(id) => self.bolt_plain_name(&lp.common, id),
             // A general row keeps its name on the row, not in a saved compound.
             Target::General(id) => {
-                match lp.common.lv
+                match lp
+                    .common
+                    .lv
                     .entities
                     .general
                     .row(id)
@@ -1112,7 +1167,13 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return Text::translate("entity.", &[]);
         };
-        self.decorate_entity_display_name(&lp.common, id, &m.kind.id, self.mob_team_of(lp, m), m.command_name())
+        self.decorate_entity_display_name(
+            &lp.common,
+            id,
+            &m.kind.id,
+            self.mob_team_of(lp, m),
+            m.command_name(),
+        )
     }
 
     /// `Entity.getDisplayName` for any non-player, non-mob target.

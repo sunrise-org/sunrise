@@ -152,7 +152,8 @@ impl DigestParts for ThrownTrident {
 impl crate::game::ServerGame<'_> {
     /// The end of one level's tick: append its digest line.
     pub(in crate::game::server_side) fn state_digest_tick(
-        &mut self, lp: &crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
         running: Option<bool>,
     ) {
@@ -229,7 +230,9 @@ impl crate::game::ServerGame<'_> {
             let Some(e) = lp.common.lv.world.block_entities.get(&pos) else {
                 continue;
             };
-            let name = self.common.data_block_name(&lp.common, [pos.0, pos.1, pos.2]);
+            let name = self
+                .common
+                .data_block_name(&lp.common, [pos.0, pos.1, pos.2]);
             let tag = sunrise_sim::save::block_entity_encode::encode(
                 pos,
                 e,
@@ -294,7 +297,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `digest-sync U E S`: the command harness's `sync_randoms`, from a dedicated server's console.
     pub(in crate::game::server_side) fn state_digest_sync(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         args: &[&str],
     ) -> Result<(), String> {
         let [u, e, s] = args else {

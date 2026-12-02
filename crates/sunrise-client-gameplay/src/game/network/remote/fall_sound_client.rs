@@ -1,7 +1,8 @@
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn block_fall(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event: sunrise_sim::landing::FallEvent,
     ) {
         let (position, state) = match event {
@@ -34,11 +35,17 @@ impl crate::game::ClientGame<'_> {
         {
             return;
         }
-        let sound = self.own_block_sound(lp, 
+        let sound = self.own_block_sound(
+            lp,
             [position.x, position.y, position.z],
             state,
             mod_api::BlockSoundCause::Fall,
         );
-        self.play_client_player_sound(lp, sound.event.as_str(), sound.volume * 0.5, sound.pitch * 0.75);
+        self.play_client_player_sound(
+            lp,
+            sound.event.as_str(),
+            sound.volume * 0.5,
+            sound.pitch * 0.75,
+        );
     }
 }

@@ -149,7 +149,7 @@ fn default_block_use_awards_only_default() {
             let p = g.player(lp, 12).unwrap();
             assert_eq!(
                 p.trigger_block_use(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     [0, 64, 0]
                 ),
                 Ok(())
@@ -183,7 +183,7 @@ fn item_block_use_distinguishes_snapshots() {
                 .unwrap();
             assert_eq!(
                 p.trigger_item_used_on_block(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     [0, 64, 0],
                     &original
                 ),
@@ -212,7 +212,7 @@ fn block_use_refusals_grant_nothing() {
             .unwrap();
             assert_eq!(
                 p.trigger_item_used_on_block(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     [0, 64, 0],
                     &invalid
                 ),
@@ -228,7 +228,7 @@ fn block_use_refusals_grant_nothing() {
             }
             assert_eq!(
                 p.trigger_criterion(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     &Identifier::parse("minecraft:any_block_use").unwrap(),
                     &mut Never
                 ),
@@ -239,14 +239,14 @@ fn block_use_refusals_grant_nothing() {
                 g.as_guest(lp, 13, |g, lp| {
                     assert_eq!(
                         p.trigger_block_use(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             [0, 64, 0]
                         ),
                         Err(TriggerCriterionError::PlayerUnavailable)
                     );
                     assert_eq!(
                         b.trigger_block_use(
-                            &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             [0, 64, 0]
                         ),
                         Ok(())
@@ -258,7 +258,7 @@ fn block_use_refusals_grant_nothing() {
             let stale = mod_api::__private::game::player_ref(p.entity(), 999);
             assert_eq!(
                 stale.trigger_block_use(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     [0, 64, 0]
                 ),
                 Err(TriggerCriterionError::PlayerUnavailable)
@@ -324,7 +324,7 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
                 assert!(!lp.common.lv.world.chunks.contains_key(&column));
                 assert_eq!(
                     p.trigger_item_used_on_block(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         at,
                         &original
                     ),
@@ -342,7 +342,7 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
                 assert!(!has(g, "event_wrong_entity"));
                 assert_eq!(
                     p.trigger_block_use(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         at
                     ),
                     Ok(())
@@ -372,7 +372,7 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
                 let p13 = g.player(lp, 13).unwrap();
                 assert_eq!(
                     p13.trigger_block_use(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         [unlit.0 * 16, 64, unlit.1 * 16]
                     ),
                     Ok(())
@@ -424,7 +424,7 @@ fn an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_ret
                     .unwrap();
                 // A nested call: the guest's body is in place while the level is the outer one.
                 lp.pl.lan_acting = Some(12);
-                let seen = g.for_player(lp, Target::Guest(12), |g, lp| lp.common.lv.dim);
+                let seen = g.for_player(lp, Target::Guest(12), |_g, lp| lp.common.lv.dim);
                 assert_eq!(seen, Some(Dim::Nether));
                 assert_eq!(lp.common.lv.dim, outer, "the outer level is restored");
                 assert_eq!(
@@ -464,7 +464,7 @@ fn an_unreachable_guest_level_cannot_award_criteria_in_the_current_level() {
                 assert!(g.open_runtime_level(lp, Dim::Nether).is_err());
                 assert_eq!(
                     player.trigger_block_use(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         [0, 64, 0]
                     ),
                     Err(TriggerCriterionError::PlayerUnavailable)
@@ -573,7 +573,7 @@ fn custom_trigger_borrows_conditions_and_uses_the_target_players_predicate() {
             let mut counts = Vec::new();
             assert_eq!(
                 p.trigger_criterion(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     &trigger,
                     &mut Pipe {
                         stack: &ItemStack::new(log, 1).unwrap(),
@@ -586,7 +586,7 @@ fn custom_trigger_borrows_conditions_and_uses_the_target_players_predicate() {
             assert!(!has(g, "pipe_ref_ok"));
             assert_eq!(
                 p.trigger_criterion(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     &trigger,
                     &mut Pipe {
                         stack: &ItemStack::new(stone, 2).unwrap(),
@@ -599,7 +599,7 @@ fn custom_trigger_borrows_conditions_and_uses_the_target_players_predicate() {
             assert!(!has(g, "pipe_ref_ok"));
             assert_eq!(
                 p.trigger_criterion(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     &trigger,
                     &mut Pipe {
                         stack: &ItemStack::new(log, 2).unwrap(),
@@ -634,7 +634,7 @@ fn remote_block_use_refuses() {
                 sunrise_gameplay_common::execution_role::ExecutionRole::Client;
             assert_eq!(
                 p.trigger_block_use(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     [0, 64, 0]
                 ),
                 Err(TriggerCriterionError::NotServer)
@@ -659,7 +659,7 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                 sunrise_gameplay_common::execution_role::ExecutionRole::Client;
             assert_eq!(
                 p.trigger_consume_item(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                     &stack
                 ),
                 Err(TriggerCriterionError::NotServer)
@@ -675,7 +675,7 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                 let one = mod_api::ItemStack::new(key, 1).unwrap();
                 assert_eq!(
                     p.trigger_consume_item(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         &one
                     ),
                     Ok(())
@@ -684,7 +684,7 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                 let invalid = mod_api::ItemStack::new(key, 999).unwrap();
                 assert_eq!(
                     p.trigger_consume_item(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         &invalid
                     ),
                     Err(TriggerCriterionError::Stack(
@@ -695,7 +695,7 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                 let two = mod_api::ItemStack::new(key, 2).unwrap();
                 assert_eq!(
                     p.trigger_consume_item(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         &two
                     ),
                     Ok(())
@@ -706,7 +706,7 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                     g.as_guest(lp, 13, |g, lp| {
                         assert_eq!(
                             p.trigger_consume_item(
-                                &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                                 &two
                             ),
                             Err(TriggerCriterionError::PlayerUnavailable)
@@ -718,7 +718,7 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                 let stale = mod_api::__private::game::player_ref(p.entity(), 999);
                 assert_eq!(
                     stale.trigger_consume_item(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: g, lp },
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         &two
                     ),
                     Err(TriggerCriterionError::PlayerUnavailable)

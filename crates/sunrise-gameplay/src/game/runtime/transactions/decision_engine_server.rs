@@ -180,7 +180,12 @@ impl<'a, 'g> ActionTarget<GameHost<'a, 'g, ServerGame<'g>>> for ServerDecisionTa
         Ok(())
     }
 
-    fn apply(&self, _lp: &mut crate::game::server_side::ServerTurn, host: &mut GameHost<'a, 'g, ServerGame<'g>>, plan: EnginePlan) {
+    fn apply(
+        &self,
+        _lp: &mut crate::game::server_side::ServerTurn,
+        host: &mut GameHost<'a, 'g, ServerGame<'g>>,
+        plan: EnginePlan,
+    ) {
         if let Some(snapshot) = plan.0 {
             self.edit(host.game, |menu| menu.restore(snapshot))
                 .expect("validated live menu owner");

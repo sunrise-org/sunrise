@@ -16,7 +16,12 @@ impl ServerGame<'_> {
     /// is not written. A reference read back that names nothing in the level
     /// yet (`ai.last_hurt_by_ref`) is written as it is. This is not
     /// `baseTick`'s cleanup itself, the AI's record, or `#no_anger`.
-    pub fn put_last_hurt_by_mob(&self, lp: &crate::game::server_side::ServerTurn, m: &Mob, tag: &mut Tag) {
+    pub fn put_last_hurt_by_mob(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        m: &Mob,
+        tag: &mut Tag,
+    ) {
         let Tag::Compound(c) = tag else { return };
         // A reference read back and not resolved yet (its attacker is not in
         // the level) is kept as it is, for ever: `baseTick` cannot resolve it,
@@ -48,10 +53,16 @@ impl ServerGame<'_> {
     /// The UUID of the living mob a kill credit recorded as `attacker` names
     /// now: that mob in the level, or in another loaded level, where the
     /// dimension changes since took it (`Levels::travelled`).
-    fn credited_mob_uuid(&self, lp: &crate::game::server_side::ServerTurn, attacker: u32) -> Option<[i32; 4]> {
+    fn credited_mob_uuid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        attacker: u32,
+    ) -> Option<[i32; 4]> {
         let mut id = attacker;
         loop {
-            if lp.common.lv
+            if lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -81,7 +92,9 @@ impl ServerGame<'_> {
     /// the mob itself resolves like any other (`getEntity` looks up the UUID
     /// and does not exclude the holder).
     pub fn resolve_last_hurt_by_refs(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let resolved: Vec<(usize, Who)> = lp.common.lv
+        let resolved: Vec<(usize, Who)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -102,7 +115,11 @@ impl ServerGame<'_> {
     }
     /// The mob resident under `uuid` in a loaded level other than the one in
     /// place, through each level's UUID index.
-    fn mob_by_uuid_elsewhere(&self, lp: &crate::game::server_side::ServerTurn, uuid: [i32; 4]) -> Option<u32> {
+    fn mob_by_uuid_elsewhere(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: [i32; 4],
+    ) -> Option<u32> {
         for dim in self.server.levels.0.parked.keys() {
             let mut after = None;
             loop {

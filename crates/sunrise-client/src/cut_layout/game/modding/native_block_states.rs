@@ -582,8 +582,10 @@ mod tests {
                     g: &*game,
                     lp: &*lp,
                 });
-                let host: &dyn Host =
-                    &sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
+                let host: &dyn Host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let water = host.fluid_key("minecraft:water").unwrap();
                 let flowing = host.fluid_key("minecraft:flowing_water").unwrap();
                 let service = host.fluid_states();
@@ -822,7 +824,7 @@ mod facts_tests {
                         "minecraft:{name}[facing=east,half=top,shape=inner_left,waterlogged=true]"
                     );
                     BlockStatesHost::block_state_id(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         &id,
                     )
                     .unwrap()
@@ -883,7 +885,10 @@ mod facts_tests {
                     state("minecraft:chest"),
                 );
                 let stairs = state("minecraft:oak_stairs");
-                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let facts = at.block_states();
                 // destroyTime: stone 1.5, obsidian 50, bedrock -1 (unbreakable).
                 assert_eq!(facts.destroy_speed(stone), Some(1.5));

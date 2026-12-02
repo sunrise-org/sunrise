@@ -14,7 +14,8 @@ impl crate::game::ServerGame<'_> {
     /// `legs`, `chest` and `head`; a mob's `body` (a horse's armor).
     /// Server-side.
     pub(in crate::game) fn native_armor_hurt(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: Option<u128>,
         entity: u32,
         kind: &str,

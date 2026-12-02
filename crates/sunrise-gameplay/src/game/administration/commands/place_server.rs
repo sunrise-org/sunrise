@@ -5,7 +5,8 @@ use sunrise_core::nbt::Tag;
 impl crate::game::ServerGame<'_> {
     /// `PlaceCommand.checkLoaded`: every chunk of the inclusive range.
     pub(in crate::game::server_side) fn place_check_loaded(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         min: [i32; 2],
         max: [i32; 2],
     ) -> R<()> {

@@ -8,7 +8,8 @@ use sunrise_level::block_entities::BlockEntityIdentity;
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_tx_close_storage_transaction(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         commit: bool,
     ) -> Option<StorageSettlement> {
         let mut level = self.common.transactions.pop()?;
@@ -81,7 +82,11 @@ impl ClientGame<'_> {
         })
     }
 
-    pub(in crate::game::client_side) fn client_tx_root_commit(&mut self, lp: &mut crate::game::ClientTurn, level: Level) {
+    pub(in crate::game::client_side) fn client_tx_root_commit(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        level: Level,
+    ) {
         for packets in level.captured_packets {
             packets.publish();
         }
@@ -90,7 +95,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn client_tx_roll_back(&mut self, lp: &mut crate::game::ClientTurn, mut level: Level) {
+    pub(in crate::game::client_side) fn client_tx_roll_back(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        mut level: Level,
+    ) {
         self.common
             .scratch_roll_back(std::mem::take(&mut level.scratch_kept));
         level.after.clear();
@@ -104,7 +113,9 @@ impl ClientGame<'_> {
             if lp.common.lv.world.block_entities.generation(&pos) != kept.generation {
                 continue;
             }
-            if let Some(target) = lp.common.lv
+            if let Some(target) = lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .get_mut(&pos)
@@ -114,14 +125,13 @@ impl ClientGame<'_> {
             }
         }
         for (pos, block) in level.blocks {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .set_stored(pos.0, pos.1, pos.2, block.state);
         }
         for ((x, y, z), cell) in level.connection_groups {
-            lp.common.lv
-                .world
-                .set_connection_cell_stored(x, y, z, cell);
+            lp.common.lv.world.set_connection_cell_stored(x, y, z, cell);
         }
         for (owner, kept) in level.players {
             if matches!(owner, JournaledPlayer::Local(_)) {
@@ -134,7 +144,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_tx_run_after(&mut self, lp: &mut crate::game::ClientTurn, after: After) {
+    pub(in crate::game) fn client_tx_run_after(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        after: After,
+    ) {
         match after {
             After::Payload(payload) => payload.publish(),
             After::Packet(packet, owner) => self.publish_mod_packet(packet, owner),
@@ -181,7 +195,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_tx_journal_player(&mut self, lp: &mut crate::game::ClientTurn, uuid: u128) {
+    pub(in crate::game) fn client_tx_journal_player(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        uuid: u128,
+    ) {
         let Some(level) = self.common.transactions.player_write() else {
             return;
         };
@@ -199,10 +217,13 @@ impl ClientGame<'_> {
         );
     }
 
-    pub(in crate::game) fn client_tx_journal_block_entity(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game) fn client_tx_journal_block_entity(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
-        else {
+        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim) else {
             return;
         };
         level

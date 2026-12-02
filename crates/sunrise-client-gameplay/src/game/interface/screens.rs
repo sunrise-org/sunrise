@@ -367,12 +367,20 @@ impl crate::game::ClientGame<'_> {
             icons: pause_icons(w, h, inputs.links, inputs.additions, &inputs.rows),
         }
     }
-    pub(in crate::game::client_side) fn draw_pause_menu(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_pause_menu(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let friends = self.friends_shown();
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let title = Text::translate("menu.game", &[]);
         widgets::begin_screen(|| ScreenInfo::new("pause", title.plain()));
         let tw = atlas.font.width_text(&title);
@@ -478,7 +486,11 @@ impl crate::game::ClientGame<'_> {
         for button in layout.buttons.iter().skip(3) {
             draw_pause_button(batch, &mut tooltip, button);
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         // SpriteIconButton.withTootip: the label as a tooltip.
         if let Some(tip) = tooltip {
             let lines: Vec<Text> = atlas
@@ -490,7 +502,11 @@ impl crate::game::ClientGame<'_> {
             ui::tooltip(batch, atlas, &lines, self.client.cursor);
         }
     }
-    pub fn execute_pause_action(&mut self, lp: &mut crate::game::ClientTurn, hit: u8) -> Result<()> {
+    pub fn execute_pause_action(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        hit: u8,
+    ) -> Result<()> {
         match hit {
             0 => {
                 self.client.pause_focus = None;
@@ -633,7 +649,11 @@ impl crate::game::ClientGame<'_> {
         }
         Ok(hit.is_some())
     }
-    pub(in crate::game::client_side) fn pause_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> Result<bool> {
+    pub(in crate::game::client_side) fn pause_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+    ) -> Result<bool> {
         self.with_screen_input_overrides(|game| game.pause_key_inner(lp, key))
     }
     fn pause_key_inner(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> Result<bool> {
@@ -818,7 +838,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// DeathScreen: gradient, the title at double size, the cause and score.
-    pub(in crate::game::client_side) fn draw_death_screen(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_death_screen(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         // fillGradient(0x60500000 -> 0xA0803030).
@@ -840,7 +864,11 @@ impl crate::game::ClientGame<'_> {
                 ),
             );
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         // DeathScreen.handleExitToTitleScreen: the TitleConfirmScreen takes the
         // screen over, on the same background.
         if let Some(opened) = self.client.chat_ui.death_confirm {
@@ -863,7 +891,11 @@ impl crate::game::ClientGame<'_> {
                 [&labels[0], &labels[1]],
                 opened.elapsed().as_millis() >= 1000,
             );
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         }
         let title = if self.common.level.hardcore {
@@ -926,7 +958,11 @@ impl crate::game::ClientGame<'_> {
                 );
             });
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         // DeathScreen.visitText(HoveredTextEffects.TOOLTIP_AND_CURSOR): a
         // styled cause shows its hover tooltip, and a clickable one asks for
         // the hand.
@@ -957,7 +993,11 @@ impl crate::game::ClientGame<'_> {
         self.remote_respawn(lp);
         Ok(())
     }
-    pub(in crate::game) fn death_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn death_press_child(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tag: u64,
+    ) -> Result<bool> {
         if self
             .client
             .chat_ui
@@ -995,7 +1035,10 @@ impl crate::game::ClientGame<'_> {
         Ok(true)
     }
 
-    pub(in crate::game::client_side) fn death_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+    pub(in crate::game::client_side) fn death_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<bool> {
         if self
             .client
             .chat_ui
@@ -1064,7 +1107,11 @@ impl crate::game::ClientGame<'_> {
         self.death_action(lp, hit)?;
         Ok(hit.is_some())
     }
-    pub(in crate::game::client_side) fn death_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> Result<bool> {
+    pub(in crate::game::client_side) fn death_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+    ) -> Result<bool> {
         if self
             .client
             .chat_ui
@@ -1157,7 +1204,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The confirm screen's answer: yes leaves the world, no respawns
     /// (`DeathScreen.handleExitToTitleScreen`'s callback).
-    pub(in crate::game::client_side) fn death_confirm_answer(&mut self, lp: &mut crate::game::ClientTurn, yes: bool) -> Result<()> {
+    pub(in crate::game::client_side) fn death_confirm_answer(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        yes: bool,
+    ) -> Result<()> {
         self.client.chat_ui.death_confirm = None;
         if yes {
             self.play_audio_button_click(lp);

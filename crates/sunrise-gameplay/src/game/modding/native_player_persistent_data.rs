@@ -70,7 +70,11 @@ pub(in crate::game) fn persistent_data_compound(saved: Option<&Tag>) -> Option<&
 impl crate::game::ServerGame<'_> {
     /// The mods' compound on a player: the acting player's saved data is the level's for their
     /// turn, another's is their record's.
-    pub(in crate::game) fn player_persistent_data<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a Compound> {
+    pub(in crate::game) fn player_persistent_data<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<&'a Compound> {
         if !self.common.is_logical_server() {
             return None;
         }
@@ -85,7 +89,8 @@ impl crate::game::ServerGame<'_> {
     /// living and dead online players both accept edits (NeoForge's `Entity.getPersistentData`).
     /// Only the submitted value needs to be copied.
     pub(in crate::game) fn player_set_persistent_data_key(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         key: &JavaString,
         value: Option<&Tag>,

@@ -15,7 +15,8 @@ impl ServerGame<'_> {
     /// listener leaves in it is eligible for the normal hurt/push checks.
     /// Listener order and repeated entries are preserved across entity kinds.
     pub fn explosion_detonate(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         blocks: &mut Vec<[i32; 3]>,
@@ -27,12 +28,11 @@ impl ServerGame<'_> {
         let reach = f64::from(radius) * 2.0 + 1.0;
         let min = center.map(|c| (c - reach).floor());
         let max = center.map(|c| (c + reach).floor());
-        let source = lp.pl
+        let source = lp.pl.combat.0.explosion_direct.map(|(id, _)| id).or(lp
+            .pl
             .combat
             .0
-            .explosion_direct
-            .map(|(id, _)| id)
-            .or(lp.pl.combat.0.explosion_source);
+            .explosion_source);
         let mut entities = self
             .level(lp, lp.common.lv.dim.id())
             .and_then(|level| self.level_entities_in(lp, level, min, max))
@@ -43,8 +43,7 @@ impl ServerGame<'_> {
         self.native_explosion_detonate(lp, dimension, center, blocks, &mut entities);
         entities.retain(|entity| self.native_entity_target(lp, *entity).is_some());
         lp.pl.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();
-        lp.pl.combat.0.blast_hit_list =
-            Some(entities.iter().map(|entity| entity.id()).collect());
+        lp.pl.combat.0.blast_hit_list = Some(entities.iter().map(|entity| entity.id()).collect());
     }
 
     /// The four entity kinds the entity-list walk misses: item frames,
@@ -52,7 +51,8 @@ impl ServerGame<'_> {
     /// storage order, those whose box meets the blast's box
     /// (`Level.getEntities`), the exploding source excluded with the rest.
     fn append_blast_specials(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entities: &mut Vec<EntityRef>,
         source: Option<u32>,
         min: [f64; 3],
@@ -99,8 +99,14 @@ impl ServerGame<'_> {
     /// The kinds outside the storages (frames, paintings, cushions, crystals,
     /// the dragon and its parts, hooks, players) answer None: their own
     /// passes and the player walk read the list for them.
-    pub(in crate::game::server_side) fn blast_handle(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityHandle> {
-        if let Some(i) = lp.common.lv
+    pub(in crate::game::server_side) fn blast_handle(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityHandle> {
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -108,7 +114,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Mob(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -116,7 +124,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Item(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -124,7 +134,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Boat(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -132,7 +144,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Cart(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -140,7 +154,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::ArmorStand(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -148,7 +164,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Tnt(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -156,7 +174,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Falling(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -164,7 +184,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Orb(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -172,7 +194,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Projectile(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -180,7 +204,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Rocket(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -188,7 +214,9 @@ impl ServerGame<'_> {
         {
             return Some(EntityHandle::Trident(i));
         }
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .general
             .rows

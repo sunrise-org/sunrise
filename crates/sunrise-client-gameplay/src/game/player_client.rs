@@ -25,7 +25,11 @@ impl crate::game::ClientGame<'_> {
     // Hands, inventory & equipment.
     pub(in crate::game) fn client_wear_glider(&mut self, _points: u32) {}
 
-    pub(in crate::game) fn client_on_inventory_item_added(&mut self, lp: &mut crate::game::ClientTurn, stack: &ItemStack) {
+    pub(in crate::game) fn client_on_inventory_item_added(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        stack: &ItemStack,
+    ) {
         if matches!(
             self.client.tutorial.step,
             tutorial::Step::FindTree | tutorial::Step::PunchTree | tutorial::Step::CraftPlanks
@@ -38,7 +42,10 @@ impl crate::game::ClientGame<'_> {
         self.client.hand_strength.reset();
     }
 
-    pub(in crate::game) fn client_main_hand_attack_speed(&self, lp: &crate::game::ClientTurn) -> f64 {
+    pub(in crate::game) fn client_main_hand_attack_speed(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> f64 {
         if let Some(player) = &lp.common.pl.player
             && let Ok(speed) = player
                 .attributes
@@ -46,14 +53,13 @@ impl crate::game::ClientGame<'_> {
             && (self.client.remote.is_some()
                 || !self.client.predicted_equipment_modifiers.is_empty()
                 || lp.common.pl.potion_effects.get("haste").is_some()
-                || lp.common.pl
-                    .potion_effects
-                    .get("mining_fatigue")
-                    .is_some())
+                || lp.common.pl.potion_effects.get("mining_fatigue").is_some())
         {
             return speed;
         }
-        let base = lp.common.pl
+        let base = lp
+            .common
+            .pl
             .player
             .as_ref()
             .and_then(|p| {
@@ -67,7 +73,9 @@ impl crate::game::ClientGame<'_> {
             .held(&lp.common)
             .and_then(|s| self.items().get(&s.item))
             .map_or(0.0, |i| f64::from(i.attack_speed));
-        let value = lp.common.pl
+        let value = lp
+            .common
+            .pl
             .potion_effects
             .modifiers()
             .into_iter()
@@ -76,9 +84,13 @@ impl crate::game::ClientGame<'_> {
         self.common.sanitize_attack_speed(value)
     }
 
-    pub(in crate::game) fn client_known_player_movement(&self, lp: &crate::game::ClientTurn) -> Vec3 {
+    pub(in crate::game) fn client_known_player_movement(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec3 {
         if let Some(i) = lp.common.pl.riding.and_then(|v| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -117,7 +129,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_abilities(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<PlayerAbilities> {
         if self.common.native_lifecycle.epoch() != Some(player.entity().epoch()) {
@@ -181,10 +194,15 @@ impl crate::game::ClientGame<'_> {
         ))
     }
 
-    pub(in crate::game) fn client_remove_local_player_body(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_remove_local_player_body(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.reset_client_item_use(lp);
         lp.common.pl.hook.discard();
-        let id = lp.common.pl
+        let id = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.entity_id as u32);
@@ -198,7 +216,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_bind_local_player_residency(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_bind_local_player_residency(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let journal = self.common.resident_entities.table.borrow().producer();
         let Some(player) = &lp.common.pl.player else {
             self.common.resident_entities.local_player.retire();
@@ -246,7 +267,10 @@ impl crate::game::ClientGame<'_> {
 
     // Aim, raycast & targeting.
     /// Verbatim body of live `game_client.rs::aim`.
-    pub(in crate::game) fn client_aim(&self, lp: &crate::game::ClientTurn) -> Option<([f64; 3], [f64; 3])> {
+    pub(in crate::game) fn client_aim(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<([f64; 3], [f64; 3])> {
         if let Some(ray) = self.client.client_pick.ray {
             return Some(ray);
         }
@@ -262,13 +286,17 @@ impl crate::game::ClientGame<'_> {
         Some((eye, view_vector(lp.common.pl.yaw, lp.common.pl.pitch)))
     }
 
-    pub(in crate::game) fn client_pick_unfiltered(&self, lp: &crate::game::ClientTurn) -> Option<Hit> {
+    pub(in crate::game) fn client_pick_unfiltered(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Option<Hit> {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(hit) = self.client.client_pick.test_forced_hit {
             return Some(hit);
         }
         let (origin, dir) = self.client_aim(lp)?;
-        self.clip_ray(lp, 
+        self.clip_ray(
+            lp,
             origin,
             dir,
             lp.common.pl.block_reach.max(lp.common.pl.entity_reach),
@@ -300,10 +328,15 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_mob_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(usize, f64, [f64; 3])> {
+    pub(in crate::game) fn client_mob_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(usize, f64, [f64; 3])> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, point) = hit?;
-            let index = lp.common.lv
+            let index = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -337,7 +370,10 @@ impl crate::game::ClientGame<'_> {
         ))
     }
 
-    pub(in crate::game) fn client_block_distance(&self, lp: &mut crate::game::ClientTurn) -> Option<f64> {
+    pub(in crate::game) fn client_block_distance(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<f64> {
         if self.uses_stored_pick() {
             return match self.crosshair_target(lp) {
                 Some(CrosshairTarget::Block { hit, .. }) => Some(self.pick_distance(hit.point)),
@@ -353,10 +389,15 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game) fn client_frame_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn client_frame_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(usize, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp.common.lv
+            let index = lp
+                .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -376,10 +417,15 @@ impl crate::game::ClientGame<'_> {
         best
     }
 
-    pub(in crate::game) fn client_boat_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn client_boat_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(usize, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp.common.lv
+            let index = lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -392,7 +438,8 @@ impl crate::game::ClientGame<'_> {
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
         for (i, b) in lp.common.lv.entities.boats.iter().enumerate() {
-            if pick.consider_box(lp, 
+            if pick.consider_box(
+                lp,
                 self,
                 b.core.id,
                 from,
@@ -405,10 +452,15 @@ impl crate::game::ClientGame<'_> {
         best
     }
 
-    pub(in crate::game) fn client_cart_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn client_cart_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(usize, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp.common.lv
+            let index = lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -421,7 +473,8 @@ impl crate::game::ClientGame<'_> {
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
         for (i, c) in lp.common.lv.entities.carts.iter().enumerate() {
-            if pick.consider_box(lp, 
+            if pick.consider_box(
+                lp,
                 self,
                 c.core.id,
                 from,
@@ -434,10 +487,15 @@ impl crate::game::ClientGame<'_> {
         best
     }
 
-    pub(in crate::game) fn client_armor_stand_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(usize, f64, [f64; 3])> {
+    pub(in crate::game) fn client_armor_stand_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(usize, f64, [f64; 3])> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, point) = hit?;
-            let index = lp.common.lv
+            let index = lp
+                .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -453,7 +511,8 @@ impl crate::game::ClientGame<'_> {
             if a.marker {
                 continue;
             }
-            if pick.consider_box(lp, 
+            if pick.consider_box(
+                lp,
                 self,
                 a.core.id,
                 from,
@@ -467,10 +526,15 @@ impl crate::game::ClientGame<'_> {
         best
     }
 
-    pub(in crate::game) fn client_painting_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn client_painting_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(usize, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp.common.lv
+            let index = lp
+                .common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -490,11 +554,16 @@ impl crate::game::ClientGame<'_> {
         best
     }
 
-    pub(in crate::game) fn client_dragon_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<(u32, f64)> {
+    pub(in crate::game) fn client_dragon_hit(
+        &self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(u32, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
             let id = entity.id();
-            if let Some(d) = lp.common.lv
+            if let Some(d) = lp
+                .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -527,11 +596,19 @@ impl crate::game::ClientGame<'_> {
         self.uses_stored_pick()
     }
 
-    pub(in crate::game) fn client_pick_shares_vehicle(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+    pub(in crate::game) fn client_pick_shares_vehicle(
+        &self,
+        lp: &crate::game::ClientTurn,
+        id: u32,
+    ) -> bool {
         self.pick_shares_vehicle(lp, id)
     }
 
-    pub(in crate::game) fn client_refresh_client_pick(&mut self, lp: &mut crate::game::ClientTurn, partial: f32) {
+    pub(in crate::game) fn client_refresh_client_pick(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        partial: f32,
+    ) {
         self.refresh_client_pick(lp, partial);
     }
 
@@ -546,10 +623,16 @@ impl crate::game::ClientGame<'_> {
     }
 
     // Client item-use hooks.
-    pub(in crate::game) fn client_reset_client_item_use(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_reset_client_item_use(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.reset_client_item_use(lp);
     }
-    pub(in crate::game) fn client_tick_client_item_use(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_tick_client_item_use(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.tick_client_item_use(lp);
     }
 
@@ -571,7 +654,11 @@ impl crate::game::ClientGame<'_> {
             .map(|d| d.position().to_array())
     }
 
-    pub(in crate::game) fn client_entity_position(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<[f64; 3]> {
+    pub(in crate::game) fn client_entity_position(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<[f64; 3]> {
         let Some(target) = self.native_client_entity_target(lp, entity) else {
             return self.native_client_tracked(entity).map(|(_, pos)| pos);
         };
@@ -589,13 +676,15 @@ impl crate::game::ClientGame<'_> {
                 dragon_part_index(d.id, id).map(|i| pos3(&DragonPartRef::new(id, d, i)))
             }),
             Target::Hook(id) => {
-                with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(|| {
-                    self.client
-                        .remote_hooks
-                        .iter()
-                        .find(|h| h.id() == id)
-                        .map(|h| [h.position.x, h.position.y, h.position.z])
-                })
+                with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(
+                    || {
+                        self.client
+                            .remote_hooks
+                            .iter()
+                            .find(|h| h.id() == id)
+                            .map(|h| [h.position.x, h.position.y, h.position.z])
+                    },
+                )
             }
             Target::Knot(id) => self
                 .client
@@ -607,20 +696,24 @@ impl crate::game::ClientGame<'_> {
                     [p.x, p.y, p.z]
                 })
                 .or_else(|| with_common_entity_projection(&lp.common, &self.common, target, pos3)),
-            Target::General(id) => with_common_entity_projection(&lp.common, &self.common, target, pos3)
-                .or_else(|| {
-                    self.client
-                        .remote
-                        .as_ref()
-                        .and_then(|r| r.general.rows.get(&(id as i32)))
-                        .map(|row| row.position)
-                }),
+            Target::General(id) => {
+                with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(
+                    || {
+                        self.client
+                            .remote
+                            .as_ref()
+                            .and_then(|r| r.general.rows.get(&(id as i32)))
+                            .map(|row| row.position)
+                    },
+                )
+            }
             other => with_common_entity_projection(&lp.common, &self.common, other, pos3),
         }
     }
 
     pub(in crate::game) fn client_client_copy_box(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         id: u32,
         position: Vec3,
         vanilla: Aabb,
@@ -629,7 +722,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_native_entity_read_target(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<Target> {
         self.native_client_entity_target(lp, entity)

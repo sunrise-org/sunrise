@@ -16,7 +16,7 @@ fn player_game(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = server_game(resources);
     {
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
@@ -60,7 +60,7 @@ fn with_custom_effects(mut stack: ItemStack, effects: &[(&str, i32, i32)]) -> It
 fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
     let mut resources = None;
     let mut fixture = player_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut stack = with_custom_effects(
         ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:swiftness"),
         &[("poison", 900, 0)],
@@ -117,7 +117,7 @@ fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
 fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
     let mut resources = None;
     let mut fixture = player_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let mut stack = with_custom_effects(
         ItemStack::new("minecraft:lingering_potion", 1),
         &[("poison", 900, 0)],
@@ -180,7 +180,7 @@ fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
 fn a_water_potion_refills_an_axolotl_once() {
     let mut resources = None;
     let mut fixture = player_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(
             lp,
@@ -215,7 +215,7 @@ fn a_water_potion_refills_an_axolotl_once() {
 fn a_water_potion_with_custom_effects_does_not_douse_fire() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let pos = [2, 4, 3];
     game.with_turn(|game, lp| {
         let campfire = game

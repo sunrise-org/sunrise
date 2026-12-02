@@ -36,7 +36,7 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             let at = sunrise_core::geometry::Vec3::new(1.0, 70.0, 1.0);
@@ -74,7 +74,7 @@ pub(crate) mod tests {
                              max| {
                 let mut ids = Vec::new();
                 let flow = level.visit_experience_orbs(
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                     min,
                     max,
                     &mut |orb| {
@@ -1386,18 +1386,18 @@ pub(crate) mod fake_action_tests {
                     .position(|g| g.conn == fake_conn)
                     .unwrap();
                 assert_eq!(
-                    game.as_guest_at(lp, gi, real_conn, |_, lp| ()),
+                    game.as_guest_at(lp, gi, real_conn, |_, _lp| ()),
                     Err(TurnRefused::Gone)
                 );
                 assert_eq!(
-                    game.as_guest_at(lp, 999, fake_conn, |_, lp| ()),
+                    game.as_guest_at(lp, 999, fake_conn, |_, _lp| ()),
                     Err(TurnRefused::Gone)
                 );
                 let nested = game.as_guest_at(lp, gi, fake_conn, |g, lp| {
-                    g.as_guest_at(lp, gi, fake_conn, |_, lp| ())
+                    g.as_guest_at(lp, gi, fake_conn, |_, _lp| ())
                 });
                 assert_eq!(nested, Ok(Err(TurnRefused::Nested)));
-                assert_eq!(game.as_guest_at(lp, gi, fake_conn, |_, lp| 7), Ok(7));
+                assert_eq!(game.as_guest_at(lp, gi, fake_conn, |_, _lp| 7), Ok(7));
             });
         });
     }

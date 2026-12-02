@@ -240,7 +240,7 @@ fn normal_dispatch_returns_the_owned_pass_for_explicit_restore() {
                 child.core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
                 lp.common.lv.entities.projectiles.push(child);
                 let child_identity = (8, lp.common.lv.entities.projectiles[0].core.join);
-                game.with_projectile_dispatch(lp, &mut pass, |game, lp| {
+                game.with_projectile_dispatch(lp, &mut pass, |_game, lp| {
                     assert_eq!(
                         lp.common
                             .lv
@@ -282,7 +282,9 @@ fn normal_dispatch_returns_the_owned_pass_for_explicit_restore() {
                 // panic) still has to restore its owning pass before it propagates.
                 let mut pass = lp.common.lv.entities.projectiles.lift();
                 let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.with_projectile_dispatch(lp, &mut pass, |_, lp| panic!("dispatch unwind"));
+                    game.with_projectile_dispatch(lp, &mut pass, |_, _lp| {
+                        panic!("dispatch unwind")
+                    });
                 }))
                 .expect_err("the dispatch guard must not swallow panics");
                 assert_eq!(unwind.downcast_ref::<&str>(), Some(&"dispatch unwind"));

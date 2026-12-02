@@ -247,7 +247,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             let stages: Vec<_> = trace.iter().map(|(_, _, stage)| *stage).collect();
             std::fs::write(path, serde_json::to_vec(&stages).unwrap()).unwrap();
         }
-        drop(game);
+        let _ = game;
         std::fs::remove_dir_all(scratch).unwrap();
     });
 }

@@ -12,7 +12,7 @@ use sunrise_sim::menu::{Input, Kind, Menu};
 fn a_guest_stonecutter_take_counts_the_item_crafted() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let _rx =
             sunrise_gameplay::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);

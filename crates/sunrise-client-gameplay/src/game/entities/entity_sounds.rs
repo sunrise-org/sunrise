@@ -15,7 +15,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_play_player_bound_sound(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         event: &str,
         source: usize,
         volume: f32,
@@ -37,7 +38,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn sound_entity_state(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
     ) -> Option<SoundEntityState> {
         if self.client.remote.is_some() {

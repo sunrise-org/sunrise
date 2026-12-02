@@ -224,7 +224,11 @@ impl crate::game::ClientGame<'_> {
     /// `Item.getTooltipImage`: asks the item's `ItemPart::tooltip_image` if one listens, falling
     /// back to vanilla's bundle component when `minecraft:tooltip_display` shows
     /// `minecraft:bundle_contents`.
-    fn resolve_raw_tooltip_image(&self, lp: &crate::game::ClientTurn, stack: &ItemStack) -> Option<RawTooltipImage> {
+    fn resolve_raw_tooltip_image(
+        &self,
+        lp: &crate::game::ClientTurn,
+        stack: &ItemStack,
+    ) -> Option<RawTooltipImage> {
         let mut component = None;
         if mod_api::__private::item_listens(mod_api::HookId::TooltipImage, &stack.item) {
             self.native_tooltip_image(lp, stack, &mut component);
@@ -269,7 +273,8 @@ impl crate::game::ClientGame<'_> {
     /// shows while carrying another item, avoiding unnecessary `Contents::of` work for ordinary
     /// bundles and returning `false` on preparation errors.
     pub(in crate::game::client_side) fn tooltip_image_shows_with_carried(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
     ) -> bool {
         match self.resolve_raw_tooltip_image(lp, stack) {
@@ -334,7 +339,8 @@ impl crate::game::ClientGame<'_> {
     /// (`ClientHooks.getTooltipFont` -> `ClientItemExtensions::tooltip_font`) and component
     /// preparation (`ClientHooks.gatherTooltipComponentsFromElements`).
     pub fn gather_tooltip_components(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         lines: Vec<(sunrise_game_data::text::Text, u32)>,
         mouse_x: i32,
@@ -385,7 +391,8 @@ impl crate::game::ClientGame<'_> {
             let item_font_str = font_id_str(&item_font);
             let font = &self.client.gui.atlas.font;
             let (mut max_width, mut cancel) = (-1, false);
-            self.native_render_tooltip_gather_components(lp, 
+            self.native_render_tooltip_gather_components(
+                lp,
                 &api_stack,
                 screen.0 as i32,
                 screen.1 as i32,
@@ -489,7 +496,8 @@ impl crate::game::ClientGame<'_> {
     /// its line breaks are already fixed. Return the final anchor and font, or `None` when a
     /// listener cancels drawing (custom Pre draws stay in `batch`).
     pub fn tooltip_pre_components(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         components: &mut [PreparedTooltipItem],
@@ -577,16 +585,19 @@ impl crate::game::ClientGame<'_> {
         let mut place = mod_api::TooltipPlace { x: at[0], y: at[1] };
         let mut cancel = false;
         let mut draw = crate::game::host::draw::GameDrawContext::new(lp, self, batch);
-        self.native_render_tooltip_pre(lp, mod_api::__private::RenderTooltipPreCall {
-            stack: api_stack.as_ref(),
-            components: &restore.lent,
-            place: &mut place,
-            screen,
-            positioner,
-            font: &mut font,
-            draw: &mut draw,
-            cancel: &mut cancel,
-        });
+        self.native_render_tooltip_pre(
+            lp,
+            mod_api::__private::RenderTooltipPreCall {
+                stack: api_stack.as_ref(),
+                components: &restore.lent,
+                place: &mut place,
+                screen,
+                positioner,
+                font: &mut font,
+                draw: &mut draw,
+                cancel: &mut cancel,
+            },
+        );
         drop(restore);
         if cancel {
             return None;
@@ -599,7 +610,8 @@ impl crate::game::ClientGame<'_> {
     /// run Pass 1 (`draw_text`) and Pass 2 (`draw_image`). Returns the drawn content rect
     /// `[x, y, w, h]` when drawn.
     pub fn draw_prepared_tooltip(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         components: &mut [PreparedTooltipItem],
@@ -692,7 +704,8 @@ impl crate::game::ClientGame<'_> {
                         description_lines,
                     );
                     self.draw_bundle_tooltip(lp, batch, &layout, chosen_font_str);
-                    self.draw_bundle_selected_name(lp, 
+                    self.draw_bundle_selected_name(
+                        lp,
                         batch,
                         &layout,
                         x as f32,
@@ -731,7 +744,14 @@ impl crate::game::ClientGame<'_> {
     /// A stack's tooltip: its ordered lines and a bundle's contents
     /// (`ClientBundleTooltip`: the 4 wide grid, the `+N` of what it leaves
     /// out, and the weight bar).
-    pub fn draw_stack_tooltip(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, stack: &ItemStack, x: f32, y: f32) {
+    pub fn draw_stack_tooltip(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+        stack: &ItemStack,
+        x: f32,
+        y: f32,
+    ) {
         self.draw_stack_tooltip_with(lp, batch, stack, false, x, y, Vec::new());
     }
 
@@ -739,7 +759,8 @@ impl crate::game::ClientGame<'_> {
     /// `creative` (a creative tab's own slot), and `after_name` inserted from
     /// line 1, as the creative screen adds its tab names.
     pub fn draw_stack_tooltip_with(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         creative: bool,
@@ -761,7 +782,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Draw already-built item lines, keeping the stack's image, style and gather hooks.
     pub fn draw_stack_tooltip_lines(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         lines: Vec<(sunrise_game_data::text::Text, u32)>,
@@ -769,7 +791,8 @@ impl crate::game::ClientGame<'_> {
         y: f32,
     ) {
         let anchor = quantize_tooltip_anchor((x, y));
-        let mut components = match self.gather_tooltip_components(lp, 
+        let mut components = match self.gather_tooltip_components(
+            lp,
             stack,
             lines,
             anchor[0],
@@ -782,7 +805,8 @@ impl crate::game::ClientGame<'_> {
                 return;
             }
         };
-        self.draw_prepared_tooltip(lp, 
+        self.draw_prepared_tooltip(
+            lp,
             batch,
             Some(stack),
             &mut components,

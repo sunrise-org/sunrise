@@ -3,7 +3,8 @@ use super::*;
 use sunrise_gameplay_common::game::lan_mob_metadata::mob_freeze_meta;
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fill_mob_state(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         m: &Mob,
         hub: &Hub,
         player_entity: Option<i32>,

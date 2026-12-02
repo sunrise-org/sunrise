@@ -459,7 +459,7 @@ impl crate::game::ClientGame<'_> {
     /// Selection/F3+T and server-pack reloads share this point; initial startup does not
     /// (`client_setup` is the once-only moment after the initial load).
     pub fn native_client_resources_reloaded(&mut self, lp: &mut crate::game::ClientTurn) {
-        native_client_resources_reloaded(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
+        native_client_resources_reloaded(&crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
     }
     /// Computed world fog RGB, after ordinary effects and before upload. Title panoramas skip it.
     /// Only finite RGB components in 0..=1 are accepted; alpha and distances stay unchanged.

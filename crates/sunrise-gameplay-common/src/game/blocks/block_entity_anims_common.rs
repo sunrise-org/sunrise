@@ -38,7 +38,11 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `PotentSulfurBlock.triggerEvent`: stamp the eruption tick on a potent sulfur block entity.
-    pub fn potent_sulfur_eruption_event(&mut self, lp: &mut crate::game::CommonTurn, pos: Pos) -> bool {
+    pub fn potent_sulfur_eruption_event(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        pos: Pos,
+    ) -> bool {
         let time = lp.lv.world.game_time;
         match lp.lv.world.block_entities.get_mut(&pos) {
             Some(BlockEntity::PotentSulfur(sulfur)) => {

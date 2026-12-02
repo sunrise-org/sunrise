@@ -631,29 +631,43 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The dimension id and block of the player's last death, through the shared player resolver.
-    fn native_player_last_death_record(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<(String, [i32; 3])> {
+    fn native_player_last_death_record(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<(String, [i32; 3])> {
         self.player_read_both(lp, player)?.last_death().cloned()
     }
 
     /// `player_handle_read` for the reads that work on both sides.
-    fn player_read_both<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerRead<'a>> {
+    fn player_read_both<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<PlayerRead<'a>> {
         self.side_player_read_both(lp, player)
     }
 
     /// The dimension key of an online player (`ServerPlayer.level().dimension()`).
-    fn player_dimension_key(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<mod_api::DimensionKey> {
+    fn player_dimension_key(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<mod_api::DimensionKey> {
         self.side_player_dimension_key(lp, player)
     }
 
     fn player_collision_flags(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Result<Option<mod_api::CollisionFlags>, mod_api::LevelReadError> {
         self.side_player_collision_flags(lp, player)
     }
 
     fn player_supporting_block(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Result<Option<mod_api::BlockPos>, mod_api::LevelReadError> {
         Ok(self
@@ -662,7 +676,8 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn player_on_block(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Result<Option<mod_api::BlockPos>, mod_api::LevelReadError> {
         Ok(self.player_read_both(lp, player).and_then(|read| {
@@ -683,19 +698,31 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `ServerPlayerGameMode.getGameModeForPlayer` on a server; `AbstractClientPlayer.gameMode` on a client.
-    fn player_game_mode(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<GameMode> {
+    fn player_game_mode(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<GameMode> {
         self.player_read_both(lp, player)?
             .mode()
             .and_then(GameMode::from_id)
     }
 
     /// `Player.isCreative`; Paper `HumanEntity#getGameMode`.
-    fn player_is_creative(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+    fn player_is_creative(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<bool> {
         Some(self.player_read_both(lp, player)?.creative())
     }
 
     /// `Inventory.getSelectedSlot`: the hotbar slot the player holds, 0..9.
-    fn player_selected_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<usize> {
+    fn player_selected_slot(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<usize> {
         Some(match self.player_read_both(lp, player)? {
             PlayerRead::Acting { .. } => lp.common.pl.selected,
             PlayerRead::Guest(guest) => guest.selected,
@@ -703,34 +730,58 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Player.isSpectator`.
-    fn player_is_spectator(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+    fn player_is_spectator(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<bool> {
         Some(self.player_read_both(lp, player)?.mode() == Some(3))
     }
 
     /// `Player.mayBuild`; Paper `HumanEntity#getGameMode`.
-    fn player_may_build(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+    fn player_may_build(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<bool> {
         Some(self.player_read_both(lp, player)?.may_build())
     }
 
     /// `FoodData.getFoodLevel/getSaturationLevel/getExhaustionLevel`.
-    fn player_food(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerFood> {
+    fn player_food(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<PlayerFood> {
         self.player_read_both(lp, player)?.food()
     }
 
     /// The level the online player is in (`ServerPlayer.level`).
-    fn player_level(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<LevelRef> {
+    fn player_level(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<LevelRef> {
         let dim = self.player_dimension_key(lp, player)?;
         Some(self.side_level_ref(player.fields().entity.epoch(), dim))
     }
 
     /// The dimension the online player is in (`ServerPlayer.level().dimension()`).
-    fn player_dimension(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<Identifier> {
+    fn player_dimension(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<Identifier> {
         let level = self.player_level(lp, player)?;
         Identifier::parse(level.dimension_id()).ok()
     }
 
     /// The brand the player's client announced when it connected (`ServerPlayer.clientBrand`).
-    fn player_client_brand(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<&str> {
+    fn player_client_brand(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<&str> {
         self.side_player_client_brand(lp, player)
     }
 }
@@ -1013,7 +1064,11 @@ pub trait NativeServerGameExt3<'__sg>: crate::game::SideGame<'__sg> {
     /// blocks as with sneak held, as vanilla reads it from the shift-key
     /// flag (the same read as `EntityRef::is_shift_key_down`). None for a
     /// stale or unavailable player.
-    fn player_is_secondary_use_active(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+    fn player_is_secondary_use_active(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<bool> {
         self.entity_is_shift_key_down(lp, player.entity())
     }
 }
@@ -1034,7 +1089,8 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> NativeServerGameExt4<'__sg> for G {
 pub trait NativeServerGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     /// Lend `Inventory.getItem` over the resident slots.
     fn player_inventory_slots(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
         read: &mut dyn for<'a> FnMut(InventoryView<'a>),
     ) -> Option<()> {

@@ -202,7 +202,9 @@ fn a_mod_draws_prepends_replaces_and_cancels_overlays() {
             };
             let mods: Mods = vec![ModEntry::new("screen-effect", Box::new(Planned))].into();
             mod_platform::testing::with_mods(mods, || {
-                let frame = |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, plan: Plan| {
+                let frame = |game: &crate::game::ClientGame<'_>,
+                             lp: &mut crate::game::ClientTurn,
+                             plan: Plan| {
                     *PLAN.lock().unwrap() = plan;
                     let quads = quads(game, lp);
                     (quads, asked())
@@ -407,7 +409,10 @@ fn a_panicking_extractor_preserves_the_previous_selection_and_other_listeners() 
             ];
             mod_platform::testing::with_mods(mods.into(), || {
                 for frame in 1..=2 {
-                    assert_eq!(names(&quads(game, lp)), ["mod water", "water", "fire", "fire"]);
+                    assert_eq!(
+                        names(&quads(game, lp)),
+                        ["mod water", "water", "fire", "fire"]
+                    );
                     assert_eq!(attempts.load(Ordering::Relaxed), 1);
                     assert_eq!(later_calls.load(Ordering::Relaxed), frame);
                     let reports = take_hook_panics();
@@ -483,7 +488,10 @@ fn a_panicking_renderer_discards_its_quads_and_is_skipped_on_later_frames() {
             mod_platform::testing::with_mods(mods.into(), || {
                 for frame in 1..=2 {
                     // Water from the same mod still submits, and vanilla fire remains visible.
-                    assert_eq!(names(&quads(game, lp)), ["mod water", "water", "fire", "fire"]);
+                    assert_eq!(
+                        names(&quads(game, lp)),
+                        ["mod water", "water", "fire", "fire"]
+                    );
                     assert_eq!(SUBMISSIONS.load(Ordering::Relaxed), 1);
                     assert_eq!(extractions.load(Ordering::Relaxed), frame);
                     let reports = take_hook_panics();
@@ -610,7 +618,8 @@ fn waterlogged_eye_reports_default_water_at_the_eye_block() {
                 .unwrap();
             assert_eq!(
                 seen.state,
-                sunrise_gameplay_common::game::api_values::TryIntoApi::try_into_api(&water).unwrap()
+                sunrise_gameplay_common::game::api_values::TryIntoApi::try_into_api(&water)
+                    .unwrap()
             );
             assert_eq!(seen.pos, BlockPos::new(0, 65, 0));
         });
@@ -686,11 +695,14 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
 
             game.client.screen = Screen::Dead;
             use sunrise_protocol::packets::play::{Clientbound, SetHealth};
-            game.apply_packet(lp, Clientbound::SetHealth(SetHealth {
-                health: 0.0,
-                food: 20,
-                saturation: 5.0,
-            }))
+            game.apply_packet(
+                lp,
+                Clientbound::SetHealth(SetHealth {
+                    health: 0.0,
+                    food: 20,
+                    saturation: 5.0,
+                }),
+            )
             .unwrap();
             let wet = observe_overlay(Water, || {
                 assert!(

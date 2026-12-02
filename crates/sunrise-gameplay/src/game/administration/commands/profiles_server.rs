@@ -5,7 +5,10 @@ use sunrise_server_files::user_lists::NameAndId;
 impl crate::game::ServerGame<'_> {
     /// SaveAllCommand. Every save waits for the chunks to be written, so
     /// `flush` changes nothing.
-    pub(in crate::game::server_side) fn cmd_save_all(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_save_all(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> R<i32> {
         self.dedicated_lists()?;
         self.feedback(lp, Text::translate("commands.save.saving", &[]));
         sunrise_gameplay_common::game::CommonGame::admit_entity_save()
@@ -29,7 +32,11 @@ impl crate::game::ServerGame<'_> {
     /// the source is told who went — the player's name for one, the count for
     /// several. Without a players argument the source's own player is the
     /// target, as `getPlayerOrException` asks.
-    pub(in crate::game::server_side) fn cmd_transfer(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_transfer(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let Some(Arg::Str(hostname)) = ctx.get("hostname").cloned() else {
             return Ok(0);
         };
@@ -73,10 +80,10 @@ impl crate::game::ServerGame<'_> {
             1 => ("commands.transfer.success.single", lit(&players[0].1)),
             n => ("commands.transfer.success.multiple", lit(&n.to_string())),
         };
-        self.feedback(lp, Text::translate(
-            key,
-            &[first, lit(&hostname), lit(&port.to_string())],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(key, &[first, lit(&hostname), lit(&port.to_string())]),
+        );
         Ok(players.len() as i32)
     }
     /// Commands.CommandSelection.DEDICATED: on an integrated server these do
@@ -93,7 +100,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `CommandSourceStack.getTextName`.
-    pub(in crate::game::server_side) fn source_text_name(&self, lp: &crate::game::server_side::ServerTurn) -> String {
+    pub(in crate::game::server_side) fn source_text_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> String {
         if self.server.console_broadcast.is_some() {
             "Server".to_owned()
         } else {
@@ -101,7 +111,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `NameAndId` of a player target.
-    pub(in crate::game::server_side) fn target_profile(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<NameAndId> {
+    pub(in crate::game::server_side) fn target_profile(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<NameAndId> {
         match t {
             Target::Player => Some(NameAndId {
                 id: lp.pl.lan_acting_uuid?,

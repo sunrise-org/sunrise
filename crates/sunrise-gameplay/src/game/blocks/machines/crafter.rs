@@ -35,7 +35,8 @@ pub(in crate::game::server_side) fn recipe_matches(condition: &Value, id: &str) 
 impl crate::game::ServerGame<'_> {
     /// `Level.setBlock` of one boolean property of the block at `pos`.
     pub(in crate::game::server_side) fn set_bool_prop(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         key: &str,
         value: bool,
@@ -60,7 +61,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `CrafterBlockEntity.serverTick` of the crafter at `pos`, and the
     /// powered flag following the block state.
-    pub(in crate::game) fn tick_crafter(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game) fn tick_crafter(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
         let triggered = self.containers(lp).prop(state, "triggered") == Some("true");
         let mut finished = false;
@@ -78,7 +83,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if finished {
-            self.set_bool_prop(lp, 
+            self.set_bool_prop(
+                lp,
                 pos,
                 "crafting",
                 false,
@@ -87,7 +93,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `CrafterBlock.dispenseFrom` (the scheduled tick after a redstone pulse).
-    pub fn crafter_dispense(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos, state: BlockStateId) -> Result<()> {
+    pub fn crafter_dispense(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+        state: BlockStateId,
+    ) -> Result<()> {
         let key = (pos.x, pos.y, pos.z);
         let Some(crafter) = self.common.crafter_at(&lp.common, key) else {
             return Ok(());
@@ -117,7 +128,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(BlockEntity::Crafter(c)) = lp.common.lv.world.block_entities.get_mut(&key) {
             c.crafting_ticks = CRAFTING_TICKS;
         }
-        self.set_bool_prop(lp, 
+        self.set_bool_prop(
+            lp,
             key,
             "crafting",
             true,
@@ -160,7 +172,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `CrafterBlock.dispenseItem`: into the container in front, else out as an item.
     pub(in crate::game::server_side) fn crafter_eject(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -201,7 +214,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The trigger and the sound and particle events after an ejected result.
     pub(in crate::game::server_side) fn crafter_crafted_notice(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         recipe: &str,
@@ -240,13 +254,15 @@ impl crate::game::ServerGame<'_> {
     /// container holds fewer than the stack (`Container.getMaxStackSize`) or is
     /// a crafter, else the whole stack; what is left stays in `rest`.
     pub(in crate::game::server_side) fn crafter_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         into: &View,
         rest: &mut ItemStack,
         face: Direction,
         into_is_crafter: bool,
     ) {
-        let one_by_one = into_is_crafter || rest.count > self.containers(lp).max_stack_in(into, rest);
+        let one_by_one =
+            into_is_crafter || rest.count > self.containers(lp).max_stack_in(into, rest);
         // One container instance serves the whole call, and a composter's
         // `InputContainer` is `changed` once it composted: it takes no more.
         let composter = matches!(into.kind, Kind::Composter(_));

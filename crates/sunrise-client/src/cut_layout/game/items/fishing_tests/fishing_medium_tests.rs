@@ -122,7 +122,7 @@ fn cast(
     id
 }
 fn bobber_y(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> f64 {
     lp.common

@@ -171,7 +171,8 @@ impl crate::game::ServerGame<'_> {
     /// Make the callback's player addressable without publishing it in a level's player list
     /// or entity table. This also covers construction and the post-clone set-spawn event.
     pub fn with_cloning_player<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         scope: CloneScope,
         run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
@@ -201,7 +202,8 @@ impl crate::game::ServerGame<'_> {
     /// without placing it, reinitializes the replacement `ServerPlayer`, and dispatches
     /// `player_clone` with both holders journaled to `host.transaction`.
     pub(in crate::game::server_side) fn restore_cloned_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         destination: Dim,
         was_death: bool,
@@ -272,7 +274,8 @@ impl crate::game::ServerGame<'_> {
                 game.transactions
                     .push_retained_original(Arc::clone(&original.attachments.slot));
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.native_player_clone(lp, 
+                    game.native_player_clone(
+                        lp,
                         uuid,
                         &name,
                         was_death,
@@ -291,7 +294,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerPlayer.restoreFrom`: retain the old player's state before replacing any data.
     pub fn retain_original_player(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         detached_attachments: Attachments,
     ) -> Option<RetainedOriginalPlayer> {

@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// on the ground, runs fallOn and posts HIT_GROUND after a fall, then
     /// forgets it, so its own next tick does not land again.
     pub(in crate::game::server_side) fn finish_falling_piston_move(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         moved: Vec3,
     ) {
@@ -25,17 +26,19 @@ impl crate::game::ServerGame<'_> {
             }
             f.fall_distance = 0.0;
         }
-        lp.common.lv
-            .entities
-            .falling
-            .update(i, |block| *block = f);
+        lp.common.lv.entities.falling.update(i, |block| *block = f);
     }
     /// FallingBlockEntity.tick: fall with 0.04 gravity and 0.98F drag, then land.
     /// One falling block's `tick`: places or drops its block in its own tick,
     /// so a block falling onto one that just landed lands on top of it. `i` is
     /// its place in the list; the caller has checked it is ticking.
     /// `entities` are the boxes that stop its move.
-    pub fn tick_one_falling(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, entities: &[Aabb]) -> Result<()> {
+    pub fn tick_one_falling(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+        entities: &[Aabb],
+    ) -> Result<()> {
         let entity_drops = self
             .common
             .ui
@@ -54,7 +57,9 @@ impl crate::game::ServerGame<'_> {
             game.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             if matches!(step, FallStep::Falling) {
                 let state = f.state;
-                if !lp.common.lv
+                if !lp
+                    .common
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Falling(id))
@@ -70,7 +75,9 @@ impl crate::game::ServerGame<'_> {
                     kept.core.velocity =
                         sunrise_sim::entity_rules::scale_air_drag(kept.core.velocity);
                     let state = kept.state;
-                    if !lp.common.lv
+                    if !lp
+                        .common
+                        .lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Falling(id))
@@ -94,21 +101,26 @@ impl crate::game::ServerGame<'_> {
             }
             // Only terminal owners leave storage. Carry the original lifetime
             // into the final state until placement, drops or travel finish.
-            if let Some(state) = game.with_extracted_falling(lp, i, id, join, |game, lp, mut owner| {
-                sunrise_sim::join_seq::store_back(&mut owner, f);
-                let mut kept = game.finish_falling_step(lp, step, owner)?;
-                if lp.common.lv
-                    .persist
-                    .removals
-                    .contains(&super::commands::Target::Falling(id))
-                {
-                    return None;
-                }
-                // Entity.scale(getAirDrag()) ends the tick of a block that stays.
-                kept.core.velocity = sunrise_sim::entity_rules::scale_air_drag(kept.core.velocity);
-                let state = kept.state;
-                Some((kept, state))
-            }) {
+            if let Some(state) =
+                game.with_extracted_falling(lp, i, id, join, |game, lp, mut owner| {
+                    sunrise_sim::join_seq::store_back(&mut owner, f);
+                    let mut kept = game.finish_falling_step(lp, step, owner)?;
+                    if lp
+                        .common
+                        .lv
+                        .persist
+                        .removals
+                        .contains(&super::commands::Target::Falling(id))
+                    {
+                        return None;
+                    }
+                    // Entity.scale(getAirDrag()) ends the tick of a block that stays.
+                    kept.core.velocity =
+                        sunrise_sim::entity_rules::scale_air_drag(kept.core.velocity);
+                    let state = kept.state;
+                    Some((kept, state))
+                })
+            {
                 game.note_falling_tick(id, join, state);
             }
             Ok(())
@@ -118,11 +130,16 @@ impl crate::game::ServerGame<'_> {
     /// level, wherever the continuation left the installed one; a level that closed meanwhile takes nothing.
     #[inline(always)]
     pub(in crate::game) fn with_extracted_falling<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
-        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, FallingBlock) -> Option<(FallingBlock, R)>,
+        work: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+            FallingBlock,
+        ) -> Option<(FallingBlock, R)>,
     ) -> Option<R> {
         let level = LevelId::loaded(lp, self, lp.common.lv.dim)?;
         let owner = EntitiesWrite::resolve(lp, self, level)?
@@ -153,7 +170,8 @@ impl crate::game::ServerGame<'_> {
     /// that dropped, or the landing decision for one on the ground (returning the block when
     /// it stays).
     pub(in crate::game::server_side) fn finish_falling_step(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         step: FallStep,
         owner: FallingBlock,
     ) -> Option<FallingBlock> {
@@ -174,7 +192,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// One `FallingBlockEntity.tick` move of `f`.
     pub(in crate::game) fn fall_step(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         f: &mut FallingBlock,
         entity_drops: bool,
         entities: &[Aabb],
@@ -289,23 +308,27 @@ impl crate::game::ServerGame<'_> {
             f.fall_distance = 0.0;
         }
         let entity = (f.core.id, "minecraft:falling_block");
-        let response = self.common.body_motion(&lp.common, &game_side!(lp; self)).restitute(
-            entity,
-            sunrise_sim::motion::BodyMove {
-                wanted,
-                moved: movement,
-                effect,
-            },
-            sunrise_sim::entity_rules::EntityRules::get_gravity(f),
-            0.98_f32,
-            f.core.velocity,
-            f.fall_distance,
-        );
+        let response = self
+            .common
+            .body_motion(&lp.common, &game_side!(lp; self))
+            .restitute(
+                entity,
+                sunrise_sim::motion::BodyMove {
+                    wanted,
+                    moved: movement,
+                    effect,
+                },
+                sunrise_sim::entity_rules::EntityRules::get_gravity(f),
+                0.98_f32,
+                f.core.velocity,
+                f.fall_distance,
+            );
         f.core.velocity = self.finish_body_restitution(lp, entity, f.core.position, response);
         let side = game_side!(lp; self);
         let body = self.common.body_motion(&lp.common, &side);
         body.apply_block_speed(f.core.position, &mut f.core.velocity);
-        let writes = self.body_step_on(lp, 
+        let writes = self.body_step_on(
+            lp,
             entity,
             (f.core.position, f.bounds()),
             &f.ground,
@@ -390,7 +413,8 @@ impl crate::game::ServerGame<'_> {
         for pos in tops {
             self.bubble_column_particles(lp, pos);
         }
-        self.entity_powder_snow_particles(lp, 
+        self.entity_powder_snow_particles(
+            lp,
             from,
             f.core.position,
             f.bounds(),
@@ -441,7 +465,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.spawnAtLocation`: an item entity where the block was.
     pub(in crate::game::server_side) fn drop_falling_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         state: BlockStateId,
         at: Vec3,
     ) {

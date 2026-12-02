@@ -9,7 +9,8 @@ pub trait NativeDatapackRefsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// synchronized set its connection received (also available for the constructing level
     /// during `client_level_load` before installation).
     fn level_datapack_set(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
     ) -> Option<std::sync::Arc<mod_api::DatapackRegistrySet>> {
         self.side_level_datapack_set(lp, level)
@@ -17,7 +18,8 @@ pub trait NativeDatapackRefsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Visit the IDs of a mod's datapack registry as the world last loaded them.
     fn level_visit_datapack_entries(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         registry: &str,
         visit: &mut dyn FnMut(&str) -> ControlFlow<()>,
@@ -30,7 +32,8 @@ pub trait NativeDatapackRefsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Visit the published entry `entry` of `registry`.
     fn level_datapack_read(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
         registry: &str,
         entry: &str,

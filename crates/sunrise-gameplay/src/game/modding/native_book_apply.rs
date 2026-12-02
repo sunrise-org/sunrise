@@ -46,7 +46,8 @@ struct LiveOpening {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn server_mod_book_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         display: &sync::DisplayId,
@@ -110,7 +111,8 @@ impl ServerGame<'_> {
     }
 
     fn mod_book_live_opening(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
     ) -> Result<LiveOpening, sync::Refusal> {
@@ -178,7 +180,8 @@ impl ServerGame<'_> {
     }
 
     pub fn apply_mod_book_plan(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         display: &sync::DisplayId,
@@ -188,7 +191,8 @@ impl ServerGame<'_> {
         use sync::Refusal as R;
         let opening = self.mod_book_live_opening(lp, conn, catalog)?;
         if plan.awaits_grid() {
-            let answer = self.ask_mod_book_place(lp, 
+            let answer = self.ask_mod_book_place(
+                lp,
                 opening.uuid,
                 opening.kind.id,
                 display.recipe.as_str(),
@@ -238,7 +242,8 @@ impl ServerGame<'_> {
     }
 
     fn apply_resolved_mod_book_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         opening: &LiveOpening,
@@ -258,7 +263,8 @@ impl ServerGame<'_> {
     }
 
     fn apply_block_mod_book_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         catalog: &sync::CatalogIdentity,
         opening: &LiveOpening,
@@ -414,7 +420,8 @@ impl ServerGame<'_> {
     }
 
     fn apply_owned_mod_book_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         opening: &LiveOpening,
         plan: &MenuPlacement,
@@ -491,7 +498,8 @@ impl ServerGame<'_> {
     }
 
     fn apply_backed_mod_book_place(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         opening: &LiveOpening,
         plan: &MenuPlacement,
@@ -524,7 +532,10 @@ impl ServerGame<'_> {
         // Read live handler stacks directly rather than the guest's cached native_menu mirror.
         let mut before_api = Vec::with_capacity(opening.kind.slots);
         {
-            let host: &mut dyn ServerHost = &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp };
+            let host: &mut dyn ServerHost = &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            };
             for (slot, place) in places.iter().copied().enumerate() {
                 if opening.hidden.contains(&slot) {
                     before_api.push(None);
@@ -644,7 +655,10 @@ impl ServerGame<'_> {
                 writes.push((slot, backing, before_api[slot].clone(), after_api));
             }
             synced_places = !writes.is_empty();
-            let host: &mut dyn ServerHost = &mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
+            let host: &mut dyn ServerHost = &mut crate::game::server_side::ServerAt {
+                g: &mut *game,
+                lp: &mut *lp,
+            };
             for (slot, backing, before_stack, after_stack) in &writes {
                 if menu_ref.slot_backing(host, *slot) != Some(MenuSlotBacking::Place(*backing)) {
                     return Err(R::Changed);
@@ -691,7 +705,11 @@ impl ServerGame<'_> {
         Ok(post)
     }
 
-    fn block_book_state(&self, lp: &crate::game::server_side::ServerTurn, opening: &LiveOpening) -> Result<BlockBookState, sync::Refusal> {
+    fn block_book_state(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        opening: &LiveOpening,
+    ) -> Result<BlockBookState, sync::Refusal> {
         use sync::Refusal as R;
         let host = self.server.lan.as_ref().ok_or(R::Changed)?;
         let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;

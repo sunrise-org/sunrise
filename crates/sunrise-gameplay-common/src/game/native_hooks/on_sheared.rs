@@ -8,7 +8,8 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
     /// `IShearable.onSheared` on the single entity part at `part_slot` whose `is_shearable`
     /// answered `Some(true)`. Both sides.
     fn native_on_sheared(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         player: Option<PlayerRef>,
         shears: mod_api::ItemStackView<'_>,

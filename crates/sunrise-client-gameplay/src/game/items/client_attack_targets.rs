@@ -24,7 +24,11 @@ fn target_point(eye: [f64; 3], bounds: [[f64; 3]; 2], reach: f64) -> Option<([f6
 }
 
 impl ClientGame<'_> {
-    pub fn targeting_entity_hit(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<([f64; 3], f64)> {
+    pub fn targeting_entity_hit(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<([f64; 3], f64)> {
         let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
         if !self.common.native_window() || remote.entity_id as u32 == entity.id() {
             return None;
@@ -41,12 +45,16 @@ impl ClientGame<'_> {
             | Target::DragonPart(_)
             | Target::Cushion(_) => true,
             Target::Other(id) => self.client.interactions.contains_key(&(id as i32)),
-            Target::Projectile(id) => lp.common.lv
+            Target::Projectile(id) => lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == id && self.projectile_is_pickable(p)),
-            Target::Trident(id) => lp.common.lv
+            Target::Trident(id) => lp
+                .common
+                .lv
                 .entities
                 .tridents
                 .iter()

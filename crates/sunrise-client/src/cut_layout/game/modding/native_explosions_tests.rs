@@ -226,7 +226,7 @@ fn kill(
                     interaction: ExplosionInteraction::None,
                     settings: ExplosionSettings::default(),
                 };
-                let mob_kills = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                let mob_kills = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common.pl.stats.get("custom", "minecraft:mob_kills")
                 };
                 let expected_kills = mob_kills(game, lp) + if credited { 1 } else { 0 };
@@ -1165,7 +1165,7 @@ fn heard_with_targets(
                 Vec3::new(11.5, 80.0, 8.5),
                 20.0,
             );
-            game.as_guest(lp, PLAYER, |game, lp| test(game, events))
+            game.as_guest(lp, PLAYER, |game, _lp| test(game, events))
                 .unwrap();
         });
     });
@@ -1205,7 +1205,7 @@ fn unhurt() -> Option<ExplosionCalculator> {
 
 /// The zombie's and the player's velocity, both stilled again.
 fn pushes(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> (Vec3, Vec3) {
     let still = Vec3::new(0.0, 0.0, 0.0);

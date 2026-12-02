@@ -21,7 +21,10 @@ impl crate::game::ServerGame<'_> {
     /// `CommandSourceStack.getPlayerOrException` for the commands whose
     /// player argument is optional: the source's player (the player in
     /// place when it has none, as before).
-    pub(in crate::game) fn implied_player(&self, lp: &crate::game::server_side::ServerTurn) -> Target {
+    pub(in crate::game) fn implied_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Target {
         self.source_entity(lp)
             .filter(|t| t.is_player())
             .unwrap_or(Target::Player)
@@ -29,7 +32,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The player whose nickname is `name` (any case, a leading `~` either
     /// side ignored).
-    pub(in crate::game::server_side) fn player_nicknamed(&self, lp: &crate::game::server_side::ServerTurn, name: &str) -> Option<Target> {
+    pub(in crate::game::server_side) fn player_nicknamed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        name: &str,
+    ) -> Option<Target> {
         let bare = |s: &str| s.strip_prefix('~').unwrap_or(s).to_ascii_lowercase();
         let wanted = bare(name);
         let hub = &self.server.lan.as_ref()?.hub;

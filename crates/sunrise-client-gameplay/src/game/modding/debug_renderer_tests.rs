@@ -97,19 +97,22 @@ fn with_debug_renderers(
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let mut entries = Vec::new();
-            {
-                sunrise_gameplay_common::game::native_hooks::native_register_debug_entries(
-                    &RegistrationContext::new(),
-                    &mut entries,
-                );
-            }
-            game.client.registered_debug_entries.0 = debug_entries::collect_registrations(entries);
-            // Status changes stay out of debug-profile.json.
-            game.client.debug_entries.0 = DebugEntries::default();
-            test(game, lp, &fixture);
-        }));
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let mut entries = Vec::new();
+                {
+                    sunrise_gameplay_common::game::native_hooks::native_register_debug_entries(
+                        &RegistrationContext::new(),
+                        &mut entries,
+                    );
+                }
+                game.client.registered_debug_entries.0 =
+                    debug_entries::collect_registrations(entries);
+                // Status changes stay out of debug-profile.json.
+                game.client.debug_entries.0 = DebugEntries::default();
+                test(game, lp, &fixture);
+            })
+        });
     });
 }
 
@@ -440,10 +443,13 @@ fn debug_renderer_respawn_invalidates_unchanged_selection() {
         let C::Login(login) = login() else {
             unreachable!()
         };
-        game.handle_packet(lp, C::Respawn(play::Respawn {
-            spawn: login.spawn,
-            keep: 3,
-        }))
+        game.handle_packet(
+            lp,
+            C::Respawn(play::Respawn {
+                spawn: login.spawn,
+                keep: 3,
+            }),
+        )
         .unwrap();
     });
 }

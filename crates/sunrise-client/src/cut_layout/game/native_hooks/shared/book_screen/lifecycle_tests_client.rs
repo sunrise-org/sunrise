@@ -367,7 +367,7 @@ fn a_hidden_slot_leaves_the_screen_and_comes_back_where_put() {
                 assert_eq!(game.set_screen_slot(lp, MENU, 0, None), Ok(()));
                 assert_eq!(
                     ScreensClientHost::screen_slot(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         MENU,
                         0
                     ),
@@ -510,7 +510,7 @@ fn hidden_player_slots_are_no_target_and_come_back_on_reopen() {
                 assert_eq!(game.set_screen_slot(lp, MENU, 29, None), Ok(()));
                 assert_eq!(
                     ScreensClientHost::screen_slot(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         MENU,
                         2
                     ),

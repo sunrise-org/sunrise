@@ -16,7 +16,11 @@ impl ServerGame<'_> {
     /// single-player owner's 4 with commands allowed. A displaced connected
     /// player keeps their permission level even while their body is unavailable.
     /// None for a stale or unavailable player.
-    pub fn player_permission_level(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<u8> {
+    pub fn player_permission_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<u8> {
         let read = self
             .player_handle_read(lp, player)
             .or_else(|| self.online_player_record(lp, player).map(PlayerRead::Guest))?;
@@ -33,13 +37,18 @@ impl ServerGame<'_> {
     }
     /// `Player.hasInfiniteMaterials`: the `instabuild` ability, which
     /// creative mode gives.
-    pub(in crate::game) fn player_has_infinite_materials(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<bool> {
+    pub(in crate::game) fn player_has_infinite_materials(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<bool> {
         Some(self.player_handle_read(lp, player)?.instabuild())
     }
     /// `Player.canUseGameMasterBlocks`: `abilities.instabuild` and a permission
     /// level of at least 2, as command blocks, structure blocks and jigsaws ask.
     pub(in crate::game) fn player_can_use_game_master_blocks(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<bool> {
         let instabuild = self.player_handle_read(lp, player)?.instabuild();
@@ -49,7 +58,11 @@ impl ServerGame<'_> {
     /// player last left (`previousPlayerGameType`, saved with the player), or
     /// `Some(None)` when they never changed mode. None for a stale or
     /// unavailable player.
-    pub fn player_previous_game_mode(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<Option<GameMode>> {
+    pub fn player_previous_game_mode(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<Option<GameMode>> {
         Some(match self.player_handle_read(lp, player)? {
             // The acting player's own: a guest's turn swaps theirs in.
             PlayerRead::Acting { .. } => lp.common.pl.previous_mode,
@@ -62,7 +75,8 @@ impl ServerGame<'_> {
     /// player, and for a guest in another level than the one in place, whose
     /// blocks it can't test.
     pub(in crate::game) fn player_may_use_item_at(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         pos: [i32; 3],
         face: BlockFace,
@@ -80,13 +94,15 @@ impl ServerGame<'_> {
     /// players' teams, as an attack, an arrow or a trident asks them
     /// (`player_may_harm`). None when either handle is stale or unavailable.
     pub(in crate::game) fn player_can_harm(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         other: PlayerRef,
     ) -> Option<bool> {
         self.player_handle_read(lp, player)?;
         self.player_handle_read(lp, other)?;
-        let attacker = self.native_target_team(lp, self.native_entity_target(lp, player.entity())?)?;
+        let attacker =
+            self.native_target_team(lp, self.native_entity_target(lp, player.entity())?)?;
         let victim = self.native_target_team(lp, self.native_entity_target(lp, other.entity())?)?;
         Some(self.player_may_harm(
             player.entity().id() as i32,
@@ -122,8 +138,14 @@ mod instabuild_tests {
                     g.abilities.update_for_mode(0);
                     g.abilities.instabuild = true;
                 });
-                assert_eq!(a.has_infinite_materials(&SideGame::at_ref(&*game, lp)), Some(true));
-                assert_eq!(a.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)), Some(true));
+                assert_eq!(
+                    a.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
+                    Some(true)
+                );
+                assert_eq!(
+                    a.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)),
+                    Some(true)
+                );
                 assert_eq!(
                     game.as_guest(lp, 12, |game, lp| (
                         a.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
@@ -139,8 +161,14 @@ mod instabuild_tests {
                     g.abilities.update_for_mode(1);
                     g.abilities.instabuild = false;
                 });
-                assert_eq!(b.has_infinite_materials(&SideGame::at_ref(&*game, lp)), Some(false));
-                assert_eq!(b.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)), Some(false));
+                assert_eq!(
+                    b.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
+                    Some(false)
+                );
+                assert_eq!(
+                    b.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)),
+                    Some(false)
+                );
                 assert_eq!(
                     game.as_guest(lp, 13, |game, lp| (
                         b.has_infinite_materials(&SideGame::at_ref(&*game, lp)),

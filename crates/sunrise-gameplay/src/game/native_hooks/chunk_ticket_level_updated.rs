@@ -8,7 +8,8 @@ impl crate::game::ServerGame<'_> {
     /// once a tick after they were updated, never with `old == new`.
     /// Server-side.
     pub(in crate::game) fn native_chunk_ticket_level_updated(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         chunk: ChunkRef,
         old: mod_api::ChunkTicketLevel,
         new: mod_api::ChunkTicketLevel,

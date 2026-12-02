@@ -3,7 +3,11 @@ use super::{commands::Target, powder_snow::extinguish_pitch};
 use mod_api::{EntityRef, SoundSource};
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn entity_extinguish_fire(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
+    pub(in crate::game) fn entity_extinguish_fire(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> bool {
         match self.native_entity_target(lp, entity) {
             Some(target @ (Target::Player | Target::Guest(_))) => self
                 .for_player(lp, target, |game, lp| {
@@ -29,7 +33,9 @@ impl crate::game::ServerGame<'_> {
                 })
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
-                let Some(mob) = lp.common.lv
+                let Some(mob) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -43,7 +49,9 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(Target::Stand(id)) => {
-                let Some(index) = lp.common.lv
+                let Some(index) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -72,7 +80,9 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(Target::Item(id)) => {
-                let Some(index) = lp.common.lv
+                let Some(index) = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()

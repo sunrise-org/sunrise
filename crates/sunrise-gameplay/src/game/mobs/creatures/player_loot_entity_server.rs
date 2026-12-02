@@ -3,13 +3,20 @@ use super::to_loot;
 impl crate::game::ServerGame<'_> {
     /// The acting player as `INTERACTING_ENTITY`: [`Self::killer_loot_entity`]
     /// with the fire and vehicle state the loot predicates test.
-    pub(in crate::game) fn interacting_loot_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> sunrise_world::loot::LootEntity {
+    pub(in crate::game) fn interacting_loot_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> sunrise_world::loot::LootEntity {
         let mut entity = self.killer_loot_entity(lp, None);
-        entity.on_fire = lp.common.pl
+        entity.on_fire = lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| sunrise_sim::motion::PlayerMotion::is_on_fire(p));
-        entity.vehicle = lp.common.pl
+        entity.vehicle = lp
+            .common
+            .pl
             .riding
             .and_then(|id| self.vehicle_loot_entity(lp, id))
             .map(Box::new);
@@ -17,11 +24,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// The vehicle `id` (`Entity.getVehicle`) as loot predicates read it.
     pub(in crate::game) fn vehicle_loot_entity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<sunrise_world::loot::LootEntity> {
         use sunrise_world::loot::LootEntity;
-        if let Some(mob) = lp.common.lv
+        if let Some(mob) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -37,7 +47,9 @@ impl crate::game::ServerGame<'_> {
                 Some(self.world_variants()),
             ));
         }
-        if let Some(boat) = lp.common.lv
+        if let Some(boat) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -49,7 +61,8 @@ impl crate::game::ServerGame<'_> {
                 ..LootEntity::default()
             });
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .carts
             .iter()
@@ -60,8 +73,12 @@ impl crate::game::ServerGame<'_> {
             })
     }
     /// `Player.getLuck`: the luck attribute (the Luck and Bad Luck effects).
-    pub(in crate::game) fn acting_luck(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> f32 {
-        lp.common.pl
+    pub(in crate::game) fn acting_luck(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> f32 {
+        lp.common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:luck").ok())
@@ -72,7 +89,8 @@ impl crate::game::ServerGame<'_> {
     /// (on the server thread that is every player, the window's too), so
     /// Looting on their weapon counts.
     pub(in crate::game) fn killer_loot_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         guest: Option<u32>,
     ) -> sunrise_world::loot::LootEntity {
         let capture_nbt = self
@@ -85,7 +103,10 @@ impl crate::game::ServerGame<'_> {
             let mut e = sunrise_world::loot::LootEntity::new("minecraft:player");
             let slots = [
                 ("mainhand", g.stack_in(&lp.common, lp.common.pl.selected)),
-                ("offhand", g.stack_in(&lp.common, crate::game::shield::OFFHAND_SLOT)),
+                (
+                    "offhand",
+                    g.stack_in(&lp.common, crate::game::shield::OFFHAND_SLOT),
+                ),
                 ("head", lp.common.pl.armor[0].as_ref()),
                 ("chest", lp.common.pl.armor[1].as_ref()),
                 ("legs", lp.common.pl.armor[2].as_ref()),

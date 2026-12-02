@@ -83,23 +83,43 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_instabuild(lp)
     }
     /// `Player.getAbilities`; Paper `Player#getAllowFlight/isFlying/getFlySpeed/getWalkSpeed`.
-    fn player_abilities(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerAbilities> {
+    fn player_abilities(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<PlayerAbilities> {
         self.side_player_abilities(lp, player)
     }
     /// `ItemStack.canBreakBlockInAdventureMode` / `canPlaceOnBlockInAdventureMode` for the main hand.
-    fn adventure_predicate(&self, lp: &crate::game::Turn<Self::TurnSide>, component: &str, pos: [i32; 3]) -> bool {
+    fn adventure_predicate(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        component: &str,
+        pos: [i32; 3],
+    ) -> bool {
         self.held(&lp.common)
             .is_some_and(|stack| self.stack_adventure_predicate(lp, stack, component, pos))
     }
     /// `adventure_predicate` for any `stack`, not only the main hand's.
-    fn stack_adventure_predicate(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack, component: &str, pos: [i32; 3]) -> bool {
+    fn stack_adventure_predicate(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+        component: &str,
+        pos: [i32; 3],
+    ) -> bool {
         let Some(tag) = stack.data().and_then(|d| d.other(component)) else {
             return false;
         };
         self.adventure_predicate_at(lp, tag, pos)
     }
     /// Supported block/state/NBT portion of `AdventureModePredicate.test`.
-    fn adventure_predicate_at(&self, lp: &crate::game::Turn<Self::TurnSide>, tag: &sunrise_core::nbt::Tag, pos: [i32; 3]) -> bool {
+    fn adventure_predicate_at(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        tag: &sunrise_core::nbt::Tag,
+        pos: [i32; 3],
+    ) -> bool {
         use sunrise_core::nbt::Tag;
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = &self.res.facts().get(state).name;
@@ -172,30 +192,44 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
     /// `Player.blockActionRestricted` for the block at `pos`.
-    fn block_action_restricted(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> bool {
+    fn block_action_restricted(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+    ) -> bool {
         if self.spectator(&lp.common) {
             return true;
         }
         !self.may_build(lp) && !self.can_break_in_adventure(lp, pos)
     }
     /// `ItemStack.canBreakBlockInAdventureMode`.
-    fn can_break_in_adventure(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> bool {
+    fn can_break_in_adventure(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+    ) -> bool {
         self.adventure_predicate(lp, "minecraft:can_break", pos)
     }
     /// `ItemStack.useOn` in adventure mode (`Player.mayUseItemAt`).
-    fn can_place_on_in_adventure(&self, lp: &crate::game::Turn<Self::TurnSide>, clicked: [i32; 3]) -> bool {
+    fn can_place_on_in_adventure(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        clicked: [i32; 3],
+    ) -> bool {
         self.adventure_predicate(lp, "minecraft:can_place_on", clicked)
     }
     /// `Player.mayUseItemAt(pos, face, stack)`.
     fn may_use_item_at(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         may_build: bool,
         pos: [i32; 3],
         face: sunrise_core::geometry::Direction,
         stack: &ItemStack,
     ) -> bool {
         may_build
-            || self.stack_adventure_predicate(lp, 
+            || self.stack_adventure_predicate(
+                lp,
                 stack,
                 "minecraft:can_place_on",
                 relative(pos, face.opposite()),

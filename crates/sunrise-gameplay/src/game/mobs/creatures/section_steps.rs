@@ -6,14 +6,18 @@ pub(in crate::game) struct Steps {
     seen: Vec<u32>,
 }
 
-pub(in crate::game) fn begin(lp: &mut crate::game::server_side::ServerTurn, game: &mut crate::game::ServerGame<'_>) -> Steps {
+pub(in crate::game) fn begin(
+    lp: &mut crate::game::server_side::ServerTurn,
+    game: &mut crate::game::ServerGame<'_>,
+) -> Steps {
     Steps {
         enabled: game.entity_section_scope(lp).is_some(),
         seen: std::mem::take(&mut game.native_lifecycle.entity_sections.projectile_ids),
     }
 }
 
-pub(in crate::game) fn record(lp: &mut crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn record(
+    lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
     steps: &mut Steps,
     projectile: Option<&Projectile>,
@@ -37,13 +41,18 @@ pub(in crate::game) fn record(lp: &mut crate::game::server_side::ServerTurn,
     true
 }
 
-pub(in crate::game) fn finish(lp: &mut crate::game::server_side::ServerTurn, game: &mut crate::game::ServerGame<'_>, mut steps: Steps) {
+pub(in crate::game) fn finish(
+    lp: &mut crate::game::server_side::ServerTurn,
+    game: &mut crate::game::ServerGame<'_>,
+    mut steps: Steps,
+) {
     if steps.enabled {
         {
             let live = &mut game.common.native_lifecycle.entity_sections.projectile_live;
             live.clear();
             live.extend(
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -69,7 +78,11 @@ pub(in crate::game) fn finish(lp: &mut crate::game::server_side::ServerTurn, gam
     game.native_lifecycle.entity_sections.projectile_ids = steps.seen;
 }
 
-pub(in crate::game) fn teleport_player(lp: &mut crate::game::server_side::ServerTurn, game: &mut crate::game::ServerGame<'_>, to: Vec3) {
+pub(in crate::game) fn teleport_player(
+    lp: &mut crate::game::server_side::ServerTurn,
+    game: &mut crate::game::ServerGame<'_>,
+    to: Vec3,
+) {
     game.stop_riding(lp);
     let from = lp.common.pl.player.as_ref().map(|player| player.position);
     if let Some(player) = lp.common.pl.player.as_mut() {

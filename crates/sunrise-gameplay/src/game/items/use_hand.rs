@@ -10,7 +10,8 @@ impl crate::game::ServerGame<'_> {
     /// fire-starter sound, so play it locally on the server and forward it to
     /// the other guests without leaving it in the broadcast capture.
     pub(in crate::game::server_side) fn play_block_use_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         sound: &str,
         at: [f64; 3],
         pitch: f32,
@@ -26,7 +27,11 @@ impl crate::game::ServerGame<'_> {
 
     /// One hand's turn in `startUseItem`: `useItemOn` the block aimed at,
     /// then `useItem`. Whether the click ends here (it acted or failed).
-    pub fn use_hand(&mut self, lp: &mut crate::game::server_side::ServerTurn, block_hit: Option<&Hit>) -> Result<bool> {
+    pub fn use_hand(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        block_hit: Option<&Hit>,
+    ) -> Result<bool> {
         if self.server.guest_use.is_none()
             && let Some(hit) = block_hit
         {
@@ -36,7 +41,10 @@ impl crate::game::ServerGame<'_> {
         // isSecondaryUseActive with something in either hand keeps blocks
         // from reacting.
         let sneaking = self.server_acting_sneak(lp);
-        let hands_full = self.common.stack_in(&lp.common, lp.common.pl.selected).is_some()
+        let hands_full = self
+            .common
+            .stack_in(&lp.common, lp.common.pl.selected)
+            .is_some()
             || lp.common.pl.offhand.is_some();
         let mut anchor_passed = false;
         // Native mods, where ServerPlayerGameMode.useItemOn starts
@@ -96,10 +104,9 @@ impl crate::game::ServerGame<'_> {
         if use_block.or(!(sneaking && hands_full))
             && let Some(hit) = block_hit
         {
-            let state = lp.common.lv
-                .world
-                .block(hit.pos[0], hit.pos[1], hit.pos[2]);
-            let mut block_answer = self.use_item_on_block(lp, 
+            let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+            let mut block_answer = self.use_item_on_block(
+                lp,
                 hit,
                 self.common.hand,
                 held.as_ref(),
@@ -218,10 +225,12 @@ impl crate::game::ServerGame<'_> {
                     inside: hit.inside,
                 };
                 let item = held.as_ref().map(|s| s.item.to_string());
-                let adds_candle = self
-                    .with_level(lp, |b, _, _| b.cake_candle_state(state, item.as_deref()).is_some());
-                let pots_flower = self
-                    .with_level(lp, |b, _, _| b.potted_flower_state(state, item.as_deref()).is_some());
+                let adds_candle = self.with_level(lp, |b, _, _| {
+                    b.cake_candle_state(state, item.as_deref()).is_some()
+                });
+                let pots_flower = self.with_level(lp, |b, _, _| {
+                    b.potted_flower_state(state, item.as_deref()).is_some()
+                });
                 let sign_consumes = self.sign_consumes_click(lp, hit.pos);
                 use sunrise_world::level::{InteractionResult, UseBranch};
                 let item_result = match block_answer {
@@ -262,10 +271,17 @@ impl crate::game::ServerGame<'_> {
                     let answer = empty_answer.or_else(|| {
                         self.use_jukebox(lp, hit.pos, state, None, UseBranch::WithoutItem)
                             .or_else(|| {
-                                self.use_decorated_pot(lp, hit.pos, state, None, UseBranch::WithoutItem)
+                                self.use_decorated_pot(
+                                    lp,
+                                    hit.pos,
+                                    state,
+                                    None,
+                                    UseBranch::WithoutItem,
+                                )
                             })
                             .or_else(|| {
-                                self.use_chiseled_bookshelf(lp, 
+                                self.use_chiseled_bookshelf(
+                                    lp,
                                     hit,
                                     state,
                                     None,
@@ -308,12 +324,11 @@ impl crate::game::ServerGame<'_> {
                     self.award_stat(lp, "used", &used.item, 1);
                     self.award_custom_stat(lp, "pot_flower", 1);
                     self.consume_held(lp);
-                    if let (Some(player), Some(name)) = (
-                        lp.pl.lan_acting_uuid,
-                        lp.pl.lan_acting_name.clone(),
-                    ) {
-                        self.native_player_flower_pot_manipulate(lp, 
-                            player, &name, hit.pos, &used.item,
+                    if let (Some(player), Some(name)) =
+                        (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+                    {
+                        self.native_player_flower_pot_manipulate(
+                            lp, player, &name, hit.pos, &used.item,
                         );
                     }
                 }
@@ -324,11 +339,7 @@ impl crate::game::ServerGame<'_> {
                         .common
                         .res
                         .facts()
-                        .get(
-                            lp.common.lv
-                                .world
-                                .block(hit.pos[0], hit.pos[1], hit.pos[2]),
-                        )
+                        .get(lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
                         .name
                         .clone();
                     match &*name {
@@ -396,7 +407,8 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .zip(info.as_ref())
                 .is_none_or(|(stack, info)| {
-                    lp.common.pl
+                    lp.common
+                        .pl
                         .cooldowns
                         .is_on_cooldown(&sunrise_items::cooldowns::group(
                             stack,
@@ -419,7 +431,8 @@ impl crate::game::ServerGame<'_> {
         // Native mods, where ItemStack.useOn and Item.use start: the block aimed at had its turn, and the item is off cooldown. A guest's
         // UseItemOn reaches only useOn, its UseItem only use.
         if let Some(hit) = block_hit
-            && let Some(answer) = self.use_item_on_block(lp, 
+            && let Some(answer) = self.use_item_on_block(
+                lp,
                 hit,
                 self.common.hand,
                 stack.as_ref(),
@@ -506,8 +519,7 @@ impl crate::game::ServerGame<'_> {
         let swings = lp.common.pl.swings_started;
         match self.use_tool(lp, &stack, block_hit.is_some())? {
             UseResult::Success { swing } => {
-                if (UseResult::Success { swing })
-                    .should_swing(swings, lp.common.pl.swings_started)
+                if (UseResult::Success { swing }).should_swing(swings, lp.common.pl.swings_started)
                 {
                     self.swing_arm(lp);
                 }
@@ -528,7 +540,9 @@ impl crate::game::ServerGame<'_> {
         }
         // a mod's item used over time: its Item.use, once a block item's
         // useOn had its turn.
-        if !on_block && (info.block.is_none() || block_hit.is_none()) && self.start_mod_use(lp, &stack)
+        if !on_block
+            && (info.block.is_none() || block_hit.is_none())
+            && self.start_mod_use(lp, &stack)
         {
             return Ok(true);
         }
@@ -685,7 +699,8 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn apply_consume_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         consumed: &sunrise_items::items::ItemStack,
         effect: &sunrise_items::items::ConsumeEffect,
         mob: Option<mod_api::LivingRef>,
@@ -701,10 +716,12 @@ impl crate::game::ServerGame<'_> {
                 // even at probability 1 (also in a guest's swapped-in turn).
                 let draw = match mob {
                     Some(living) => {
-                        let commands::Target::Mob(id) = self.native_living_target(lp, living)? else {
+                        let commands::Target::Mob(id) = self.native_living_target(lp, living)?
+                        else {
                             return None;
                         };
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -734,7 +751,8 @@ impl crate::game::ServerGame<'_> {
                     instance.visible = eff.show_particles;
                     instance.show_icon = eff.show_icon;
                     if let Some(living) = mob {
-                        let commands::Target::Mob(id) = self.native_living_target(lp, living)? else {
+                        let commands::Target::Mob(id) = self.native_living_target(lp, living)?
+                        else {
                             return None;
                         };
                         changed |= self.add_mob_effect(lp, id, instance, None);
@@ -780,10 +798,12 @@ impl crate::game::ServerGame<'_> {
             ConsumeEffect::PlaySound(sound) => {
                 let at = match mob {
                     Some(living) => {
-                        let commands::Target::Mob(id) = self.native_living_target(lp, living)? else {
+                        let commands::Target::Mob(id) = self.native_living_target(lp, living)?
+                        else {
                             return None;
                         };
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -805,7 +825,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `PlaySoundConsumeEffect.apply` calls the level, not the entity, at the block's centre.
     pub fn queue_consume_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         sound: &sunrise_items::items::ConsumeSound,
         pos: BlockPos,
         source: mod_api::SoundSource,
@@ -817,24 +838,32 @@ impl crate::game::ServerGame<'_> {
         };
         let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
         let level = self.level(lp, lp.common.lv.dim.id())?;
-        self.native_queue_sound(lp, super::native_level_effects::NativeSoundRequest {
-            level,
-            sound: id,
-            at,
-            source,
-            volume: 1.0,
-            pitch: 1.0,
-            except: None,
-            entity: None,
-            inline_range,
-            seed: None,
-        })
+        self.native_queue_sound(
+            lp,
+            super::native_level_effects::NativeSoundRequest {
+                level,
+                sound: id,
+                at,
+                source,
+                volume: 1.0,
+                pitch: 1.0,
+                except: None,
+                entity: None,
+                inline_range,
+                seed: None,
+            },
+        )
         .then_some(())
     }
     /// BowItem.releaseUsing: power from charge time, arrows at power * 3, as
     /// many as the weapon's `projectile_count` says, fanned by its
     /// `projectile_spread`.
-    pub fn release_bow(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, ticks: u32) {
+    pub fn release_bow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        ticks: u32,
+    ) {
         let Some(ammo) = self.get_projectile(lp, stack) else {
             return;
         };
@@ -852,7 +881,8 @@ impl crate::game::ServerGame<'_> {
         // BowItem.shootProjectile: shootFromRotation(power * 3, inaccuracy 1).
         let p = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
         let shooter = self.own_entity_id(lp) as u32;
-        let (drawn, debit) = self.draw_weapon_ammo(lp, 
+        let (drawn, debit) = self.draw_weapon_ammo(
+            lp,
             stack,
             &ammo.stack,
             shooter,
@@ -868,7 +898,8 @@ impl crate::game::ServerGame<'_> {
             self.consume_player_slot(lp, i, debit);
         }
         let count = drawn.len();
-        let spread = self.entity_enchantment_value(lp, 
+        let spread = self.entity_enchantment_value(
+            lp,
             stack,
             shooter,
             "minecraft:player",
@@ -876,7 +907,9 @@ impl crate::game::ServerGame<'_> {
             0.0,
         );
         let spread = if spread < 0.0 { 0.0 } else { spread };
-        let (velocity, on_ground) = lp.common.pl
+        let (velocity, on_ground) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or((Vec3::ZERO, true), |pl| {
@@ -941,7 +974,9 @@ impl crate::game::ServerGame<'_> {
         let pitch = 1.0 / (lp.common.lv.world.random.next_float() * 0.4 + 1.2) + power * 0.5;
         // BowItem.releaseUsing: `playSound(null, getX(), getY(), getZ(), ...)`, at
         // the feet: an eye-height source a few cm from the listener pans hard.
-        let feet = lp.common.pl
+        let feet = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map_or(eye, |pl| [pl.position.x, pl.position.y, pl.position.z]);

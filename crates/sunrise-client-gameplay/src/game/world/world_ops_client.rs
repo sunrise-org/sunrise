@@ -11,7 +11,8 @@ use sunrise_sim::join_seq::{
 impl crate::game::ClientGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn client_game_side_meta(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
             let key = lp.common.lv.dim.key();
@@ -22,7 +23,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_with_level_access<R>(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
@@ -42,7 +44,9 @@ impl crate::game::ClientGame<'_> {
             Default::default()
         } else {
             let spectator = self.common.spectator(&lp.common);
-            let player_box = lp.common.pl
+            let player_box = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| !spectator)
@@ -57,12 +61,16 @@ impl crate::game::ClientGame<'_> {
                         ],
                     )
                 });
-            let player_collision = lp.common.pl
+            let player_collision = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| !spectator)
                 .map(|p| {
-                    let main_hand = lp.common.pl
+                    let main_hand = lp
+                        .common
+                        .pl
                         .inventory
                         .get(lp.common.pl.selected)
                         .and_then(Option::as_ref);
@@ -78,7 +86,9 @@ impl crate::game::ClientGame<'_> {
                         leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
                     }
                 });
-            let cart_boxes = lp.common.lv
+            let cart_boxes = lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -90,14 +100,17 @@ impl crate::game::ClientGame<'_> {
                     )
                 })
                 .collect();
-            let arrow_boxes = lp.common.lv
+            let arrow_boxes = lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .filter(|p| p.arrow.is_some())
                 .map(|p| p.core.position)
                 .chain(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .tridents
                         .iter()
@@ -108,18 +121,24 @@ impl crate::game::ClientGame<'_> {
                     (b.min_position().components(), b.max_position().components())
                 })
                 .collect();
-            let fire_players: Vec<[f64; 3]> = lp.common.pl
+            let fire_players: Vec<[f64; 3]> = lp
+                .common
+                .pl
                 .player
                 .iter()
                 .filter(|_| !spectator)
                 .map(|p| [p.position.x, p.position.y, p.position.z])
                 .collect();
-            let trigger_hooks: Vec<(Aabb, bool)> = lp.common.pl
+            let trigger_hooks: Vec<(Aabb, bool)> = lp
+                .common
+                .pl
                 .hook
                 .iter()
                 .map(|h| (h.bounds(), h.applies_block_effects()))
                 .collect();
-            let trigger_extras: Vec<Aabb> = lp.common.lv
+            let trigger_extras: Vec<Aabb> = lp
+                .common
+                .lv
                 .entities
                 .bolts
                 .iter()
@@ -317,7 +336,11 @@ impl crate::game::ClientGame<'_> {
 
     /// Client-visible spill cleanup (moving-piston animation/container state and removed block
     /// entity container reset); omits server drops, hopper caches, guest menus, and LAN broadcasts.
-    fn client_finish_spill(&mut self, lp: &mut crate::game::ClientTurn, spill: sunrise_gameplay_common::game::spill_common::Spill) {
+    fn client_finish_spill(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        spill: sunrise_gameplay_common::game::spill_common::Spill,
+    ) {
         for change in spill.piston_positions {
             match change {
                 PositionChange::Carry { from, to, partner } => {
@@ -327,7 +350,9 @@ impl crate::game::ClientGame<'_> {
                         lp.common.lv.world.shulkers.remove(&p);
                         lp.common.lv.world.chest_openers.remove(&at);
                     }
-                    if lp.common.pl
+                    if lp
+                        .common
+                        .pl
                         .container
                         .is_some_and(|at| at == from || Some(at) == partner)
                     {
@@ -336,7 +361,8 @@ impl crate::game::ClientGame<'_> {
                 }
                 PositionChange::Land { at } => {
                     if lp.common.lv.world.block_entities.get(&at).is_none() {
-                        lp.common.lv
+                        lp.common
+                            .lv
                             .world
                             .set_block_entity_extras(at, Default::default());
                         lp.common.lv.world.block_names.remove(&at);
@@ -354,7 +380,8 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_after_with_level(&mut self) {}
 
     pub(in crate::game) fn client_set_block_live(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
@@ -374,7 +401,11 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_update_chunk_tickets(&mut self) {}
 
-    pub(in crate::game) fn client_section_mesh_pending_in(&self, lp: &crate::game::ClientTurn, section: (i32, i32, i32)) -> bool {
+    pub(in crate::game) fn client_section_mesh_pending_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        section: (i32, i32, i32),
+    ) -> bool {
         self.section_mesh_pending_in(lp, section)
     }
 
@@ -438,7 +469,10 @@ impl crate::game::ClientGame<'_> {
 
     /// Reset and rebind client-visible entity residency without touching server parked levels
     /// or LAN guest tables.
-    pub(in crate::game) fn client_reset_entity_residency(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game) fn client_reset_entity_residency(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let dimension = lp.common.lv.dim.key();
         let table = self.common.resident_entities.table.get_mut();
         table.reset();
@@ -645,7 +679,9 @@ impl crate::game::ClientGame<'_> {
             None,
         );
         self.common.resident_entities.local_player.rebind(&journal);
-        let body_id = lp.common.pl
+        let body_id = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.entity_id as u32);
@@ -672,7 +708,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Forget client-side records for a removed remote entity (omitting server hurt tracking).
-    pub(in crate::game) fn client_forget_entity(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+    pub(in crate::game) fn client_forget_entity(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
         lp.common.lv.persist.transient.remove(&id);
         lp.common.lv.persist.uuids.remove(&id);
         lp.common.lv.persist.score_destroyed.remove(&id);
@@ -691,7 +731,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn orb_geometry<'a>(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         frame: &OrbFrame,
         orbs: impl Iterator<Item = (&'a sunrise_sim::entities::ExperienceOrb, [f64; 3], f32)>,
@@ -744,7 +785,8 @@ impl crate::game::ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(lp, 
+                self.apply_render_state_modifiers(
+                    lp,
                     "minecraft:experience_orb",
                     None,
                     (o.core.id != 0).then_some(o.core.id),
@@ -762,7 +804,8 @@ impl crate::game::ClientGame<'_> {
                         o.light_probe_y().floor() as i32,
                         o.core.position.z.floor() as i32,
                     ];
-                    if self.mod_entity_renderer_geometry_prepared(lp, 
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
                         &resolved,
                         &entity,
                         "minecraft:experience_orb",

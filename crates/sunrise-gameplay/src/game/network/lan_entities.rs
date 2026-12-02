@@ -246,7 +246,10 @@ impl ServerGame<'_> {
     /// tracking pass kept back (`TrackingBatch::held`) is sent up to each
     /// start's bundle or stop's removal before the mods hear it, so what a
     /// listener sends the player follows that packet; the rest after the last.
-    pub(in crate::game::server_side) fn run_native_tracking(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn run_native_tracking(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let batches = match self.server.lan.as_mut() {
             Some(host) => std::mem::take(&mut host.hub.native_tracking),
             None => return,
@@ -291,7 +294,10 @@ impl ServerGame<'_> {
 
     /// The stops whose removal waited for a captured sound, told once `finish_captured_sounds`
     /// has sent that removal.
-    pub(in crate::game::server_side) fn run_tracking_after_sounds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn run_tracking_after_sounds(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -312,7 +318,8 @@ impl ServerGame<'_> {
 
     /// One start or stop of tracking, told to the mods.
     pub(in crate::game::server_side) fn tell_tracking(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         name: &str,
         e: &sunrise_sim::lan::entity::TrackEvent,
@@ -327,7 +334,12 @@ impl ServerGame<'_> {
 
     /// Who rides what (`Entity.getPassengers`): the players in their vehicles and
     /// mobs on mobs.
-    pub fn lan_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn, guests: &[(u32, i32)], riding: &mut Riding) {
+    pub fn lan_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        guests: &[(u32, i32)],
+        riding: &mut Riding,
+    ) {
         riding.clear();
         // Players arrive in boarding order; the first rider drives.
         for &(vehicle, guest) in guests {
@@ -344,7 +356,9 @@ impl ServerGame<'_> {
             if guests.iter().any(|&(id, _)| id as i32 == vehicle) {
                 continue;
             }
-            if let Some(driver) = lp.common.lv
+            if let Some(driver) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -360,7 +374,9 @@ impl ServerGame<'_> {
         let mut mixed = sunrise_level::fast_hash::FxHashSet::default();
         for row in &lp.common.lv.entities.general.rows {
             if let Some(vehicle) = row.mount
-                && !lp.common.lv
+                && !lp
+                    .common
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::General(row.core.id))
@@ -371,7 +387,9 @@ impl ServerGame<'_> {
         }
         for b in &lp.common.lv.entities.bolts {
             if let Some(vehicle) = b.mount
-                && !lp.common.lv
+                && !lp
+                    .common
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Bolt(b.id))
@@ -393,7 +411,13 @@ impl ServerGame<'_> {
 
     /// Boats, minecarts, armor stands, item frames, paintings and the
     /// entities kept unsimulated, as guests track them.
-    pub fn lan_object_states(&mut self, lp: &mut crate::game::server_side::ServerTurn, out: &mut States, drain_minecart_steps: bool, after: u32) {
+    pub fn lan_object_states(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        out: &mut States,
+        drain_minecart_steps: bool,
+        after: u32,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -404,7 +428,9 @@ impl ServerGame<'_> {
             .filter(|g| hub.here(g))
             .map(|g| (g.uuid, g.entity_id))
             .collect();
-        for b in lp.common.lv
+        for b in lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -512,7 +538,9 @@ impl ServerGame<'_> {
                 _ => {}
             }
         });
-        for a in lp.common.lv
+        for a in lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -591,7 +619,9 @@ impl ServerGame<'_> {
             }
             self.stand_attributes(&a.live, &mut e.attributes);
         }
-        for f in lp.common.lv
+        for f in lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -636,7 +666,8 @@ impl ServerGame<'_> {
                     .push((10, serializer::INT, Value::Int(i32::from(f.rotation))));
             }
         }
-        for (p, &id) in lp.lv
+        for (p, &id) in lp
+            .lv
             .knot_state
             .knot_ids
             .iter()
@@ -652,7 +683,9 @@ impl ServerGame<'_> {
                 false,
             );
         }
-        for p in lp.common.lv
+        for p in lp
+            .common
+            .lv
             .entities
             .paintings
             .iter()
@@ -684,7 +717,9 @@ impl ServerGame<'_> {
                 painting_variant_meta(e, p, key, id);
             }
         }
-        for c in lp.common.lv
+        for c in lp
+            .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -706,7 +741,9 @@ impl ServerGame<'_> {
             }
         }
         // DATA_ITEM, `ItemStack.EMPTY` by default.
-        for o in lp.common.lv
+        for o in lp
+            .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
@@ -754,7 +791,11 @@ impl ServerGame<'_> {
     /// own UUID (`Entity.getUUID`), the one `/data`, saves and UUID
     /// selectors use, so a client can name it back (the crosshair UUID that
     /// `ClientSuggestionProvider.getSelectedEntities` suggests).
-    pub fn lan_entity_uuids(&mut self, lp: &mut crate::game::server_side::ServerTurn, states: &mut States) {
+    pub fn lan_entity_uuids(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        states: &mut States,
+    ) {
         // A bare state is never paired: its UUID is never read.
         for e in states.as_mut_slice().iter_mut().filter(|e| !e.bare) {
             let id = e.id as u32;
@@ -777,7 +818,10 @@ impl ServerGame<'_> {
     /// ServerEntity.sendChanges clears needsSync once it has looked, and
     /// SteppedInterpolationTracker.updateTracking clears syncPosition: once the states for the
     /// tracking pass are taken.
-    pub(in crate::game::server_side) fn lan_syncs_looked(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn lan_syncs_looked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         lp.common.lv.persist.sync_body_position.clear();
         lp.common.lv.persist.needs_sync_entities.clear();
         lp.common.lv.persist.sync_velocity_entities.clear();
@@ -789,14 +833,16 @@ impl ServerGame<'_> {
             p.needs_sync = false;
             p.sync_velocity = false;
         });
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .falling
             .for_each_mut(|f| f.sync_velocity = false);
         for d in &mut lp.common.lv.entities.dropped {
             d.needs_sync = false;
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .tridents
             .iter_mut()
@@ -845,7 +891,12 @@ impl ServerGame<'_> {
     /// (`lan/entity.rs`), to Sunrise clients only; their own data are their synced attachments.
     /// Only these states are marked general: a quarantined record, which keeps its type's key,
     /// is no row and is tracked as an unknown kind (never paired).
-    fn collect_lan_general_states(&self, lp: &crate::game::server_side::ServerTurn, out: &mut States, after: u32) {
+    fn collect_lan_general_states(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        out: &mut States,
+        after: u32,
+    ) {
         let catalog = super::general::general_type_catalog();
         let rows = lp.common.lv.entities.general.rows.iter();
         for row in rows.filter(|row| row.core.id > after) {
@@ -858,7 +909,9 @@ impl ServerGame<'_> {
             let (p, v) = (row.core.position, row.core.velocity);
             e.position = [p.x, p.y, p.z];
             e.velocity = [v.x, v.y, v.z];
-            e.sync_velocity = lp.common.lv
+            e.sync_velocity = lp
+                .common
+                .lv
                 .persist
                 .sync_velocity_entities
                 .contains(&row.core.id);
@@ -904,13 +957,23 @@ impl ServerGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn lan_general_states(&self, lp: &crate::game::server_side::ServerTurn, out: &mut States, after: u32) {
+    pub fn lan_general_states(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        out: &mut States,
+        after: u32,
+    ) {
         self.collect_lan_general_states(lp, out, after);
     }
 
     /// Primed TNT, falling blocks, projectiles, tridents, firework rockets and
     /// end crystals, as guests track them.
-    fn lan_projectile_states(&mut self, lp: &mut crate::game::server_side::ServerTurn, out: &mut States, after: u32) {
+    fn lan_projectile_states(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        out: &mut States,
+        after: u32,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -921,7 +984,9 @@ impl ServerGame<'_> {
             Some(sunrise_sim::mobs::Who::Player) | None => 0,
         };
         let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
-        for f in lp.common.lv
+        for f in lp
+            .common
+            .lv
             .entities
             .fangs
             .list
@@ -934,12 +999,7 @@ impl ServerGame<'_> {
             }
         }
         // LightningBolt: each client draws and flashes its own; sync inherited Entity data.
-        for b in lp.common.lv
-            .entities
-            .bolts
-            .iter()
-            .filter(|b| b.id > after)
-        {
+        for b in lp.common.lv.entities.bolts.iter().filter(|b| b.id > after) {
             let e = add_state(
                 out,
                 b.id,
@@ -999,7 +1059,9 @@ impl ServerGame<'_> {
                     .default_state("minecraft:tnt")
             })
             .flatten();
-        for t in lp.common.lv
+        for t in lp
+            .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -1019,7 +1081,9 @@ impl ServerGame<'_> {
             tnt_meta(e, t.fuse, t.block_state, default_tnt);
             e.precise = t.ground.on_ground;
         }
-        for f in lp.common.lv
+        for f in lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -1045,7 +1109,9 @@ impl ServerGame<'_> {
                 e.meta.push((8, serializer::BLOCK_POS, Value::Pos(start)));
             }
         }
-        for p in lp.common.lv
+        for p in lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -1184,7 +1250,9 @@ impl ServerGame<'_> {
             let e = add_state(out, id, "minecraft:eye_of_ender", position, 0.0, false);
             e.velocity = velocity;
         }
-        for t in lp.common.lv
+        for t in lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -1222,7 +1290,9 @@ impl ServerGame<'_> {
                 e.meta.push((12, serializer::BOOLEAN, Value::Bool(true)));
             }
         }
-        for r in lp.common.lv
+        for r in lp
+            .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -1273,7 +1343,9 @@ impl ServerGame<'_> {
                 e.meta.push((10, serializer::BOOLEAN, Value::Bool(true)));
             }
         }
-        for c in lp.common.lv
+        for c in lp
+            .common
+            .lv
             .entities
             .crystals
             .iter()
@@ -1309,7 +1381,9 @@ impl ServerGame<'_> {
             ),
             None,
         );
-        for b in lp.common.lv
+        for b in lp
+            .common
+            .lv
             .entities
             .breath_clouds
             .iter()
@@ -1551,43 +1625,43 @@ mod tests {
         use sunrise_gameplay_common::game::dragon_common::{Crystal, Dragon};
         use sunrise_sim::join_seq::residency::Change;
 
-        crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
-            let next = game.server.next_entity;
-            let journal = game.common.resident_entities.table.borrow().producer();
-            let mut events = Vec::new();
-            journal.drain_into(&mut events);
-            events.clear();
-            lp.common
-                .lv
-                .entities
-                .dragon
-                .replace(Dragon::new(Vec3::ZERO, 0.0, 7));
-            lp.common
-                .lv
-                .entities
-                .crystals
-                .push(Crystal::new(0, Vec3::ZERO, false, 0));
-            let dragon_join = lp.common.lv.entities.dragon.as_ref().unwrap().join;
-            let crystal_join = lp.common.lv.entities.crystals[0].join;
-            game.assign_dragon_and_crystal_ids(lp);
-            assert_eq!(
-                lp.common.lv.entities.dragon.as_ref().unwrap().id,
-                next + 1
-            );
-            assert_eq!(lp.common.lv.entities.crystals[0].id, next + 10);
-            assert_eq!(game.server.next_entity, next + 10);
-            journal.drain_into(&mut events);
-            let spawned: Vec<_> = events
-                .iter()
-                .filter_map(|event| match event.change {
-                    Change::Spawned(identity) => Some((identity.id.get(), identity.join)),
-                    _ => None,
-                })
-                .collect();
-            let mut expected: Vec<_> = (next + 1..=next + 9).map(|id| (id, dragon_join)).collect();
-            expected.push((next + 10, crystal_join));
-            assert_eq!(spawned, expected);
-        }));
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                let next = game.server.next_entity;
+                let journal = game.common.resident_entities.table.borrow().producer();
+                let mut events = Vec::new();
+                journal.drain_into(&mut events);
+                events.clear();
+                lp.common
+                    .lv
+                    .entities
+                    .dragon
+                    .replace(Dragon::new(Vec3::ZERO, 0.0, 7));
+                lp.common
+                    .lv
+                    .entities
+                    .crystals
+                    .push(Crystal::new(0, Vec3::ZERO, false, 0));
+                let dragon_join = lp.common.lv.entities.dragon.as_ref().unwrap().join;
+                let crystal_join = lp.common.lv.entities.crystals[0].join;
+                game.assign_dragon_and_crystal_ids(lp);
+                assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, next + 1);
+                assert_eq!(lp.common.lv.entities.crystals[0].id, next + 10);
+                assert_eq!(game.server.next_entity, next + 10);
+                journal.drain_into(&mut events);
+                let spawned: Vec<_> = events
+                    .iter()
+                    .filter_map(|event| match event.change {
+                        Change::Spawned(identity) => Some((identity.id.get(), identity.join)),
+                        _ => None,
+                    })
+                    .collect();
+                let mut expected: Vec<_> =
+                    (next + 1..=next + 9).map(|id| (id, dragon_join)).collect();
+                expected.push((next + 10, crystal_join));
+                assert_eq!(spawned, expected);
+            })
+        });
     }
 
     #[test]
@@ -1608,144 +1682,147 @@ mod tests {
             thrown_trident::ThrownTrident,
         };
 
-        crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
-            let journal = game.common.resident_entities.table.borrow().producer();
-            let mut events = Vec::new();
-            journal.drain_into(&mut events);
-            events.clear();
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                let journal = game.common.resident_entities.table.borrow().producer();
+                let mut events = Vec::new();
+                journal.drain_into(&mut events);
+                events.clear();
 
-            lp.common.lv.entities.tnts.push(PrimedTnt {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                rotation: [0.0; 2],
-                core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
-                no_gravity: false,
-                previous: Vec3::ZERO,
-                fuse: 80,
-                ticks: 0,
-                ground: Default::default(),
-                fall_distance: 0.0,
-                stuck: Vec3::ZERO,
-                in_water: false,
-                owner: None,
-                guest: None,
-                power: 4.0,
-                used_portal: false,
-                block_state: None,
-            });
-            lp.common.lv.entities.falling.push(FallingBlock {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                rotation: [0.0; 2],
-                core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
-                state: lp.common.lv.world.air,
-                blocks_building: false,
-                start_pos: Default::default(),
-                previous: Vec3::ZERO,
-                age: 0,
-                no_gravity: false,
-                portal: Default::default(),
-                drop_item: false,
-                fall_distance: 0.0,
-                ground: Default::default(),
-                fire_ticks: 0,
-                sync_velocity: false,
-                stuck: Vec3::ZERO,
-                damage: Default::default(),
-                saved: None,
-            });
-            lp.common.lv.entities.projectiles.push(Projectile::new(
-                ProjectileKind::Snowball,
-                Vec3::ZERO,
-                None,
-            ));
-            lp.common
-                .lv
-                .entities
-                .tridents
-                .push(ThrownTrident::remote(0, Vec3::ZERO, 0.0, 0.0));
-            lp.common
-                .lv
-                .entities
-                .rockets
-                .push(Rocket::remote(0, Vec3::ZERO, Vec3::ZERO));
-            lp.common
-                .lv
-                .entities
-                .crystals
-                .push(Crystal::new(0, Vec3::ZERO, false, 0));
-            lp.common
-                .lv
-                .entities
-                .bolts
-                .push(Bolt::new(0, [0.0; 3], false).0);
-            game.common.add_remote_ominous_item_spawner(&mut lp.common, 0, [0.0; 3]);
-            game.common.potions.thrown.push(ThrownPotion {
-                id: 0,
-                stack: ItemStack::new("minecraft:splash_potion", 1),
-                previous: Vec3::ZERO,
-                position: Vec3::ZERO,
-                velocity: Vec3::ZERO,
-                age: 0,
-                owner: None,
-                thrower: None,
-                guest: None,
-                left_owner: false,
-                last_deflected_by: None,
-                random: LegacyRandom::new(0),
-            });
-            game.common.end.add_remote_eye(0, [0.0; 3], [0.0; 3]);
-            lp.common.lv.entities.breath_clouds.push(Breath {
-                attachment_lifetime: Default::default(),
-                join: Default::default(),
-                id: 0,
-                at: [0.0; 3],
-                motion: [0.0; 3],
-                fall_distance: 0.0,
-                fire_ticks: 0,
-                first_tick: true,
-                radius: 3.0,
-                age: 0,
-                duration: 20,
-                from_dragon: true,
-                victims: Vec::new(),
-                potion: None,
-            });
-            journal.drain_into(&mut events);
-            assert!(events.is_empty());
+                lp.common.lv.entities.tnts.push(PrimedTnt {
+                    size_answer: None,
+                    attachment_lifetime: Default::default(),
+                    rotation: [0.0; 2],
+                    core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
+                    no_gravity: false,
+                    previous: Vec3::ZERO,
+                    fuse: 80,
+                    ticks: 0,
+                    ground: Default::default(),
+                    fall_distance: 0.0,
+                    stuck: Vec3::ZERO,
+                    in_water: false,
+                    owner: None,
+                    guest: None,
+                    power: 4.0,
+                    used_portal: false,
+                    block_state: None,
+                });
+                lp.common.lv.entities.falling.push(FallingBlock {
+                    size_answer: None,
+                    attachment_lifetime: Default::default(),
+                    rotation: [0.0; 2],
+                    core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
+                    state: lp.common.lv.world.air,
+                    blocks_building: false,
+                    start_pos: Default::default(),
+                    previous: Vec3::ZERO,
+                    age: 0,
+                    no_gravity: false,
+                    portal: Default::default(),
+                    drop_item: false,
+                    fall_distance: 0.0,
+                    ground: Default::default(),
+                    fire_ticks: 0,
+                    sync_velocity: false,
+                    stuck: Vec3::ZERO,
+                    damage: Default::default(),
+                    saved: None,
+                });
+                lp.common.lv.entities.projectiles.push(Projectile::new(
+                    ProjectileKind::Snowball,
+                    Vec3::ZERO,
+                    None,
+                ));
+                lp.common
+                    .lv
+                    .entities
+                    .tridents
+                    .push(ThrownTrident::remote(0, Vec3::ZERO, 0.0, 0.0));
+                lp.common
+                    .lv
+                    .entities
+                    .rockets
+                    .push(Rocket::remote(0, Vec3::ZERO, Vec3::ZERO));
+                lp.common
+                    .lv
+                    .entities
+                    .crystals
+                    .push(Crystal::new(0, Vec3::ZERO, false, 0));
+                lp.common
+                    .lv
+                    .entities
+                    .bolts
+                    .push(Bolt::new(0, [0.0; 3], false).0);
+                game.common
+                    .add_remote_ominous_item_spawner(&mut lp.common, 0, [0.0; 3]);
+                game.common.potions.thrown.push(ThrownPotion {
+                    id: 0,
+                    stack: ItemStack::new("minecraft:splash_potion", 1),
+                    previous: Vec3::ZERO,
+                    position: Vec3::ZERO,
+                    velocity: Vec3::ZERO,
+                    age: 0,
+                    owner: None,
+                    thrower: None,
+                    guest: None,
+                    left_owner: false,
+                    last_deflected_by: None,
+                    random: LegacyRandom::new(0),
+                });
+                game.common.end.add_remote_eye(0, [0.0; 3], [0.0; 3]);
+                lp.common.lv.entities.breath_clouds.push(Breath {
+                    attachment_lifetime: Default::default(),
+                    join: Default::default(),
+                    id: 0,
+                    at: [0.0; 3],
+                    motion: [0.0; 3],
+                    fall_distance: 0.0,
+                    fire_ticks: 0,
+                    first_tick: true,
+                    radius: 3.0,
+                    age: 0,
+                    duration: 20,
+                    from_dragon: true,
+                    victims: Vec::new(),
+                    potion: None,
+                });
+                journal.drain_into(&mut events);
+                assert!(events.is_empty());
 
-            let next = game.server.next_entity;
-            game.lan_assign_ids(lp);
-            let ids = [
-                lp.common.lv.entities.tnts[0].core.id,
-                lp.common.lv.entities.falling[0].core.id,
-                lp.common.lv.entities.projectiles[0].core.id,
-                lp.common.lv.entities.tridents[0].core.id,
-                lp.common.lv.entities.rockets[0].core.id,
-                lp.common.lv.entities.crystals[0].id,
-                lp.common.lv.entities.bolts[0].id,
-                lp.common.lv.entities.ominous_spawners[0].id,
-                game.common.potions.thrown[0].id,
-                game.common.end.eyes_tracked().next().unwrap().0,
-                lp.common.lv.entities.breath_clouds[0].id,
-            ];
-            assert_eq!(ids, std::array::from_fn(|index| next + index as u32 + 1));
-            assert_eq!(game.server.next_entity, next + 11);
-            journal.drain_into(&mut events);
-            let published: Vec<_> = events
-                .iter()
-                .map(|event| match event.change {
-                    sunrise_sim::join_seq::residency::Change::Spawned(identity) => {
-                        identity.id.get()
-                    }
-                    other => panic!("unexpected structural event {other:?}"),
-                })
-                .collect();
-            assert_eq!(
-                published,
-                ids.into_iter().take(8).chain([ids[10]]).collect::<Vec<_>>()
-            );
-        }));
+                let next = game.server.next_entity;
+                game.lan_assign_ids(lp);
+                let ids = [
+                    lp.common.lv.entities.tnts[0].core.id,
+                    lp.common.lv.entities.falling[0].core.id,
+                    lp.common.lv.entities.projectiles[0].core.id,
+                    lp.common.lv.entities.tridents[0].core.id,
+                    lp.common.lv.entities.rockets[0].core.id,
+                    lp.common.lv.entities.crystals[0].id,
+                    lp.common.lv.entities.bolts[0].id,
+                    lp.common.lv.entities.ominous_spawners[0].id,
+                    game.common.potions.thrown[0].id,
+                    game.common.end.eyes_tracked().next().unwrap().0,
+                    lp.common.lv.entities.breath_clouds[0].id,
+                ];
+                assert_eq!(ids, std::array::from_fn(|index| next + index as u32 + 1));
+                assert_eq!(game.server.next_entity, next + 11);
+                journal.drain_into(&mut events);
+                let published: Vec<_> = events
+                    .iter()
+                    .map(|event| match event.change {
+                        sunrise_sim::join_seq::residency::Change::Spawned(identity) => {
+                            identity.id.get()
+                        }
+                        other => panic!("unexpected structural event {other:?}"),
+                    })
+                    .collect();
+                assert_eq!(
+                    published,
+                    ids.into_iter().take(8).chain([ids[10]]).collect::<Vec<_>>()
+                );
+            })
+        });
     }
 
     #[test]
@@ -1778,33 +1855,43 @@ mod tests {
         let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let entry = mod_api::ModEntry::new("hanging-id", Box::new(Veto(heard.clone())));
         mod_platform::testing::with_mods(std::sync::Arc::from([entry]), || {
-            with_resident_game(|game| game.with_turn(|game, lp| {
-                for y in 65..=75 {
-                    for x in 2..=12 {
-                        game.set_state_named(lp, [x, y, 5], "minecraft:stone", &[])
-                            .unwrap();
+            with_resident_game(|game| {
+                game.with_turn(|game, lp| {
+                    for y in 65..=75 {
+                        for x in 2..=12 {
+                            game.set_state_named(lp, [x, y, 5], "minecraft:stone", &[])
+                                .unwrap();
+                        }
                     }
-                }
-                lp.pl.lan_acting_uuid = Some(17);
-                lp.pl.lan_acting_name = Some("guest".into());
-                let hit = sunrise_gameplay_common::hit::Hit {
-                    pos: [7, 70, 5],
-                    face: [0, 0, 1],
-                    point: [7.5, 70.5, 6.0],
-                    inside: false,
-                };
-                let next = game.server.next_entity;
-                assert!(game.place_item_frame(lp, &hit, &ItemStack::new("minecraft:item_frame", 1)));
-                assert_eq!(game.server.next_entity, next);
-                assert!(lp.common.lv.entities.item_frames.is_empty());
-                assert!(game.place_painting(lp, &hit, &ItemStack::new("minecraft:painting", 1)));
-                assert_eq!(game.server.next_entity, next + 1);
-                assert!(lp.common.lv.entities.paintings.is_empty());
-                assert_eq!(
-                    &*heard.lock().unwrap(),
-                    &["minecraft:item_frame", "minecraft:painting"]
-                );
-            }));
+                    lp.pl.lan_acting_uuid = Some(17);
+                    lp.pl.lan_acting_name = Some("guest".into());
+                    let hit = sunrise_gameplay_common::hit::Hit {
+                        pos: [7, 70, 5],
+                        face: [0, 0, 1],
+                        point: [7.5, 70.5, 6.0],
+                        inside: false,
+                    };
+                    let next = game.server.next_entity;
+                    assert!(game.place_item_frame(
+                        lp,
+                        &hit,
+                        &ItemStack::new("minecraft:item_frame", 1)
+                    ));
+                    assert_eq!(game.server.next_entity, next);
+                    assert!(lp.common.lv.entities.item_frames.is_empty());
+                    assert!(game.place_painting(
+                        lp,
+                        &hit,
+                        &ItemStack::new("minecraft:painting", 1)
+                    ));
+                    assert_eq!(game.server.next_entity, next + 1);
+                    assert!(lp.common.lv.entities.paintings.is_empty());
+                    assert_eq!(
+                        &*heard.lock().unwrap(),
+                        &["minecraft:item_frame", "minecraft:painting"]
+                    );
+                })
+            });
         });
     }
 
@@ -1852,63 +1939,65 @@ mod tests {
         let seen = Arc::new(Mutex::new((None, Vec::new())));
         let entry = mod_api::ModEntry::new("saved-admission", Box::new(Observe(seen.clone())));
         mod_platform::testing::with_mods(Arc::from([entry]), || {
-            with_resident_game(|game| game.with_turn(|game, lp| {
-                seen.lock().unwrap().0 = Some(game.common.native_lifecycle.epoch().unwrap());
-                let tag = |kind, extra| {
-                    parse_snbt(&format!("{{id:'minecraft:{kind}',Pos:[1d,70d,1d]{extra}}}"))
-                        .unwrap()
-                        .0
-                };
-                game.load_armor_stand(lp, tag("armor_stand", ""), Some([1, 0, 0, 0]));
-                game.load_arrow(lp, tag("arrow", ""), Some([2, 0, 0, 0]), None);
-                game.load_falling(
-                    lp,
-                    tag("falling_block", ",BlockState:{Name:'minecraft:sand'}"),
-                    Some([3, 0, 0, 0]),
-                );
-                game.load_tnt(lp, tag("tnt", ""), Some([4, 0, 0, 0]));
-                game.load_unlisted(
-                    lp,
-                    (0, 0),
-                    "minecraft:evoker_fangs",
-                    Some([5, 0, 0, 0]),
-                    tag("evoker_fangs", ""),
-                )
-                .unwrap();
-                game.load_item_frame(lp, tag("item_frame", ""), Some([6, 0, 0, 0]));
-                game.load_item(
-                    lp,
-                    tag("item", ",Item:{id:'minecraft:stone',count:1}"),
-                    Some([7, 0, 0, 0]),
-                );
-                game.load_spit_or_bullet(lp, tag("llama_spit", ""), Some([8, 0, 0, 0]), None);
-                game.load_fireball(lp, tag("small_fireball", ""), Some([9, 0, 0, 0]), None);
-                game.load_throwable(lp, tag("snowball", ""), Some([10, 0, 0, 0]), None);
-                game.load_trident(lp, tag("trident", ""), Some([11, 0, 0, 0]));
-                game.load_rocket(lp, tag("firework_rocket", ""), Some([12, 0, 0, 0]), None);
-                assert_eq!(
-                    seen.lock()
-                        .unwrap()
-                        .1
-                        .iter()
-                        .map(|(kind, state)| (kind.as_str(), *state))
-                        .collect::<Vec<_>>(),
-                    [
-                        ("minecraft:armor_stand", EntityResidency::Gone),
-                        ("minecraft:arrow", EntityResidency::Gone),
-                        ("minecraft:falling_block", EntityResidency::Gone),
-                        ("minecraft:tnt", EntityResidency::InPlace),
-                        ("minecraft:evoker_fangs", EntityResidency::InPlace),
-                        ("minecraft:item_frame", EntityResidency::Gone),
-                        ("minecraft:item", EntityResidency::Gone),
-                        ("minecraft:llama_spit", EntityResidency::Gone),
-                        ("minecraft:small_fireball", EntityResidency::Gone),
-                        ("minecraft:snowball", EntityResidency::Gone),
-                        ("minecraft:trident", EntityResidency::InPlace),
-                        ("minecraft:firework_rocket", EntityResidency::InPlace),
-                    ],
-                );
-            }));
+            with_resident_game(|game| {
+                game.with_turn(|game, lp| {
+                    seen.lock().unwrap().0 = Some(game.common.native_lifecycle.epoch().unwrap());
+                    let tag = |kind, extra| {
+                        parse_snbt(&format!("{{id:'minecraft:{kind}',Pos:[1d,70d,1d]{extra}}}"))
+                            .unwrap()
+                            .0
+                    };
+                    game.load_armor_stand(lp, tag("armor_stand", ""), Some([1, 0, 0, 0]));
+                    game.load_arrow(lp, tag("arrow", ""), Some([2, 0, 0, 0]), None);
+                    game.load_falling(
+                        lp,
+                        tag("falling_block", ",BlockState:{Name:'minecraft:sand'}"),
+                        Some([3, 0, 0, 0]),
+                    );
+                    game.load_tnt(lp, tag("tnt", ""), Some([4, 0, 0, 0]));
+                    game.load_unlisted(
+                        lp,
+                        (0, 0),
+                        "minecraft:evoker_fangs",
+                        Some([5, 0, 0, 0]),
+                        tag("evoker_fangs", ""),
+                    )
+                    .unwrap();
+                    game.load_item_frame(lp, tag("item_frame", ""), Some([6, 0, 0, 0]));
+                    game.load_item(
+                        lp,
+                        tag("item", ",Item:{id:'minecraft:stone',count:1}"),
+                        Some([7, 0, 0, 0]),
+                    );
+                    game.load_spit_or_bullet(lp, tag("llama_spit", ""), Some([8, 0, 0, 0]), None);
+                    game.load_fireball(lp, tag("small_fireball", ""), Some([9, 0, 0, 0]), None);
+                    game.load_throwable(lp, tag("snowball", ""), Some([10, 0, 0, 0]), None);
+                    game.load_trident(lp, tag("trident", ""), Some([11, 0, 0, 0]));
+                    game.load_rocket(lp, tag("firework_rocket", ""), Some([12, 0, 0, 0]), None);
+                    assert_eq!(
+                        seen.lock()
+                            .unwrap()
+                            .1
+                            .iter()
+                            .map(|(kind, state)| (kind.as_str(), *state))
+                            .collect::<Vec<_>>(),
+                        [
+                            ("minecraft:armor_stand", EntityResidency::Gone),
+                            ("minecraft:arrow", EntityResidency::Gone),
+                            ("minecraft:falling_block", EntityResidency::Gone),
+                            ("minecraft:tnt", EntityResidency::InPlace),
+                            ("minecraft:evoker_fangs", EntityResidency::InPlace),
+                            ("minecraft:item_frame", EntityResidency::Gone),
+                            ("minecraft:item", EntityResidency::Gone),
+                            ("minecraft:llama_spit", EntityResidency::Gone),
+                            ("minecraft:small_fireball", EntityResidency::Gone),
+                            ("minecraft:snowball", EntityResidency::Gone),
+                            ("minecraft:trident", EntityResidency::InPlace),
+                            ("minecraft:firework_rocket", EntityResidency::InPlace),
+                        ],
+                    );
+                })
+            });
         });
     }
 
@@ -1922,51 +2011,53 @@ mod tests {
         use sunrise_gameplay_common::{game::GameGameExt1 as _, hit::Hit};
         use sunrise_items::items::ItemStack;
 
-        crate::game::native_entity_refs::tests::with_resident_game(|game| game.with_turn(|game, lp| {
-            let mut stack = ItemStack::new("minecraft:armor_stand", 1);
-            let (entity_data, _) = parse_snbt("{id:'minecraft:armor_stand',Small:1b}").unwrap();
-            stack
-                .data_mut()
-                .set_other("minecraft:entity_data", Some(entity_data));
-            stack.data_mut().custom_name = Some(Tag::String("Configured stand".into()));
-            lp.common.pl.creative = true;
-            game.set_state_named(lp, [5, 69, 5], "minecraft:stone", &[])
-                .unwrap();
-            let next = game.server.next_entity;
-            let hit = Hit {
-                pos: [5, 69, 5],
-                face: [0, 1, 0],
-                point: [5.5, 70.0, 5.5],
-                inside: false,
-            };
-            assert!(game.place_armor_stand(lp, &hit, &stack));
-            assert_eq!(
-                lp.common
-                    .lv
-                    .persist
-                    .raw
-                    .get(&(next + 1))
-                    .and_then(|tag| tag.get("Small")),
-                Some(&Tag::Byte(1))
-            );
-
-            game.dispense_armor_stand(lp, (8, 70, 5), Direction::East, stack);
-            assert_eq!(game.server.next_entity, next + 2);
-            let [placed, dispensed] = [
-                &lp.common.lv.entities.armor_stands[0],
-                &lp.common.lv.entities.armor_stands[1],
-            ];
-            assert_eq!((placed.core.id, dispensed.core.id), (next + 1, next + 2));
-            assert!(placed.core.join < dispensed.core.join);
-            for stand in [placed, dispensed] {
-                assert!(stand.small);
+        crate::game::native_entity_refs::tests::with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let mut stack = ItemStack::new("minecraft:armor_stand", 1);
+                let (entity_data, _) = parse_snbt("{id:'minecraft:armor_stand',Small:1b}").unwrap();
+                stack
+                    .data_mut()
+                    .set_other("minecraft:entity_data", Some(entity_data));
+                stack.data_mut().custom_name = Some(Tag::String("Configured stand".into()));
+                lp.common.pl.creative = true;
+                game.set_state_named(lp, [5, 69, 5], "minecraft:stone", &[])
+                    .unwrap();
+                let next = game.server.next_entity;
+                let hit = Hit {
+                    pos: [5, 69, 5],
+                    face: [0, 1, 0],
+                    point: [5.5, 70.0, 5.5],
+                    inside: false,
+                };
+                assert!(game.place_armor_stand(lp, &hit, &stack));
                 assert_eq!(
-                    stand.custom_name.as_ref().unwrap().plain(),
-                    "Configured stand"
+                    lp.common
+                        .lv
+                        .persist
+                        .raw
+                        .get(&(next + 1))
+                        .and_then(|tag| tag.get("Small")),
+                    Some(&Tag::Byte(1))
                 );
-                assert!(lp.common.lv.persist.uuids.contains_key(&stand.core.id));
-            }
-        }));
+
+                game.dispense_armor_stand(lp, (8, 70, 5), Direction::East, stack);
+                assert_eq!(game.server.next_entity, next + 2);
+                let [placed, dispensed] = [
+                    &lp.common.lv.entities.armor_stands[0],
+                    &lp.common.lv.entities.armor_stands[1],
+                ];
+                assert_eq!((placed.core.id, dispensed.core.id), (next + 1, next + 2));
+                assert!(placed.core.join < dispensed.core.join);
+                for stand in [placed, dispensed] {
+                    assert!(stand.small);
+                    assert_eq!(
+                        stand.custom_name.as_ref().unwrap().plain(),
+                        "Configured stand"
+                    );
+                    assert!(lp.common.lv.persist.uuids.contains_key(&stand.core.id));
+                }
+            })
+        });
     }
 
     #[test]
@@ -2002,20 +2093,23 @@ mod tests {
         ) {
             return;
         }
-        crate::game::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
-            let at = [3.0, 64.0, 5.0];
-            let mut stand = ArmorStand::new(40, Vec3::new(at[0], at[1], at[2]), 45.0);
-            stand.head_yaw = 90.0;
-            lp.common.lv.entities.armor_stands.push(stand);
-            let packet = track_stands(game, lp, &mut Entities::default(), &mut Tracker::default())
-                .into_iter()
-                .find_map(|packet| match packet {
-                    Clientbound::AddEntity(p) if p.id == 40 => Some(p),
-                    _ => None,
-                })
-                .expect("the tracker sent the stand's AddEntity");
-            assert_eq!([packet.yaw, packet.head_yaw], [32, 64]);
-        }));
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let at = [3.0, 64.0, 5.0];
+                let mut stand = ArmorStand::new(40, Vec3::new(at[0], at[1], at[2]), 45.0);
+                stand.head_yaw = 90.0;
+                lp.common.lv.entities.armor_stands.push(stand);
+                let packet =
+                    track_stands(game, lp, &mut Entities::default(), &mut Tracker::default())
+                        .into_iter()
+                        .find_map(|packet| match packet {
+                            Clientbound::AddEntity(p) if p.id == 40 => Some(p),
+                            _ => None,
+                        })
+                        .expect("the tracker sent the stand's AddEntity");
+                assert_eq!([packet.yaw, packet.head_yaw], [32, 64]);
+            })
+        });
     }
 
     /// Track from a guest's chunk for one stand update interval. This lets the
@@ -2080,7 +2174,8 @@ mod tests {
             return;
         }
         let case = std::env::var("SUNRISE_STAND_COMMAND_YAW_TEST").unwrap();
-        crate::game::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -2150,7 +2245,8 @@ mod tests {
                 }),
                 "no AddEntity with yaw {expected:?} after {command}"
             );
-        }));
+        })
+        });
     }
 
     /// Issue #8050: a cart's custom display block and offset reach clients
@@ -2348,7 +2444,8 @@ mod tests {
             sunrise_core::prepared_test_support::SERVER_INPUTS,
             &["gameplay-facts.json"],
         ]);
-        crate::game::native_guest_turn_tests::with_guests_at(root, |game| game.with_turn(|game, lp| {
+        crate::game::native_guest_turn_tests::with_guests_at(root, |game| {
+            game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -2553,7 +2650,8 @@ mod tests {
             );
             let post_revert_quiet = tick_once(game, lp, &mut level, &mut tracker);
             assert!(all_meta_packets(&post_revert_quiet).is_empty());
-        }));
+        })
+        });
     }
 
     #[test]
@@ -2669,42 +2767,44 @@ mod vehicle_meta_tests {
         // the target tree (and `--exact` runs) needs it explicitly, as `install` is idempotent.
         mod_platform::__private::test_platform::install();
         use crate::game::native_guest_turn_tests::with_guests;
-        with_guests(|game| game.with_turn(|game, lp| {
-            let ids = [(12, 0x7fff_ffff_i32), (13, i32::MIN + 2)];
-            for (conn, id) in ids {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(conn, |guest| guest.entity_id = id);
-                let mut rocket = sunrise_gameplay_common::game::fireworks::Rocket::remote(
-                    500 + conn,
-                    sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
-                    sunrise_core::geometry::Vec3::ZERO,
-                );
-                rocket.attached = true;
-                rocket.guest = Some(conn);
-                lp.common.lv.entities.rockets.push(rocket);
-            }
-            let mut states = States::default();
-            game.lan_object_states(lp, &mut states, false, 0);
-            for (conn, id) in ids {
-                let state = states
-                    .as_slice()
-                    .iter()
-                    .find(|state| state.id == (500 + conn) as i32)
-                    .unwrap();
-                assert!(
-                    state.meta.contains(&(
-                        9,
-                        serializer::OPTIONAL_UNSIGNED_INT,
-                        Value::Id(id.wrapping_add(1))
-                    )),
-                    "guest {conn}'s id {id:#x} keeps its high bit"
-                );
-            }
-        }));
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let ids = [(12, 0x7fff_ffff_i32), (13, i32::MIN + 2)];
+                for (conn, id) in ids {
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .update_guest(conn, |guest| guest.entity_id = id);
+                    let mut rocket = sunrise_gameplay_common::game::fireworks::Rocket::remote(
+                        500 + conn,
+                        sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
+                        sunrise_core::geometry::Vec3::ZERO,
+                    );
+                    rocket.attached = true;
+                    rocket.guest = Some(conn);
+                    lp.common.lv.entities.rockets.push(rocket);
+                }
+                let mut states = States::default();
+                game.lan_object_states(lp, &mut states, false, 0);
+                for (conn, id) in ids {
+                    let state = states
+                        .as_slice()
+                        .iter()
+                        .find(|state| state.id == (500 + conn) as i32)
+                        .unwrap();
+                    assert!(
+                        state.meta.contains(&(
+                            9,
+                            serializer::OPTIONAL_UNSIGNED_INT,
+                            Value::Id(id.wrapping_add(1))
+                        )),
+                        "guest {conn}'s id {id:#x} keeps its high bit"
+                    );
+                }
+            })
+        });
     }
 }
 

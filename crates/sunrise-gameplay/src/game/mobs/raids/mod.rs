@@ -106,7 +106,9 @@ impl RaidLevel for Lvl<'_, '_> {
         self.difficulty
     }
     fn has_chunk_at(&self, p: [i32; 3]) -> bool {
-        self.lp.common.lv
+        self.lp
+            .common
+            .lv
             .world
             .chunks
             .contains_key(&(p[0] >> 4, p[2] >> 4))
@@ -126,7 +128,9 @@ impl RaidLevel for Lvl<'_, '_> {
     /// tick (`canPositionTick`) in entity ticking range, not merely loaded.
     fn is_position_entity_ticking(&self, p: [i32; 3]) -> bool {
         self.has_chunk_at(p)
-            && self.lp.lv
+            && self
+                .lp
+                .lv
                 .chunk_ticking
                 .tickets
                 .levels()
@@ -143,7 +147,7 @@ impl RaidLevel for Lvl<'_, '_> {
     fn players(&self) -> Vec<RaidPlayer> {
         // The players of the level in place: a server has none of its own.
         self.game
-            .level_players(&*self.lp)
+            .level_players(self.lp)
             .into_iter()
             .map(|p| RaidPlayer {
                 uuid: p.uuid,
@@ -272,7 +276,10 @@ impl PatrolLevel for PatrolCx<'_, '_, '_> {
     fn effective_difficulty(&self, pos: [i32; 3]) -> f32 {
         self.level
             .game
-            .local_difficulty(&self.lp.common, [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])])
+            .local_difficulty(
+                &self.lp.common,
+                [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])],
+            )
             .effective
     }
     #[inline]
@@ -289,7 +296,12 @@ pub(in crate::game::server_side) fn block_of(p: Vec3) -> [i32; 3] {
 impl crate::game::ServerGame<'_> {
     /// `Heightmap.Types.WORLD_SURFACE`: the first free block above the
     /// highest non-air one.
-    pub(in crate::game::server_side) fn surface_height(&self, lp: &crate::game::server_side::ServerTurn, x: i32, z: i32) -> i32 {
+    pub(in crate::game::server_side) fn surface_height(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        x: i32,
+        z: i32,
+    ) -> i32 {
         let top = if lp.common.lv.dim == Dim::Nether {
             127
         } else {
@@ -307,7 +319,10 @@ impl crate::game::ServerGame<'_> {
             .map_or(lp.common.lv.world.bottom_y(), |y| y + 1)
     }
     /// Every claimed village point of interest (job sites, beds, bells).
-    pub(in crate::game::server_side) fn village_pois(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<[i32; 3]> {
+    pub(in crate::game::server_side) fn village_pois(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<[i32; 3]> {
         let mut out: Vec<[i32; 3]> = Vec::new();
         for m in &lp.common.lv.entities.mobs {
             if m.species() != Species::Villager || !m.alive() {
@@ -333,7 +348,10 @@ impl crate::game::ServerGame<'_> {
             Difficulty::Hard => 3,
         }
     }
-    pub(in crate::game::server_side) fn player_block(&self, lp: &crate::game::server_side::ServerTurn) -> Option<[i32; 3]> {
+    pub(in crate::game::server_side) fn player_block(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<[i32; 3]> {
         lp.common.pl.player.as_ref().map(|p| block_of(p.position))
     }
     /// `dimensions/<dimension>/data/minecraft/raids.dat`: each dimension
@@ -344,7 +362,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The raids of the player's dimension, seeded (the previous dimension's
     /// saved first).
-    pub(in crate::game::server_side) fn load_raids(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn load_raids(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.read_raids(lp);
         if let Some(order) = lp.lv.raiding.unseeded.take() {
             let seed = random_source::unique_seed();
@@ -449,12 +470,15 @@ impl crate::game::ServerGame<'_> {
     /// A boolean gameplay attribute at a position (dimension, biome, then
     /// the timelines at the overworld clock).
     pub(in crate::game::server_side) fn gameplay_attribute(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: &str,
         at: [i32; 3],
     ) -> bool {
         let attributes = self.gameplay_attributes();
-        let biome = lp.common.lv
+        let biome = lp
+            .common
+            .lv
             .world
             .chunks
             .get(&(at[0] >> 4, at[2] >> 4))
@@ -478,7 +502,11 @@ impl crate::game::ServerGame<'_> {
     /// `BadOmenMobEffect` and `RaidOmenMobEffect.applyEffectTick` for the
     /// player's effect tick: Bad Omen inside a village becomes Raid Omen,
     /// whose last tick starts or extends a raid where it began.
-    pub(in crate::game) fn omen_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, e: TickingEffect) -> OmenTick {
+    pub(in crate::game) fn omen_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        e: TickingEffect,
+    ) -> OmenTick {
         if self.common.spectator(&lp.common) || lp.common.pl.player.is_none() {
             return OmenTick::Continue;
         }
@@ -491,7 +519,8 @@ impl crate::game::ServerGame<'_> {
             "bad_omen" => {
                 if self.difficulty_id(lp) != 0
                     && sections_to_village(&self.village_centers(lp), section(pos)) <= 1
-                    && lp.lv
+                    && lp
+                        .lv
                         .raiding
                         .raids
                         .nearby(pos)
@@ -515,7 +544,12 @@ impl crate::game::ServerGame<'_> {
     /// `Raids.createOrExtendRaid`: not for spectators, with the `raids` rule
     /// and where raids may start; the raid centres on the occupied village
     /// points of interest within 64 blocks.
-    pub fn create_or_extend_raid(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [i32; 3], amplifier: Option<i32>) -> Option<i32> {
+    pub fn create_or_extend_raid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [i32; 3],
+        amplifier: Option<i32>,
+    ) -> Option<i32> {
         if self.common.spectator(&lp.common)
             || !self
                 .common
@@ -531,7 +565,8 @@ impl crate::game::ServerGame<'_> {
         // The new raid's own random: `RandomSource.create()`, not the level's.
         let seed = random_source::unique_seed();
         let difficulty = self.difficulty_id(lp);
-        let (id, triggered) = lp.lv
+        let (id, triggered) = lp
+            .lv
             .raiding
             .raids
             .create_or_extend(center, difficulty, amplifier, seed);
@@ -539,7 +574,8 @@ impl crate::game::ServerGame<'_> {
             self.award_custom_stat(lp, "raid_trigger", 1);
             self.trigger_player(lp, "minecraft:voluntary_exile");
             if let Some(level) = self.level(lp, lp.common.lv.dim.id()) {
-                self.native_raid_state_change(lp, 
+                self.native_raid_state_change(
+                    lp,
                     mod_api::RaidRef::new(level, id),
                     center,
                     "triggered",
@@ -549,15 +585,27 @@ impl crate::game::ServerGame<'_> {
         Some(id)
     }
     /// The raids of the level in place, once they are read (`read_raids`).
-    pub(in crate::game::server_side) fn raids_in_place<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Option<&'a Raids> {
+    pub(in crate::game::server_side) fn raids_in_place<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> Option<&'a Raids> {
         lp.lv.raiding.raids(lp.common.lv.dim.id())
     }
     /// `ServerLevel.getRaidAt`.
-    pub(in crate::game::server_side) fn raiding_nearby(&self, lp: &crate::game::server_side::ServerTurn, at: [i32; 3]) -> Option<i32> {
+    pub(in crate::game::server_side) fn raiding_nearby(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: [i32; 3],
+    ) -> Option<i32> {
         lp.lv.raiding.raids.nearby(at).map(|(id, _)| id)
     }
     /// `/raid start`: a raid in the local village at the given omen level.
-    pub fn raid_command_create(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [i32; 3], omen_level: i32) -> bool {
+    pub fn raid_command_create(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [i32; 3],
+        omen_level: i32,
+    ) -> bool {
         self.load_raids(lp);
         let Some(id) = self.create_or_extend_raid(lp, at, None) else {
             return false;
@@ -575,15 +623,22 @@ impl crate::game::ServerGame<'_> {
             self.native_raid_state_change(lp, mod_api::RaidRef::new(level, id), center, "stopped");
         }
     }
-    pub(in crate::game::server_side) fn raid_set_omen(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, level: i32) -> i32 {
-        lp.lv
-            .raiding
-            .raids
-            .set_omen_level(id, level)
-            .unwrap_or(0)
+    pub(in crate::game::server_side) fn raid_set_omen(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        level: i32,
+    ) -> i32 {
+        lp.lv.raiding.raids.set_omen_level(id, level).unwrap_or(0)
     }
-    pub(in crate::game::server_side) fn raid_glow(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
-        let targets: Vec<u32> = lp.common.lv
+    pub(in crate::game::server_side) fn raid_glow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+    ) {
+        let targets: Vec<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -591,7 +646,8 @@ impl crate::game::ServerGame<'_> {
             .map(|m| m.core.id)
             .collect();
         for mob_id in targets {
-            self.add_mob_effect(lp, 
+            self.add_mob_effect(
+                lp,
                 mob_id,
                 sunrise_level::effects::EffectInstance::new("glowing", 1000, 1),
                 None,
@@ -599,7 +655,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The `/raid check` summary line.
-    pub(in crate::game::server_side) fn raid_status_text(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> String {
+    pub(in crate::game::server_side) fn raid_status_text(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: i32,
+    ) -> String {
         let Some(r) = lp.lv.raiding.raids.get(id) else {
             return String::new();
         };
@@ -616,12 +676,17 @@ impl crate::game::ServerGame<'_> {
         )
     }
     /// A raid's members (`groupRaiderMap`): the living raiders it counts.
-    pub fn raid_members<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, id: i32) -> impl Iterator<Item = &'a Mob> {
+    pub fn raid_members<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        id: i32,
+    ) -> impl Iterator<Item = &'a Mob> {
         members(&lp.common.lv.entities.mobs, id)
     }
     /// `getHealthOfLivingRaiders`, leaving out one raider.
     pub(in crate::game::server_side) fn remaining_raider_health(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: i32,
         except: Option<u32>,
     ) -> f32 {
@@ -631,13 +696,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// The bar update the last hurt raider of a raid asked for
     /// (`Raider.hurtServer` runs `updateBossbar` before the damage).
-    pub(in crate::game::server_side) fn flush_raid_bar(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
-        let seen = lp.lv
-            .raiding
-            .bar_hurts
-            .get(&id)
-            .copied()
-            .unwrap_or(0);
+    pub(in crate::game::server_side) fn flush_raid_bar(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+    ) {
+        let seen = lp.lv.raiding.bar_hurts.get(&id).copied().unwrap_or(0);
         let last = self
             .raid_members(lp, id)
             .filter_map(|m| raider::state(m).map(|s| (s.hurt_seq, m.core.id, s.pre_hurt_health)))
@@ -654,7 +718,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The members of every raid, for `Raids.tick`.
-    pub(in crate::game::server_side) fn raider_infos(&self, lp: &crate::game::server_side::ServerTurn) -> HashMap<i32, Vec<RaiderInfo>> {
+    pub(in crate::game::server_side) fn raider_infos(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> HashMap<i32, Vec<RaiderInfo>> {
         let mut out: HashMap<i32, Vec<RaiderInfo>> = HashMap::new();
         for m in &lp.common.lv.entities.mobs {
             if !m.alive() || m.removed {
@@ -682,8 +749,13 @@ impl crate::game::ServerGame<'_> {
     /// Raiders loaded with a `RaidId` join their raid
     /// (`readAdditionalSaveData`: `addWaveMob` without counting health, and
     /// the wave's leader).
-    pub(in crate::game::server_side) fn register_loaded_raiders(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let pending: Vec<(u32, i32, i32, f32, bool)> = lp.common.lv
+    pub(in crate::game::server_side) fn register_loaded_raiders(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let pending: Vec<(u32, i32, i32, f32, bool)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -707,7 +779,9 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => false,
             };
-            if let Some(m) = lp.common.lv
+            if let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -733,7 +807,8 @@ impl crate::game::ServerGame<'_> {
         }
         let centers = self.village_centers(lp);
         let infos = self.raider_infos(lp);
-        let old_states: HashMap<_, _> = lp.lv
+        let old_states: HashMap<_, _> = lp
+            .lv
             .raiding
             .raids
             .ids()
@@ -751,7 +826,8 @@ impl crate::game::ServerGame<'_> {
             let lvl = Lvl {
                 game: self,
                 difficulty: self.difficulty_id(lp),
-                centers: &centers, lp: &*lp
+                centers: &centers,
+                lp: &*lp,
             };
             let members = |id: i32| infos.get(&id).cloned().unwrap_or_default();
             raids.tick(
@@ -769,7 +845,8 @@ impl crate::game::ServerGame<'_> {
                 && r.status != old
                 && let Some(level) = self.level(lp, lp.common.lv.dim.id())
             {
-                self.native_raid_state_change(lp, 
+                self.native_raid_state_change(
+                    lp,
                     mod_api::RaidRef::new(level, id),
                     r.center,
                     r.status.name(),
@@ -783,12 +860,19 @@ impl crate::game::ServerGame<'_> {
         let infos = self.raider_infos(lp);
         self.sync_villager_raids(lp, &infos);
     }
-    pub fn apply_raid_action(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, action: Action) {
+    pub fn apply_raid_action(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        action: Action,
+    ) {
         match action {
             Action::Spawn { pos, wave, spawns } => self.spawn_wave(lp, id, pos, wave, &spawns),
             Action::Horn { pos, seed } => self.raid_horn(lp, id, pos, seed),
             Action::Remove { id: mob } => {
-                if let Some(m) = lp.common.lv
+                if let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -800,7 +884,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Action::SetOutside { id: mob, ticks } => {
-                if let Some(m) = lp.common.lv
+                if let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -809,27 +895,31 @@ impl crate::game::ServerGame<'_> {
                     raider::state_mut(m).ticks_outside_raid = ticks;
                 }
             }
-            Action::Victory { heroes, amplifier } => self.for_each_raid_hero(lp, &heroes, |g, lp| {
-                let mut effect =
-                    EffectInstance::new("hero_of_the_village", raid::HERO_DURATION, amplifier);
-                effect.visible = false;
-                g.add_player_effect(lp, effect);
-                g.award_custom_stat(lp, "raid_win", 1);
-                g.trigger_player(lp, "minecraft:hero_of_the_village");
-            }),
+            Action::Victory { heroes, amplifier } => {
+                self.for_each_raid_hero(lp, &heroes, |g, lp| {
+                    let mut effect =
+                        EffectInstance::new("hero_of_the_village", raid::HERO_DURATION, amplifier);
+                    effect.visible = false;
+                    g.add_player_effect(lp, effect);
+                    g.award_custom_stat(lp, "raid_win", 1);
+                    g.trigger_player(lp, "minecraft:hero_of_the_village");
+                })
+            }
         }
     }
 
     /// Raid.tick resolves and rewards each living hero in the set's traversal
     /// order, not in the level's player order.
     pub(in crate::game::server_side) fn for_each_raid_hero(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         heroes: &[[i32; 4]],
         mut reward: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         for &hero in heroes {
             let uuid = ints_uuid(hero);
-            let acting_uuid = lp.pl
+            let acting_uuid = lp
+                .pl
                 .lan_acting_uuid
                 .or_else(|| self.common.level.player_uuid.map(ints_uuid));
             if let Some(p) = lp.common.pl.player.as_ref()
@@ -861,12 +951,14 @@ impl crate::game::ServerGame<'_> {
     /// `Raid.playSound`: the horn, 13 blocks from each player toward the wave,
     /// for everyone within 64 blocks or in the raid. One seed for every packet
     /// (`SoundSource.NEUTRAL`, volume 64, pitch 1).
-    pub(in crate::game::server_side) fn raid_horn(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, pos: [i32; 3], seed: i64) {
-        let in_raid = lp.lv
-            .raiding
-            .raids
-            .get(id)
-            .is_some_and(|r| r.bar.player);
+    pub(in crate::game::server_side) fn raid_horn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        pos: [i32; 3],
+        seed: i64,
+    ) {
+        let in_raid = lp.lv.raiding.raids.get(id).is_some_and(|r| r.bar.player);
         let (rx, rz) = (f64::from(pos[0]) + 0.5, f64::from(pos[2]) + 0.5);
         // The raid tracks one participant (`bar.player`): the first player in
         // the level. Everyone else is heard by distance alone.
@@ -903,19 +995,22 @@ impl crate::game::ServerGame<'_> {
     /// `Raid.spawnGroup`: a wave of raiders at `pos`, the leader wearing the
     /// banner, ravagers carrying their riders.
     pub(in crate::game::server_side) fn spawn_wave(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         raid_id: i32,
         pos: [i32; 3],
         wave: i32,
         spawns: &[Spawn],
     ) {
-        let odds = lp.lv
+        let odds = lp
+            .lv
             .raiding
             .raids
             .get(raid_id)
             .map_or(0.0, raid::Raid::enchant_odds);
         for sp in spawns {
-            let Some(id) = self.spawn_raider(lp, sp.kind, pos, raid_id, wave, sp.leader, odds) else {
+            let Some(id) = self.spawn_raider(lp, sp.kind, pos, raid_id, wave, sp.leader, odds)
+            else {
                 continue;
             };
             if sp.leader
@@ -934,7 +1029,8 @@ impl crate::game::ServerGame<'_> {
     /// `Raid.joinRaid` for a new raider: placed at the block's centre one
     /// above, finalized for an event, its raid buffs applied.
     pub(in crate::game::server_side) fn spawn_raider(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: RaiderType,
         pos: [i32; 3],
         raid_id: i32,
@@ -948,7 +1044,9 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[2]) + 0.5,
         ];
         let id = self.spawn_event_mob(lp, kind.entity(), at, leader, raider::Reason::Event)?;
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -968,7 +1066,8 @@ impl crate::game::ServerGame<'_> {
     /// mob keeps the default rotation; a leader is set before finalizing so
     /// it wears the banner.
     pub(in crate::game::server_side) fn spawn_event_mob(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         at: [f64; 3],
         leader: bool,
@@ -1008,11 +1107,14 @@ impl crate::game::ServerGame<'_> {
     /// ride): the raid's state for the goals, joining and recruiting,
     /// the banner of a fallen captain, idle time.
     pub(in crate::game::server_side) fn sync_raiders(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         centers: &HashSet<(i32, i32, i32)>,
     ) {
         let now = lp.common.lv.world.game_time;
-        let golems: HashSet<u32> = lp.common.lv
+        let golems: HashSet<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1036,7 +1138,9 @@ impl crate::game::ServerGame<'_> {
             }
             positions.push((m.core.id, m.core.position, s.active_raid));
         }
-        let banners: Vec<(usize, u32, Vec3)> = lp.common.lv
+        let banners: Vec<(usize, u32, Vec3)> = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -1193,7 +1297,9 @@ impl crate::game::ServerGame<'_> {
                     && (p.x - at.x).abs() <= 16.0
                     && (p.y - at.y).abs() <= 16.0
                     && (p.z - at.z).abs() <= 16.0
-                    && let Some(m) = lp.common.lv
+                    && let Some(m) = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -1212,16 +1318,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Raid.joinRaid` for a raider already in the world: it counts toward
     /// the bar and takes the raid's current wave.
-    pub(in crate::game::server_side) fn join_raid(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32, id: i32, health: f32) {
-        let Some(wave) = lp.lv
-            .raiding
-            .raids
-            .get(id)
-            .map(|r| r.groups_spawned)
-        else {
+    pub(in crate::game::server_side) fn join_raid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: u32,
+        id: i32,
+        health: f32,
+    ) {
+        let Some(wave) = lp.lv.raiding.raids.get(id).map(|r| r.groups_spawned) else {
             return;
         };
-        let Some(m) = lp.common.lv
+        let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -1247,10 +1356,12 @@ impl crate::game::ServerGame<'_> {
     /// Beds within 64 blocks of each raid's centre (the `HOME` points of
     /// interest), rescanned every five seconds.
     pub(in crate::game::server_side) fn raid_homes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
     ) -> HashMap<i32, std::sync::Arc<Vec<[i32; 3]>>> {
         let now = lp.common.lv.world.game_time;
-        let ids: Vec<(i32, [i32; 3])> = lp.lv
+        let ids: Vec<(i32, [i32; 3])> = lp
+            .lv
             .raiding
             .raids
             .map
@@ -1263,7 +1374,8 @@ impl crate::game::ServerGame<'_> {
             .homes
             .retain(|id, _| ids.iter().any(|(i, _)| i == id));
         for (id, c) in ids {
-            if lp.lv
+            if lp
+                .lv
                 .raiding
                 .homes
                 .get(&id)
@@ -1312,7 +1424,8 @@ impl crate::game::ServerGame<'_> {
     /// a hero of the village, and the raider leaves the raid (its health
     /// stays in the bar's total).
     pub(in crate::game::server_side) fn raider_died(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
         by_player: bool,
         killer: Option<u32>,
@@ -1337,7 +1450,9 @@ impl crate::game::ServerGame<'_> {
             r.remove_from_raid(m.health, false, living);
             lp.lv.raiding.raids.dirty = true;
         }
-        if let Some(dead) = lp.common.lv
+        if let Some(dead) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -1351,7 +1466,8 @@ impl crate::game::ServerGame<'_> {
     /// `SetRaidStatus`, `ResetRaidStatus`, `ReactToBell` and raid packages
     /// read it).
     pub(in crate::game::server_side) fn sync_villager_raids(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         infos: &HashMap<i32, Vec<RaiderInfo>>,
     ) {
         let raids = &lp.lv.raiding.raids;
@@ -1396,7 +1512,8 @@ impl crate::game::ServerGame<'_> {
     /// `OminousBottleAmplifier.onConsume`: Bad Omen for 100 minutes at the
     /// bottle's amplifier. The consumable list owns the dispose sound.
     pub(in crate::game::server_side) fn drink_ominous_bottle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_items::items::ItemStack,
     ) {
         let amplifier = stack.data().and_then(|d| d.ominous_amplifier).unwrap_or(0);
@@ -1407,13 +1524,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Entity event 42 for villager `id`: the guests get the byte, and this
     /// game draws `AbstractVillager.addParticlesAroundSelf(SPLASH)` itself.
-    pub(in crate::game::server_side) fn mob_raid_splash(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(m) = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-        else {
+    pub(in crate::game::server_side) fn mob_raid_splash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
             return;
         };
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -1430,7 +1546,11 @@ impl crate::game::ServerGame<'_> {
     /// beat, so a viewer joins or leaves it up to 19 ticks late, alive or not
     /// (`validPlayer`'s `isAlive` is only read on a beat). The name is the
     /// translate component the client draws.
-    pub fn raid_bars_at(&self, lp: &crate::game::server_side::ServerTurn, uuid: u128) -> Vec<(i32, Tag, f32)> {
+    pub fn raid_bars_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: u128,
+    ) -> Vec<(i32, Tag, f32)> {
         if lp.common.lv.dim != Dim::Overworld {
             return Vec::new();
         }
@@ -1448,7 +1568,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A firework a villager launches to celebrate (`CelebrateVillagersSurvivedRaid`).
     pub(in crate::game::server_side) fn villager_firework(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
         color: usize,
         flight: u8,
@@ -1464,7 +1585,8 @@ impl crate::game::ServerGame<'_> {
                 twinkle: false,
             }],
         ));
-        let rocket = self.new_rocket(lp, 
+        let rocket = self.new_rocket(
+            lp,
             Vec3::new(at[0], at[1], at[2]),
             &stack,
             false,
@@ -1474,17 +1596,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BehaviorUtils.throwItem`: a hero's gift tossed toward the player.
     pub(in crate::game::server_side) fn throw_gift(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         from: [f64; 3],
         to: [f64; 3],
     ) {
-        let drops = self.common.res.items().loot_table(
-            table,
-            false,
-            None,
-            &mut lp.common.lv.world.random,
-        );
+        let drops =
+            self.common
+                .res
+                .items()
+                .loot_table(table, false, None, &mut lp.common.lv.world.random);
         let d = Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]).normalize();
         for stack in drops {
             self.spawn_item(lp, stack, from, [d.x * 0.3, d.y * 0.3, d.z * 0.3], 10);
@@ -1495,7 +1617,10 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// Sections holding a claimed village point of interest (a job site,
     /// bed or bell a villager has taken): `PoiManager.isVillageCenter`.
-    pub fn village_centers(&self, lp: &crate::game::server_side::ServerTurn) -> HashSet<(i32, i32, i32)> {
+    pub fn village_centers(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> HashSet<(i32, i32, i32)> {
         let mut out = HashSet::new();
         let view = crate::game::server_side::ServerAtRef { g: self, lp };
         let world = view.mob_world_base(&[]);
@@ -1527,7 +1652,9 @@ impl crate::game::ServerGame<'_> {
         }
         let attributes = self.gameplay_attributes();
         let biome_ok = |game: &crate::game::ServerGame<'_>, at: [i32; 3]| {
-            let biome = lp.common.lv
+            let biome = lp
+                .common
+                .lv
                 .world
                 .chunks
                 .get(&(at[0] >> 4, at[2] >> 4))
@@ -1564,11 +1691,15 @@ impl crate::game::ServerGame<'_> {
         let mut members: Vec<Member> = Vec::new();
         let mut spawner = std::mem::take(&mut self.server.raiding.0.patrol);
         {
-            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let view = crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            };
             let level = PatrolCx {
                 level: view.natural_level(),
                 centers: self.village_centers(lp),
-                can_spawn: &biome_ok, lp: &*lp
+                can_spawn: &biome_ok,
+                lp: &*lp,
             };
             let mut spawn = |_: &PatrolCx, m: Member, _: &mut sunrise_core::random::LevelRandom| {
                 members.push(m);
@@ -1587,13 +1718,22 @@ impl crate::game::ServerGame<'_> {
                 f64::from(m.pos[1]),
                 f64::from(m.pos[2]),
             ];
-            self.spawn_event_mob(lp, "minecraft:pillager", at, m.leader, raider::Reason::Patrol);
+            self.spawn_event_mob(
+                lp,
+                "minecraft:pillager",
+                at,
+                m.leader,
+                raider::Reason::Patrol,
+            );
         }
     }
     /// `VillageSiege.tick`, run by `VillageSiege` in `sunrise-gameplay`.
     pub fn tick_village_siege(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let mut siege = std::mem::take(&mut self.server.raiding.0.siege);
-        siege.tick(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp });
+        siege.tick(&mut crate::game::server_side::ServerAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
         self.server.raiding.0.siege = siege;
     }
     /// `ServerLevel.isVillage`: within one section of a village.
@@ -1601,7 +1741,8 @@ impl crate::game::ServerGame<'_> {
         sunrise_gameplay::village_siege::is_village(centers, pos)
     }
     pub fn level_is_village(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelReadError> {
@@ -1622,12 +1763,15 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         WeatherGameExt::sky_darken(self.g, &*self.lp)
     }
     fn surface_height(&self, x: i32, z: i32) -> i32 {
-        crate::game::ServerGame::surface_height(self.g,&*self.lp,  x, z)
+        crate::game::ServerGame::surface_height(self.g, &*self.lp, x, z)
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp }
-            .natural_level()
-            .biome_tag(tag, pos[0], pos[1], pos[2])
+        crate::game::server_side::ServerAtRef {
+            g: &*self.g,
+            lp: &*self.lp,
+        }
+        .natural_level()
+        .biome_tag(tag, pos[0], pos[1], pos[2])
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(
@@ -1637,7 +1781,11 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let ok = spawn_rules::monster_rules(
             Species::Zombie,
-            &crate::game::server_side::ServerAtRef { g: &*self.g, lp: &*self.lp }.mob_world_base(&[]),
+            &crate::game::server_side::ServerAtRef {
+                g: &*self.g,
+                lp: &*self.lp,
+            }
+            .mob_world_base(&[]),
             spawn_rules::Reason::Event,
             &mut random,
             x,
@@ -1651,7 +1799,8 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn village_siege_cancelled(&mut self, player: u128, attempted: [f64; 3]) -> bool {
         let mut canceled = false;
         let dimension = self.lp.common.lv.dim.id();
-        self.g.native_village_siege(&mut *self.lp, dimension, player, attempted, &mut canceled);
+        self.g
+            .native_village_siege(&mut *self.lp, dimension, player, attempted, &mut canceled);
         canceled
     }
 }
@@ -1689,7 +1838,8 @@ pub(in crate::game::server_side) fn raid_name_tag(name: BarName) -> Tag {
 impl crate::game::ServerGame<'_> {
     /// Read-only command-harness observation of the existing raid state and inputs.
     pub(in crate::game::server_side) fn raid_fixture_state(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
         op: &serde_json::Value,
     ) -> sunrise_game_data::Result<serde_json::Value> {
         use serde_json::json;
@@ -1708,7 +1858,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let observe = |m: &Mob| -> sunrise_game_data::Result<serde_json::Value> {
-            let uuid = lp.common.lv
+            let uuid = lp
+                .common
+                .lv
                 .persist
                 .uuids
                 .get(&m.core.id)
@@ -1747,7 +1899,9 @@ impl crate::game::ServerGame<'_> {
             let Some(super::commands::Target::Mob(id)) = self.target_by_uuid(lp, uuid) else {
                 return Err("raid observation: villager UUID missing/wrong type".into());
             };
-            let m = lp.common.lv
+            let m = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()

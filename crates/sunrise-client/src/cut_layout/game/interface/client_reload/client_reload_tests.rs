@@ -1,4 +1,3 @@
-use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::__private::reload::ReloadStageError;
 use mod_api::ClientReloadListenerContext;
 use mod_api::HookId;
@@ -12,6 +11,7 @@ use sunrise_client_gameplay::game::client_reload::{
     stage_client_reload,
 };
 use sunrise_client_gameplay::game::native_hooks::game_shutting_down::GameHooks;
+use sunrise_gameplay_common::game::SideGame as _;
 
 fn id(value: &str) -> Identifier {
     Identifier::parse(value).unwrap()

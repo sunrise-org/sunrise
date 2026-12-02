@@ -12,14 +12,18 @@ impl crate::game::ServerGame<'_> {
         if self.common.spectator(&lp.common) {
             return;
         }
-        let Some(player) = lp.common.pl
+        let Some(player) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying())
         else {
             return;
         };
-        let mut fish = lp.common.lv
+        let mut fish = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -54,7 +58,8 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for (id, puff, at, source, silent) in touching {
-            if !self.hurt_player_from(lp, 
+            if !self.hurt_player_from(
+                lp,
                 (1 + puff) as f32,
                 Some(at),
                 "minecraft:mob_attack",
@@ -76,13 +81,14 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.connection.send(ClientboundGameEventPacket(PUFFER_FISH_STING, 0.0F))`: the
     /// stung player's own client plays it (`ClientPacketListener.handleGameEvent`). A server has
     /// no player of its own, so the packet is the only way to reach it.
-    pub(in crate::game) fn puffer_fish_sting(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        lp.pl
-            .guest_packets
-            .push(Clientbound::GameEvent(GameEvent {
-                event: PUFFER_FISH_STING,
-                param: 0.0,
-            }));
+    pub(in crate::game) fn puffer_fish_sting(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        lp.pl.guest_packets.push(Clientbound::GameEvent(GameEvent {
+            event: PUFFER_FISH_STING,
+            param: 0.0,
+        }));
     }
 }
 

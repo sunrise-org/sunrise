@@ -23,7 +23,8 @@ impl ClientGame<'_> {
     /// True means this whole bundle was routed. Ordinary bundles still use the
     /// usual dispatch, with the same packet observations in their original order.
     pub fn route_connection_group_bundle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         members: &[C],
         negotiated: bool,
     ) -> sunrise_gameplay_common::game::Result<bool> {
@@ -81,7 +82,8 @@ impl ClientGame<'_> {
     }
 
     fn apply_connection_group_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         packet: &C,
         sections: &[Section],
     ) -> sunrise_protocol::Result<()> {

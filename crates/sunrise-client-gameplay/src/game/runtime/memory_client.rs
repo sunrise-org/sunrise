@@ -7,7 +7,10 @@ use sunrise_gameplay_common::game::owner_link::{ControlRequest, OwnerRequest};
 use sunrise_sim::server_perf::MemoryCost;
 
 impl ClientGame<'_> {
-    pub(in crate::game) fn client_memory_inputs(&self, lp: &crate::game::ClientTurn) -> MemoryInputs {
+    pub(in crate::game) fn client_memory_inputs(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> MemoryInputs {
         MemoryInputs {
             render_distance: self.client.streaming.radius,
             client: self
@@ -19,7 +22,10 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_memory_report(&self, lp: &crate::game::ClientTurn) -> MemoryReport {
+    pub(in crate::game) fn client_memory_report(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> MemoryReport {
         let inputs = self.client_memory_inputs(lp);
         let renderer = self.client.renderer.0.as_ref().map(|r| r.memory_snapshot());
         let server =
@@ -32,7 +38,8 @@ impl ClientGame<'_> {
     }
 }
 
-pub(in crate::game) fn start(lp: &crate::game::ClientTurn, 
+pub(in crate::game) fn start(
+    lp: &crate::game::ClientTurn,
     game: &crate::game::ClientGame<'_>,
     cost: MemoryCost,
 ) -> Option<PendingMemory> {

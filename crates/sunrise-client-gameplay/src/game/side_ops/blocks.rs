@@ -3,7 +3,8 @@
 impl SideOps for crate::game::client_side::ClientState {
     type Game<'g> = crate::game::ClientGame<'g>;
 
-    fn side_encode_live_block_entity(lp: &crate::game::ClientTurn,
+    fn side_encode_live_block_entity(
+        lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         key: (i32, i32, i32),
         entity: &BlockEntity,
@@ -14,7 +15,8 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_station_changed(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_station_changed(lp)
     }
-    fn side_combiner_take_effects(lp: &mut crate::game::ClientTurn,
+    fn side_combiner_take_effects(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         kind: stations_common::Kind,
         pos: [i32; 3],
@@ -22,7 +24,8 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> bool {
         game.client_combiner_take_effects(kind, pos, level_change)
     }
-    fn side_move_local_player(lp: &mut crate::game::ClientTurn, 
+    fn side_move_local_player(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         mover: MoverType,
         movement: Vec3,
@@ -30,10 +33,18 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Result<Option<Vec3>> {
         game.client_move_local_player(lp, mover, movement, auto_jump)
     }
-    fn side_push_piston_entities(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, pushes: Vec<piston_push::Push>) {
+    fn side_push_piston_entities(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        pushes: Vec<piston_push::Push>,
+    ) {
         game.client_push_piston_entities(lp, pushes)
     }
-    fn side_carry_pass(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, start: &Prepared) {
+    fn side_carry_pass(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        start: &Prepared,
+    ) {
         game.client_carry_pass(lp, start)
     }
 }

@@ -10,27 +10,31 @@ impl ServerGame<'_> {
     /// `ServerLevel.mayInteract` for the player whose turn it is: a player
     /// under spawn protection or outside the world border may not change the
     /// block (`ServerPlayer.mayInteract`). The fire goes out either way.
-    pub(in crate::game) fn may_interact_at(&self, lp: &crate::game::server_side::ServerTurn, pos: BlockPos) -> bool {
-        lp.common.lv
+    pub(in crate::game) fn may_interact_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+    ) -> bool {
+        lp.common
+            .lv
             .border
             .geometry()
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
-            && !lp.pl
-                .lan_acting_spawn_protection
-                .is_some_and(|radius| {
-                    self.common.spawn_protects(
-                        radius,
-                        lp.common.lv.dim.id(),
-                        [pos.x, pos.y, pos.z],
-                    )
-                })
+            && !lp.pl.lan_acting_spawn_protection.is_some_and(|radius| {
+                self.common
+                    .spawn_protects(radius, lp.common.lv.dim.id(), [pos.x, pos.y, pos.z])
+            })
     }
     /// `Entity.applyEffectsFromBlocks` along a server player's moves: the
     /// blocks that put the fire out (`PowderSnowBlock.entityInside`'s
     /// runBefore EXTINGUISH, `LayeredCauldronBlock.entityInside`) change
     /// first, then the hiss plays once, as vanilla plays it when the move
     /// left `wasOnFire && !isOnFire()`.
-    pub fn block_extinguish_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &[MotionEvent]) {
+    pub fn block_extinguish_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        events: &[MotionEvent],
+    ) {
         let mut out = false;
         for event in events {
             match event {
@@ -40,7 +44,9 @@ impl ServerGame<'_> {
             }
             out = true;
         }
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -52,7 +58,11 @@ impl ServerGame<'_> {
     /// in the cauldron at `pos` (`mayInteract`): the fill level drops
     /// (`lowerFillLevel`, a `block_change` with no source). A server's
     /// cauldron is the server's.
-    pub(in crate::game::server_side) fn cauldron_extinguish(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos) {
+    pub(in crate::game::server_side) fn cauldron_extinguish(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+    ) {
         if !self.common.is_logical_server() || !self.may_interact_at(lp, pos) {
             return;
         }
@@ -61,7 +71,12 @@ impl ServerGame<'_> {
 
     /// `LayeredCauldronBlock.handleEntityOnFireInside` when the inside pass takes the encountered
     /// state, not a new block read at flush. The caller runs the swept entity's `mayInteract`.
-    pub(in crate::game) fn cauldron_extinguish_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos, state: BlockStateId) {
+    pub(in crate::game) fn cauldron_extinguish_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+        state: BlockStateId,
+    ) {
         let at = [pos.x, pos.y, pos.z];
         let registry = self.common.pack.assets.registry;
         let judged = lp.common.lv.world.block(pos.x, pos.y, pos.z);
@@ -96,7 +111,8 @@ impl ServerGame<'_> {
         let Some(new_state) = registry.state(new).cloned() else {
             return;
         };
-        if !self.native_cauldron_level_change_allowed(lp, 
+        if !self.native_cauldron_level_change_allowed(
+            lp,
             pos,
             level(&old),
             level(&new_state),

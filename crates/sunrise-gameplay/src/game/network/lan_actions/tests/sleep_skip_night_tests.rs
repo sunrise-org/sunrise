@@ -81,7 +81,8 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
             // The fixture is the server thread with no player of its own: guests 12 and 13
             // count, and only guest 12 is in bed.
             let heard = Arc::new(Mutex::new(Vec::new()));
-            let mods: mod_api::Mods = vec![ModEntry::new("keep", Box::new(Keep(heard.clone())))].into();
+            let mods: mod_api::Mods =
+                vec![ModEntry::new("keep", Box::new(Keep(heard.clone())))].into();
             mod_platform::testing::with_mods(mods, || game.tick_sleep(lp));
             assert_eq!(
                 *heard.lock().unwrap(),
@@ -122,7 +123,8 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
             assert!(game.enough_slept(lp));
 
             let guest = game.player(lp, 12).unwrap();
-            let mods: mod_api::Mods = vec![ModEntry::new("unsettle", Box::new(Unsettle(guest)))].into();
+            let mods: mod_api::Mods =
+                vec![ModEntry::new("unsettle", Box::new(Unsettle(guest)))].into();
             mod_platform::testing::with_mods(mods, || game.tick_sleep(lp));
             assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
             assert!(lp.common.lv.world.weather.raining);

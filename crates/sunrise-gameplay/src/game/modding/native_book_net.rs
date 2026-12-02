@@ -62,7 +62,8 @@ impl ServerGame<'_> {
         self.common.native_net.placement.servers.remove(&conn);
     }
     pub(in crate::game::server_side) fn notify_vanilla_book_settings(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         name: &str,
         book: i32,
@@ -112,7 +113,12 @@ impl ServerGame<'_> {
         }
     }
 
-    pub fn guest_book_settings(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, data: &[u8]) {
+    pub fn guest_book_settings(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        data: &[u8],
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -153,7 +159,8 @@ impl ServerGame<'_> {
                 .into_iter()
                 .find(|key| key.as_str() == id.as_str())
         {
-            self.native_player_recipe_book_settings_change(lp, 
+            self.native_player_recipe_book_settings_change(
+                lp,
                 uuid,
                 &name,
                 mod_api::RecipeBookIdentity::Custom(key),

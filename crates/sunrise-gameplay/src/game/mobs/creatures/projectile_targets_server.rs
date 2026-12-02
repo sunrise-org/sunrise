@@ -57,10 +57,11 @@ impl ProjectileWorld for LiveProjWorld<'_, '_> {
             .visit_projectile_targets(self.lp, self.query, self.extra_projectiles, visit);
     }
     fn owner_tree_contains(&self, owner: Who, candidate: Who) -> bool {
-        self.game.in_same_vehicle_tree(&*self.lp, owner, candidate)
+        self.game.in_same_vehicle_tree(self.lp, owner, candidate)
     }
     fn outside_owner_collision_range(&self, owner: Who, swept: Aabb) -> bool {
-        self.game.outside_owner_collision_range(self.lp, owner, swept)
+        self.game
+            .outside_owner_collision_range(self.lp, owner, swept)
     }
     fn target_bounds(&self, target: Who) -> Option<Aabb> {
         self.game.live_target_bounds(self.lp, target)
@@ -88,10 +89,11 @@ impl ArrowTargets for LiveProjWorld<'_, '_> {
             .visit_projectile_targets(self.lp, self.query, self.extra_projectiles, visit);
     }
     fn owner_tree_contains(&self, owner: Who, candidate: Who) -> bool {
-        self.game.in_same_vehicle_tree(&*self.lp, owner, candidate)
+        self.game.in_same_vehicle_tree(self.lp, owner, candidate)
     }
     fn outside_owner_collision_range(&self, owner: Who, swept: Aabb) -> bool {
-        self.game.outside_owner_collision_range(self.lp, owner, swept)
+        self.game
+            .outside_owner_collision_range(self.lp, owner, swept)
     }
 }
 
@@ -117,7 +119,6 @@ impl<'x, 'r> crate::game::server_side::ServerAtRef<'x, 'r> {
 }
 
 impl<'r> crate::game::ServerGame<'r> {
-
     /// Resolve a LAN guest connection id from their entity id.
     pub(in crate::game) fn lan_guest_conn_by_id(&self, id: u32) -> Option<u32> {
         self.server.lan.as_ref().and_then(|host| {
@@ -130,7 +131,11 @@ impl<'r> crate::game::ServerGame<'r> {
     }
 
     /// Exact vanilla damage type id for `shot`, using the live resolved owner.
-    pub(in crate::game) fn projectile_damage_type(&self, lp: &crate::game::server_side::ServerTurn, shot: &Projectile) -> &'static str {
+    pub(in crate::game) fn projectile_damage_type(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        shot: &Projectile,
+    ) -> &'static str {
         let has_owner = self
             .resolved_projectile_owner(lp, shot.owner, shot.guest)
             .is_some();
@@ -161,7 +166,11 @@ impl<'r> crate::game::ServerGame<'r> {
     }
 
     /// Immediate vehicle (`Entity.getVehicle`) of `who`, if any.
-    pub(in crate::game) fn mount_of(&self, lp: &crate::game::server_side::ServerTurn, who: Who) -> Option<Who> {
+    pub(in crate::game) fn mount_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        who: Who,
+    ) -> Option<Who> {
         match who {
             Who::Player => lp.common.pl.riding.map(Who::Mob),
             Who::Mob(id) => self
@@ -171,7 +180,8 @@ impl<'r> crate::game::ServerGame<'r> {
                 .and_then(|h| h.hub.guests.iter().find(|g| g.entity_id as u32 == id))
                 .and_then(|g| g.vehicle)
                 .or_else(|| {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -179,26 +189,25 @@ impl<'r> crate::game::ServerGame<'r> {
                         .and_then(|m| m.extra.mount)
                 })
                 .or_else(|| {
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
                         .find(|a| a.core.id == id)
                         .and_then(|a| a.vehicle)
                 })
-                .or_else(|| {
-                    lp.common.lv
-                        .entities
-                        .general
-                        .row(id)
-                        .and_then(|r| r.mount)
-                })
+                .or_else(|| lp.common.lv.entities.general.row(id).and_then(|r| r.mount))
                 .map(Who::Mob),
         }
     }
 
     /// `Entity.getRootVehicle`: climb vehicle pointers to the root entity.
-    pub(in crate::game) fn root_vehicle_of(&self, lp: &crate::game::server_side::ServerTurn, mut who: Who) -> Who {
+    pub(in crate::game) fn root_vehicle_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mut who: Who,
+    ) -> Who {
         for _ in 0..16 {
             let Some(next) = self.mount_of(lp, who) else {
                 break;
@@ -212,23 +221,35 @@ impl<'r> crate::game::ServerGame<'r> {
     }
 
     /// `Entity.isPassengerOfSameVehicle`: whether `a` and `b` share the same root vehicle tree.
-    pub(in crate::game) fn in_same_vehicle_tree(&self, lp: &crate::game::server_side::ServerTurn, a: Who, b: Who) -> bool {
+    pub(in crate::game) fn in_same_vehicle_tree(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        a: Who,
+        b: Who,
+    ) -> bool {
         a == b || self.root_vehicle_of(lp, a) == self.root_vehicle_of(lp, b)
     }
 
     /// `Projectile.isOutsideOwnerCollisionRange`: true when `swept` touches no pickable entity
     /// in `owner.getRootVehicle().getSelfAndPassengers()`.
-    pub(in crate::game) fn outside_owner_collision_range(&self, lp: &crate::game::server_side::ServerTurn, owner: Who, swept: Aabb) -> bool {
+    pub(in crate::game) fn outside_owner_collision_range(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        owner: Who,
+        swept: Aabb,
+    ) -> bool {
         let root = self.root_vehicle_of(lp, owner);
         let mut outside = true;
-        self.visit_projectile_targets(lp, 
+        self.visit_projectile_targets(
+            lp,
             TargetQuery {
                 include_guests: true,
                 ..TargetQuery::default()
             },
             &[],
             |c| {
-                if outside && c.bounds.intersects(swept) && self.root_vehicle_of(lp, c.who) == root {
+                if outside && c.bounds.intersects(swept) && self.root_vehicle_of(lp, c.who) == root
+                {
                     outside = false;
                 }
             },
@@ -237,14 +258,20 @@ impl<'r> crate::game::ServerGame<'r> {
     }
 
     /// Current bounding box of a live target (for `ShulkerBullet` homing).
-    pub(in crate::game) fn live_target_bounds(&self, lp: &crate::game::server_side::ServerTurn, target: Who) -> Option<Aabb> {
+    pub(in crate::game) fn live_target_bounds(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        target: Who,
+    ) -> Option<Aabb> {
         match target {
             Who::Player => self
                 .player_view(lp)
                 .filter(|p| p.alive && !self.common.spectator(&lp.common))
                 .map(|p| p.bounds),
             Who::Mob(id) => {
-                if let Some(m) = lp.common.lv
+                if let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -274,7 +301,9 @@ impl<'r> crate::game::ServerGame<'r> {
                         .dragon_part_boxes(&lp.common)
                         .and_then(|boxes| boxes.get(part).copied());
                 }
-                if let Some(a) = lp.common.lv
+                if let Some(a) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -282,20 +311,10 @@ impl<'r> crate::game::ServerGame<'r> {
                 {
                     return Some(a.bounds());
                 }
-                if let Some(b) = lp.common.lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)
-                {
+                if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
                     return Some(b.bounds());
                 }
-                if let Some(c) = lp.common.lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
-                {
+                if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
                     return Some(c.bounds());
                 }
                 self.common
@@ -308,14 +327,17 @@ impl<'r> crate::game::ServerGame<'r> {
 
     /// `Projectile.onRedirectProjectile` (`AIM_DEFLECT`, or `MOMENTUM_DEFLECT` for `ShulkerBullet`).
     pub(in crate::game) fn redirect_projectile(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target_id: u32,
         hitter_owner: Option<Who>,
         hitter_owner_uuid: Option<[i32; 4]>,
         hitter_guest: Option<u32>,
         momentum: Option<Vec3>,
     ) {
-        let Some(j) = lp.common.lv
+        let Some(j) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -338,7 +360,13 @@ impl<'r> crate::game::ServerGame<'r> {
     }
 
     /// `AbstractArrow.canHitEntity`: player-on-player check (`owner.canHarmPlayer(target)`).
-    pub fn can_arrow_harm_player(&self, lp: &crate::game::server_side::ServerTurn, owner: Who, owner_guest: Option<u32>, target: Who) -> bool {
+    pub fn can_arrow_harm_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        owner: Who,
+        owner_guest: Option<u32>,
+        target: Who,
+    ) -> bool {
         // A player by entity id with their team; none when `who` is no player.
         let guest = |conn: u32| {
             self.server
@@ -371,7 +399,11 @@ impl<'r> crate::game::ServerGame<'r> {
         self.player_may_harm(attacker, victim, attacker_team, victim_team)
     }
     /// Vanilla entity type id for any projectile-hittable `Who`.
-    pub(in crate::game::server_side) fn entity_kind_for_who(&self, lp: &crate::game::server_side::ServerTurn, who: Who) -> Option<String> {
+    pub(in crate::game::server_side) fn entity_kind_for_who(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        who: Who,
+    ) -> Option<String> {
         match who {
             Who::Player => Some("minecraft:player".to_owned()),
             Who::Mob(id) => {
@@ -381,18 +413,15 @@ impl<'r> crate::game::ServerGame<'r> {
                 if self.common.is_crystal_id(&lp.common, id) {
                     return Some("minecraft:end_crystal".to_owned());
                 }
-                if let Some(m) = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                {
+                if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
                     return Some(m.kind.id.clone());
                 }
                 if self.lan_guest_conn_by_id(id).is_some() {
                     return Some("minecraft:player".to_owned());
                 }
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -400,23 +429,15 @@ impl<'r> crate::game::ServerGame<'r> {
                 {
                     return Some("minecraft:armor_stand".to_owned());
                 }
-                if let Some(b) = lp.common.lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)
-                {
+                if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
                     return Some(b.entity_type());
                 }
-                if let Some(c) = lp.common.lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
-                {
+                if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
                     return Some(c.kind.id().to_owned());
                 }
-                if let Some(f) = lp.common.lv
+                if let Some(f) = lp
+                    .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -431,7 +452,8 @@ impl<'r> crate::game::ServerGame<'r> {
                     return Some("minecraft:cushion".to_owned());
                 }
                 if self.natural_knot(lp, id).is_some()
-                    || lp.lv
+                    || lp
+                        .lv
                         .others
                         .0
                         .iter()
@@ -439,7 +461,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 {
                     return Some("minecraft:leash_knot".to_owned());
                 }
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -450,7 +474,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 if lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
                     return Some("minecraft:tnt".to_owned());
                 }
-                if let Some(p) = lp.common.lv
+                if let Some(p) = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -458,7 +484,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 {
                     return Some(p.entity_type().to_owned());
                 }
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -474,7 +502,8 @@ impl<'r> crate::game::ServerGame<'r> {
     }
     /// Whether `Entity.isInvulnerableToBase` / native hook refuses a projectile hit on `id`.
     pub(in crate::game::server_side) fn object_refuses_projectile(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         info: &ProjectileHitInfo,
         id: u32,
         kind: &str,
@@ -489,7 +518,7 @@ impl<'r> crate::game::ServerGame<'r> {
             direct_type: None,
         };
         let vanilla = self.saved_refuses_damage(lp, id, info.damage_type, creative);
-        crate::game::server_side::entity_server::damage_level_of!(lp; 
+        crate::game::server_side::entity_server::damage_level_of!(lp;
             self,
             lp.pl.combat.0.attack(),
             no_push,
@@ -502,7 +531,10 @@ impl<'r> crate::game::ServerGame<'r> {
     }
     /// All non-mob pickable entities (`Entity::can_be_hit_by_projectile` plus `BlockAttachedEntity`).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn pickable_object_targets(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<(Who, Aabb)> {
+    pub fn pickable_object_targets(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<(Who, Aabb)> {
         let mut out = Vec::new();
         for b in lp.common.lv.entities.boats.iter() {
             if b.can_be_hit_by_projectile() {
@@ -551,11 +583,13 @@ impl<'r> crate::game::ServerGame<'r> {
     }
     /// Unified `hurtServer` dispatch for every non-mob pickable target.
     pub(in crate::game::server_side) fn projectile_hurts_non_mob(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         info: &ProjectileHitInfo,
         id: u32,
     ) -> NonMobHit {
-        let (causing_target, by_player, creative, causing_id) = self.projectile_source_info(lp, info);
+        let (causing_target, by_player, creative, causing_id) =
+            self.projectile_source_info(lp, info);
         let mob_blocked = !self
             .common
             .ui
@@ -564,7 +598,9 @@ impl<'r> crate::game::ServerGame<'r> {
             && matches!(causing_target, Some(Target::Mob(_)));
 
         // ArmorStand.hurtServer (igniteForSeconds clears freeze; refusal restores fire_ticks only).
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -583,7 +619,8 @@ impl<'r> crate::game::ServerGame<'r> {
                     map.remove(&"TicksFrozen".into());
                 }
             }
-            let hurt = self.hurt_armor_stand(lp, 
+            let hurt = self.hurt_armor_stand(
+                lp,
                 id,
                 info.damage_type,
                 causing_target,
@@ -592,7 +629,9 @@ impl<'r> crate::game::ServerGame<'r> {
             );
             if !hurt
                 && info.ignite_seconds.is_some()
-                && let Some(a) = lp.common.lv
+                && let Some(a) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -608,7 +647,9 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // ItemFrame / GlowItemFrame (`ItemFrame.hurtServer`).
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -618,7 +659,8 @@ impl<'r> crate::game::ServerGame<'r> {
             if self.object_refuses_projectile(lp, info, id, kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }
-            let hurt = self.projectile_hurts_frame_by(lp, 
+            let hurt = self.projectile_hurts_frame_by(
+                lp,
                 id,
                 by_player,
                 creative,
@@ -635,7 +677,8 @@ impl<'r> crate::game::ServerGame<'r> {
         // Painting (`BlockAttachedEntity.hurtServer`).
         if lp.common.lv.entities.paintings.iter().any(|p| p.id == id) {
             if mob_blocked
-                || self.object_refuses_projectile(lp, 
+                || self.object_refuses_projectile(
+                    lp,
                     info,
                     id,
                     "minecraft:painting",
@@ -645,7 +688,9 @@ impl<'r> crate::game::ServerGame<'r> {
             {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -662,7 +707,9 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Cushion (`Cushion.hurtServer`: checks `mayBuild` and `mayInteract` spawn protection).
-        if let Some(pos) = lp.common.lv
+        if let Some(pos) = lp
+            .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -685,7 +732,8 @@ impl<'r> crate::game::ServerGame<'r> {
             if !may_build
                 || !may_interact
                 || mob_blocked
-                || self.object_refuses_projectile(lp, 
+                || self.object_refuses_projectile(
+                    lp,
                     info,
                     id,
                     "minecraft:cushion",
@@ -695,7 +743,9 @@ impl<'r> crate::game::ServerGame<'r> {
             {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .cushions
                 .iter()
@@ -713,14 +763,16 @@ impl<'r> crate::game::ServerGame<'r> {
 
         // LeashFenceKnotEntity (`BlockAttachedEntity.hurtServer`), natural or explicit.
         let is_knot = self.natural_knot(lp, id).is_some()
-            || lp.lv
+            || lp
+                .lv
                 .others
                 .0
                 .iter()
                 .any(|o| o.id == id && o.kind == "minecraft:leash_knot");
         if is_knot {
             if mob_blocked
-                || self.object_refuses_projectile(lp, 
+                || self.object_refuses_projectile(
+                    lp,
                     info,
                     id,
                     "minecraft:leash_knot",
@@ -739,7 +791,9 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Pickable projectiles (`ShulkerBullet.hurtServer` destroys; `#redirectable_projectile` refuses).
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -749,7 +803,8 @@ impl<'r> crate::game::ServerGame<'r> {
                 lp.common.lv.entities.projectiles[i].kind,
                 ProjectileKind::ShulkerBullet { .. }
             ) {
-                if self.object_refuses_projectile(lp, 
+                if self.object_refuses_projectile(
+                    lp,
                     info,
                     id,
                     "minecraft:shulker_bullet",
@@ -758,7 +813,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 ) {
                     return NonMobHit::Refused;
                 }
-                let Some(i) = lp.common.lv
+                let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -775,7 +832,9 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // FallingBlockEntity (`Entity.hurtServer`: always returns false).
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .falling
             .iter()
@@ -790,7 +849,9 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Boat (`VehicleEntity.hurtServer`).
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -800,7 +861,9 @@ impl<'r> crate::game::ServerGame<'r> {
             if self.object_refuses_projectile(lp, info, id, &kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -813,7 +876,9 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Minecart (`VehicleEntity.hurtServer`).
-        if let Some(i) = lp.common.lv
+        if let Some(i) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -823,7 +888,9 @@ impl<'r> crate::game::ServerGame<'r> {
             if self.object_refuses_projectile(lp, info, id, kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp.common.lv
+            let Some(i) = lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -832,7 +899,8 @@ impl<'r> crate::game::ServerGame<'r> {
                 return NonMobHit::Refused;
             };
             if info.is_arrow && info.damage_type == "minecraft:arrow" {
-                self.arrow_hits_cart(lp, 
+                self.arrow_hits_cart(
+                    lp,
                     i,
                     info.amount,
                     info.velocity,
@@ -890,7 +958,8 @@ impl<'r> crate::game::ServerGame<'r> {
     }
     /// Resolve a projectile's causing target, creative flag, and entity id.
     pub(in crate::game::server_side) fn projectile_source_info(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         info: &ProjectileHitInfo,
     ) -> (Option<Target>, bool, bool, i32) {
         let resolved = self.resolved_projectile_owner(lp, info.owner, info.guest);
@@ -920,7 +989,8 @@ impl<'r> crate::game::ServerGame<'r> {
     }
     /// `Projectile.getOwner()`: returns `None` when the recorded owner entity is no longer present.
     pub(in crate::game) fn resolved_projectile_owner(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         owner: Option<Who>,
         guest: Option<u32>,
     ) -> Option<Who> {
@@ -932,7 +1002,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 _ => lp.common.pl.player.as_ref().map(|_| Who::Player),
             },
             Who::Mob(id) => {
-                if lp.common.lv
+                if lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -949,14 +1021,17 @@ impl<'r> crate::game::ServerGame<'r> {
     /// Traverse every live pickable target matching `query`, carrying exact entity position and
     /// `EntitySectionStorage` encounter order (`TargetOrder`).
     pub(in crate::game) fn visit_projectile_targets(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         query: TargetQuery,
         extra_projectiles: &[TargetCandidate],
         mut visit: impl FnMut(TargetCandidate),
     ) {
         let allows = |id: u32, default_no_physics: bool| {
             !query.skip_no_physics
-                || !lp.common.lv
+                || !lp
+                    .common
+                    .lv
                     .persist
                     .no_physics
                     .get(&id)
@@ -1152,7 +1227,9 @@ impl<'r> crate::game::ServerGame<'r> {
         // `Entity.canBeHitByProjectile`: general rows must be live and pickable.
         for row in &lp.common.lv.entities.general.rows {
             if row.is_pickable()
-                && !lp.common.lv
+                && !lp
+                    .common
+                    .lv
                     .persist
                     .removals
                     .contains(&Target::General(row.core.id))

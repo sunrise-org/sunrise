@@ -5,7 +5,7 @@ use sunrise_core::position::ChunkPos;
 use sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
 
 fn mob_id(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     kind: &str,
 ) -> u32 {

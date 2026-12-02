@@ -260,7 +260,7 @@ fn cancelling_opening_keeps_an_overlay_shut() {
             game.open_sign_editor(lp, (0, 64, 0), true);
             assert!(game.client.sign_edit.is_none());
             assert_eq!(take(log), ["opening playing->sign_editor"]);
-            let opened = game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+            let opened = game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                 game.client.link_prompt = Some("https://example.com".into())
             });
             assert!(!opened);
@@ -322,24 +322,24 @@ fn client_gui_state_matches_screen_init_hook() {
             game.with_here(|game, lp| {
                 game.client.focused = false;
                 assert!(!mod_api::prelude::ScreensClientHost::window_focused(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ));
                 game.client.focused = true;
                 assert!(mod_api::prelude::ScreensClientHost::window_focused(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                 ));
                 game.client.title.0 = None;
                 game.client.screen = Screen::Playing;
                 assert!(
                     mod_api::prelude::ScreensClientHost::observed_screen_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                     )
                     .is_none()
                 );
                 game.client.screen = Screen::Inventory;
                 assert!(
                     mod_api::prelude::ScreensClientHost::observed_screen_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                     )
                     .is_none()
                 );
@@ -368,7 +368,7 @@ fn client_gui_state_matches_screen_init_hook() {
                 game.client.screen = Screen::Playing;
                 assert!(
                     mod_api::prelude::ScreensClientHost::observed_screen_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                     )
                     .is_none()
                 );
@@ -376,18 +376,18 @@ fn client_gui_state_matches_screen_init_hook() {
                 game.observe_screen(lp);
                 assert_eq!(
                     mod_api::prelude::ScreensClientHost::observed_screen_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                     )
                     .unwrap()
                     .id,
                     "inventory"
                 );
-                game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+                game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                     game.client.link_prompt = Some("https://example.com".into());
                 });
                 assert_eq!(
                     mod_api::prelude::ScreensClientHost::observed_screen_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
                     )
                     .unwrap()
                     .id,
@@ -430,11 +430,13 @@ fn replacing_a_title_screen_opens_the_mods_screen_over_the_title() {
             lp.common.pl.player = None;
             game.client.title.0 = Some(game.new_title(saves));
             game.settle_title_mode(lp);
-            let back = [|game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
-                          lp: &mut sunrise_client_gameplay::game::ClientTurn| {
-                game.key_pressed(lp, KeyCode::Escape, KeyCode::Escape)
-                    .unwrap()
-            }];
+            let back = [
+                |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                 lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                    game.key_pressed(lp, KeyCode::Escape, KeyCode::Escape)
+                        .unwrap()
+                },
+            ];
             for back in back {
                 *answer.lock().unwrap() = Some(ScreenOpening::ModScreen);
                 game.client

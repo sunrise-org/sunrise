@@ -8,7 +8,8 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn check_active_group_updates(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         groups: &GroupUpdates,
         limit: usize,
     ) -> sunrise_protocol::Result<()> {
@@ -71,12 +72,15 @@ impl crate::game::ClientGame<'_> {
         };
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.tutorial_destroy(lp, state, -1.0);
-        self.send(lp, S::PlayerAction(play::PlayerAction {
-            action: 2,
-            pos,
-            direction: 0,
-            sequence: 0,
-        }));
+        self.send(
+            lp,
+            S::PlayerAction(play::PlayerAction {
+                action: 2,
+                pos,
+                direction: 0,
+                sequence: 0,
+            }),
+        );
         self.native_client_break_progress(lp, self.own_entity_id(lp), pos, -1);
         self.reset_attack_strength(lp);
         true
@@ -105,7 +109,13 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// MultiPlayerGameMode.destroyBlock: the predicted break.
-    pub fn predict_break(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], state: BlockStateId, sequence: i32) {
+    pub fn predict_break(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        state: BlockStateId,
+        sequence: i32,
+    ) {
         self.tutorial_destroy(lp, state, 1.0);
         // Block.playerWillDestroy's destroy event (particles and the break
         // sound), which BaseFireBlock skips: the server's extinguish sound
@@ -164,7 +174,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The blocks a use changed, kept under its sequence until acknowledgement.
-    pub fn predict_blocks(&mut self, lp: &mut crate::game::ClientTurn, changes: &[(BlockPos, BlockStateId)], seq: i32) {
+    pub fn predict_blocks(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        changes: &[(BlockPos, BlockStateId)],
+        seq: i32,
+    ) {
         for &(p, state) in changes {
             let pos = [p.x, p.y, p.z];
             let previous = self.predict_block(lp, pos, state, seq);
@@ -173,7 +188,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn predict_block(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         state: BlockStateId,
         seq: i32,
@@ -198,7 +214,13 @@ impl crate::game::ClientGame<'_> {
 
     /// ClientLevel.setServerVerifiedBlockState: a predicted block keeps its on-screen
     /// state until acknowledgement, but remembers the server's update for then.
-    pub fn server_block(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], state: i32, group: Option<ReceivedGroup>) {
+    pub fn server_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: [i32; 3],
+        state: i32,
+        group: Option<ReceivedGroup>,
+    ) {
         // An unknown state (a server with mods we lack) reads as air, as in its chunks.
         let state = state.max(0) as u32;
         let state = BlockStateId(if sunrise_level::chunk::known_block_state(state) {
@@ -233,7 +255,11 @@ impl crate::game::ClientGame<'_> {
 
     /// BlockStatePredictionHandler.endPredictionsUpTo: settle the server's known
     /// state and restore data before the correction notice. Confirmations are silent.
-    pub fn end_predictions(&mut self, lp: &mut crate::game::ClientTurn, sequence: i32) -> Result<()> {
+    pub fn end_predictions(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        sequence: i32,
+    ) -> Result<()> {
         let Some(r) = self.client.remote.as_mut() else {
             return Ok(());
         };
@@ -279,7 +305,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn write_client_block(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         state: BlockStateId,
         restored: Option<Box<RemovedEntity>>,
@@ -308,10 +335,7 @@ impl crate::game::ClientGame<'_> {
                 attachments,
                 ..
             } = *restored;
-            lp.common.lv
-                .world
-                .block_entities
-                .replace((x, y, z), entity);
+            lp.common.lv.world.block_entities.replace((x, y, z), entity);
             if let Some(remote) = self.client.remote.as_mut() {
                 let holder = Holder::BlockEntity(pos);
                 if let Some(attachments) = attachments {
@@ -327,7 +351,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn finish_client_block_write(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         previous: Option<BlockStateId>,
         state: BlockStateId,
@@ -339,7 +364,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn veto_mining_prediction(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         face: [i32; 3],
         starting: bool,
@@ -349,7 +375,8 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         let mut canceled = false;
-        self.native_client_mining_predict(lp, 
+        self.native_client_mining_predict(
+            lp,
             mod_api::ClientMiningPrediction {
                 pos,
                 face,
@@ -367,7 +394,11 @@ impl crate::game::ClientGame<'_> {
     /// A predicate this client could not decode (exact components) only
     /// tells that the server gave one, and the server sends the block back
     /// if it does not match.
-    pub(in crate::game) fn remote_break_restricted(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> bool {
+    pub(in crate::game) fn remote_break_restricted(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) -> bool {
         use sunrise_protocol::item::{WirePatch, component::CAN_BREAK};
         if self
             .common

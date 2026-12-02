@@ -20,7 +20,11 @@ use sunrise_sim::{mobs::Mob, save};
 impl crate::game::ServerGame<'_> {
     /// Vanilla containers and `WorldlyContainerHolder`s keep their direct automation path.
     /// This owner check borrows storage; it never builds a container view on the tick path.
-    pub(in crate::game::server_side) fn vanilla_automation_container(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> bool {
+    pub(in crate::game::server_side) fn vanilla_automation_container(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> bool {
         use sunrise_level::containers::BlockEntity;
         match lp.common.lv.world.block_entities.get(&pos) {
             Some(
@@ -42,7 +46,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `HopperBlockEntity.inventoryFull`: every slot holds exactly a full item stack.
-    pub(in crate::game::server_side) fn hopper_is_stacked(&self, lp: &crate::game::server_side::ServerTurn, view: &View) -> bool {
+    pub(in crate::game::server_side) fn hopper_is_stacked(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        view: &View,
+    ) -> bool {
         let c = self.containers(lp);
         (0..view.len()).all(|slot| {
             c.get(view, slot)
@@ -52,7 +60,8 @@ impl crate::game::ServerGame<'_> {
     /// `DropperBlock.dispenseFrom`: always commit a storage attempt, including refusal.
     /// Accepted source removal precedes root-commit callbacks that can re-enter the source.
     pub(in crate::game::server_side) fn dropper_into_part(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         part: &mod_api::Capability<dyn mod_api::ResourceHandler<mod_api::ItemResource>>,
         stack: &ItemStack,
         source: &View,
@@ -70,7 +79,18 @@ impl crate::game::ServerGame<'_> {
             let reserved = game.take_one(lp, source, slot).ok_or(())?;
             // A part answering more than it was offered is a broken mod: abort, undoing
             // whatever its insertion moved. A plain refusal still commits.
-            let accepted = part.insert(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, tx, &resource, 1).map_err(|_| ())? == 1;
+            let accepted = part
+                .insert(
+                    &mut crate::game::server_side::ServerAt {
+                        g: &mut *game,
+                        lp: &mut *lp,
+                    },
+                    tx,
+                    &resource,
+                    1,
+                )
+                .map_err(|_| ())?
+                == 1;
             if !accepted {
                 match game.slot_mut_at(lp, source, slot).ok_or(())? {
                     Some(held) if held.same_item_same_components(&reserved) => {
@@ -103,7 +123,13 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// Up to `count` out of slot `slot` of `view`, without `setChanged`.
-    fn take_up_to(&mut self, lp: &mut crate::game::server_side::ServerTurn, view: &View, slot: usize, count: u32) -> Option<ItemStack> {
+    fn take_up_to(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        view: &View,
+        slot: usize,
+        count: u32,
+    ) -> Option<ItemStack> {
         if matches!(view.kind, Kind::Composter(_)) {
             let (x, y, z) = view.first.0;
             return self.composter_capability_extract(lp, [x, y, z], count);
@@ -134,14 +160,19 @@ impl crate::game::ServerGame<'_> {
     /// The container at `at` the item capability reaches, including the composter's
     /// state-backed ports. Inactive composter ports use its inert level-7 rules, so an input
     /// can never expose bone meal and an output can never accept compost.
-    fn capability_view(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<View> {
+    fn capability_view(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> Option<View> {
         if !self.level_in_place(lp, at.level) {
             return None;
         }
         self.containers(lp).capability_view(at)
     }
     pub(in crate::game) fn container_set_stack_limit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         limit: u32,
         tx: &TransactionContext,
@@ -167,14 +198,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// How many slots `at`'s side reaches, including a composter's one-slot ports.
     /// None without supported storage, in a level not in place, or on a client's copy.
-    pub(in crate::game) fn container_size(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<usize> {
+    pub(in crate::game) fn container_size(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> Option<usize> {
         self.level_in_place(lp, at.level).then_some(())?;
         self.containers(lp).capability_size(at)
     }
 
     /// Lend the resident stack in a side-local slot of the level in place.
     pub(in crate::game) fn lend_container_stack(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
@@ -187,7 +223,8 @@ impl crate::game::ServerGame<'_> {
     /// The block entity slot that slot `slot` of those `at`'s side reaches (`container_size`) is:
     /// each slot of a double chest reports the half that owns it, and a composter has none.
     pub(in crate::game) fn container_slot_backing(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
     ) -> Option<StorageSlot> {
@@ -232,7 +269,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// Keeps what a capability write to slot `slot` of `view` changes: that slot alone where a
     /// write there changes nothing else, else each block entity of the view whole.
-    pub(in crate::game::server_side) fn journal_view_slot(&mut self, lp: &mut crate::game::server_side::ServerTurn, view: &View, slot: usize) {
+    pub(in crate::game::server_side) fn journal_view_slot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        view: &View,
+        slot: usize,
+    ) {
         match view.kind {
             Kind::Composter(_) => return,
             Kind::Pot => return self.journal_saved_pot(lp, view.first.0),
@@ -270,7 +312,8 @@ impl crate::game::ServerGame<'_> {
     /// would (`canPlaceItem`, the slot's limit, the same item and components), in transaction
     /// `tx`; what didn't fit.
     pub(in crate::game) fn container_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         resource: &ItemStack,
@@ -305,7 +348,8 @@ impl crate::game::ServerGame<'_> {
                 ..stack
             });
         }
-        let (rest, result) = self.move_in_item(lp, 
+        let (rest, result) = self.move_in_item(
+            lp,
             Insertion::Capability,
             &view,
             stack,
@@ -322,7 +366,8 @@ impl crate::game::ServerGame<'_> {
     /// in one pass over one view of the container.
     /// None where the total does not fit in 64 bits.
     pub(in crate::game) fn container_kind_amount(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
@@ -339,7 +384,8 @@ impl crate::game::ServerGame<'_> {
     /// This is a bound for planning, not an admission decision on an offered count.
     /// None where the total does not fit in 64 bits.
     pub(in crate::game) fn container_kind_space(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
@@ -354,7 +400,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Visits the occupied slots `at`'s side reaches, in order, converting only reached stacks.
     pub(in crate::game) fn container_visit_entries(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         visitor: &mut dyn FnMut(&ItemResource, u64) -> std::ops::ControlFlow<()>,
     ) -> Result<(), LevelReadError> {
@@ -381,7 +428,8 @@ impl crate::game::ServerGame<'_> {
     /// first and then the empty ones, in transaction `tx`, on one view of the container: what
     /// went in. Each slot is kept and filled as `container_insert` keeps and fills it.
     pub(in crate::game) fn container_insert_kind(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
         amount: u64,
@@ -437,7 +485,8 @@ impl crate::game::ServerGame<'_> {
     /// Takes up to `amount` of `resource` out of the slots `at`'s side reaches and may take
     /// from, in transaction `tx`, on one view of the container: what came out.
     pub(in crate::game) fn container_extract_kind(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         resource: &ItemStack,
         amount: u64,
@@ -491,7 +540,8 @@ impl crate::game::ServerGame<'_> {
     /// furnace's output, `canPlaceItem`), else the slot's limit for it. `None` asks for the
     /// general slot limit before item-specific rules.
     pub(in crate::game) fn container_capacity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         stack: Option<&ItemStack>,
@@ -510,7 +560,8 @@ impl crate::game::ServerGame<'_> {
     /// Takes up to `max` out of slot `slot` of those `at`'s side reaches, in transaction `tx`;
     /// through a side, only what that side may take (`canTakeItemThroughFace`). What came out.
     pub(in crate::game) fn container_extract(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         slot: usize,
         max: u32,

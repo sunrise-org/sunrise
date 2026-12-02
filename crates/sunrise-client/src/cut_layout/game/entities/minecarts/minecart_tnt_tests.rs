@@ -22,7 +22,7 @@ fn a_silent_tnt_cart_primes_without_its_sound() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // Silent: the fuse is lit, the entity event goes out, no sound is played.
     game.with_turn(|game, lp| {
         tnt_cart(game, lp, 42, true);

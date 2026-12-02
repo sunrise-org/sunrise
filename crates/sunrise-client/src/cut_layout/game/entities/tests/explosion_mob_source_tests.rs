@@ -45,7 +45,7 @@ fn blast_boat(
 fn a_mob_owned_blast_spares_vehicles_only_without_mob_griefing() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
@@ -81,7 +81,7 @@ fn a_mob_owned_blast_spares_vehicles_only_without_mob_griefing() {
 fn a_creeper_blast_primes_tnt_with_the_creeper_as_its_owner() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         let creeper = 77;
@@ -140,7 +140,7 @@ fn a_creeper_blast_primes_tnt_with_the_creeper_as_its_owner() {
 fn a_projectiles_owner_primes_tnt_and_a_gone_owner_does_not() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         let ghast = 91;

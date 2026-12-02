@@ -13,20 +13,29 @@ use sunrise_gameplay_common::game::native_rain_read::{rain_at, weather_flags, we
 
 impl crate::game::ServerGame<'_> {
     /// The sea level the game uses for the level (`Dim::sea_level`). None as the host call says.
-    pub(in crate::game) fn level_sea_level(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<i32> {
+    pub(in crate::game) fn level_sea_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<i32> {
         self.native_level_world(lp, level)?;
         Some(Dim::sea_level_of_id(level.dimension_id()))
     }
 
     /// The world's seed (`WorldOptions.seed`), as `/seed` shows it.
-    pub(in crate::game) fn level_seed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<i64> {
+    pub(in crate::game) fn level_seed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<i64> {
         self.native_level_world(lp, level)?;
         Some(self.common.level.seed)
     }
 
     /// The codec ID of the generator the server built for the named level.
     pub(in crate::game) fn level_generator_type(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<mod_api::Identifier> {
         self.native_level_world(lp, level)?.generator_type.clone()
@@ -34,7 +43,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The difficulty (`Level.getDifficulty`): `peaceful`, `easy`, `normal`
     /// or `hard`, as `/difficulty` names it.
-    pub(in crate::game) fn level_difficulty(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'static str> {
+    pub(in crate::game) fn level_difficulty(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<&'static str> {
         self.native_level_world(lp, level)?;
         DIFFICULTIES
             .get(usize::from(self.common.ui.difficulty))
@@ -43,7 +56,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.getCurrentDifficultyAt(pos)` in the level the handle names, in place or
     /// parked.
     pub(in crate::game) fn level_local_difficulty(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<mod_api::Difficulty> {
@@ -53,7 +67,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Read a registered boolean game rule.
     pub(in crate::game) fn level_game_rule_bool(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         key: BoolGameRuleKey,
     ) -> Option<bool> {
@@ -65,7 +80,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Read a registered integer game rule.
     pub(in crate::game) fn level_game_rule_int(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         key: mod_api::IntGameRuleKey,
     ) -> Option<i32> {
@@ -78,7 +94,8 @@ impl crate::game::ServerGame<'_> {
     /// Game rule `rule` (`minecraft:keep_inventory` or `keep_inventory`), as
     /// `/gamerule` queries it: None for an unknown rule.
     pub(in crate::game) fn level_game_rule(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         rule: &str,
     ) -> Result<Option<GameRuleValue>, LevelReadError> {
@@ -89,7 +106,8 @@ impl crate::game::ServerGame<'_> {
     /// fires with no actor and the clients get the rules. The rule already at `value` is true
     /// with nothing fired; an unknown rule, a value of the other kind or out of range is false.
     pub fn level_set_game_rule(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         rule: &str,
         value: GameRuleValue,
@@ -112,7 +130,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `/time set <time>` in the level a handle names, on its default clock: `time_skip`
     /// (cause `mod`) may keep the old time; the clock's partial tick restarts.
-    pub fn level_set_clock_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef, time: i64) -> bool {
+    pub fn level_set_clock_time(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        time: i64,
+    ) -> bool {
         if time < 0 || self.native_level_world(lp, level).is_none() {
             return false;
         }
@@ -130,17 +153,26 @@ impl crate::game::ServerGame<'_> {
         if cancel {
             return false;
         }
-        self.common.set_command_clock_time(&mut lp.common, &clock, time);
+        self.common
+            .set_command_clock_time(&mut lp.common, &clock, time);
         self.common.command_clock_state(&clock).partial = 0.0;
         true
     }
     /// `DimensionType.defaultClock` of a level the server has open, as a handle.
-    pub(in crate::game) fn level_clock(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<mod_api::WorldClockRef> {
+    pub(in crate::game) fn level_clock(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<mod_api::WorldClockRef> {
         self.world_clock_name(lp, mod_api::WorldClockRef::new(level))
             .map(|_| mod_api::WorldClockRef::new(level))
     }
     /// The `minecraft:world_clock` id a clock handle names now: its level's default clock.
-    fn world_clock_name(&self, lp: &crate::game::server_side::ServerTurn, clock: mod_api::WorldClockRef) -> Option<String> {
+    fn world_clock_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        clock: mod_api::WorldClockRef,
+    ) -> Option<String> {
         let level = clock.level();
         self.native_level_world(lp, level)?;
         let dim = Dim::from_id(level.dimension_id());
@@ -148,21 +180,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerClockManager.setTotalTicks`: the total, its fraction of a tick restarted.
     pub(in crate::game) fn world_clock_set_total_ticks(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         clock: mod_api::WorldClockRef,
         ticks: i64,
     ) -> bool {
         let Some(name) = self.world_clock_name(lp, clock).filter(|_| ticks >= 0) else {
             return false;
         };
-        self.common.set_command_clock_time(&mut lp.common, &name, ticks);
+        self.common
+            .set_command_clock_time(&mut lp.common, &name, ticks);
         self.common.command_clock_state(&name).partial = 0.0;
         self.sync_hub_clocks(lp);
         true
     }
     /// `ServerClockManager.setRate`.
     pub(in crate::game) fn world_clock_set_rate(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         clock: mod_api::WorldClockRef,
         rate: f32,
     ) -> bool {
@@ -178,7 +213,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerClockManager.setPaused`.
     pub(in crate::game) fn world_clock_set_paused(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         clock: mod_api::WorldClockRef,
         paused: bool,
     ) -> bool {
@@ -191,7 +227,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Visit the server's available game rules once the named level resolves.
     pub(in crate::game) fn level_visit_game_rules(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         visit: &mut dyn FnMut(&str, mod_api::GameRuleValue) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, LevelReadError> {
@@ -199,7 +236,11 @@ impl crate::game::ServerGame<'_> {
         Ok(self.common.visit_available_game_rules(visit))
     }
     /// Whether it rains (`Level.isRaining`: a rain level above 0.2).
-    pub(in crate::game) fn level_is_raining(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<bool> {
+    pub(in crate::game) fn level_is_raining(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<bool> {
         let world = self.native_level_world(lp, level)?;
         Some(
             weather_flags(weather_for_world(
@@ -213,7 +254,12 @@ impl crate::game::ServerGame<'_> {
     /// it rains there and `pos` is under open sky in a biome that rains. None for a stale
     /// handle, on a client, and where `pos` is not loaded or outside the world's height; a
     /// read never loads a chunk.
-    pub fn level_is_raining_at(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+    pub fn level_is_raining_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> Option<bool> {
         let world = self.native_level_world(lp, level)?;
         if !world.is_loaded_at(pos[0], pos[1], pos[2]) {
             return None;
@@ -230,12 +276,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LevelReader.enabledFeatures` of the level a handle names. Every level of a world shares
     /// the world's flags. None for a stale handle and on a client.
-    pub fn level_enabled_features(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<FeatureFlags> {
+    pub fn level_enabled_features(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<FeatureFlags> {
         self.native_level_world(lp, level)?;
         Some(FeatureFlags::new(self.enabled_feature_ids().clone()))
     }
     /// Whether it thunders (`Level.isThundering`: a thunder level above 0.9).
-    pub(in crate::game) fn level_is_thundering(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<bool> {
+    pub(in crate::game) fn level_is_thundering(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<bool> {
         let world = self.native_level_world(lp, level)?;
         Some(
             weather_flags(weather_for_world(

@@ -95,7 +95,9 @@ fn with_probe(
         Box::new(Probe(log.clone())),
     )]
     .into();
-    mod_platform::testing::with_mods(mods, || with_game(|game| game.with_turn(|game, lp| test(game, lp, &log))));
+    mod_platform::testing::with_mods(mods, || {
+        with_game(|game| game.with_turn(|game, lp| test(game, lp, &log)))
+    });
     true
 }
 
@@ -220,7 +222,11 @@ fn send(
     assert_eq!(game.command_guest(conn).unwrap().dimension, dim.id());
 }
 
-fn tick(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, ticks: usize) {
+fn tick(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    ticks: usize,
+) {
     for _ in 0..ticks {
         game.tick_server(lp, false).unwrap();
     }
@@ -386,7 +392,10 @@ fn the_fight_ticks_from_its_levels_opening_and_not_for_a_lone_skipped_spectator(
                 .update(0, |g| g.game_mode = SPECTATOR);
             let before = log.ticks();
             tick(game, lp, 340);
-            assert!(game.levels_to_tick(lp).contains(&Dim::End), "Sunrise's pass");
+            assert!(
+                game.levels_to_tick(lp).contains(&Dim::End),
+                "Sunrise's pass"
+            );
             assert_eq!(log.ticks() - before, 298, "emptyTime 2 to 299");
             // A spectator is a valid player: the scans that ran added it.
             assert_eq!(dragon_bar_packets(&rx), [true]);

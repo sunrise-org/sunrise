@@ -22,7 +22,11 @@ impl crate::game::ServerGame<'_> {
     /// chest boat or a minecart with a chest still drops what it holds, and
     /// a boat its lead, as vanilla's `remove` does. False for a player, a dragon part,
     /// or a stale handle.
-    pub fn entity_discard(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
+    pub fn entity_discard(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> bool {
         self.entity_remove(lp, entity, RemovalReason::Discarded)
     }
     /// Removes the entity for `reason` (`Entity.remove`): `Discarded`, as
@@ -30,20 +34,24 @@ impl crate::game::ServerGame<'_> {
     /// removal (Oozing's slimes, Weaving's cobwebs, Wind Charged's burst),
     /// still with no death and no loot. False for a player, a dragon part, or a stale
     /// handle.
-    pub fn entity_remove(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, reason: RemovalReason) -> bool {
+    pub fn entity_remove(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        reason: RemovalReason,
+    ) -> bool {
         let killed = reason == RemovalReason::Killed;
         match self.native_entity_target(lp, entity) {
             // A part leaves the level with its dragon, never alone.
             None | Some(Target::Player | Target::Guest(_) | Target::DragonPart(_)) => false,
+            Some(t) if lp.common.lv.persist.preparing_vehicle_removals.contains(&t) => false,
             Some(t)
-                if lp.common.lv
-                    .persist
-                    .preparing_vehicle_removals
-                    .contains(&t) =>
+                if self
+                    .common
+                    .journal_removal(&mut lp.common, entity, t, killed) =>
             {
-                false
+                true
             }
-            Some(t) if self.common.journal_removal(&mut lp.common, entity, t, killed) => true,
             Some(Target::Mob(id)) => {
                 self.remove_mob_now(lp, id, killed);
                 true
@@ -60,7 +68,11 @@ impl crate::game::ServerGame<'_> {
     /// and posts `minecraft:entity_die`. Reaches entities in parked dimensions.
     /// An open transaction stages the kill in its level; its effects wait for
     /// the root commit. A live target that refuses the kill returns `Ok(false)`.
-    pub fn entity_kill(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef) -> Result<bool, LevelWriteError> {
+    pub fn entity_kill(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Result<bool, LevelWriteError> {
         if !self.common.is_logical_server() {
             return Err(LevelWriteError::Unavailable);
         }
@@ -95,10 +107,16 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `Entity.setRemoved` of `t`, which `entity` names and is no mob, player or dragon part.
-    pub(in crate::game::server_side) fn remove_target_now(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: EntityRef, t: Target) {
+    pub(in crate::game::server_side) fn remove_target_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        t: Target,
+    ) {
         let id = entity.id();
         if matches!(t, Target::Boat(_) | Target::Cart(_)) {
-            self.with_vehicle_removal_effects(lp, 
+            self.with_vehicle_removal_effects(
+                lp,
                 t,
                 |game, lp| game.prepare_vehicle_removal(lp, t, id),
                 |game, lp| {
@@ -128,7 +146,8 @@ impl crate::game::ServerGame<'_> {
         ) {
             // The physical sweep uses the same destruction paths, but a
             // passenger veto here must not trigger another attempt there.
-            lp.common.lv
+            lp.common
+                .lv
                 .persist
                 .notified_vehicle_removals
                 .insert(entity.id());
@@ -145,7 +164,8 @@ impl crate::game::ServerGame<'_> {
     /// unknown item, a stale handle, a player in another level, or an item a
     /// mod kept out.
     pub(in crate::game) fn entity_spawn_at_location(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: EntityRef,
         stack: ItemStack,
         y_offset: f32,
@@ -165,7 +185,9 @@ impl crate::game::ServerGame<'_> {
         let at = self.target_position(lp, target)?;
         let [x, y, z] = match target {
             Target::Frame(id) => {
-                let frame = lp.common.lv
+                let frame = lp
+                    .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -173,7 +195,9 @@ impl crate::game::ServerGame<'_> {
                 super::frames::hanging_drop_position(at, frame.step())
             }
             Target::Painting(id) => {
-                let painting = lp.common.lv
+                let painting = lp
+                    .common
+                    .lv
                     .entities
                     .paintings
                     .iter()
@@ -185,7 +209,8 @@ impl crate::game::ServerGame<'_> {
         // Found by its id: the hooks the spawn runs may add entities after it.
         let id = candidate_entity_id(self.server.next_entity);
         self.spawn_at_location(lp, Vec3::new(x, y, z), f64::from(y_offset), stack);
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .dropped
             .iter()
@@ -194,18 +219,26 @@ impl crate::game::ServerGame<'_> {
             .then(|| EntityRef::new(entity.epoch(), id))
     }
     /// A mob leaves the level: its effects act first when it was killed.
-    pub fn remove_mob_now(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, killed: bool) {
+    pub fn remove_mob_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        killed: bool,
+    ) {
         self.remove_mob_after(lp, id, killed, |_, _lp| {});
     }
 
     /// Run the caller's preparation and the killed effects while the mob still resolves.
     pub(in crate::game::server_side) fn remove_mob_after(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         killed: bool,
         prepare: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
-        if !lp.common.lv
+        if !lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -221,7 +254,9 @@ impl crate::game::ServerGame<'_> {
                 }
             })
             .is_some()
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -233,7 +268,11 @@ impl crate::game::ServerGame<'_> {
 
     /// `Entity.setRemoved` for a mob, also reached by the tick and the root
     /// transaction commit. A departing rider gets off before its own passengers.
-    pub(in crate::game::server_side) fn finish_mob_removal(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
+    pub(in crate::game::server_side) fn finish_mob_removal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
         let Some(mob) = self.mob_object_mut(lp, id) else {
             return;
         };
@@ -255,8 +294,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// What a killed mob's effects do on removal (Oozing's slimes, Weaving's cobwebs, Wind
     /// Charged's burst).
-    pub(in crate::game::server_side) fn mob_removal_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(i) = lp.common.lv
+    pub(in crate::game::server_side) fn mob_removal_effects(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) {
+        let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -274,7 +319,9 @@ impl crate::game::ServerGame<'_> {
                 .collect();
             let (bounds, silent, mut random) = (m.bounds(), m.silent, m.random.clone());
             self.effects_on_death(lp, &names, bounds, silent, Some(id), Some(&mut random));
-            if let Some(m) = lp.common.lv
+            if let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -288,7 +335,8 @@ impl crate::game::ServerGame<'_> {
     /// Retires the item rows for removals already announced by `remove_target_now`. The item pass
     /// also sweeps these while its rows are resident, before it can tick, merge or pick them up.
     pub(in crate::game) fn native_item_removals_flush(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut retired: impl FnMut(&ItemEntity),
     ) {
         #[cfg(feature = "state-digest")]
@@ -319,7 +367,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn retire_projectiles_and_mark_deferred_vehicles(&mut self, lp: &mut crate::game::server_side::ServerTurn, pending: &[Target]) -> Vec<Target> {
+    fn retire_projectiles_and_mark_deferred_vehicles(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pending: &[Target],
+    ) -> Vec<Target> {
         let mut already_marked = Vec::new();
         for &target in pending {
             match target {
@@ -360,7 +412,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn retire_remaining_deferred_entities(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pending: Vec<Target>,
         already_marked: &[Target],
     ) {
@@ -382,7 +435,9 @@ impl crate::game::ServerGame<'_> {
                     lp.common.lv.entities.crystals.retain(|c| c.id != id);
                 }
                 Target::Dragon(id) => {
-                    if lp.common.lv
+                    if lp
+                        .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
@@ -456,9 +511,9 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 
 #[cfg(test)]
 mod tests {
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
     use {
         sunrise_gameplay_common::game::api_values::StackReadError,
@@ -473,36 +528,38 @@ mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::join_seq::residency::Change;
 
-        with_resident_game(|game| game.with_turn(|game, lp| {
-            game.spawn_item(
-                lp,
-                ItemStack::new("minecraft:diamond", 1),
-                [0.5, 64.0, 0.5],
-                [0.0; 3],
-                0,
-            );
-            let id = lp.common.lv.entities.dropped[0].core.id;
-            let journal = game
-                .common
-                .resident_entities
-                .table
-                .borrow()
-                .producer()
-                .observe_structural_events();
-            lp.common.lv.persist.removals.push(Target::Item(id));
-            let mut retired = Vec::new();
-            game.native_item_removals_flush(lp, |item| {
-                let mut events = Vec::new();
-                journal.drain_into(&mut events);
-                assert!(events.iter().any(|event| matches!(
-                    event.change,
-                    Change::Remove(identity) if identity.id.get() == item.core.id
-                )));
-                retired.push(item.core.id);
-            });
-            assert_eq!(retired, [id]);
-            assert!(lp.common.lv.entities.dropped.is_empty());
-        }));
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:diamond", 1),
+                    [0.5, 64.0, 0.5],
+                    [0.0; 3],
+                    0,
+                );
+                let id = lp.common.lv.entities.dropped[0].core.id;
+                let journal = game
+                    .common
+                    .resident_entities
+                    .table
+                    .borrow()
+                    .producer()
+                    .observe_structural_events();
+                lp.common.lv.persist.removals.push(Target::Item(id));
+                let mut retired = Vec::new();
+                game.native_item_removals_flush(lp, |item| {
+                    let mut events = Vec::new();
+                    journal.drain_into(&mut events);
+                    assert!(events.iter().any(|event| matches!(
+                        event.change,
+                        Change::Remove(identity) if identity.id.get() == item.core.id
+                    )));
+                    retired.push(item.core.id);
+                });
+                assert_eq!(retired, [id]);
+                assert!(lp.common.lv.entities.dropped.is_empty());
+            })
+        });
     }
 
     #[test]
@@ -513,32 +570,34 @@ mod tests {
             native_entity_refs::tests::with_resident_game,
         };
         use super::*;
-        with_resident_game(|game| game.with_turn(|game, lp| {
-            let mut cart = Minecart::new(600, CartKind::Chest, Vec3::new(1.0, 70.0, 2.0));
-            cart.items[0] = Some(ItemStack::new("minecraft:stone", 64));
-            cart.items[5] = Some(ItemStack::new("minecraft:stone", 19));
-            cart.items[26] = Some(ItemStack::new("minecraft:sand", 7));
-            lp.common.lv.entities.carts.push(cart);
-            let entity = game.entity(lp, 600).unwrap();
-            assert!(game.entity_remove(lp, entity, RemovalReason::Killed));
-            assert!(game.entity(lp, 600).is_none());
-            assert_eq!(lp.common.lv.entities.carts.len(), 1);
-            let mut totals = std::collections::BTreeMap::new();
-            for item in lp.common.lv.entities.dropped.iter() {
-                *totals.entry(item.stack.item.to_string()).or_insert(0) += item.stack.count;
-            }
-            assert_eq!(
-                totals,
-                std::collections::BTreeMap::from([
-                    ("minecraft:stone".to_owned(), 83),
-                    ("minecraft:sand".to_owned(), 7),
-                ])
-            );
-            let count = lp.common.lv.entities.dropped.len();
-            game.native_removals_flush(lp);
-            assert!(lp.common.lv.entities.carts.is_empty());
-            assert_eq!(lp.common.lv.entities.dropped.len(), count);
-        }));
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let mut cart = Minecart::new(600, CartKind::Chest, Vec3::new(1.0, 70.0, 2.0));
+                cart.items[0] = Some(ItemStack::new("minecraft:stone", 64));
+                cart.items[5] = Some(ItemStack::new("minecraft:stone", 19));
+                cart.items[26] = Some(ItemStack::new("minecraft:sand", 7));
+                lp.common.lv.entities.carts.push(cart);
+                let entity = game.entity(lp, 600).unwrap();
+                assert!(game.entity_remove(lp, entity, RemovalReason::Killed));
+                assert!(game.entity(lp, 600).is_none());
+                assert_eq!(lp.common.lv.entities.carts.len(), 1);
+                let mut totals = std::collections::BTreeMap::new();
+                for item in lp.common.lv.entities.dropped.iter() {
+                    *totals.entry(item.stack.item.to_string()).or_insert(0) += item.stack.count;
+                }
+                assert_eq!(
+                    totals,
+                    std::collections::BTreeMap::from([
+                        ("minecraft:stone".to_owned(), 83),
+                        ("minecraft:sand".to_owned(), 7),
+                    ])
+                );
+                let count = lp.common.lv.entities.dropped.len();
+                game.native_removals_flush(lp);
+                assert!(lp.common.lv.entities.carts.is_empty());
+                assert_eq!(lp.common.lv.entities.dropped.len(), count);
+            })
+        });
     }
 
     #[test]
@@ -550,34 +609,36 @@ mod tests {
         };
         use sunrise_core::geometry::Vec3;
 
-        with_game(|game| game.with_turn(|game, lp| {
-            fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-            lp.lv.others.0.push(OtherEntity {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                knot_check: None,
-                eye: None,
-                join: Default::default(),
-                display: None,
-                interaction: None,
-                id: 12,
-                kind: "minecraft:marker".into(),
-                position: Vec3::ZERO,
-                yaw: 0.0,
-                pitch: 0.0,
-            });
-            game.ui.registries.permission = 4;
-            let selector = "execute if entity @e[type=minecraft:marker]";
-            assert!(game.run_command(lp, selector));
-            let entity = game.entity(lp, 12).unwrap();
-            assert!(entity.discard(&mut game.at(lp)));
-            // No sweep has run, as in the hook that discarded it.
-            assert_eq!(lp.lv.others.0.len(), 1);
-            assert!(!game.run_command(lp, selector));
-            assert!(game.level_entity(lp, 12).is_none());
-            game.native_removals_flush(lp);
-            assert!(lp.lv.others.0.is_empty());
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                lp.lv.others.0.push(OtherEntity {
+                    size_answer: None,
+                    attachment_lifetime: Default::default(),
+                    knot_check: None,
+                    eye: None,
+                    join: Default::default(),
+                    display: None,
+                    interaction: None,
+                    id: 12,
+                    kind: "minecraft:marker".into(),
+                    position: Vec3::ZERO,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                });
+                game.ui.registries.permission = 4;
+                let selector = "execute if entity @e[type=minecraft:marker]";
+                assert!(game.run_command(lp, selector));
+                let entity = game.entity(lp, 12).unwrap();
+                assert!(entity.discard(&mut game.at(lp)));
+                // No sweep has run, as in the hook that discarded it.
+                assert_eq!(lp.lv.others.0.len(), 1);
+                assert!(!game.run_command(lp, selector));
+                assert!(game.level_entity(lp, 12).is_none());
+                game.native_removals_flush(lp);
+                assert!(lp.lv.others.0.is_empty());
+            })
+        });
     }
 
     #[test]
@@ -623,52 +684,70 @@ mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_resident_game(|game| game.with_turn(|game, lp| {
-                game.native_joins_skip(lp);
-                let boat_id = game.take_entity_id();
-                lp.common.lv.entities.boats.push(Boat::new(
-                    boat_id,
-                    "oak".into(),
-                    Vec3::new(0.0, 64.0, 0.0),
-                    0.0,
-                ));
-                let mob_id = game.take_entity_id();
-                let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(mob_id, cow, Vec3::new(0.0, 64.0, 0.0), 0.0));
-                game.native_joins_flush(lp, false, 0);
-                let boat = game.entity(lp, boat_id).unwrap();
-                let mob = game.entity(lp, mob_id).unwrap();
-                assert!(game.entity_start_riding(lp, mob, boat, true).is_ok());
-                assert_eq!(game.entity_vehicle(lp, mob), Some(boat));
+            with_resident_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.native_joins_skip(lp);
+                    let boat_id = game.take_entity_id();
+                    lp.common.lv.entities.boats.push(Boat::new(
+                        boat_id,
+                        "oak".into(),
+                        Vec3::new(0.0, 64.0, 0.0),
+                        0.0,
+                    ));
+                    let mob_id = game.take_entity_id();
+                    let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        mob_id,
+                        cow,
+                        Vec3::new(0.0, 64.0, 0.0),
+                        0.0,
+                    ));
+                    game.native_joins_flush(lp, false, 0);
+                    let boat = game.entity(lp, boat_id).unwrap();
+                    let mob = game.entity(lp, mob_id).unwrap();
+                    assert!(game.entity_start_riding(lp, mob, boat, true).is_ok());
+                    assert_eq!(game.entity_vehicle(lp, mob), Some(boat));
 
-                *observer.rider.lock().unwrap() = Some(mob);
-                assert!(boat.discard(&mut game.at(lp)));
-                // Told, and off the vehicle, with the boat still in its list.
-                assert!(lp.common.lv.entities.boats.iter().any(|b| b.core.id == boat_id));
-                assert_eq!(
-                    *observer.notices.lock().unwrap(),
-                    vec![(boat_id, true, true)]
-                );
-                assert_eq!(game.entity_vehicle(lp, mob), None);
-                assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|m| m.extra.mount == Some(boat_id))
-                );
+                    *observer.rider.lock().unwrap() = Some(mob);
+                    assert!(boat.discard(&mut game.at(lp)));
+                    // Told, and off the vehicle, with the boat still in its list.
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .iter()
+                            .any(|b| b.core.id == boat_id)
+                    );
+                    assert_eq!(
+                        *observer.notices.lock().unwrap(),
+                        vec![(boat_id, true, true)]
+                    );
+                    assert_eq!(game.entity_vehicle(lp, mob), None);
+                    assert!(
+                        !lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .any(|m| m.extra.mount == Some(boat_id))
+                    );
 
-                game.native_leaves_flush(lp);
-                assert!(!lp.common.lv.entities.boats.iter().any(|b| b.core.id == boat_id));
-                assert_eq!(
-                    *observer.notices.lock().unwrap(),
-                    vec![(boat_id, true, true)]
-                );
-            }));
+                    game.native_leaves_flush(lp);
+                    assert!(
+                        !lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .iter()
+                            .any(|b| b.core.id == boat_id)
+                    );
+                    assert_eq!(
+                        *observer.notices.lock().unwrap(),
+                        vec![(boat_id, true, true)]
+                    );
+                })
+            });
         });
     }
 
@@ -682,58 +761,61 @@ mod tests {
         use sunrise_level::chunk::Chunk;
         use sunrise_sim::save::SaveDir;
 
-        with_game(|game| game.with_turn(|game, lp| {
-            let root = std::path::PathBuf::from(format!(
-                "target/discard-save-test-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&root);
-            let shape = lp.lv.save.0.shape;
-            lp.lv.save.0 =
-                Arc::new(SaveDir::new(root.clone(), shape, Some(Default::default())));
-            lp.common.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            lp.lv.others.0.push(OtherEntity {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                knot_check: None,
-                eye: None,
-                join: Default::default(),
-                display: None,
-                interaction: None,
-                id: 12,
-                kind: "minecraft:text_display".into(),
-                position: Vec3::new(1.0, 70.0, 1.0),
-                yaw: 0.0,
-                pitch: 0.0,
-            });
-            let mut tag = Compound::new();
-            tag.insert("teleport_duration".into(), Tag::Int(4));
-            lp.common.lv.persist.raw.insert(12, Tag::Compound(tag));
-            game.save_entities(lp, true).unwrap();
-            assert_eq!(
-                SaveDir::new(root.clone(), shape, None)
-                    .load_entities(0, 0)
-                    .unwrap()
-                    .len(),
-                1
-            );
-            let entity = game.entity(lp, 12).unwrap();
-            assert!(entity.discard(&mut game.at(lp)));
-            assert!(!entity.discard(&mut game.at(lp)));
-            game.native_removals_flush(lp);
-            assert!(!lp.common.lv.persist.raw.contains_key(&12));
-            game.save_entities(lp, true).unwrap();
-            assert!(
-                SaveDir::new(root.clone(), shape, None)
-                    .load_entities(0, 0)
-                    .unwrap()
-                    .is_empty()
-            );
-            std::fs::remove_dir_all(root).unwrap();
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let root = std::path::PathBuf::from(format!(
+                    "target/discard-save-test-{}",
+                    std::process::id()
+                ));
+                let _ = std::fs::remove_dir_all(&root);
+                let shape = lp.lv.save.0.shape;
+                lp.lv.save.0 =
+                    Arc::new(SaveDir::new(root.clone(), shape, Some(Default::default())));
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.lv.others.0.push(OtherEntity {
+                    size_answer: None,
+                    attachment_lifetime: Default::default(),
+                    knot_check: None,
+                    eye: None,
+                    join: Default::default(),
+                    display: None,
+                    interaction: None,
+                    id: 12,
+                    kind: "minecraft:text_display".into(),
+                    position: Vec3::new(1.0, 70.0, 1.0),
+                    yaw: 0.0,
+                    pitch: 0.0,
+                });
+                let mut tag = Compound::new();
+                tag.insert("teleport_duration".into(), Tag::Int(4));
+                lp.common.lv.persist.raw.insert(12, Tag::Compound(tag));
+                game.save_entities(lp, true).unwrap();
+                assert_eq!(
+                    SaveDir::new(root.clone(), shape, None)
+                        .load_entities(0, 0)
+                        .unwrap()
+                        .len(),
+                    1
+                );
+                let entity = game.entity(lp, 12).unwrap();
+                assert!(entity.discard(&mut game.at(lp)));
+                assert!(!entity.discard(&mut game.at(lp)));
+                game.native_removals_flush(lp);
+                assert!(!lp.common.lv.persist.raw.contains_key(&12));
+                game.save_entities(lp, true).unwrap();
+                assert!(
+                    SaveDir::new(root.clone(), shape, None)
+                        .load_entities(0, 0)
+                        .unwrap()
+                        .is_empty()
+                );
+                std::fs::remove_dir_all(root).unwrap();
+            })
+        });
     }
 
     #[test]
@@ -743,27 +825,30 @@ mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
 
-        with_resident_game(|game| game.with_turn(|game, lp| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
-            let mob = game.entity(lp, 12).unwrap();
-            assert!(mob.discard(&mut game.at(lp)));
-            assert!(lp.common.lv.entities.mobs[0].removed);
-            assert!(!mob.discard(&mut game.at(lp)));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
-            let player = game.entity(lp, 20).unwrap();
-            assert!(!player.discard(&mut game.at(lp)));
-            assert!(lp.common.pl.player.is_some());
-        }));
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+                let mob = game.entity(lp, 12).unwrap();
+                assert!(mob.discard(&mut game.at(lp)));
+                assert!(lp.common.lv.entities.mobs[0].removed);
+                assert!(!mob.discard(&mut game.at(lp)));
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                let player = game.entity(lp, 20).unwrap();
+                assert!(!player.discard(&mut game.at(lp)));
+                assert!(lp.common.pl.player.is_some());
+            })
+        });
     }
 
     #[test]
@@ -774,58 +859,63 @@ mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::Mob;
 
-        with_resident_game(|game| game.with_turn(|game, lp| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(12, kind, Vec3::new(3.5, 70.0, -2.5), 0.0));
-            let mob = game.entity(lp, 12).unwrap();
-            let item = mob
-                .spawn_at_location(
-                    &mut game.at(lp),
-                    test_snapshot(&ItemStack::new("minecraft:carrot", 2)),
-                    0.5,
-                )
-                .unwrap()
-                .unwrap();
-            let dropped = lp.common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .find(|d| d.core.id == item.id())
-                .unwrap();
-            assert_eq!(&*dropped.stack.item, "minecraft:carrot");
-            assert_eq!(dropped.stack.count, 2);
-            assert_eq!(dropped.core.position, Vec3::new(3.5, 70.5, -2.5));
-            assert_eq!(dropped.pickup_delay, 10);
-            // Invalid engine values are refused before an API value can exist.
-            let before = lp.common.lv.entities.dropped.len();
-            assert_eq!(
-                ItemStack::new("minecraft:carrot", 0).try_into_api(),
-                Err(StackReadError::Empty)
-            );
-            assert_eq!(
-                ItemStack::new("minecraft:no_such_item", 1).try_into_api(),
-                Err(StackReadError::UnknownItem)
-            );
-            assert!(mob.discard(&mut game.at(lp)));
-            assert_eq!(
-                mob.spawn_at_location(
-                    &mut game.at(lp),
-                    test_snapshot(&ItemStack::new("minecraft:carrot", 1)),
-                    0.0
-                ),
-                Ok(None)
-            );
-            assert_eq!(lp.common.lv.entities.dropped.len(), before);
-        }));
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    12,
+                    kind,
+                    Vec3::new(3.5, 70.0, -2.5),
+                    0.0,
+                ));
+                let mob = game.entity(lp, 12).unwrap();
+                let item = mob
+                    .spawn_at_location(
+                        &mut game.at(lp),
+                        test_snapshot(&ItemStack::new("minecraft:carrot", 2)),
+                        0.5,
+                    )
+                    .unwrap()
+                    .unwrap();
+                let dropped = lp
+                    .common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .find(|d| d.core.id == item.id())
+                    .unwrap();
+                assert_eq!(&*dropped.stack.item, "minecraft:carrot");
+                assert_eq!(dropped.stack.count, 2);
+                assert_eq!(dropped.core.position, Vec3::new(3.5, 70.5, -2.5));
+                assert_eq!(dropped.pickup_delay, 10);
+                // Invalid engine values are refused before an API value can exist.
+                let before = lp.common.lv.entities.dropped.len();
+                assert_eq!(
+                    ItemStack::new("minecraft:carrot", 0).try_into_api(),
+                    Err(StackReadError::Empty)
+                );
+                assert_eq!(
+                    ItemStack::new("minecraft:no_such_item", 1).try_into_api(),
+                    Err(StackReadError::UnknownItem)
+                );
+                assert!(mob.discard(&mut game.at(lp)));
+                assert_eq!(
+                    mob.spawn_at_location(
+                        &mut game.at(lp),
+                        test_snapshot(&ItemStack::new("minecraft:carrot", 1)),
+                        0.0
+                    ),
+                    Ok(None)
+                );
+                assert_eq!(lp.common.lv.entities.dropped.len(), before);
+            })
+        });
     }
 
     #[test]
@@ -836,66 +926,69 @@ mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::entities::{ItemFrame, Painting};
 
-        with_resident_game(|game| game.with_turn(|game, lp| {
-            for (id, glow, facing) in [(12, false, 5), (13, true, 4)] {
-                lp.common.lv.entities.item_frames.push(ItemFrame {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                for (id, glow, facing) in [(12, false, 5), (13, true, 4)] {
+                    lp.common.lv.entities.item_frames.push(ItemFrame {
+                        attachment_lifetime: Default::default(),
+                        join: Default::default(),
+                        id,
+                        pos: [0, 64, 0],
+                        facing,
+                        glow,
+                        item: None,
+                        rotation: 0,
+                        drop_chance: 1.0,
+                        fixed: false,
+                        invisible: false,
+                        check_interval: 0,
+                        ticks: 0,
+                        custom_name: None,
+                        random: sunrise_core::random::LegacyRandom::new(0),
+                    });
+                }
+                lp.common.lv.entities.paintings.push(Painting {
                     attachment_lifetime: Default::default(),
                     join: Default::default(),
-                    id,
+                    id: 14,
                     pos: [0, 64, 0],
-                    facing,
-                    glow,
-                    item: None,
-                    rotation: 0,
-                    drop_chance: 1.0,
-                    fixed: false,
-                    invisible: false,
+                    facing: 2,
+                    variant: Some("minecraft:kebab".into()),
+                    asset: None,
+                    width: 1,
+                    height: 1,
                     check_interval: 0,
                     ticks: 0,
-                    custom_name: None,
-                    random: sunrise_core::random::LegacyRandom::new(0),
                 });
-            }
-            lp.common.lv.entities.paintings.push(Painting {
-                attachment_lifetime: Default::default(),
-                join: Default::default(),
-                id: 14,
-                pos: [0, 64, 0],
-                facing: 2,
-                variant: Some("minecraft:kebab".into()),
-                asset: None,
-                width: 1,
-                height: 1,
-                check_interval: 0,
-                ticks: 0,
-            });
-            let offset = f64::from(0.15_f32);
-            for (id, expected) in [
-                (12, Vec3::new(0.03125 + offset, 65.0, 0.5)),
-                (13, Vec3::new(0.96875 - offset, 65.0, 0.5)),
-                (14, Vec3::new(0.5, 65.0, 0.96875 - offset)),
-            ] {
-                let entity = game.entity(lp, id).unwrap();
-                let item = entity
-                    .spawn_at_location(
-                        &mut game.at(lp),
-                        test_snapshot(&ItemStack::new("minecraft:carrot", 2)),
-                        0.5,
-                    )
-                    .unwrap()
-                    .unwrap();
-                let dropped = lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|d| d.core.id == item.id())
-                    .unwrap();
-                assert_eq!(dropped.core.position, expected);
-                assert_eq!(dropped.stack.count, 2);
-                assert_eq!(dropped.pickup_delay, 10);
-            }
-        }));
+                let offset = f64::from(0.15_f32);
+                for (id, expected) in [
+                    (12, Vec3::new(0.03125 + offset, 65.0, 0.5)),
+                    (13, Vec3::new(0.96875 - offset, 65.0, 0.5)),
+                    (14, Vec3::new(0.5, 65.0, 0.96875 - offset)),
+                ] {
+                    let entity = game.entity(lp, id).unwrap();
+                    let item = entity
+                        .spawn_at_location(
+                            &mut game.at(lp),
+                            test_snapshot(&ItemStack::new("minecraft:carrot", 2)),
+                            0.5,
+                        )
+                        .unwrap()
+                        .unwrap();
+                    let dropped = lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .find(|d| d.core.id == item.id())
+                        .unwrap();
+                    assert_eq!(dropped.core.position, expected);
+                    assert_eq!(dropped.stack.count, 2);
+                    assert_eq!(dropped.pickup_delay, 10);
+                }
+            })
+        });
     }
 
     #[test]
@@ -905,30 +998,33 @@ mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_core::nbt::{Compound, Tag};
 
-        with_game(|game| game.with_turn(|game, lp| {
-            lp.lv.others.0.push(OtherEntity {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                knot_check: None,
-                eye: None,
-                join: Default::default(),
-                display: None,
-                interaction: None,
-                id: 12,
-                kind: "minecraft:marker".into(),
-                position: Vec3::ZERO,
-                yaw: 0.0,
-                pitch: 0.0,
-            });
-            lp.common.lv
-                .persist
-                .raw
-                .insert(12, Tag::Compound(Compound::new()));
-            game.ui.registries.permission = 4;
-            assert!(game.run_command(lp, "kill @e[type=minecraft:marker]"));
-            assert!(lp.lv.others.0.is_empty());
-            assert!(!lp.common.lv.persist.raw.contains_key(&12));
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                lp.lv.others.0.push(OtherEntity {
+                    size_answer: None,
+                    attachment_lifetime: Default::default(),
+                    knot_check: None,
+                    eye: None,
+                    join: Default::default(),
+                    display: None,
+                    interaction: None,
+                    id: 12,
+                    kind: "minecraft:marker".into(),
+                    position: Vec3::ZERO,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                });
+                lp.common
+                    .lv
+                    .persist
+                    .raw
+                    .insert(12, Tag::Compound(Compound::new()));
+                game.ui.registries.permission = 4;
+                assert!(game.run_command(lp, "kill @e[type=minecraft:marker]"));
+                assert!(lp.lv.others.0.is_empty());
+                assert!(!lp.common.lv.persist.raw.contains_key(&12));
+            })
+        });
     }
 
     #[test]
@@ -938,96 +1034,113 @@ mod tests {
         use super::*;
         use sunrise_sim::{entities::ExperienceOrb, mobs::Mob};
 
-        with_game(|game| game.with_turn(|game, lp| {
-            fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-            // Killing a living mob in the current level kills it; a second kill
-            // while already dead returns Ok(false).
-            let zombie_kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let zombie_id = game.take_entity_id();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(zombie_id, zombie_kind, Vec3::ZERO, 0.0));
-            let zombie = game.entity(lp, zombie_id).unwrap();
-            assert_eq!(zombie.kill(&mut game.at(lp)), Ok(true));
-            assert!(
-                !lp.common
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                // Killing a living mob in the current level kills it; a second kill
+                // while already dead returns Ok(false).
+                let zombie_kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let zombie_id = game.take_entity_id();
+                lp.common
                     .lv
                     .entities
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == zombie_id)
-                    .unwrap()
-                    .alive()
-            );
-            assert_eq!(zombie.kill(&mut game.at(lp)), Ok(false));
+                    .push(Mob::new(zombie_id, zombie_kind, Vec3::ZERO, 0.0));
+                let zombie = game.entity(lp, zombie_id).unwrap();
+                assert_eq!(zombie.kill(&mut game.at(lp)), Ok(true));
+                assert!(
+                    !lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == zombie_id)
+                        .unwrap()
+                        .alive()
+                );
+                assert_eq!(zombie.kill(&mut game.at(lp)), Ok(false));
 
-            // Killing a non-mob entity (experience orb) removes it and makes
-            // the handle stale afterwards.
-            let orb_id = game.take_entity_id();
-            lp.common.lv.entities.orbs.push(ExperienceOrb::new(
-                orb_id,
-                Vec3::new(1.0, 70.0, 1.0),
-                Vec3::ZERO,
-                5,
-            ));
-            let orb = game.entity(lp, orb_id).unwrap();
-            assert_eq!(orb.kill(&mut game.at(lp)), Ok(true));
-            assert!(lp.common.lv.entities.orbs.iter().all(|o| o.core.id != orb_id));
-            assert_eq!(orb.kill(&mut game.at(lp)), Err(LevelWriteError::Stale));
+                // Killing a non-mob entity (experience orb) removes it and makes
+                // the handle stale afterwards.
+                let orb_id = game.take_entity_id();
+                lp.common.lv.entities.orbs.push(ExperienceOrb::new(
+                    orb_id,
+                    Vec3::new(1.0, 70.0, 1.0),
+                    Vec3::ZERO,
+                    5,
+                ));
+                let orb = game.entity(lp, orb_id).unwrap();
+                assert_eq!(orb.kill(&mut game.at(lp)), Ok(true));
+                assert!(
+                    lp.common
+                        .lv
+                        .entities
+                        .orbs
+                        .iter()
+                        .all(|o| o.core.id != orb_id)
+                );
+                assert_eq!(orb.kill(&mut game.at(lp)), Err(LevelWriteError::Stale));
 
-            // Stale handle from another epoch is refused with Stale.
-            let stale_epoch = mod_api::WorldEpoch::new(
-                game.native_lifecycle.epoch().unwrap().get().wrapping_add(1),
-            );
-            let stale = EntityRef::new(stale_epoch, zombie_id);
-            assert_eq!(stale.kill(&mut game.at(lp)), Err(LevelWriteError::Stale));
+                // Stale handle from another epoch is refused with Stale.
+                let stale_epoch = mod_api::WorldEpoch::new(
+                    game.native_lifecycle.epoch().unwrap().get().wrapping_add(1),
+                );
+                let stale = EntityRef::new(stale_epoch, zombie_id);
+                assert_eq!(stale.kill(&mut game.at(lp)), Err(LevelWriteError::Stale));
 
-            // Killing an entity in a parked level routes there outside a
-            // transaction and refuses with InTransaction inside one.
-            let cow_kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let cow_id = game.take_entity_id();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(cow_id, cow_kind, Vec3::ZERO, 0.0));
-            let cow = game.entity(lp, cow_id).unwrap();
-            let nether = super::super::Dim::Nether;
-            game.enter_command_level(lp, nether).unwrap();
+                // Killing an entity in a parked level routes there outside a
+                // transaction and refuses with InTransaction inside one.
+                let cow_kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                let cow_id = game.take_entity_id();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(cow_id, cow_kind, Vec3::ZERO, 0.0));
+                let cow = game.entity(lp, cow_id).unwrap();
+                let nether = super::super::Dim::Nether;
+                game.enter_command_level(lp, nether).unwrap();
 
-            game.storage_scope(lp, |game, lp, _| {
-                assert_eq!(cow.kill(&mut game.at(lp)), Err(LevelWriteError::InTransaction));
-                ((), false)
-            });
+                game.storage_scope(lp, |game, lp, _| {
+                    assert_eq!(
+                        cow.kill(&mut game.at(lp)),
+                        Err(LevelWriteError::InTransaction)
+                    );
+                    ((), false)
+                });
 
-            assert_eq!(cow.kill(&mut game.at(lp)), Ok(true));
-            assert_eq!(lp.common.lv.dim, nether);
-            assert!(
-                !game
-                    .server
-                    .levels
-                    .0
-                    .parked_mobs(super::super::Dim::Overworld)
-                    .unwrap()
-                    .iter()
-                    .find(|m| m.core.id == cow_id)
-                    .unwrap()
-                    .alive()
-            );
-            assert_eq!(cow.kill(&mut game.at(lp)), Ok(false));
+                assert_eq!(cow.kill(&mut game.at(lp)), Ok(true));
+                assert_eq!(lp.common.lv.dim, nether);
+                assert!(
+                    !game
+                        .server
+                        .levels
+                        .0
+                        .parked_mobs(super::super::Dim::Overworld)
+                        .unwrap()
+                        .iter()
+                        .find(|m| m.core.id == cow_id)
+                        .unwrap()
+                        .alive()
+                );
+                assert_eq!(cow.kill(&mut game.at(lp)), Ok(false));
 
-            // Client side is refused with Unavailable.
-            let role = game.options.execution_role;
-            game.options.execution_role =
-                sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
-            assert_eq!(cow.kill(&mut game.at(lp)), Err(LevelWriteError::Unavailable));
-            game.options.execution_role = role;
-        }));
+                // Client side is refused with Unavailable.
+                let role = game.options.execution_role;
+                game.options.execution_role =
+                    sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
+                assert_eq!(
+                    cow.kill(&mut game.at(lp)),
+                    Err(LevelWriteError::Unavailable)
+                );
+                game.options.execution_role = role;
+            })
+        });
     }
 }
 
@@ -1035,7 +1148,6 @@ mod tests {
 mod departure_order_tests {
     use super::*;
     use crate::game::native_entity_refs::tests::with_resident_game;
-    use sunrise_gameplay_common::game::SideGame as _;
     use mod_api::{EntityLeaveLevelEvent, Hooks};
     use std::sync::{Arc, Mutex};
     use sunrise_gameplay_common::game::boats_common::Boat;
@@ -1093,45 +1205,47 @@ mod departure_order_tests {
             )]
             .into(),
             || {
-                with_resident_game(|game| game.with_turn(|game, lp| {
-                    let first = game.take_entity_id();
-                    let second = game.take_entity_id();
-                    let projectile = game.take_entity_id();
-                    let at = Vec3::new(0.5, 64.0, 0.5);
-                    for id in [first, second] {
-                        lp.common
-                            .lv
-                            .entities
-                            .boats
-                            .push(Boat::new(id, "oak".into(), at, 0.0));
-                    }
-                    let mut shot = Projectile::new(ProjectileKind::Snowball, at, None);
-                    shot.core.id = projectile;
-                    lp.common.lv.entities.projectiles.push(shot);
-                    game.native_joins_flush(lp, false, 0);
-                    assert!(game.entity(lp, second).is_some());
-                    let journal = game
-                        .common
-                        .resident_entities
-                        .table
-                        .borrow()
-                        .producer()
-                        .observe_structural_events();
-                    observations.lock().unwrap().setup = Some((first, second, journal));
-                    lp.common.lv.persist.removals.extend([
-                        Target::Boat(first),
-                        Target::Projectile(projectile),
-                        Target::Boat(second),
-                    ]);
+                with_resident_game(|game| {
+                    game.with_turn(|game, lp| {
+                        let first = game.take_entity_id();
+                        let second = game.take_entity_id();
+                        let projectile = game.take_entity_id();
+                        let at = Vec3::new(0.5, 64.0, 0.5);
+                        for id in [first, second] {
+                            lp.common
+                                .lv
+                                .entities
+                                .boats
+                                .push(Boat::new(id, "oak".into(), at, 0.0));
+                        }
+                        let mut shot = Projectile::new(ProjectileKind::Snowball, at, None);
+                        shot.core.id = projectile;
+                        lp.common.lv.entities.projectiles.push(shot);
+                        game.native_joins_flush(lp, false, 0);
+                        assert!(game.entity(lp, second).is_some());
+                        let journal = game
+                            .common
+                            .resident_entities
+                            .table
+                            .borrow()
+                            .producer()
+                            .observe_structural_events();
+                        observations.lock().unwrap().setup = Some((first, second, journal));
+                        lp.common.lv.persist.removals.extend([
+                            Target::Boat(first),
+                            Target::Projectile(projectile),
+                            Target::Boat(second),
+                        ]);
 
-                    game.native_removals_flush(lp);
+                        game.native_removals_flush(lp);
 
-                    assert_eq!(
-                        observations.lock().unwrap().at_first_leave,
-                        Some((vec![projectile, first], true))
-                    );
-                    assert!(lp.common.lv.entities.boats.is_empty());
-                }))
+                        assert_eq!(
+                            observations.lock().unwrap().at_first_leave,
+                            Some((vec![projectile, first], true))
+                        );
+                        assert!(lp.common.lv.entities.boats.is_empty());
+                    })
+                })
             },
         );
     }

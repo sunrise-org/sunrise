@@ -9,7 +9,11 @@ use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
 const WARMUP: u64 = 20;
 
 impl crate::game::ServerGame<'_> {
-    pub(super) fn hot_ticks(&mut self, lp: &mut crate::game::server_side::ServerTurn, recorder: &mut Recorder) -> Result<()> {
+    pub(super) fn hot_ticks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        recorder: &mut Recorder,
+    ) -> Result<()> {
         if recorder.wants("server.tick.empty") {
             self.hot_level(lp, 1, 2)?;
             self.hot_tick_region(lp, recorder, "server.tick.empty", 200, 200, false)?;
@@ -39,17 +43,22 @@ impl crate::game::ServerGame<'_> {
 
     /// `count` cows, sheep, pigs and chickens at seeded places on the floor, each with its own
     /// seeded random (a summoned mob's is drawn from the system's).
-    pub(super) fn hot_mobs(&mut self, lp: &mut crate::game::server_side::ServerTurn, count: u64, radius: i32) -> Result<()> {
+    pub(super) fn hot_mobs(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        count: u64,
+        radius: i32,
+    ) -> Result<()> {
         let mut places = LegacyRandom::new(20261112);
         let (low, span) = (-radius * 16 + 2, (radius * 2 + 1) * 16 - 4);
         for index in 0..count {
             let kind = ["cow", "sheep", "pig", "chicken"][index as usize % 4];
             let x = low + places.next_int_bound(span)?;
             let z = low + places.next_int_bound(span)?;
-            self.hot_command(lp, &format!(
-                "summon minecraft:{kind} {x}.5 {} {z}.5",
-                FLOOR + 1
-            ))?;
+            self.hot_command(
+                lp,
+                &format!("summon minecraft:{kind} {x}.5 {} {z}.5", FLOOR + 1),
+            )?;
         }
         let mut seed = 0;
         lp.common.lv.entities.mobs.for_each_mut(|mob| {
@@ -73,7 +82,12 @@ impl crate::game::ServerGame<'_> {
     /// `count` hoppers in rows of 16, each holding 32 cobblestone and facing the next; a row's
     /// last one faces a chest. Every hopper hands an item on whenever its cooldown ends, so none
     /// of them sleeps.
-    pub(super) fn hot_hoppers(&mut self, lp: &mut crate::game::server_side::ServerTurn, count: u64, radius: i32) -> Result<()> {
+    pub(super) fn hot_hoppers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        count: u64,
+        radius: i32,
+    ) -> Result<()> {
         let low = -radius * 16;
         let columns = ((radius * 2 + 1) * 16 / 18) as u64;
         let y = FLOOR + 1;
@@ -84,9 +98,10 @@ impl crate::game::ServerGame<'_> {
             for hopper in (0..16).rev() {
                 let at = format!("{} {y} {z}", x + hopper);
                 self.hot_command(lp, &format!("setblock {at} minecraft:hopper[facing=east]"))?;
-                self.hot_command(lp, &format!(
-                    "item replace block {at} container.0 with minecraft:cobblestone 32"
-                ))?;
+                self.hot_command(
+                    lp,
+                    &format!("item replace block {at} container.0 with minecraft:cobblestone 32"),
+                )?;
             }
         }
         Ok(())
@@ -94,7 +109,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Tick the level `ticks` times as the measured region `name`, after the warm-up ticks.
     fn hot_tick_region(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         recorder: &mut Recorder,
         name: &str,
         ticks: u64,
@@ -131,8 +147,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// What the ticks left: where every mob stands and what every container holds.
-    fn hot_level_state(&self, lp: &crate::game::server_side::ServerTurn) -> (Vec<[u64; 3]>, Vec<((i32, i32, i32), u32)>) {
-        let mobs = lp.common.lv
+    fn hot_level_state(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> (Vec<[u64; 3]>, Vec<((i32, i32, i32), u32)>) {
+        let mobs = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -144,7 +165,9 @@ impl crate::game::ServerGame<'_> {
                 ]
             })
             .collect();
-        let mut held: Vec<_> = lp.common.lv
+        let mut held: Vec<_> = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()

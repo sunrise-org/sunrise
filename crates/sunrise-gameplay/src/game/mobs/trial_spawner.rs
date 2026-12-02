@@ -32,22 +32,29 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MOBS)
     }
     fn players(&self) -> Vec<TrialPlayer> {
-        let guests = self.game.lan_present(&*self.lp).into_iter().map(|g| TrialPlayer {
-            uuid: g.uuid,
-            block: g.position.map(|v| v.floor() as i32),
-            eye: g.eye,
-            creative: g.creative,
-            spectator: g.spectator,
-            position: g.position,
-            height: g.height,
-            alive: g.alive,
-            omen: g.omen,
-        });
-        let (Some(p), Some(view)) = (self.lp.common.pl.player.as_ref(), self.game.player_view(&*self.lp)) else {
+        let guests = self
+            .game
+            .lan_present(self.lp)
+            .into_iter()
+            .map(|g| TrialPlayer {
+                uuid: g.uuid,
+                block: g.position.map(|v| v.floor() as i32),
+                eye: g.eye,
+                creative: g.creative,
+                spectator: g.spectator,
+                position: g.position,
+                height: g.height,
+                alive: g.alive,
+                omen: g.omen,
+            });
+        let (Some(p), Some(view)) = (
+            self.lp.common.pl.player.as_ref(),
+            self.game.player_view(self.lp),
+        ) else {
             return guests.collect();
         };
         let host = TrialPlayer {
-            uuid: self.game.acting_uuid(&*self.lp),
+            uuid: self.game.acting_uuid(self.lp),
             block: [p.position.x, p.position.y, p.position.z].map(|v| v.floor() as i32),
             eye: view.eye,
             creative: self.lp.common.pl.creative,
@@ -64,12 +71,18 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
         self.w.visual_hit(v(from), v(to))
     }
     fn entity_block(&self, uuid: Uuid) -> Option<[i32; 3]> {
-        let (id, _) = self.lp.common.lv
+        let (id, _) = self
+            .lp
+            .common
+            .lv
             .persist
             .uuids
             .iter()
             .find(|(_, u)| **u == uuid)?;
-        let m = self.lp.common.lv
+        let m = self
+            .lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -79,12 +92,18 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
         })
     }
     fn entity_box(&self, uuid: Uuid) -> Option<([f64; 3], f32)> {
-        let (id, _) = self.lp.common.lv
+        let (id, _) = self
+            .lp
+            .common
+            .lv
             .persist
             .uuids
             .iter()
             .find(|(_, u)| **u == uuid)?;
-        let m = self.lp.common.lv
+        let m = self
+            .lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -119,7 +138,11 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
 impl crate::game::ServerGame<'_> {
     /// The server tick of the trial spawner at `key`. Its client tick comes
     /// after every block entity's.
-    pub(in crate::game) fn tick_trial_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) -> Result<()> {
+    pub(in crate::game) fn tick_trial_spawner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: Pos,
+    ) -> Result<()> {
         let Some((current, ominous)) = self.trial_spawner_block(lp, key) else {
             return Ok(());
         };
@@ -129,7 +152,8 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         let result = self.server_tick_trial_spawner(lp, key, &mut spawner, current, ominous);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::TrialSpawner(spawner));
@@ -163,7 +187,11 @@ impl crate::game::ServerGame<'_> {
             .collect();
     }
     /// The trial spawner block at `key`: its state and ominous flag.
-    pub(in crate::game) fn trial_spawner_block(&self, lp: &crate::game::server_side::ServerTurn, key: Pos) -> Option<(TrialState, bool)> {
+    pub(in crate::game) fn trial_spawner_block(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: Pos,
+    ) -> Option<(TrialState, bool)> {
         let block = self
             .common
             .pack
@@ -186,7 +214,8 @@ impl crate::game::ServerGame<'_> {
         ))
     }
     pub fn server_tick_trial_spawner(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         spawner: &mut TrialSpawner,
         current: TrialState,
@@ -208,7 +237,10 @@ impl crate::game::ServerGame<'_> {
         let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
         let extras: (Vec<Mob>, Vec<(u32, u32)>);
         let next = {
-            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let view = crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            };
             let level = view.natural_level();
             let loot = self.server.server_loot.0.get();
             let seed = self.common.level.seed;
@@ -293,7 +325,9 @@ impl crate::game::ServerGame<'_> {
         for event in events {
             match event {
                 TrialEvent::BlockUpdated => self.mark_block_entity_updated(lp, key),
-                TrialEvent::LevelEvent(id, at, data) => self.server_level_event_at(lp, id, at, data),
+                TrialEvent::LevelEvent(id, at, data) => {
+                    self.server_level_event_at(lp, id, at, data)
+                }
                 TrialEvent::Sound(name) => {
                     self.server_play_sound(&format!("minecraft:{name}"), center, 1.0, 1.0)
                 }
@@ -305,12 +339,11 @@ impl crate::game::ServerGame<'_> {
                 }
                 TrialEvent::TrialOmen(uuid) => self.bad_omen_to_trial_omen(lp, uuid),
                 TrialEvent::Discard(uuid) => {
-                    if let Some((&id, _)) = lp.common.lv
-                        .persist
-                        .uuids
-                        .iter()
-                        .find(|(_, u)| **u == uuid)
-                        && let Some(m) = lp.common.lv
+                    if let Some((&id, _)) =
+                        lp.common.lv.persist.uuids.iter().find(|(_, u)| **u == uuid)
+                        && let Some(m) = lp
+                            .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -341,7 +374,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `setState` (and `removeOminous`): the block's state and ominous flag.
     pub(in crate::game::server_side) fn set_trial_spawner_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         state: TrialState,
         ominous: bool,
@@ -362,7 +396,11 @@ impl crate::game::ServerGame<'_> {
     /// `transformBadOmenIntoTrialOmen`: Bad Omen becomes Trial Omen, 15
     /// minutes per level, with Trial Omen's sound when it is new. `uuid` is
     /// the player found: the one in the game's frame, else a guest.
-    fn bad_omen_to_trial_omen(&mut self, lp: &mut crate::game::server_side::ServerTurn, uuid: Uuid) {
+    fn bad_omen_to_trial_omen(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        uuid: Uuid,
+    ) {
         if self.acting_uuid(lp) == uuid {
             self.transform_player_bad_omen(lp);
             return;
@@ -388,24 +426,29 @@ impl crate::game::ServerGame<'_> {
         if let Some(def) = sunrise_game_data::potions::effect("bad_omen") {
             self.remove_player_effects(lp, Some(def.index));
         }
-        self.add_player_effect(lp, sunrise_level::effects::EffectInstance::new(
-            "trial_omen",
-            TRIAL_OMEN_TICKS_PER_LEVEL * (amplifier + 1),
-            0,
-        ));
+        self.add_player_effect(
+            lp,
+            sunrise_level::effects::EffectInstance::new(
+                "trial_omen",
+                TRIAL_OMEN_TICKS_PER_LEVEL * (amplifier + 1),
+                0,
+            ),
+        );
     }
     /// `sendBlockUpdated` of a block entity: the clients load its new update tag.
-    pub fn mark_block_entity_updated(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) {
-        lp.common.lv
+    pub fn mark_block_entity_updated(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: Pos,
+    ) {
+        lp.common
+            .lv
             .world
             .path_type_block_updated(sunrise_core::position::BlockPos::new(key.0, key.1, key.2));
         if let Some(log) = lp.common.lv.world.block_log.as_mut() {
             log.push(key);
         }
-        lp.common.lv
-            .world
-            .modified
-            .insert((key.0 >> 4, key.2 >> 4));
+        lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
     }
 }
 

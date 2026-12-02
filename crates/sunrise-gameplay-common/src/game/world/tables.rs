@@ -198,7 +198,11 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
 
-    fn menu_env<'s>(&'s self, lp: &crate::game::Turn<Self::TurnSide>, at: &'s Self::AtRef<'s>) -> Env<'s>
+    fn menu_env<'s>(
+        &'s self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        at: &'s Self::AtRef<'s>,
+    ) -> Env<'s>
     where
         '__sg: 's,
     {
@@ -569,7 +573,11 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
             .clone()
     }
 
-    fn dispenser_block_name(&self, lp: &crate::game::Turn<Self::TurnSide>, p: (i32, i32, i32)) -> Arc<str> {
+    fn dispenser_block_name(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        p: (i32, i32, i32),
+    ) -> Arc<str> {
         self.res
             .facts()
             .get(lp.common.lv.world.block(p.0, p.1, p.2))
@@ -598,7 +606,11 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
             .is_some_and(|t| t.contains(item))
     }
 
-    fn biome_name_at(&self, lp: &crate::game::Turn<Self::TurnSide>, p: sunrise_core::geometry::Vec3) -> Option<String> {
+    fn biome_name_at(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        p: sunrise_core::geometry::Vec3,
+    ) -> Option<String> {
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         let c = lp.common.lv.world.chunks.get(&(x >> 4, z >> 4))?;
         Some(world_biomes!(self).name(c.biome(x, y, z)).to_owned())

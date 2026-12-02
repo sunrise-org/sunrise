@@ -241,8 +241,13 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
                 original
             );
             assert_eq!(
-                game.storage_transaction(lp, |host, lp, tx| handler
-                    .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &arrow, 3)),
+                game.storage_transaction(lp, |host, lp, tx| handler.insert_at(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                    tx,
+                    0,
+                    &arrow,
+                    3
+                )),
                 Ok(3)
             );
             let mut changed = ItemStack::new("minecraft:bundle", 1);
@@ -306,8 +311,13 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     )
                     .unwrap();
                 assert_eq!(
-                    game.storage_transaction(lp, |host, lp, tx| handler
-                        .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &pearl, 1)),
+                    game.storage_transaction(lp, |host, lp, tx| handler.insert_at(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
+                        0,
+                        &pearl,
+                        1
+                    )),
                     Ok(0)
                 );
                 assert_eq!(
@@ -315,8 +325,13 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     Some(bundle)
                 );
                 assert_eq!(
-                    game.storage_transaction(lp, |host, lp, tx| handler
-                        .extract_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &pearl, 3)),
+                    game.storage_transaction(lp, |host, lp, tx| handler.extract_at(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
+                        0,
+                        &pearl,
+                        3
+                    )),
                     Ok(3)
                 );
                 assert_eq!(
@@ -331,13 +346,23 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     &ItemStack::new("minecraft:arrow", 1).try_into_api().unwrap(),
                 );
                 assert_eq!(
-                    game.storage_transaction(lp, |host, lp, tx| handler
-                        .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &arrow, 2)),
+                    game.storage_transaction(lp, |host, lp, tx| handler.insert_at(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
+                        0,
+                        &arrow,
+                        2
+                    )),
                     Ok(2)
                 );
                 assert_eq!(
-                    game.storage_transaction(lp, |host, lp, tx| handler
-                        .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &pearl, 1)),
+                    game.storage_transaction(lp, |host, lp, tx| handler.insert_at(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
+                        0,
+                        &pearl,
+                        1
+                    )),
                     Ok(1)
                 );
                 assert_eq!(
@@ -355,8 +380,13 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     14
                 );
                 assert_eq!(
-                    game.storage_transaction(lp, |host, lp, tx| handler
-                        .extract_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &pearl, 64)),
+                    game.storage_transaction(lp, |host, lp, tx| handler.extract_at(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
+                        0,
+                        &pearl,
+                        64
+                    )),
                     Ok(14)
                 );
                 assert_eq!(
@@ -595,8 +625,13 @@ mod custom_bundle_integration_tests {
                     );
 
                     assert_eq!(
-                        game.storage_transaction(lp, |host, lp, tx| handler
-                            .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &arrow_res, 20)),
+                        game.storage_transaction(lp, |host, lp, tx| handler.insert_at(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            0,
+                            &arrow_res,
+                            20
+                        )),
                         Ok(20)
                     );
                     let inventory = &game.server.lan.as_ref().unwrap().hub.guests[0].inventory;
@@ -673,8 +708,13 @@ mod custom_bundle_integration_tests {
                         0
                     );
                     assert_eq!(
-                        game.storage_transaction(lp, |host, lp, tx| bad_handler
-                            .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &arrow_res, 5)),
+                        game.storage_transaction(lp, |host, lp, tx| bad_handler.insert_at(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            0,
+                            &arrow_res,
+                            5
+                        )),
                         Ok(0)
                     );
                     assert_eq!(
@@ -813,8 +853,13 @@ mod custom_bundle_integration_tests {
                         0
                     );
                     assert_eq!(
-                        game.storage_transaction(lp, |host, lp, tx| excessive_handler
-                            .insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, 0, &arrow_res, 5)),
+                        game.storage_transaction(lp, |host, lp, tx| excessive_handler.insert_at(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            0,
+                            &arrow_res,
+                            5
+                        )),
                         Ok(0)
                     );
                     assert_eq!(

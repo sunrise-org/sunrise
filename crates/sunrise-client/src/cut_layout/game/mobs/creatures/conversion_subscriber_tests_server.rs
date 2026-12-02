@@ -53,7 +53,7 @@ fn post_only_listener_is_subscribed_without_a_pre_listener() {
                             "minecraft:drowned",
                             sunrise_sim::mobs::conversion::Params::KEEP_ALL,
                             false,
-                            |_, lp, _| {},
+                            |_, _lp, _| {},
                         )
                         .unwrap();
                     let events = seen.lock().unwrap();

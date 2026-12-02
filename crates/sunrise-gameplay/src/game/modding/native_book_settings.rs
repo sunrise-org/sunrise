@@ -8,7 +8,8 @@ use sunrise_sim::recipe_book::{BookFlags, placement_sync::ResourceId};
 
 impl ServerGame<'_> {
     pub(in crate::game) fn player_set_recipe_book_settings(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         book: &RecipeBookTypeKey,
         settings: RecipeBookSettings,
@@ -37,7 +38,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn publish_player_book_settings(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         book: RecipeBookTypeKey,
         flags: BookFlags,
@@ -46,7 +48,8 @@ impl ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::PlayerRecipeBookSettingsChange)
             && let Some(name) = self.player_name(lp, player).map(str::to_owned)
         {
-            self.native_player_recipe_book_settings_change(lp, 
+            self.native_player_recipe_book_settings_change(
+                lp,
                 player.uuid(),
                 &name,
                 mod_api::RecipeBookIdentity::Custom(book),
@@ -57,7 +60,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn player_recipe_book_settings(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
         book: &RecipeBookTypeKey,
     ) -> Option<RecipeBookSettings> {

@@ -1601,8 +1601,16 @@ pub(crate) mod tests {
                 ] {
                     let block_state = state(&format!("minecraft:{block}"));
                     let (sturdy, not) = if with_part { (no, yes) } else { (yes, no) };
-                    assert_eq!(side(game, lp, block_state, stone), sturdy, "{block} by stone");
-                    assert_eq!(side(game, lp, block_state, torch), not, "{block} by a torch");
+                    assert_eq!(
+                        side(game, lp, block_state, stone),
+                        sturdy,
+                        "{block} by stone"
+                    );
+                    assert_eq!(
+                        side(game, lp, block_state, torch),
+                        not,
+                        "{block} by a torch"
+                    );
                 }
             })
         });
@@ -2178,10 +2186,7 @@ pub(crate) mod tests {
                         Some(12)
                     );
                     let living = game.living(lp, entity).unwrap();
-                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp,
-                    };
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                     assert_eq!(
                         living
                             .with_equipment(&at, EquipmentSlot::MainHand, |stack| {
@@ -2297,10 +2302,7 @@ pub(crate) mod tests {
                         Some("minecraft:player")
                     );
                     let living = game.living(lp, other).unwrap();
-                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp,
-                    };
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                     assert_eq!(
                         living
                             .with_equipment(&at, EquipmentSlot::MainHand, |stack| {
@@ -2332,7 +2334,7 @@ pub(crate) mod tests {
                     assert_eq!(game.player_game_mode(lp, acting), Some(GameMode::Adventure));
                     game.with_guest_swap(lp, 13, lp.common.lv.dim, |game, lp| {
                         assert!(
-                            game.with_guest_swap(lp, 12, lp.common.lv.dim, |_, lp| panic!(
+                            game.with_guest_swap(lp, 12, lp.common.lv.dim, |_, _lp| panic!(
                                 "active guest re-entered"
                             ))
                             .is_none()
@@ -3042,7 +3044,7 @@ pub(crate) mod tests {
                     );
                     assert!(game.player_view(lp).is_none());
                     let mut visited = 0;
-                    game.for_each_player(lp, |_, lp| visited += 1);
+                    game.for_each_player(lp, |_, _lp| visited += 1);
                     assert_eq!(visited, 0);
                     let before = lp.common.pl.stats.get("custom", "minecraft:jump");
                     game.award_stat(lp, "custom", "minecraft:jump", 1);
@@ -3095,7 +3097,7 @@ pub(crate) mod tests {
                     lp.pl
                         .guest_player_sounds
                         .push(("outer".into(), [0.0; 3], 1.0, 1.0));
-                    game.as_guest(lp, fake_id, |game, lp| {
+                    game.as_guest(lp, fake_id, |_game, lp| {
                         assert!(lp.pl.lan_acting_fake);
                         lp.pl.guest_cooldowns.push(("minecraft:fake".into(), 20));
                     })
@@ -3195,7 +3197,7 @@ pub(crate) mod tests {
                     game.as_guest(lp, 3, |game, lp| {
                         assert_eq!(lp.pl.lan_acting, Some(3));
                         assert!(
-                            game.as_guest(lp, real_id, |_, lp| panic!("active guest re-entered"))
+                            game.as_guest(lp, real_id, |_, _lp| panic!("active guest re-entered"))
                                 .is_none()
                         );
                         assert_eq!(lp.pl.lan_acting, Some(3));
@@ -4390,7 +4392,7 @@ pub(crate) mod tests {
                             game.sculk_sync_index(lp);
 
                             let sensor_vibration =
-                                |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                                |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                                     let Some(sunrise_level::containers::BlockEntity::Sculk(sculk)) =
                                         lp.common.lv.world.block_entities.get_mut(&(2, 64, 0))
                                     else {
@@ -4726,7 +4728,7 @@ pub(crate) mod tests {
                             lp: &sunrise_gameplay::game::server_side::ServerTurn,
                             context| {
                     level.clip(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                         from,
                         to,
                         Block::Collider,
@@ -5320,10 +5322,11 @@ pub(crate) mod tests {
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             {
-                let host: &dyn mod_api::ServerHost = &sunrise_gameplay::game::server_side::ServerAt {
-                    g: &mut *game,
-                    lp: &mut *lp,
-                };
+                let host: &dyn mod_api::ServerHost =
+                    &sunrise_gameplay::game::server_side::ServerAt {
+                        g: &mut *game,
+                        lp: &mut *lp,
+                    };
                 assert_eq!(
                     host.levels()
                         .visit_levels(&mut |_| panic!("level before world open")),
@@ -5541,7 +5544,7 @@ pub(crate) mod tests {
                 .default_state("minecraft:air")
                 .unwrap();
             let flags = BlockUpdateFlags::NEIGHBORS;
-            let count = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let count = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                          lp: &sunrise_gameplay::game::server_side::ServerTurn,
                          item: &str| {
                 lp.common
@@ -5909,7 +5912,7 @@ pub(crate) mod tests {
                     .is_none()
             );
             let fill_chest =
-                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     let Some(sunrise_level::containers::BlockEntity::Chest(items)) =
                         lp.common.lv.world.block_entities.get_mut(&(0, 64, 0))

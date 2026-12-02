@@ -20,7 +20,7 @@ fn campfire_game<'a>(
     resources: &'a mut Option<Arc<Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // A local player, not a dedicated server's silent world: criteria and
     // statistics apply to them.
     game.with_turn(|game, lp| {
@@ -79,7 +79,7 @@ fn campfire_game<'a>(
 
 /// The campfire's four cooking slots.
 fn slots(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     pos: [i32; 3],
 ) -> usize {
@@ -106,7 +106,7 @@ fn a_sneak_keeps_the_food_and_placing_it_fires_item_used_on_block() {
     const POS: [i32; 3] = [2, 4, 3];
     let mut resources = None;
     let mut fixture = campfire_game(POS, &mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // The tree a data pack with one `item_used_on_block` criterion on this
     // campfire would be indexed into.
     let mut tree = Tree::default();

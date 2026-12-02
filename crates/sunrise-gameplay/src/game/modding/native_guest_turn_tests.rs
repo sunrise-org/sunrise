@@ -49,7 +49,10 @@ pub fn with_guests_for_role(
     });
 }
 
-pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+pub fn open_fixture_hub(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     let role = game.options.execution_role;
     let settings = LanSettings {
         port: 0,
@@ -112,7 +115,11 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
 }
 
 /// Add a fixture menu to both the hub's protocol registry and the mod API's menu keys.
-pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> mod_api::MenuKey {
+pub fn register_test_menu(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: &str,
+) -> mod_api::MenuKey {
     use sunrise_protocol::registry::Ids;
     use sunrise_sim::lan::data::SyncData;
 
@@ -128,8 +135,10 @@ pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, lp: &mut crate
     sync.builtin
         .registries
         .insert("minecraft:menu".into(), Ids::from_names(names));
-    game.with_advancement_hub(lp, |hub, owners| hub.reload_resources(Arc::new(sync), owners))
-        .unwrap();
+    game.with_advancement_hub(lp, |hub, owners| {
+        hub.reload_resources(Arc::new(sync), owners)
+    })
+    .unwrap();
     mod_api::__private::menu_keys()
         .into_iter()
         .find(|key| mod_api::__private::menu_key_id(*key).as_deref() == Some(id))
@@ -137,7 +146,10 @@ pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, lp: &mut crate
 }
 
 /// The UUIDs of the players in the level, checked against the full reader.
-pub fn level_uuids(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Vec<u128> {
+pub fn level_uuids(
+    game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+) -> Vec<u128> {
     let uuids: Vec<u128> = game.level_player_uuids(lp, lp.common.lv.dim.id()).collect();
     let players: Vec<u128> = game.level_players(lp).iter().map(|p| p.uuid).collect();
     assert_eq!(uuids, players, "both enumerations select the same players");
@@ -145,7 +157,10 @@ pub fn level_uuids(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_
 }
 
 /// The host in place, with a body and UUID 99.
-pub fn place_host(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+pub fn place_host(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
     body.entity_id = 99;
     lp.common.pl.player = Some(Box::new(body));
@@ -153,7 +168,11 @@ pub fn place_host(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::
 }
 
 /// Put the follow-up blow outside the victim's damage cooldown.
-pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+pub fn expire_guest_damage_cooldown(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    conn: u32,
+) {
     game.as_guest(lp, conn, |_, lp| {
         let health = &mut lp.common.pl.player.as_mut().unwrap().health;
         while health.hurt.cooldown > 0 {
@@ -165,7 +184,10 @@ pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, lp: 
 
 /// An armor stand summoned at (1.5, 70, 1.5) in the level in place, which `with_guests` puts
 /// its two players beside, at (3, 64, 5).
-pub fn summon_stand(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> mod_api::EntityRef {
+pub fn summon_stand(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) -> mod_api::EntityRef {
     game.options.dedicated = Some(Vec::new());
     lp.common
         .lv
@@ -317,13 +339,17 @@ fn a_guests_combat_record_lives_in_its_boxes() {
                 );
             })
             .unwrap();
-            let credit = |game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn| {
+            let credit = |game: &crate::game::ServerGame<'_>,
+                          lp: &crate::game::server_side::ServerTurn| {
                 game.guest_combat_record(lp, 12)
                     .and_then(|c| c.player_credit(at).map(|c| c.0))
             };
             assert_eq!(credit(game, lp), Some(7));
             game.as_guest(lp, 12, |game, lp| {
-                assert!(game.guest_combat_record(lp, 13).is_none(), "13 has not acted");
+                assert!(
+                    game.guest_combat_record(lp, 13).is_none(),
+                    "13 has not acted"
+                );
                 game.as_guest(lp, 13, |game, lp| {
                     assert!(game.guest_combat_record(lp, 13).is_some());
                     assert!(

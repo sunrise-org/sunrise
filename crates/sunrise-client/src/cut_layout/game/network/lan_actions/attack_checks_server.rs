@@ -182,7 +182,7 @@ pub(crate) mod tests {
                 &[],
             )];
 
-            let hp = |g: &sunrise_gameplay::game::ServerGame<'_>,
+            let hp = |_g: &sunrise_gameplay::game::ServerGame<'_>,
                       lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                 lp.common
                     .lv

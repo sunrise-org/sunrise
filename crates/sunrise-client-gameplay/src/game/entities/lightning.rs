@@ -23,12 +23,7 @@ impl ClientGame<'_> {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let ids: Vec<u32> = lp.common.lv.entities.bolts.iter().map(|b| b.id).collect();
         for id in ids {
-            let Some(i) = lp.common.lv
-                .entities
-                .bolts
-                .iter()
-                .position(|b| b.id == id)
-            else {
+            let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
                 continue;
             };
             let (at, life, silent) = {
@@ -42,25 +37,22 @@ impl ClientGame<'_> {
                         0.5 + b.random.next_float() * 0.2,
                     )
                 });
-                self.play_audio(lp, 
+                self.play_audio(
+                    lp,
                     "minecraft:entity.lightning_bolt.thunder",
                     Some(at),
                     10000.0,
                     thunder_pitch,
                 );
-                self.play_audio(lp, 
+                self.play_audio(
+                    lp,
                     "minecraft:entity.lightning_bolt.impact",
                     Some(at),
                     2.0,
                     impact_pitch,
                 );
             }
-            let Some(i) = lp.common.lv
-                .entities
-                .bolts
-                .iter()
-                .position(|b| b.id == id)
-            else {
+            let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
                 continue;
             };
             enum Step {
@@ -104,9 +96,14 @@ impl ClientGame<'_> {
     /// blocks times the view scale of the camera, and past that only its sky
     /// flash and thunder remain. Simulation-order render inputs; seeded
     /// geometry lives in the renderer.
-    pub fn bolt_instances(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3) -> Vec<sunrise_client::gfx::lightning::Bolt> {
+    pub fn bolt_instances(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+    ) -> Vec<sunrise_client::gfx::lightning::Bolt> {
         let range = 64.0 * self.view_scale();
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .bolts
             .iter()

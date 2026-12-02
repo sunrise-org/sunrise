@@ -33,7 +33,8 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(at[0] + w, at[1] + f64::from(dims.height), at[2] + w),
         )
         .inflate(Vec3::new(1.0, 0.5, 1.0));
-        let picked = self.with_lifted_projectiles(lp, 
+        let picked = self.with_lifted_projectiles(
+            lp,
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, projectiles| {
                 #[cfg(any(test, feature = "test-support"))]
@@ -78,7 +79,8 @@ impl crate::game::ServerGame<'_> {
         );
         for shot in picked {
             if let Some(arrow) = shot.arrow.as_ref() {
-                self.native_player_pickup_arrow(lp, 
+                self.native_player_pickup_arrow(
+                    lp,
                     player,
                     &name,
                     shot.core.id,
@@ -135,7 +137,9 @@ impl crate::game::ServerGame<'_> {
                 area.max_position().z,
             ],
         );
-        let touching: Vec<usize> = lp.common.lv
+        let touching: Vec<usize> = lp
+            .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -153,7 +157,9 @@ impl crate::game::ServerGame<'_> {
         if touching.is_empty() {
             return;
         }
-        let pick = lp.common.lv
+        let pick = lp
+            .common
+            .lv
             .world
             .random
             .next_int_bound(touching.len() as i32)
@@ -165,7 +171,8 @@ impl crate::game::ServerGame<'_> {
     /// orb at `index`: the `pickup_xp` hook, then the delay, the take, Mending and the points. False
     /// when a mod vetoed or removed the orb.
     pub(in crate::game) fn guest_take_orb(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         id: i32,
         at: [f64; 3],
@@ -194,7 +201,8 @@ impl crate::game::ServerGame<'_> {
         // A callback may have committed a discard: the row stays until removals flush.
         let live = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             !game.server.held_out.contains(&orb_id)
-                && game.resident_source_target_visible(lp, 
+                && game.resident_source_target_visible(
+                    lp,
                     lp.common.lv.dim.key(),
                     crate::game::commands::Target::Orb(orb_id),
                 )
@@ -284,7 +292,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let listens = mod_api::__private::listened(mod_api::HookId::ItemPickedUp);
-        let near: Vec<_> = lp.common.lv
+        let near: Vec<_> = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()

@@ -10,7 +10,8 @@ impl ServerGame<'_> {
     /// Visit each column's height by `heightmap` in an active or parked open level, `None`
     /// where its chunk is not loaded. Loads nothing.
     pub fn level_visit_surface_heights(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         columns: &[(i32, i32)],
         heightmap: mod_api::Heightmap,
@@ -48,7 +49,8 @@ impl ServerGame<'_> {
     /// (air outside the chunk's vertical range; `None` where the column's chunk is not loaded).
     /// Works on active and parked server levels with no column-count or total-block cap.
     pub fn level_visit_columns(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         columns: &[(i32, i32)],
         heightmap: mod_api::Heightmap,

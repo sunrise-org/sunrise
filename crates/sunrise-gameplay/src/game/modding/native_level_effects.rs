@@ -32,7 +32,11 @@ pub struct NativeSoundRequest<'a> {
 
 impl crate::game::ServerGame<'_> {
     /// The level's dimension id, for a handle of this open on the server.
-    fn native_level_dimension(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<&'static str> {
+    fn native_level_dimension(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<&'static str> {
         self.native_level_world(lp, level)?;
         Some(level.dimension_id())
     }
@@ -43,7 +47,8 @@ impl crate::game::ServerGame<'_> {
     /// leaves out no one; a stale one queues nothing). Registry entries are sent by ID, and
     /// other valid keys by name. True means queued, not heard.
     pub fn level_play_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         sound: &str,
         at: [f64; 3],
@@ -57,7 +62,8 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::level_play_sound`] with the caller's seed (`ServerLevel.playSeededSound`): the
     /// level's sound-seed stream does not move.
     pub(in crate::game) fn level_play_seeded_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         sound: &str,
         at: [f64; 3],
@@ -67,13 +73,27 @@ impl crate::game::ServerGame<'_> {
         except: Option<PlayerRef>,
         seed: i64,
     ) -> bool {
-        self.native_level_sound(lp, level, sound, at, source, volume, pitch, except, Some(seed))
+        self.native_level_sound(
+            lp,
+            level,
+            sound,
+            at,
+            source,
+            volume,
+            pitch,
+            except,
+            Some(seed),
+        )
     }
     /// The next seed of the stream the level's sounds draw from
     /// (`Level.soundSeedGenerator.nextLong()`), drawn now without playing a sound: the same
     /// draw a published [`Self::level_play_sound`] makes. None where that call would refuse
     /// the level or send nothing.
-    pub(in crate::game) fn level_next_sound_seed(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: LevelRef) -> Option<i64> {
+    pub(in crate::game) fn level_next_sound_seed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+    ) -> Option<i64> {
         self.native_level_dimension(lp, level)?;
         Some(self.server.lan.as_ref()?.hub.next_sound_seed())
     }
@@ -81,7 +101,8 @@ impl crate::game::ServerGame<'_> {
     /// `Some(None)` for no one, and for a fake player, who has no client to leave out; `None`
     /// refuses the sound for a stale or client-side player.
     pub(in crate::game::server_side) fn native_sound_except(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         except: Option<PlayerRef>,
     ) -> Option<Option<u32>> {
         let Some(player) = except else {
@@ -95,7 +116,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A positional level sound leaving out `except`, with `seed` as [`NativeSoundRequest`] says.
     fn native_level_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         sound: &str,
         at: [f64; 3],
@@ -108,24 +130,31 @@ impl crate::game::ServerGame<'_> {
         let Some(except) = self.native_sound_except(lp, except) else {
             return false;
         };
-        self.native_queue_sound(lp, NativeSoundRequest {
-            level,
-            sound,
-            at,
-            source,
-            volume,
-            pitch,
-            except,
-            entity: None,
-            inline_range: None,
-            seed,
-        })
+        self.native_queue_sound(
+            lp,
+            NativeSoundRequest {
+                level,
+                sound,
+                at,
+                source,
+                volume,
+                pitch,
+                except,
+                entity: None,
+                inline_range: None,
+                seed,
+            },
+        )
     }
     /// Accept a level or entity-bound sound (`Level.playSound`), leaving out `except` and
     /// optionally binding to `entity`. In a transaction, ask the hooks at the call and defer only
     /// the resolved effect to root commit (drawing its seed on publish unless the request gave
     /// one) and discard on abort; outside one, queue it with its seed.
-    pub fn native_queue_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, request: NativeSoundRequest<'_>) -> bool {
+    pub fn native_queue_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        request: NativeSoundRequest<'_>,
+    ) -> bool {
         let NativeSoundRequest {
             level,
             sound,
@@ -144,28 +173,32 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_none() || !sound_id(sound) {
             return false;
         }
-        self.emit_level_effect(lp, PendingWrite::Sound {
-            sound: NativeSound {
-                dimension,
-                sound: sound.to_owned(),
-                inline_range,
-                at,
-                source: source.index() as i32,
-                volume,
-                pitch,
-                seed: 0,
-                except,
-                entity,
-                skip_hooks: false,
+        self.emit_level_effect(
+            lp,
+            PendingWrite::Sound {
+                sound: NativeSound {
+                    dimension,
+                    sound: sound.to_owned(),
+                    inline_range,
+                    at,
+                    source: source.index() as i32,
+                    volume,
+                    pitch,
+                    seed: 0,
+                    except,
+                    entity,
+                    skip_hooks: false,
+                },
+                seed,
             },
-            seed,
-        });
+        );
         true
     }
 
     /// Queues a gameplay sound in its own dimension, even when another level is in place.
     pub(in crate::game) fn queue_level_sound(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &'static str,
         sound: LevelSound<'_>,
         except: Option<u32>,
@@ -173,22 +206,25 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_none() {
             return false;
         }
-        self.emit_level_effect(lp, PendingWrite::Sound {
-            sound: NativeSound {
-                dimension,
-                sound: sound.name.to_owned(),
-                inline_range: None,
-                at: sound.at,
-                source: sound.source.index() as i32,
-                volume: sound.volume,
-                pitch: sound.pitch,
-                seed: 0,
-                except,
-                entity: sound.emitter.map(|id| id as i32),
-                skip_hooks: false,
+        self.emit_level_effect(
+            lp,
+            PendingWrite::Sound {
+                sound: NativeSound {
+                    dimension,
+                    sound: sound.name.to_owned(),
+                    inline_range: None,
+                    at: sound.at,
+                    source: sound.source.index() as i32,
+                    volume: sound.volume,
+                    pitch: sound.pitch,
+                    seed: 0,
+                    except,
+                    entity: sound.emitter.map(|id| id as i32),
+                    skip_hooks: false,
+                },
+                seed: None,
             },
-            seed: None,
-        });
+        );
         true
     }
     /// Sends `count` particles around `at` to the players in this level
@@ -198,7 +234,8 @@ impl crate::game::ServerGame<'_> {
     /// need `state`; item particles need a validated stack; trail and vibration aren't supported.
     /// True means queued, not drawn.
     pub fn level_send_particles(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         options: &ParticleOptions,
         state: Option<BlockStateId>,
@@ -210,7 +247,8 @@ impl crate::game::ServerGame<'_> {
         let Some(dimension) = self.native_level_dimension(lp, level) else {
             return false;
         };
-        self.queue_level_particles(lp, 
+        self.queue_level_particles(
+            lp,
             dimension,
             options,
             state,
@@ -222,7 +260,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn level_send_particles_batch(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         options: &mod_api::ParticleOptions,
         state: Option<mod_api::BlockState>,
@@ -243,11 +282,14 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        self.queue_level_particles(lp, dimension, &options, state, positions, spread, speed, count)
+        self.queue_level_particles(
+            lp, dimension, &options, state, positions, spread, speed, count,
+        )
     }
 
     fn queue_level_particles(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &'static str,
         options: &ParticleOptions,
         state: Option<BlockStateId>,
@@ -269,16 +311,19 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         for &at in positions {
-            self.emit_level_effect(lp, PendingWrite::Particles(ServerQueuedParticle {
-                dimension,
-                particle: particle.clone(),
-                at,
-                spread,
-                speed: [speed; 3],
-                count,
-                randomization: 0,
-                except: None,
-            }));
+            self.emit_level_effect(
+                lp,
+                PendingWrite::Particles(ServerQueuedParticle {
+                    dimension,
+                    particle: particle.clone(),
+                    at,
+                    spread,
+                    speed: [speed; 3],
+                    count,
+                    randomization: 0,
+                    except: None,
+                }),
+            );
         }
         true
     }

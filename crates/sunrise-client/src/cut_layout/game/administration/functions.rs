@@ -1395,7 +1395,7 @@ mod required_tag_tests {
             }
         }
         assert_eq!(lp.common.lv.world.game_time, clock);
-        drop(game);
+        let _ = game;
         std::fs::remove_dir_all(dir).unwrap();
         assert!(
             failures.is_empty(),

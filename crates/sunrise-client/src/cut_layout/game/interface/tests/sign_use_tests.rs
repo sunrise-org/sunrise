@@ -85,7 +85,7 @@ fn an_adventure_click_on_a_sign_places_a_can_place_on_block() {
     let Some(mut fixture) = game(&mut resources) else {
         return;
     };
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let planks = game
             .pack
@@ -141,7 +141,7 @@ fn a_waxed_sign_or_a_click_command_keeps_the_adventure_click() {
     let Some(mut fixture) = game(&mut resources) else {
         return;
     };
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         let planks = game
             .pack

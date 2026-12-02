@@ -32,7 +32,8 @@ pub fn hot_paths_next_block_entity() -> BlockEntityRef {
 
 impl crate::game::ServerGame<'_> {
     pub(super) fn hot_block_entity_view(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         recorder: &mut Recorder,
         mode: &str,
     ) -> Result<()> {
@@ -54,7 +55,8 @@ impl crate::game::ServerGame<'_> {
         }
         lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 7);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));

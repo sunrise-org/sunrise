@@ -54,14 +54,14 @@ fn menu_owners_stay_reachable_through_nested_guest_turns() {
                     let found = ServerDecisionTarget::admit(game, 12).unwrap();
                     assert_eq!(carried(game, 12), Some(3));
                     // A nested turn of another guest sees both guests' owners.
-                    let nested = game.as_guest(lp, 13, |game, lp| {
+                    let nested = game.as_guest(lp, 13, |game, _lp| {
                         assert!(!game.server.lan.as_ref().unwrap().play.contains_key(&13));
                         assert!(ServerDecisionTarget::admit(game, 13).is_ok());
                         assert!(ServerDecisionTarget::admit(game, 12).is_ok());
                         (carried(game, 12), carried(game, 13))
                     });
                     // The same guest cannot nest in their own turn.
-                    assert!(game.as_guest(lp, 12, |_, lp| ()).is_none());
+                    assert!(game.as_guest(lp, 12, |_, _lp| ()).is_none());
                     (found, nested)
                 })
                 .unwrap();
@@ -91,7 +91,7 @@ fn a_panicking_turn_leaves_play_state_and_menus_restored() {
             open_inventory(game, 12, 3);
             let before = ServerDecisionTarget::admit(game, 12).unwrap();
             let panicked = catch_unwind(AssertUnwindSafe(|| {
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_guest(lp, 12, |game, _lp| {
                     let host = game.server.lan.as_mut().unwrap();
                     host.menus
                         .get_mut(&12)
@@ -113,7 +113,7 @@ fn a_panicking_turn_leaves_play_state_and_menus_restored() {
             let after = ServerDecisionTarget::admit(game, 12).unwrap();
             assert_eq!(after.owner_id(), before.owner_id());
             // And the next turn works.
-            assert_eq!(game.as_guest(lp, 12, |_, lp| 4), Some(4));
+            assert_eq!(game.as_guest(lp, 12, |_, _lp| 4), Some(4));
         });
     });
 }
@@ -127,14 +127,17 @@ fn a_lifted_host_comes_back_after_a_panic_and_is_never_lifted_twice() {
             let guests = game.server.lan.as_ref().unwrap().hub.guests.len();
             // The game and the host are separate while lifted, and a second lift finds none.
             let seen = game
-                .with_lan_lifted(lp, |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp, host| {
-                    let nested = game.with_lan_lifted(lp, |_, _, _| ());
-                    (
-                        game.server.lan.is_none(),
-                        nested.is_none(),
-                        host.hub.guests.len(),
-                    )
-                })
+                .with_lan_lifted(
+                    lp,
+                    |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp, host| {
+                        let nested = game.with_lan_lifted(lp, |_, _, _| ());
+                        (
+                            game.server.lan.is_none(),
+                            nested.is_none(),
+                            host.hub.guests.len(),
+                        )
+                    },
+                )
                 .unwrap();
             assert_eq!(seen, (true, true, guests));
             assert!(game.server.lan.is_some());
@@ -150,7 +153,7 @@ fn a_lifted_host_comes_back_after_a_panic_and_is_never_lifted_twice() {
             assert_eq!(host.hub.guests.len(), guests);
             // What the lifted code did to the host stays done; nothing was swapped back for it.
             assert!(!host.menus.contains_key(&12));
-            assert!(game.with_lan_lifted(lp, |_, lp, _| 1).is_some());
+            assert!(game.with_lan_lifted(lp, |_, _lp, _| 1).is_some());
         });
     });
 }

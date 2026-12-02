@@ -165,7 +165,8 @@ fn a_players_body_and_saddle_take_only_their_own_items() {
                     ),
                     ("armor.body", BODY, "air", true, None),
                 ] {
-                    let ran = game.run_command(lp, &format!("item replace entity @s {name} with {item}"));
+                    let ran =
+                        game.run_command(lp, &format!("item replace entity @s {name} with {item}"));
                     let case = format!("{name} {item}");
                     assert_eq!(ran, takes, "{case}");
                     assert_eq!(held(&mut *game, lp, slot).as_deref(), after, "{case}");

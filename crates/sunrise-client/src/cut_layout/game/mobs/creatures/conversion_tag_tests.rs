@@ -88,7 +88,7 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
                     &format!("minecraft:{to}"),
                     sunrise_sim::mobs::conversion::Params::KEEP_ALL,
                     false,
-                    |_, lp, _| {},
+                    |_, _lp, _| {},
                 )
                 .unwrap();
             assert_ne!(old_id, new_id);

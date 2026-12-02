@@ -6,20 +6,30 @@ use sunrise_sim::mobs::DamageKind;
 impl crate::game::ServerGame<'_> {
     /// Player.attack's cost after an accepted special-entity hurt. Hanging
     /// decorations consume their hit in skipAttackInteraction, before this tail.
-    pub(in crate::game::server_side) fn special_attack_exhaustion(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn special_attack_exhaustion(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if let Some(player) = lp.common.pl.player.as_mut() {
             player.cause_food_exhaustion(0.1);
         }
     }
     /// The attacker's side of Player.causeExtraKnockback, including when the
     /// accepted target was removed by its hurt implementation.
-    pub(in crate::game::server_side) fn special_attack_slowdown(&mut self, lp: &mut crate::game::server_side::ServerTurn, knockback: f32) {
+    pub(in crate::game::server_side) fn special_attack_slowdown(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        knockback: f32,
+    ) {
         if knockback > 0.0 {
             self.common.attacker_slowdown(&mut lp.common);
         }
     }
 
-    pub(in crate::game::server_side) fn attack_dragon(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn attack_dragon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         let Some((id, d)) = self.dragon_hit(lp) else {
             return false;
         };
@@ -27,10 +37,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // A dragon part is no LivingEntity: `canCriticalAttack` is false.
-        let (amount, scale, _, _) = self.melee_damage(lp, 
+        let (amount, scale, _, _) = self.melee_damage(
+            lp,
             "minecraft:ender_dragon",
             false,
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -48,9 +60,11 @@ impl crate::game::ServerGame<'_> {
         let sweep = self.sweep_before_hit(lp, "minecraft:ender_dragon", false);
         let hurt = self.hit_special(lp, id, amount, true, DamageKind::PlayerAttack, None);
         if let (Some(area), Hurt::Landed { .. }) = (area, hurt) {
-            let (knockback, _) = self.extra_knockback(lp, 
+            let (knockback, _) = self.extra_knockback(
+                lp,
                 "minecraft:ender_dragon",
-                lp.common.lv
+                lp.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -58,7 +72,15 @@ impl crate::game::ServerGame<'_> {
                 scale,
                 None,
             );
-            self.attack_effects(lp, area, sweep, None, false, super::mace::Spared::Nothing, None);
+            self.attack_effects(
+                lp,
+                area,
+                sweep,
+                None,
+                false,
+                super::mace::Spared::Nothing,
+                None,
+            );
             self.remember_player_target(lp, None);
             self.post_attack_dragon_burst(lp);
             self.special_attack_slowdown(lp, knockback);
@@ -68,7 +90,10 @@ impl crate::game::ServerGame<'_> {
         true
     }
     /// `VehicleEntity.hurtServer` from the player's attack.
-    pub(in crate::game::server_side) fn attack_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
+    pub(in crate::game::server_side) fn attack_cart(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> bool {
         let Some((i, d)) = self.cart_hit(lp) else {
             return false;
         };
@@ -93,12 +118,13 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        let vanilla = self.saved_refuses_damage(lp, 
+        let vanilla = self.saved_refuses_damage(
+            lp,
             id as u32,
             "minecraft:player_attack",
             lp.common.pl.creative,
         );
-        if !crate::game::entity_server::damage_level_of!(lp; 
+        if !crate::game::entity_server::damage_level_of!(lp;
             self,
             lp.pl.combat.0.attack(),
             no_push,
@@ -107,7 +133,8 @@ impl crate::game::ServerGame<'_> {
         .invulnerability_check(
             sunrise_sim::health::Hurting::Entity(id, kind, source),
             vanilla,
-        ) && self.hurt_cart_result(lp, 
+        ) && self.hurt_cart_result(
+            lp,
             i,
             damage,
             lp.common.pl.creative,

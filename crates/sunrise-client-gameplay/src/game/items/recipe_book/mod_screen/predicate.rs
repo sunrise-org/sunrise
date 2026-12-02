@@ -2,7 +2,10 @@
 use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(super) fn mod_book_placement_stocks(&mut self, lp: &mut crate::game::ClientTurn) -> Vec<(ItemStack, i32)> {
+    pub(super) fn mod_book_placement_stocks(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Vec<(ItemStack, i32)> {
         let Some(menu) = self.native_screen_menu(lp) else {
             return Vec::new();
         };
@@ -31,7 +34,9 @@ impl crate::game::ClientGame<'_> {
             } => vec![*template, *base, *addition],
             mod_api::RecipeBookLayout::Mod => Vec::new(),
         };
-        let mut stacks: Vec<_> = lp.common.pl
+        let mut stacks: Vec<_> = lp
+            .common
+            .pl
             .inventory
             .iter()
             .flatten()

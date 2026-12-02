@@ -56,11 +56,20 @@ impl ClientGame<'_> {
     }
 
     /// Publish a synced copy once its scoped client holder can be named.
-    pub(in crate::game) fn bind_remote_attachment(&mut self, lp: &mut crate::game::ClientTurn, holder: Holder) {
+    pub(in crate::game) fn bind_remote_attachment(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        holder: Holder,
+    ) {
         self.bind_remote_attachment_with_player(lp, holder, None);
     }
 
-    fn bind_remote_attachment_with_player(&mut self, lp: &mut crate::game::ClientTurn, holder: Holder, player: Option<u32>) {
+    fn bind_remote_attachment_with_player(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        holder: Holder,
+        player: Option<u32>,
+    ) {
         use mod_api::{AttachmentHolder as H, ChunkRef, EntityRef};
         let Some(remote) = &self.client.remote else {
             return;

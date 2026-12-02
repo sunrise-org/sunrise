@@ -3,7 +3,8 @@ use sunrise_core::arm_pose::{ArmPose, application_order};
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn transform_selected_arm_poses(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         poses: &mut [Option<ArmPose>; 2],
         humanoid: mod_api::HumanoidRenderState<'_>,

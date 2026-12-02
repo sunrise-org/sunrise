@@ -90,7 +90,13 @@ fn visual_rotation_y_degrees(f: &ItemFrame) -> f32 {
 
 impl ClientGame<'_> {
     /// ItemFrameRenderer: the frame model, then the item half size on its face.
-    pub fn frame_geometry(&mut self, lp: &mut crate::game::ClientTurn, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub fn frame_geometry(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         let sprites = &self.client.gui.atlas.sprites;
         // Each with its frame's type: a pack tells a glow frame and what it holds apart by its
         // `entityId` (`glow_item_frame` in entity.properties), the item drawn within its frame.
@@ -180,7 +186,8 @@ impl ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(lp, 
+                self.apply_render_state_modifiers(
+                    lp,
                     f.kind(),
                     None,
                     (f.id != 0).then_some(f.id),
@@ -195,7 +202,8 @@ impl ClientGame<'_> {
                     };
                     let packed = (u32::from(frame_light >> 4) * 16)
                         | ((u32::from(frame_light & 15) * 16) << 8);
-                    if self.mod_entity_renderer_geometry_prepared(lp, 
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
                         &resolved,
                         &entity,
                         f.kind(),
@@ -354,7 +362,8 @@ impl ClientGame<'_> {
             let entity_start = out.len();
             self.mark_entity(entity_start, item.kind);
             self.mark_motion(entity_start, Self::MOTION_FRAME_ITEM | u64::from(item.id));
-            let state = self.resolve_item(lp, 
+            let state = self.resolve_item(
+                lp,
                 &item.stack,
                 sunrise_assets::item_model::DisplayContext::Fixed,
                 Some(&item.owner),

@@ -222,7 +222,10 @@ fn typed_particle_command_encoder_refusal_does_not_deliver_to_a_guest() {
         lp.pl.guest_packets.clear();
         game.server.pending_particles.clear();
         let (ok, outcome) = game.recording_command_outcome(lp, |game, lp| {
-            game.run_command(lp, "particle test:measured{measure:-1} 0.5 100.5 0.5 0 0 0 0 1 force @s")
+            game.run_command(
+                lp,
+                "particle test:measured{measure:-1} 0.5 100.5 0.5 0 0 0 0 1 force @s",
+            )
         });
         assert!(!ok);
         assert_eq!(outcome, Some((false, 0)));

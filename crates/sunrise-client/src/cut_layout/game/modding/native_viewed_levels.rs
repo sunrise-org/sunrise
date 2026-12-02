@@ -287,7 +287,7 @@ mod tests {
     ) -> Vec<[f64; 6]> {
         let mut boxes = Vec::new();
         let result = level.visit_block_collisions(
-            &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
+            &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp },
             bounds,
             &mut |shape| {
                 boxes.extend(shape.boxes());

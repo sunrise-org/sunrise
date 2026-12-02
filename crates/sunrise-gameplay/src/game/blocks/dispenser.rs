@@ -110,10 +110,18 @@ impl Drop for DispenseScope<'_, '_> {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn block_at(&self, lp: &crate::game::server_side::ServerTurn, p: Pos) -> BlockStateId {
+    pub(in crate::game) fn block_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: Pos,
+    ) -> BlockStateId {
         lp.common.lv.world.block(p.0, p.1, p.2)
     }
-    pub(in crate::game::server_side) fn water_at(&self, lp: &crate::game::server_side::ServerTurn, p: Pos) -> bool {
+    pub(in crate::game::server_side) fn water_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: Pos,
+    ) -> bool {
         matches!(
             self.res.behaviours().fluid_kind(self.block_at(lp, p)),
             FluidKind::Water | FluidKind::FlowingWater
@@ -131,9 +139,16 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Publish dispenser feedback after commit so the client plays its sound and smoke once.
-    pub(in crate::game) fn dispenser_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, pos: Pos, data: i32) {
+    pub(in crate::game) fn dispenser_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+        pos: Pos,
+        data: i32,
+    ) {
         if self.has_level_transaction(lp) {
-            self.after_commit(lp, 
+            self.after_commit(
+                lp,
                 sunrise_gameplay_common::game::transactions::After::DispenseEvent(id, pos, data),
             );
             return;
@@ -161,7 +176,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `DefaultDispenseItemBehavior.spawnItem` at `getDispensePosition`.
     pub(in crate::game::server_side) fn prepared_dispensed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -191,7 +207,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn spawn_dispensed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -201,7 +218,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn stage_dispensed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -209,7 +227,8 @@ impl crate::game::ServerGame<'_> {
     ) {
         let spawn = self.prepared_dispensed(lp, pos, facing, stack);
         if self.has_level_transaction(lp) {
-            self.after_commit(lp, 
+            self.after_commit(
+                lp,
                 sunrise_gameplay_common::game::transactions::After::DispenserDrop {
                     pos,
                     facing,
@@ -223,13 +242,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn commit_dispensed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         spawn: spill_common::Spawn,
         play_events: bool,
     ) {
-        self.add_item_entity_prepared(lp, 
+        self.add_item_entity_prepared(
+            lp,
             spawn.stack,
             spawn.pos,
             spawn.motion,
@@ -242,7 +263,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn commit_dispense_feedback(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         event: i32,
@@ -253,7 +275,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `DefaultDispenseItemBehavior.execute`: drop one item.
     pub(in crate::game) fn default_execute(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         mut stack: ItemStack,
@@ -268,7 +291,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Sunrise represents a DispenserBlockEntity as the dispenser state and a slot holder.
-    pub(super) fn dispenser_source(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<u64> {
+    pub(super) fn dispenser_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Option<u64> {
         if !lp.common.lv.world.loaded(pos.0, pos.2)
             || self.dispenser_block_name(lp, pos).as_ref() != "minecraft:dispenser"
             || !matches!(lp.common.lv.world.block_entities.get(&pos), Some(holder @ BlockEntity::Chest(_)) if holder.fits("minecraft:dispenser"))
@@ -278,7 +305,8 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.block_entities.generation(&pos)
     }
     pub(in crate::game) fn level_dispense_default(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         [x, y, z]: [i32; 3],
         facing: Direction,
@@ -287,7 +315,8 @@ impl crate::game::ServerGame<'_> {
         let stack = stack
             .try_into_engine_preserving_count(self.items())
             .map_err(LevelWriteError::InvalidStack)?;
-        let left = self.with_server_level_mut(lp, 
+        let left = self.with_server_level_mut(
+            lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
@@ -306,7 +335,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn level_dispense_with_remainder(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         [x, y, z]: [i32; 3],
         facing: Direction,
@@ -319,7 +349,8 @@ impl crate::game::ServerGame<'_> {
         let remainder = remainder
             .try_into_engine_preserving_count(self.items())
             .map_err(LevelWriteError::InvalidStack)?;
-        let left = self.with_server_level_mut(lp, 
+        let left = self.with_server_level_mut(
+            lp,
             level,
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
@@ -340,7 +371,8 @@ impl crate::game::ServerGame<'_> {
     /// `DefaultDispenseItemBehavior.addToInventoryOrDispense` for a mod's dispense helper, in the
     /// level in place: refuses a client, another dimension or an unloaded chunk.
     pub(in crate::game) fn dispense_add_remainder(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         pos: [i32; 3],
         facing: Direction,
@@ -348,7 +380,9 @@ impl crate::game::ServerGame<'_> {
     ) -> std::result::Result<(), mod_api::LevelWriteError> {
         if !(self.server.serving.is_some() || self.common.options.dedicated.is_some())
             || dimension != lp.common.lv.dim.id()
-            || !lp.common.lv
+            || !lp
+                .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(pos[0] >> 4, pos[2] >> 4))
@@ -360,13 +394,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// `new DefaultDispenseItemBehavior().dispense(..)` including its events.
     pub(in crate::game) fn dispense_default_in_level(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
     ) -> Option<ItemStack> {
         let left = self.default_execute(lp, pos, facing, stack);
-        self.after_commit(lp, 
+        self.after_commit(
+            lp,
             sunrise_gameplay_common::game::transactions::After::DispenserFeedback {
                 pos,
                 facing,
@@ -380,7 +416,8 @@ impl crate::game::ServerGame<'_> {
     /// Journals each slot write and defers dropped items and level events while a storage
     /// transaction is open.
     pub fn add_to_inventory_or_dispense(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         mut rest: ItemStack,
@@ -397,7 +434,9 @@ impl crate::game::ServerGame<'_> {
             Some(source) if source.dim == lp.common.lv.dim && source.pos == pos => source.holder,
             _ => resident,
         };
-        let slots = lp.common.lv
+        let slots = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -405,7 +444,9 @@ impl crate::game::ServerGame<'_> {
             .map_or(0, |entity| entity.slots().len());
         let mut set_item = false;
         for slot in 0..slots {
-            let room = lp.common.lv
+            let room = lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .get(&pos)
@@ -424,7 +465,9 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             self.journal_block_entity_slot(lp, pos, slot);
-            if let Some(cell) = lp.common.lv
+            if let Some(cell) = lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .get_mut(&pos)
@@ -460,7 +503,8 @@ impl crate::game::ServerGame<'_> {
     /// `DefaultDispenseItemBehavior.consumeWithRemainder`: the remainder goes
     /// into the dispenser (`insertItem`) or is dropped.
     pub(in crate::game) fn consume_with_remainder(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         mut stack: ItemStack,
@@ -474,7 +518,12 @@ impl crate::game::ServerGame<'_> {
         Some(stack)
     }
     /// `ItemStack.hurtAndBreak(amount)` without an entity.
-    pub fn hurt_and_break(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: ItemStack, amount: u32) -> Option<ItemStack> {
+    pub fn hurt_and_break(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: ItemStack,
+        amount: u32,
+    ) -> Option<ItemStack> {
         self.damage_stack(lp, &stack, amount.min(i32::MAX as u32) as i32, false)
             .0
     }
@@ -484,7 +533,8 @@ impl crate::game::ServerGame<'_> {
     /// `DispenserBlock.getDispenseMethod(..).dispense(source, stack)`: the replacement
     /// for the slot, or `Break` when the slot must not be written at all.
     pub fn dispense_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -499,7 +549,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn dispense_item_from_source(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -512,7 +563,8 @@ impl crate::game::ServerGame<'_> {
             // item's own part (`dispense_item`); the first answer wins.
             let front = self.block_at(lp, offset(pos, facing));
             let mut inert = false;
-            self.native_dispense_method(lp, 
+            self.native_dispense_method(
+                lp,
                 lp.common.lv.dim.id(),
                 [pos.0, pos.1, pos.2],
                 facing,
@@ -525,7 +577,8 @@ impl crate::game::ServerGame<'_> {
                 return Ok(ControlFlow::Break(()));
             }
             if answer.is_none() {
-                self.native_dispense_item(lp, 
+                self.native_dispense_item(
+                    lp,
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     facing,
@@ -548,7 +601,8 @@ impl crate::game::ServerGame<'_> {
                 }
             };
             if event == FAIL {
-                self.native_block_failed_dispense(lp, 
+                self.native_block_failed_dispense(
+                    lp,
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
@@ -557,7 +611,8 @@ impl crate::game::ServerGame<'_> {
             // Feedback follows the behaviour's effects. Event 0 still replaces the slot,
             // but plays neither sound nor smoke.
             if event != 0 {
-                self.after_commit(lp, 
+                self.after_commit(
+                    lp,
                     sunrise_gameplay_common::game::transactions::After::DispenserFeedback {
                         pos,
                         facing,
@@ -606,19 +661,25 @@ impl crate::game::ServerGame<'_> {
             | "minecraft:tropical_fish_bucket"
             | "minecraft:axolotl_bucket"
             | "minecraft:tadpole_bucket"
-            | "minecraft:sulfur_cube_bucket" => self.dispense_filled_bucket(lp, pos, facing, stack)?,
+            | "minecraft:sulfur_cube_bucket" => {
+                self.dispense_filled_bucket(lp, pos, facing, stack)?
+            }
             "minecraft:bucket" => self.dispense_empty_bucket(lp, pos, facing, stack)?,
             "minecraft:flint_and_steel" => self.dispense_flint_and_steel(lp, pos, facing, stack)?,
             "minecraft:bone_meal" => self.dispense_bone_meal(lp, pos, facing, stack)?,
             "minecraft:tnt" => self.dispense_tnt(lp, pos, facing, stack),
-            "minecraft:wither_skeleton_skull" => self.dispense_wither_skull(lp, pos, facing, stack)?,
+            "minecraft:wither_skeleton_skull" => {
+                self.dispense_wither_skull(lp, pos, facing, stack)?
+            }
             "minecraft:carved_pumpkin" => self.dispense_carved_pumpkin(lp, pos, facing, stack)?,
             "minecraft:glass_bottle" => self.dispense_glass_bottle(lp, pos, facing, stack)?,
             "minecraft:glowstone" => self.dispense_glowstone(lp, pos, facing, stack)?,
             "minecraft:brush" => self.dispense_brush(lp, pos, facing, stack),
             "minecraft:honeycomb" => self.dispense_honeycomb(lp, pos, facing, stack)?,
             "minecraft:potion" => self.dispense_potion(lp, pos, facing, stack)?,
-            _ if item.ends_with("shulker_box") => self.dispense_shulker_box(lp, pos, facing, stack)?,
+            _ if item.ends_with("shulker_box") => {
+                self.dispense_shulker_box(lp, pos, facing, stack)?
+            }
             _ if self.dispenses_as_filled_bucket(&item) => {
                 self.dispense_filled_bucket(lp, pos, facing, stack)?
             }
@@ -631,13 +692,15 @@ impl crate::game::ServerGame<'_> {
             _ => self.dispense_default_method(lp, pos, facing, stack)?,
         };
         if event == FAIL {
-            self.native_block_failed_dispense(lp, 
+            self.native_block_failed_dispense(
+                lp,
                 lp.common.lv.dim.id(),
                 [pos.0, pos.1, pos.2],
                 &item,
             );
         }
-        self.after_commit(lp, 
+        self.after_commit(
+            lp,
             sunrise_gameplay_common::game::transactions::After::DispenserFeedback {
                 pos,
                 facing,
@@ -648,7 +711,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `DispenserBlock.getDefaultDispenseMethod`: equipment, spawn eggs, or a drop.
     pub fn dispense_default_method(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -686,10 +750,16 @@ impl crate::game::ServerGame<'_> {
     /// Entities whose box overlaps the block at `p`, in `getEntitiesOfClass`
     /// order ([`section_order`]): players are entities of the level like any
     /// other, so they sort with the mobs and stands.
-    pub(in crate::game) fn targets_at(&self, lp: &crate::game::server_side::ServerTurn, p: Pos) -> Vec<Target> {
+    pub(in crate::game) fn targets_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: Pos,
+    ) -> Vec<Target> {
         let block = block_box(p);
         let key = |at: Vec3, id: u32| (section_order(at), id);
-        let mut found: Vec<(_, Target)> = lp.common.lv
+        let mut found: Vec<(_, Target)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -698,7 +768,8 @@ impl crate::game::ServerGame<'_> {
             .map(|(i, m)| (key(m.core.position, m.core.id), Target::Mob(i)))
             .collect();
         found.extend(
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -740,7 +811,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// `EntityType.getYOffset(level, pos, false, box)`: [`Self::drop_offset_from`] without
     /// `movedUp`.
-    pub(in crate::game::server_side) fn drop_offset(&self, lp: &crate::game::server_side::ServerTurn, width: f64, height: f64, p: Pos) -> f64 {
+    pub(in crate::game::server_side) fn drop_offset(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        width: f64,
+        height: f64,
+        p: Pos,
+    ) -> f64 {
         self.drop_offset_from(lp, width, height, p, false)
     }
     /// `EntityType.getYOffset(level, pos, movedUp, box)`: the entity box set on
@@ -748,7 +825,8 @@ impl crate::game::ServerGame<'_> {
     /// against the collision shapes overlapping that block, or, `moved_up`, two
     /// blocks against those of the block and the one under it.
     pub(in crate::game::server_side) fn drop_offset_from(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         width: f64,
         height: f64,
         p: Pos,
@@ -799,7 +877,13 @@ impl crate::game::ServerGame<'_> {
         1.0 + amount
     }
     /// `EntityType.spawn(.., pos, reason, tryMoveDown, false)` for a mob.
-    pub fn spawn_mob_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, kind: &str, p: Pos, try_move_down: bool) -> Option<u32> {
+    pub fn spawn_mob_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: &str,
+        p: Pos,
+        try_move_down: bool,
+    ) -> Option<u32> {
         let name = if kind.contains(':') {
             kind.to_owned()
         } else {
@@ -820,7 +904,8 @@ impl crate::game::ServerGame<'_> {
                 f64::from(p.1) + y_off,
                 f64::from(p.2) + 0.5,
             ];
-            return self.spawn_dragon_spawned(lp, 
+            return self.spawn_dragon_spawned(
+                lp,
                 at,
                 sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
                     sunrise_sim::mobs::spawn_rules::Reason::Dispenser,
@@ -838,7 +923,8 @@ impl crate::game::ServerGame<'_> {
             f64::from(p.1) + y_off,
             f64::from(p.2) + 0.5,
         ];
-        let id = self.spawn_mob(lp, 
+        let id = self.spawn_mob(
+            lp,
             &name,
             at,
             true,
@@ -850,7 +936,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.setItemSlot` of a dispensed piece for the player in place:
     /// `onEquipItem` plays the sound and the event; the modifiers follow.
-    pub(in crate::game) fn put_on_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, slot: Slot, one: &ItemStack) {
+    pub(in crate::game) fn put_on_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: Slot,
+        one: &ItemStack,
+    ) {
         let name = match slot.armor_index() {
             Some(i) => {
                 lp.common.pl.armor[i] = Some(one.clone());
@@ -866,12 +957,19 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     fn with_extracted_mob_global_lease<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
-        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::mobs::Mob) -> R,
+        work: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+            &mut sunrise_sim::mobs::Mob,
+        ) -> R,
     ) -> (sunrise_sim::join_seq::visibility::PassLease, R) {
         let lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut mob = lp.common.lv
+        let mut mob = lp
+            .common
+            .lv
             .entities
             .mobs
             .extract(lp.common.lv.entities.mobs[index].core.join)
@@ -881,11 +979,17 @@ impl crate::game::ServerGame<'_> {
         (lease, result)
     }
     /// After `EntityType.spawn` / `MobBucketItem.spawn`: `mob.playAmbientSound()`.
-    pub(in crate::game::server_side) fn mob_ambient(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> Result<()> {
+    pub(in crate::game::server_side) fn mob_ambient(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Result<()> {
         if self.dragon_spawn_ambient(lp, id) {
             return Ok(());
         }
-        let Some(i) = lp.common.lv
+        let Some(i) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -896,7 +1000,10 @@ impl crate::game::ServerGame<'_> {
         let (_save_lease, events) = self.with_extracted_mob_global_lease(lp, i, |game, lp, m| {
             let mut events = Vec::new();
             {
-                let mob_at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                let mob_at = crate::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let w = mob_at.mob_world_base(&[]);
                 sunrise_sim::mobs::ai::ambient_sound(m, &w, &mut events);
             }
@@ -910,9 +1017,16 @@ impl crate::game::ServerGame<'_> {
     /// data can make it persistent, not the spawn: `spawn_mob_at` creates a
     /// persistent mob. A tadpole's setter does nothing: its `fromBucket` is
     /// always true.
-    pub fn mob_placed(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, stack: &ItemStack) -> Result<()> {
+    pub fn mob_placed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        stack: &ItemStack,
+    ) -> Result<()> {
         let variants = world_variants!(self);
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -946,7 +1060,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SpawnEggItemBehavior.execute`: spawn the type selected by the stack's entity data.
     pub(in crate::game::server_side) fn dispense_spawn_egg(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -965,7 +1080,9 @@ impl crate::game::ServerGame<'_> {
         };
         // EntityType.create: `finalizeSpawn` first, the egg's components after.
         let variants = world_variants!(self);
-        if let Some(m) = lp.common.lv
+        if let Some(m) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -984,14 +1101,21 @@ impl crate::game::ServerGame<'_> {
         self.apply_spawn_egg_entity_data(lp, id, &data);
         self.mob_ambient(lp, id)?;
         // SpawnEggItemBehavior: the entity was placed by the dispenser.
-        self.post_block_game_event(lp, "minecraft:entity_place", [pos.0, pos.1, pos.2], None, None);
+        self.post_block_game_event(
+            lp,
+            "minecraft:entity_place",
+            [pos.0, pos.1, pos.2],
+            None,
+            None,
+        );
         Ok((shrink(stack), CLICK))
     }
 
     // ---- ProjectileDispenseBehavior ----
 
     pub(in crate::game::server_side) fn dispense_projectile(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1041,7 +1165,8 @@ impl crate::game::ServerGame<'_> {
     /// `ProjectileItem.asProjectile` and `Projectile.spawnProjectileUsingShoot`:
     /// one of `stack` fired from `at` along `dir`.
     pub fn shoot_projectile_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: Vec3,
         dir: [f64; 3],
         stack: &ItemStack,
@@ -1127,7 +1252,8 @@ impl crate::game::ServerGame<'_> {
     // ---- entities placed by items ----
 
     pub(in crate::game::server_side) fn dispense_armor_stand(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1146,7 +1272,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn install_dispensed_stand_before_stack_config(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         front: Pos,
         foot: Vec3,
         facing: Direction,
@@ -1158,18 +1285,21 @@ impl crate::game::ServerGame<'_> {
             foot,
             y_rot(facing),
         );
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .uuids
             .insert(self.server.next_entity, uuid);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
         lp.common.lv.entities.armor_stands.push(stand);
         // EntityType.appendDefaultStackConfig: the dispenser's yaw first, then
         // the item's createDefaultStackConfig with no user.
-        self.apply_item_stack_config(lp, 
+        self.apply_item_stack_config(
+            lp,
             super::commands::Target::Stand(self.server.next_entity),
             "minecraft:armor_stand",
             stack,
@@ -1178,7 +1308,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// A tame donkey, mule or llama in front without a chest gets it.
     pub(in crate::game::server_side) fn dispense_chest(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1206,7 +1337,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BoatDispenseItemBehavior`.
     pub(in crate::game::server_side) fn dispense_boat(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1215,7 +1347,10 @@ impl crate::game::ServerGame<'_> {
             &stack.item,
             self.common.res.items(),
         ) else {
-            return (self.dispense_default_in_level(lp, pos, facing, stack), CLICK);
+            return (
+                self.dispense_default_in_level(lp, pos, facing, stack),
+                CLICK,
+            );
         };
         let front = offset(pos, facing);
         let s = step(facing);
@@ -1230,10 +1365,15 @@ impl crate::game::ServerGame<'_> {
         let below = (front.0, front.1 - 1, front.2);
         let y_offset = if self.water_at(lp, front) {
             1.0
-        } else if self.common.res.facts().is_air(self.block_at(lp, front)) && self.water_at(lp, below) {
+        } else if self.common.res.facts().is_air(self.block_at(lp, front))
+            && self.water_at(lp, below)
+        {
             0.0
         } else {
-            return (self.dispense_default_in_level(lp, pos, facing, stack), CLICK);
+            return (
+                self.dispense_default_in_level(lp, pos, facing, stack),
+                CLICK,
+            );
         };
         advance_entity_id_counter(&mut self.server.next_entity);
         let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
@@ -1245,7 +1385,8 @@ impl crate::game::ServerGame<'_> {
         if chest {
             boat = boat.with_chest();
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
@@ -1257,7 +1398,8 @@ impl crate::game::ServerGame<'_> {
         self.set_boat_yaw(lp, id, yaw);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             let boat = lp.common.lv.entities.boats.last().unwrap();
-            self.native_vehicle_create(lp, 
+            self.native_vehicle_create(
+                lp,
                 boat.entity_type().as_str(),
                 [
                     boat.core.position.x,
@@ -1270,13 +1412,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// `MinecartDispenseItemBehavior`.
     pub(in crate::game::server_side) fn dispense_minecart(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
     ) -> Dispensed {
         let Some(kind) = super::minecarts::CartKind::from_id(&stack.item) else {
-            return (self.dispense_default_in_level(lp, pos, facing, stack), CLICK);
+            return (
+                self.dispense_default_in_level(lp, pos, facing, stack),
+                CLICK,
+            );
         };
         let s = step(facing);
         let c = Self::center(pos);
@@ -1290,11 +1436,17 @@ impl crate::game::ServerGame<'_> {
             if rail.shape.is_slope() { 0.6 } else { 0.1 }
         } else {
             if !self.common.res.facts().is_air(self.block_at(lp, front)) {
-                return (self.dispense_default_in_level(lp, pos, facing, stack), CLICK);
+                return (
+                    self.dispense_default_in_level(lp, pos, facing, stack),
+                    CLICK,
+                );
             }
             let below = (front.0, front.1 - 1, front.2);
             let Some(rail) = self.rail(lp, None, below.0, below.1, below.2) else {
-                return (self.dispense_default_in_level(lp, pos, facing, stack), CLICK);
+                return (
+                    self.dispense_default_in_level(lp, pos, facing, stack),
+                    CLICK,
+                );
             };
             if facing != Direction::Down && rail.shape.is_slope() {
                 -0.4
@@ -1308,17 +1460,25 @@ impl crate::game::ServerGame<'_> {
             kind,
             Vec3::new(x, base_y + y_offset, z),
         );
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
         lp.common.lv.entities.carts.push(cart);
         // AbstractMinecart.createMinecart: createDefaultStackConfig with no user.
         let id = self.server.next_entity;
-        self.apply_item_stack_config(lp, super::commands::Target::Cart(id), kind.id(), &stack, false);
+        self.apply_item_stack_config(
+            lp,
+            super::commands::Target::Cart(id),
+            kind.id(),
+            &stack,
+            false,
+        );
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             let cart = lp.common.lv.entities.carts.last().unwrap();
-            self.native_vehicle_create(lp, 
+            self.native_vehicle_create(
+                lp,
                 cart.kind.id(),
                 [
                     cart.core.position.x,
@@ -1334,18 +1494,21 @@ impl crate::game::ServerGame<'_> {
 
     /// The empty bucket: `BucketPickup.pickupBlock`.
     pub(in crate::game::server_side) fn dispense_empty_bucket(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
     ) -> Result<Dispensed> {
         let target = Self::pos_of(offset(pos, facing));
-        let picked =
-            self.with_level(lp, |b, level, ticks| b.bucket_pickup(level, ticks, target, false));
+        let picked = self.with_level(lp, |b, level, ticks| {
+            b.bucket_pickup(level, ticks, target, false)
+        });
         self.server_process_level_events(lp)?;
         match picked {
             Some(filled) => {
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:fluid_pickup",
                     [target.x, target.y, target.z],
                     None,
@@ -1364,7 +1527,8 @@ impl crate::game::ServerGame<'_> {
     // ---- fire, bone meal and TNT ----
 
     pub(in crate::game::server_side) fn dispense_flint_and_steel(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1374,17 +1538,20 @@ impl crate::game::ServerGame<'_> {
         let name = self.dispenser_block_name(lp, target);
         let mut success = true;
         // tryIgniteExplosiveEntities: the first sulfur cube that can explode is primed.
-        let cube = self.targets_at(lp, target).into_iter().find_map(|t| match t {
-            Target::Mob(i) => {
-                let m = &lp.common.lv.entities.mobs[i];
-                (m.species() == Species::SulfurCube
-                    && m.alive()
-                    && !sulfur_cube::primed(m)
-                    && sulfur_cube::archetype(m).is_some_and(|a| a.explosion.is_some()))
-                .then_some(i)
-            }
-            _ => None,
-        });
+        let cube = self
+            .targets_at(lp, target)
+            .into_iter()
+            .find_map(|t| match t {
+                Target::Mob(i) => {
+                    let m = &lp.common.lv.entities.mobs[i];
+                    (m.species() == Species::SulfurCube
+                        && m.alive()
+                        && !sulfur_cube::primed(m)
+                        && sulfur_cube::archetype(m).is_some_and(|a| a.explosion.is_some()))
+                    .then_some(i)
+                }
+                _ => None,
+            });
         if let Some(i) = cube {
             // primeTime(false): the fuse is lit only while TNT explodes; the
             // ignition counts either way.
@@ -1413,16 +1580,18 @@ impl crate::game::ServerGame<'_> {
             ],
             inside: false,
         };
-        if self
-            .with_level(lp, |b, level, ticks| b.fire_can_be_placed_at(level, ticks, target_pos, facing))
-        {
+        if self.with_level(lp, |b, level, ticks| {
+            b.fire_can_be_placed_at(level, ticks, target_pos, facing)
+        }) {
             if !self.native_block_ignite_allowed(lp, target_pos, "flint_and_steel") {
                 return Ok((Some(stack), CLICK));
             }
-            let fire =
-                self.with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, target_pos));
+            let fire = self.with_level(lp, |b, level, ticks| {
+                b.fire_state_for(level, ticks, target_pos)
+            });
             self.level_set(lp, [target.0, target.1, target.2], fire)?;
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:block_place",
                 [target.0, target.1, target.2],
                 None,
@@ -1430,7 +1599,8 @@ impl crate::game::ServerGame<'_> {
             );
         } else if let Some(lit) = self.fire_starter_lit(lp, &hit, &stack, false)? {
             self.level_set(lp, [target.0, target.1, target.2], lit)?;
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:block_change",
                 [target.0, target.1, target.2],
                 None,
@@ -1445,7 +1615,9 @@ impl crate::game::ServerGame<'_> {
                 && self.tnt_prime_allowed(lp, target_pos)
             {
                 self.spawn_primed_tnt(lp, target_pos, false, None, None);
-                self.with_level(lp, |b, level, ticks| b.remove_block(level, ticks, target_pos, false));
+                self.with_level(lp, |b, level, ticks| {
+                    b.remove_block(level, ticks, target_pos, false)
+                });
                 self.server_process_level_events(lp)?;
             } else {
                 success = false;
@@ -1458,7 +1630,8 @@ impl crate::game::ServerGame<'_> {
         Ok((Some(stack), event))
     }
     pub(in crate::game::server_side) fn dispense_bone_meal(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         mut stack: ItemStack,
@@ -1472,7 +1645,8 @@ impl crate::game::ServerGame<'_> {
                 || b.grow_water_plant(level, ticks, target_pos, None)
         });
         if grown {
-            lp.common.lv
+            lp.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::LevelEvent {
                     id: 1505,
@@ -1494,7 +1668,8 @@ impl crate::game::ServerGame<'_> {
     // ---- blocks placed by dispensers ----
 
     pub(in crate::game::server_side) fn dispense_wither_skull(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1532,7 +1707,8 @@ impl crate::game::ServerGame<'_> {
                 if let Some(entity) = BlockEntity::for_block("minecraft:wither_skeleton_skull") {
                     lp.common.lv.world.block_entities.insert(target, entity);
                 }
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:block_place",
                     [target.0, target.1, target.2],
                     None,
@@ -1551,8 +1727,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// `WitherSkullBlock.getOrCreateWitherBase().find(level, pos)`: a soul
     /// sand T for the skull row, in any orientation.
-    pub(in crate::game::server_side) fn can_build_wither(&self, lp: &crate::game::server_side::ServerTurn, head: Pos) -> bool {
-        self.find_wither_pattern(lp, 
+    pub(in crate::game::server_side) fn can_build_wither(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        head: Pos,
+    ) -> bool {
+        self.find_wither_pattern(
+            lp,
             sunrise_sim::block_pattern::WITHER_BASE,
             [head.0, head.1, head.2],
             lp.common.lv.world.block(head.0, head.1, head.2),
@@ -1560,7 +1741,8 @@ impl crate::game::ServerGame<'_> {
         .is_some()
     }
     pub(in crate::game::server_side) fn dispense_carved_pumpkin(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1613,23 +1795,25 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ShulkerBoxDispenseBehavior`: place it like a `DirectionalPlaceContext`.
     pub(in crate::game::server_side) fn dispense_shulker_box(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
     ) -> Result<Dispensed> {
         let front = offset(pos, facing);
-        let below_empty =
-            self.common
-                .res
-                .facts()
-                .is_air(self.block_at(lp, (front.0, front.1 - 1, front.2)));
+        let below_empty = self
+            .common
+            .res
+            .facts()
+            .is_air(self.block_at(lp, (front.0, front.1 - 1, front.2)));
         let ctx =
             Self::shulker_box_place_context(front, facing, below_empty, stack.item.to_string());
         // DirectionalPlaceContext places at the front block or nowhere. A shulker box is
         // neither a slab nor snow, so `canPlace` always has an answer here.
-        if self.with_level(lp, |b, level, ticks| b.directional_can_place(level, ticks, &ctx))
-            != Ok(true)
+        if self.with_level(lp, |b, level, ticks| {
+            b.directional_can_place(level, ticks, &ctx)
+        }) != Ok(true)
         {
             return Ok((Some(stack), FAIL));
         }
@@ -1644,7 +1828,8 @@ impl crate::game::ServerGame<'_> {
     // ---- bottles, glowstone, shears, brush, honeycomb ----
 
     pub(in crate::game::server_side) fn dispense_glass_bottle(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1666,7 +1851,13 @@ impl crate::game::ServerGame<'_> {
             }
             self.dispenser_empty_hive(lp, target, state);
             let bottle = ItemStack::new("minecraft:honey_bottle", 1);
-            self.post_block_game_event(lp, "minecraft:fluid_pickup", [pos.0, pos.1, pos.2], None, None);
+            self.post_block_game_event(
+                lp,
+                "minecraft:fluid_pickup",
+                [pos.0, pos.1, pos.2],
+                None,
+                None,
+            );
             return Ok((
                 self.consume_with_remainder(lp, pos, facing, stack, bottle),
                 CLICK,
@@ -1674,7 +1865,13 @@ impl crate::game::ServerGame<'_> {
         }
         if self.water_at(lp, target) {
             let water = ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water");
-            self.post_block_game_event(lp, "minecraft:fluid_pickup", [pos.0, pos.1, pos.2], None, None);
+            self.post_block_game_event(
+                lp,
+                "minecraft:fluid_pickup",
+                [pos.0, pos.1, pos.2],
+                None,
+                None,
+            );
             return Ok((
                 self.consume_with_remainder(lp, pos, facing, stack, water),
                 CLICK,
@@ -1683,13 +1880,15 @@ impl crate::game::ServerGame<'_> {
         Ok((self.default_execute(lp, pos, facing, stack), FAIL))
     }
     pub(in crate::game::server_side) fn dispense_shears(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
     ) -> Result<Dispensed> {
         let target = offset(pos, facing);
-        let sheared = self.shear_beehive(lp, target, &stack)? || self.shear_entity(lp, target, &stack)?;
+        let sheared =
+            self.shear_beehive(lp, target, &stack)? || self.shear_entity(lp, target, &stack)?;
         if sheared {
             return Ok((self.hurt_and_break(lp, stack, 1), CLICK));
         }
@@ -1697,9 +1896,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// The bees of a hive a dispenser harvested come out (`BEE_RELEASED`:
     /// not at night nor in the rain), through the front of its old state.
-    pub(in crate::game) fn dispenser_empty_hive(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Pos, old: BlockStateId) {
+    pub(in crate::game) fn dispenser_empty_hive(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Pos,
+        old: BlockStateId,
+    ) {
         let facing = self.common.prop(old, "facing");
-        self.empty_hive(lp, 
+        self.empty_hive(
+            lp,
             [target.0, target.1, target.2],
             sunrise_sim::beehive::facing_step(facing.as_deref()),
             sunrise_sim::beehive::Release::BeeReleased,
@@ -1709,7 +1914,8 @@ impl crate::game::ServerGame<'_> {
     /// draws come from `parent`'s server random sequence when it names one (a
     /// nested `loot_table` entry shares its parent's context), else the level's.
     pub(in crate::game) fn sequence_loot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: &str,
         table: &str,
         held: Option<&ItemStack>,
@@ -1732,12 +1938,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Entity.spawnAtLocation(level, stack, offset)`: an item at the entity's
     /// feet plus the offset, moving as `new ItemEntity` makes it.
-    pub fn spawn_at_location(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Vec3, y_offset: f64, stack: ItemStack) -> [f64; 3] {
+    pub fn spawn_at_location(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: Vec3,
+        y_offset: f64,
+        stack: ItemStack,
+    ) -> [f64; 3] {
         self.spawn_item_own(lp, stack, [at.x, at.y + y_offset, at.z], 10)
     }
     /// `MushroomCow.shear`: `player` is who sheared it, none for a dispenser.
     pub(in crate::game) fn shear_mooshroom(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         player: Option<u128>,
         tool: &ItemStack,
@@ -1765,7 +1978,8 @@ impl crate::game::ServerGame<'_> {
         )
         .in_source(source);
         self.play_bound_sound(shear, old.core.id, None);
-        self.convert_to(lp, 
+        self.convert_to(
+            lp,
             &old,
             "minecraft:cow",
             sunrise_sim::mobs::conversion::Params {
@@ -1777,7 +1991,8 @@ impl crate::game::ServerGame<'_> {
                 game.mooshroom_shear_puff([at.x, at.y, at.z], height);
                 let mut drops =
                     game.sequence_loot(lp, "minecraft:shearing/mooshroom", table, Some(tool));
-                game.native_use_drops(lp, 
+                game.native_use_drops(
+                    lp,
                     table,
                     [at.x, at.y, at.z],
                     None,
@@ -1788,7 +2003,8 @@ impl crate::game::ServerGame<'_> {
                 );
                 for stack in drops {
                     for _ in 0..stack.count {
-                        game.spawn_item_own(lp, 
+                        game.spawn_item_own(
+                            lp,
                             ItemStack {
                                 count: 1,
                                 ..stack.clone()
@@ -1847,7 +2063,8 @@ pub mod tests {
         stack: ItemStack,
     ) -> (bool, Option<Slot>, bool, [f64; 3]) {
         use sunrise_core::geometry::Vec3;
-        (lp.common.lv.world.chunks).insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+        (lp.common.lv.world.chunks)
+            .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let kind = game
             .res
             .mob_types()
@@ -1967,7 +2184,8 @@ pub mod tests {
 impl crate::game::ServerGame<'_> {
     /// The brush behaviour: the first armadillo in front that `brushOffScute`s.
     pub(in crate::game::server_side) fn dispense_brush(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -1977,9 +2195,7 @@ impl crate::game::ServerGame<'_> {
             .targets_at(lp, target)
             .into_iter()
             .filter_map(|t| match t {
-                Target::Mob(i)
-                    if lp.common.lv.entities.mobs[i].species() == Species::Armadillo =>
-                {
+                Target::Mob(i) if lp.common.lv.entities.mobs[i].species() == Species::Armadillo => {
                     Some(i)
                 }
                 _ => None,
@@ -1992,7 +2208,8 @@ impl crate::game::ServerGame<'_> {
             let at = lp.common.lv.entities.mobs[i].core.position;
             let mob_id = lp.common.lv.entities.mobs[i].core.id;
             let target = self.target_loot_entity(lp, crate::game::commands::Target::Mob(mob_id));
-            let drops = self.entity_interact_loot_at(lp, 
+            let drops = self.entity_interact_loot_at(
+                lp,
                 "minecraft:brush/armadillo",
                 target,
                 None,
@@ -2018,7 +2235,8 @@ impl crate::game::ServerGame<'_> {
     /// `EquipmentDispenseItemBehavior.dispenseEquipment`: the first living
     /// entity in front that `canEquipWithDispenser` gets one of the item.
     pub fn dispense_equipment(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: &mut ItemStack,
@@ -2109,7 +2327,8 @@ impl crate::game::ServerGame<'_> {
                     stack.count += 1;
                     return false;
                 }
-                self.native_block_dispense_armor(lp, 
+                self.native_block_dispense_armor(
+                    lp,
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
@@ -2119,7 +2338,8 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Player => {
                 self.put_on_player(lp, slot, &one);
-                self.native_block_dispense_armor(lp, 
+                self.native_block_dispense_armor(
+                    lp,
                     lp.common.lv.dim.id(),
                     [pos.0, pos.1, pos.2],
                     &stack.item,
@@ -2160,7 +2380,8 @@ impl crate::game::ServerGame<'_> {
             let ctx = self.who_context(lp, who, None);
             self.post_game_event(lp, "minecraft:equip", [at.x, at.y, at.z], ctx);
         }
-        self.native_block_dispense_armor(lp, 
+        self.native_block_dispense_armor(
+            lp,
             lp.common.lv.dim.id(),
             [pos.0, pos.1, pos.2],
             &stack.item,
@@ -2173,7 +2394,8 @@ impl crate::game::ServerGame<'_> {
         true
     }
     pub(in crate::game::server_side) fn dispense_glowstone(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -2193,7 +2415,8 @@ impl crate::game::ServerGame<'_> {
                 {
                     self.level_set(lp, [target.0, target.1, target.2], next)?;
                     // RespawnAnchorBlock.charge: Context.of(null, newState).
-                    self.post_block_game_event(lp, 
+                    self.post_block_game_event(
+                        lp,
                         "minecraft:block_change",
                         [target.0, target.1, target.2],
                         None,
@@ -2213,7 +2436,8 @@ impl crate::game::ServerGame<'_> {
         Ok((self.default_execute(lp, pos, facing, stack), CLICK))
     }
     pub(in crate::game::server_side) fn dispense_honeycomb(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -2229,7 +2453,8 @@ impl crate::game::ServerGame<'_> {
         };
         set_success("honeycomb", true);
         self.level_set(lp, [target.0, target.1, target.2], waxed)?;
-        lp.common.lv
+        lp.common
+            .lv
             .level_events
             .push(sunrise_world::level::LevelEvent::LevelEvent {
                 id: 3003,
@@ -2247,7 +2472,8 @@ impl crate::game::ServerGame<'_> {
         Ok((shrink(stack), CLICK))
     }
     pub(in crate::game::server_side) fn dispense_potion(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -2258,7 +2484,10 @@ impl crate::game::ServerGame<'_> {
         if !water || !self.in_block_tag("minecraft:convertible_to_mud", &name) {
             // The inner default behaviour dispenses, then the potion's own
             // events play on top.
-            return Ok((self.dispense_default_in_level(lp, pos, facing, stack), CLICK));
+            return Ok((
+                self.dispense_default_in_level(lp, pos, facing, stack),
+                CLICK,
+            ));
         }
         // The server picks the splash positions with the level random.
         for _ in 0..5 {
@@ -2268,14 +2497,21 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos.1 + 1),
                 f64::from(pos.2) + r.next_double(),
             ];
-            self.server_particle_at(lp, 
+            self.server_particle_at(
+                lp,
                 sunrise_sim::lan::server_effects::ServerParticle::simple(ParticleType::Splash),
                 p,
                 [0.0; 3],
             );
         }
         self.server_play_sound("minecraft:item.bottle.empty", Self::center(pos), 1.0, 1.0);
-        self.post_block_game_event(lp, "minecraft:fluid_place", [pos.0, pos.1, pos.2], None, None);
+        self.post_block_game_event(
+            lp,
+            "minecraft:fluid_place",
+            [pos.0, pos.1, pos.2],
+            None,
+            None,
+        );
         if let Some(mud) = self
             .common
             .pack
@@ -2292,7 +2528,8 @@ impl crate::game::ServerGame<'_> {
         ))
     }
     pub(in crate::game::server_side) fn dispense_tnt(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         facing: Direction,
         stack: ItemStack,
@@ -2329,7 +2566,8 @@ impl crate::game::ServerGame<'_> {
             1.0,
             1.0,
         );
-        self.post_block_game_event(lp, 
+        self.post_block_game_event(
+            lp,
             "minecraft:entity_place",
             [front.0, front.1, front.2],
             None,
@@ -2339,7 +2577,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn shear_beehive(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         target: Pos,
         tool: &ItemStack,
     ) -> Result<bool> {
@@ -2361,7 +2600,8 @@ impl crate::game::ServerGame<'_> {
         // BeehiveBlock.dropHoneycomb (harvest/beehive), then
         // releaseBeesAndResetHoneyLevel and the shear event.
         let p = [target.0, target.1, target.2];
-        for stack in self.interact_loot_at(lp, "minecraft:harvest/beehive", p, state, None, Some(tool))
+        for stack in
+            self.interact_loot_at(lp, "minecraft:harvest/beehive", p, state, None, Some(tool))
         {
             self.pop_resource(lp, p, stack);
         }
@@ -2374,7 +2614,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ShearsDispenseItemBehavior.tryShearEntity`: the first live, ready
     /// `Shearable` in the block is sheared (an entity part's `IShearable` answer comes first).
-    pub fn shear_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Pos, shears: &ItemStack) -> Result<bool> {
+    pub fn shear_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Pos,
+        shears: &ItemStack,
+    ) -> Result<bool> {
         for t in self.targets_at(lp, target) {
             // Entity.shearOffAllLeashConnections comes first, for any entity.
             if self.shear_off_leashes(lp, t) {
@@ -2423,7 +2668,8 @@ impl crate::game::ServerGame<'_> {
                         entity_id,
                         None,
                     );
-                    let drops = self.sequence_loot(lp, 
+                    let drops = self.sequence_loot(
+                        lp,
                         "minecraft:shearing/sheep",
                         &format!("minecraft:shearing/sheep/{color}"),
                         Some(shears),
@@ -2460,7 +2706,8 @@ impl crate::game::ServerGame<'_> {
                         entity_id,
                         None,
                     );
-                    let drops = self.sequence_loot(lp, 
+                    let drops = self.sequence_loot(
+                        lp,
                         "minecraft:shearing/bogged",
                         "minecraft:shearing/bogged",
                         Some(shears),
@@ -2478,7 +2725,8 @@ impl crate::game::ServerGame<'_> {
                         None,
                     );
                     lp.common.lv.entities.mobs[i].extra.sheared = true;
-                    let drops = self.sequence_loot(lp, 
+                    let drops = self.sequence_loot(
+                        lp,
                         "minecraft:shearing/snow_golem",
                         "minecraft:shearing/snow_golem",
                         Some(shears),
@@ -2509,13 +2757,15 @@ impl crate::game::ServerGame<'_> {
                 }
                 _ => continue,
             }
-            self.native_block_shear_entity(lp, 
+            self.native_block_shear_entity(
+                lp,
                 lp.common.lv.dim.id(),
                 [target.0, target.1, target.2],
                 entity_id,
                 &kind,
             );
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:shear",
                 [target.0, target.1, target.2],
                 None,
@@ -2528,7 +2778,11 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.shearOffAllLeashConnections(null)`: the entity's own lead and
     /// every lead held by it (within a 32 block box around its centre) drop;
     /// a shear game event at the entity and a snip at its block follow.
-    pub(in crate::game) fn shear_off_leashes(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> bool {
+    pub(in crate::game) fn shear_off_leashes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> bool {
         use sunrise_sim::mobs::{Who, leash::Holder};
         let (holder, centre, own) = match t {
             Target::Mob(i) => {
@@ -2545,7 +2799,9 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(_) | Target::Stand(_) => return false,
         };
         let area = Aabb::new(centre, centre).inflate(Vec3::new(16.0, 16.0, 16.0));
-        let mut leashed: Vec<(u32, usize)> = lp.common.lv
+        let mut leashed: Vec<(u32, usize)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -2556,8 +2812,7 @@ impl crate::game::ServerGame<'_> {
             .map(|(j, m)| (m.core.id, j))
             .collect();
         leashed.sort_unstable();
-        let own_leashed =
-            own.is_some_and(|i| lp.common.lv.entities.mobs[i].extra.leash.is_some());
+        let own_leashed = own.is_some_and(|i| lp.common.lv.entities.mobs[i].extra.leash.is_some());
         if leashed.is_empty() && !own_leashed {
             return false;
         }
@@ -2580,7 +2835,8 @@ impl crate::game::ServerGame<'_> {
                 (m.core.position, Who::Mob(m.core.id))
             }
             _ => (
-                lp.common.pl
+                lp.common
+                    .pl
                     .player
                     .as_ref()
                     .map_or(Vec3::ZERO, |p| p.position),
@@ -2595,7 +2851,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SulfurCubeBlockDispenseItemBehavior.dispenseBlock`: the first sulfur
     /// cube in the block that `equipItem`s the stack swallows one.
-    pub fn sulfur_cube_swallow(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Pos, stack: &ItemStack) -> bool {
+    pub fn sulfur_cube_swallow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Pos,
+        stack: &ItemStack,
+    ) -> bool {
         let cubes: Vec<usize> = self
             .targets_at(lp, target)
             .into_iter()

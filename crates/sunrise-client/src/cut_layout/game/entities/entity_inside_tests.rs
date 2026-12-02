@@ -65,7 +65,7 @@ fn a_mob_presses_a_plate_only_inside_the_simulation_distance() {
             for _ in 0..3 {
                 game.tick_blocks(lp).unwrap();
             }
-            let powered = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let powered = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                            lp: &sunrise_gameplay::game::server_side::ServerTurn,
                            x: i32| {
                 let state = lp.common.lv.world.block(x, 64, 8);

@@ -68,7 +68,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Whether a vanilla (non-mounted) text box has focus right now.
-    pub(in crate::game::client_side) fn vanilla_text_field_focused(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn vanilla_text_field_focused(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         match self.observed_overlay_now() {
             Some("dialog") => return self.dialog_typing(),
             Some("sign_editor" | "book_edit" | "book_sign") => return true,
@@ -104,7 +107,9 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|s| s.text_focused()),
             Screen::Inventory => {
-                self.mod_browser_typing() || self.recipe_search_focused(lp) || self.station_typing(lp)
+                self.mod_browser_typing()
+                    || self.recipe_search_focused(lp)
+                    || self.station_typing(lp)
             }
             _ => false,
         }
@@ -178,7 +183,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The input method consumes composing key presses even if the editor has no built-in caret.
-    pub(in crate::game::client_side) fn ime_suppresses_key(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn ime_suppresses_key(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         !self.context_menu_open(lp)
             && (self.text_field_focused(lp) || self.preset_editor_title(lp).is_some())
             && preedit::should_suppress_key()
@@ -186,7 +194,12 @@ impl crate::game::ClientGame<'_> {
 
     /// `WindowEvent::Ime(Preedit)`: `KeyboardHandler.textEditing`. The text
     /// still being composed is shown under the focused field's caret.
-    pub fn ime_preedit(&mut self, lp: &mut crate::game::ClientTurn, text: &str, cursor: Option<(usize, usize)>) {
+    pub fn ime_preedit(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        text: &str,
+        cursor: Option<(usize, usize)>,
+    ) {
         self.sync_ime(lp);
         if self.context_menu_open(lp) {
             preedit::reset();
@@ -231,7 +244,8 @@ impl crate::game::ClientGame<'_> {
     /// it cancelled. An empty `event` is a composition that ended. Nothing
     /// fires with no mod listening or no screen open.
     fn dispatch_preedit_pre_hook(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         receiver: Option<&ObservedScreen>,
         event: &PreeditEvent,
     ) -> bool {
@@ -240,7 +254,8 @@ impl crate::game::ClientGame<'_> {
             && let Some(receiver) = receiver
         {
             let view = receiver.view();
-            self.native_screen_preedit_pre(lp, 
+            self.native_screen_preedit_pre(
+                lp,
                 &view,
                 &event.full_text,
                 event.caret_position,
@@ -253,12 +268,18 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `native_screen_preedit_post` for the captured receiving screen, as the Pre.
-    fn dispatch_preedit_post_hook(&self, lp: &crate::game::ClientTurn, receiver: Option<&ObservedScreen>, event: &PreeditEvent) {
+    fn dispatch_preedit_post_hook(
+        &self,
+        lp: &crate::game::ClientTurn,
+        receiver: Option<&ObservedScreen>,
+        event: &PreeditEvent,
+    ) {
         if mod_api::__private::listened(mod_api::HookId::ScreenPreeditPost)
             && let Some(receiver) = receiver
         {
             let view = receiver.view();
-            self.native_screen_preedit_post(lp, 
+            self.native_screen_preedit_post(
+                lp,
                 &view,
                 &event.full_text,
                 event.caret_position,
@@ -299,7 +320,8 @@ impl crate::game::ClientGame<'_> {
     /// Text the input method committed (`WindowEvent::Ime(Commit)`).
     pub fn ime_commit(&mut self, lp: &mut crate::game::ClientTurn, text: &str) {
         preedit::mark_committed();
-        if self.context_menu_open(lp) || text.is_empty() || self.client.held_key_text.swallows(text) {
+        if self.context_menu_open(lp) || text.is_empty() || self.client.held_key_text.swallows(text)
+        {
             return;
         }
         // ScreenEvent.CharacterTyped.Pre, mounted widgets, focused vanilla

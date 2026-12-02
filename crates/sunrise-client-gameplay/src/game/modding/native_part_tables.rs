@@ -26,7 +26,8 @@ impl crate::game::ClientGame<'_> {
                     .into_iter()
                     .filter(|&direction| {
                         let mut hidden = false;
-                        self.native_should_hide_adjacent_fluid_face(lp, 
+                        self.native_should_hide_adjacent_fluid_face(
+                            lp,
                             state,
                             direction,
                             fluid,

@@ -11,38 +11,41 @@ fn conversion_transfers_tags_and_team() {
         save::uuid_text,
     };
 
-    super::super::native_entity_refs::tests::with_game(|game| { game.with_turn(|game, lp| {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:villager")
-            .unwrap()
-            .clone();
-        let from = Mob::new(100, kind, Vec3::ZERO, 0.0);
-        lp.common.lv.entities.mobs.push(from.clone());
-        game.server.next_entity = 100;
-        game.set_entity_tags(lp, Target::Mob(100), &["tracked".into()]);
-        let old = uuid_text(game.uuid_for(lp, 100));
-        game.load_scoreboard();
-        game.score.board.add_team("test");
-        game.score.board.add_to_team(&old, "test");
-        let id = game
-            .convert_to(
-                lp, &from,
-                "minecraft:zombie_villager",
-                Params {
-                    keep_equipment: false,
-                    preserve_can_pick_up_loot: true,
-                },
-                false,
-                |_, lp, _| {},
-            )
-            .unwrap();
-        assert_eq!(game.tags_of(lp, Target::Mob(id)), ["tracked"]);
-        let new = uuid_text(game.uuid_for(lp, id));
-        assert_eq!(game.score.board.players_team(&new).unwrap().name, "test");
-        assert!(game.score.board.players_team(&old).is_none());
-    });});
+    super::super::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:villager")
+                .unwrap()
+                .clone();
+            let from = Mob::new(100, kind, Vec3::ZERO, 0.0);
+            lp.common.lv.entities.mobs.push(from.clone());
+            game.server.next_entity = 100;
+            game.set_entity_tags(lp, Target::Mob(100), &["tracked".into()]);
+            let old = uuid_text(game.uuid_for(lp, 100));
+            game.load_scoreboard();
+            game.score.board.add_team("test");
+            game.score.board.add_to_team(&old, "test");
+            let id = game
+                .convert_to(
+                    lp,
+                    &from,
+                    "minecraft:zombie_villager",
+                    Params {
+                        keep_equipment: false,
+                        preserve_can_pick_up_loot: true,
+                    },
+                    false,
+                    |_, _lp, _| {},
+                )
+                .unwrap();
+            assert_eq!(game.tags_of(lp, Target::Mob(id)), ["tracked"]);
+            let new = uuid_text(game.uuid_for(lp, id));
+            assert_eq!(game.score.board.players_team(&new).unwrap().name, "test");
+            assert!(game.score.board.players_team(&old).is_none());
+        });
+    });
 }
 
 #[test]
@@ -87,57 +90,60 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         crate::game::profile_resolver,
     )
     .unwrap();
-     game.with_turn(|game, lp2| {let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
-    player
-        .impulse
-        .set_ignore_fall_damage(true, Some(player.position));
-    player.fall_distance = 4.0;
-    lp2.common.pl.player = Some(Box::new(player));
-    let destination = Vec3::new(0.0, 80.0, 0.0);
-    let mut pearl = Projectile::new(ProjectileKind::EnderPearl, destination, Some(Who::Player));
-    pearl.previous = destination;
-    game.projectile_hit(
-        lp2, &pearl,
-        Hit::Block {
-            pos: [0, 80, 0],
-            at: destination,
-            face: [0; 3],
-        },
-    )
-    .unwrap();
-    use sunrise_gameplay_common::game::{Side as _, side_ops::tables::SideOps as _};
-    let (common, state) = (&mut game.common, &game.server);
-    let acting = state.lan_acting_uuid(lp2);
-    let player = lp2.common.pl.player.as_mut().unwrap();
-    assert_eq!(player.position, destination);
-    assert_eq!(player.fall_distance, 0.0);
-    let level = state.level_ref(lp2.common.lv.dim, common.native_lifecycle.epoch());
-    let side = sunrise_gameplay_common::game_side!(lp2.common; 
-        common,
-        (acting, level, state.session_lock_active()),
-        state.side_level_features(common.level.enabled_features.as_arc()),
-        state.side_game_tag_items(&common.res)
-    );
-    let damaged = MotionWorld {
-        side: &side,
-        entities: &[],
-        player,
-        scene: &mut lp2.common.lv.world,
-        assets: &common.pack.assets,
-        collision_binding: common.collision,
-        resources: common.motion,
-        health: &common.health_resources,
-        tag_items: Some(common.res.items()),
-        loop_context: &common.loop_context,
-        damage_hooks: &sunrise_sim::health::DamageHooks::NONE,
-        block_registries: Some(&common.ui.registries),
-    }
-    .cause_mount_fall(10.0, 1.0)
-    .unwrap();
-    assert!(
-        damaged,
-        "a ten-block fall after the teleport must cause damage"
-    );});
+    game.with_turn(|game, lp2| {
+        let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
+        player
+            .impulse
+            .set_ignore_fall_damage(true, Some(player.position));
+        player.fall_distance = 4.0;
+        lp2.common.pl.player = Some(Box::new(player));
+        let destination = Vec3::new(0.0, 80.0, 0.0);
+        let mut pearl = Projectile::new(ProjectileKind::EnderPearl, destination, Some(Who::Player));
+        pearl.previous = destination;
+        game.projectile_hit(
+            lp2,
+            &pearl,
+            Hit::Block {
+                pos: [0, 80, 0],
+                at: destination,
+                face: [0; 3],
+            },
+        )
+        .unwrap();
+        use sunrise_gameplay_common::game::{Side as _, side_ops::tables::SideOps as _};
+        let (common, state) = (&mut game.common, &game.server);
+        let acting = state.lan_acting_uuid(lp2);
+        let player = lp2.common.pl.player.as_mut().unwrap();
+        assert_eq!(player.position, destination);
+        assert_eq!(player.fall_distance, 0.0);
+        let level = state.level_ref(lp2.common.lv.dim, common.native_lifecycle.epoch());
+        let side = sunrise_gameplay_common::game_side!(lp2.common;
+            common,
+            (acting, level, state.session_lock_active()),
+            state.side_level_features(common.level.enabled_features.as_arc()),
+            state.side_game_tag_items(&common.res)
+        );
+        let damaged = MotionWorld {
+            side: &side,
+            entities: &[],
+            player,
+            scene: &mut lp2.common.lv.world,
+            assets: &common.pack.assets,
+            collision_binding: common.collision,
+            resources: common.motion,
+            health: &common.health_resources,
+            tag_items: Some(common.res.items()),
+            loop_context: &common.loop_context,
+            damage_hooks: &sunrise_sim::health::DamageHooks::NONE,
+            block_registries: Some(&common.ui.registries),
+        }
+        .cause_mount_fall(10.0, 1.0)
+        .unwrap();
+        assert!(
+            damaged,
+            "a ten-block fall after the teleport must cause damage"
+        );
+    });
 }
 
 #[test]
@@ -149,147 +155,152 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
     use sunrise_sim::mobs::{Damage, Mob};
 
     for dedicated in [false, true] {
-        super::super::native_guest_turn_tests::with_guests(|game| { game.with_turn(|game, lp| {
-            if dedicated {
-                game.options.dedicated = Some(Vec::new());
-            }
-            let mut tree = Tree::default();
-            tree.list.push(Advancement {
-                id: "test:catalyst".into(),
-                parent: None,
-                display: None,
-                criteria: vec![Criterion {
-                    name: "kill".into(),
-                    trigger: "minecraft:kill_mob_near_sculk_catalyst".into(),
-                    conditions: serde_json::json!({}).into(),
-                    player: None,
-                }],
-                requirements: vec![vec!["kill".into()]],
-                rewards: Rewards::default(),
-            });
-            tree.by_id.insert("test:catalyst".into(), 0);
-            tree.by_trigger.insert(
-                "minecraft:kill_mob_near_sculk_catalyst".into(),
-                vec![(0, 0)],
-            );
-            game.adv.tree = Arc::new(tree);
-            lp.common.pl.adv_loaded = true;
-            lp.common.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            let catalyst = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:sculk_catalyst")
-                .unwrap();
-            game.with_level(lp, |b, level, ticks| {
-                b.set_block(level, ticks, BlockPos::new(1, 0, 0), catalyst, 2 | 16);
-            });
-            game.sculk_prepare(lp);
-            game.sculk_sync_index(lp);
-            assert!(lp.common.lv.world.block_entities.contains_key(&(1, 0, 0)));
-            let wolf_type = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
-            let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut wolf = Mob::new(100, wolf_type, Vec3::ZERO, 0.0);
-            wolf.extra.tame = true;
-            wolf.extra.owner = Some(sunrise_sim::lan::playerdata::uuid_ints(12));
-            lp.common.lv.entities.mobs.push(wolf);
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(101, pig_type, Vec3::ZERO, 0.0));
-            {
-                let value = false;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.placed = value);
-            }
-            game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
-            let credit = *game.server.last_hurt_by_player.get(&101).unwrap();
-            assert!(game.resolve_player_credit(lp, credit).is_none());
-            {
-                let value = true;
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.placed = value);
-            }
-            assert_eq!(game.resolve_player_credit(lp, credit), Some(Some(12)));
-            let victim = lp.common.lv.entities.mobs[1].clone();
-            game.mob_die(lp, &victim);
-            let stats = &game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .play
-                .get(&12)
-                .unwrap()
-                .common
-                .stats;
-            assert_eq!(stats.get("custom", "minecraft:mob_kills"), 1);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    assert!(guest.advancements.has("test:catalyst", "kill"));
-                    guest.advancements = Default::default();
+        super::super::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                if dedicated {
+                    game.options.dedicated = Some(Vec::new());
+                }
+                let mut tree = Tree::default();
+                tree.list.push(Advancement {
+                    id: "test:catalyst".into(),
+                    parent: None,
+                    display: None,
+                    criteria: vec![Criterion {
+                        name: "kill".into(),
+                        trigger: "minecraft:kill_mob_near_sculk_catalyst".into(),
+                        conditions: serde_json::json!({}).into(),
+                        player: None,
+                    }],
+                    requirements: vec![vec!["kill".into()]],
+                    rewards: Rewards::default(),
                 });
-            let mut second = victim.clone();
-            second.core.id = 102;
-            game.server.last_hurt_by_player.insert(
-                102,
-                sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
-            );
-            game.as_guest(lp, 12, |game, lp| game.mob_die(lp, &second)).unwrap();
-            let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(
-                host.play[&12]
+                tree.by_id.insert("test:catalyst".into(), 0);
+                tree.by_trigger.insert(
+                    "minecraft:kill_mob_near_sculk_catalyst".into(),
+                    vec![(0, 0)],
+                );
+                game.adv.tree = Arc::new(tree);
+                lp.common.pl.adv_loaded = true;
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                let catalyst = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:sculk_catalyst")
+                    .unwrap();
+                game.with_level(lp, |b, level, ticks| {
+                    b.set_block(level, ticks, BlockPos::new(1, 0, 0), catalyst, 2 | 16);
+                });
+                game.sculk_prepare(lp);
+                game.sculk_sync_index(lp);
+                assert!(lp.common.lv.world.block_entities.contains_key(&(1, 0, 0)));
+                let wolf_type = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
+                let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mut wolf = Mob::new(100, wolf_type, Vec3::ZERO, 0.0);
+                wolf.extra.tame = true;
+                wolf.extra.owner = Some(sunrise_sim::lan::playerdata::uuid_ints(12));
+                lp.common.lv.entities.mobs.push(wolf);
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(101, pig_type, Vec3::ZERO, 0.0));
+                {
+                    let value = false;
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| guest.placed = value);
+                }
+                game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
+                let credit = *game.server.last_hurt_by_player.get(&101).unwrap();
+                assert!(game.resolve_player_credit(lp, credit).is_none());
+                {
+                    let value = true;
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| guest.placed = value);
+                }
+                assert_eq!(game.resolve_player_credit(lp, credit), Some(Some(12)));
+                let victim = lp.common.lv.entities.mobs[1].clone();
+                game.mob_die(lp, &victim);
+                let stats = &game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .play
+                    .get(&12)
+                    .unwrap()
                     .common
-                    .stats
-                    .get("custom", "minecraft:mob_kills"),
-                2
-            );
-            assert!(host.hub.guests[0].advancements.has("test:catalyst", "kill"));
-            {
-                let value = "minecraft:the_nether".into();
+                    .stats;
+                assert_eq!(stats.get("custom", "minecraft:mob_kills"), 1);
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .update(0, |guest| guest.dimension = value);
-            }
-            let mut third = victim.clone();
-            third.core.id = 103;
-            game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
-            let credit = game.server.last_hurt_by_player.remove(&101).unwrap();
-            game.server.last_hurt_by_player.insert(103, credit);
-            game.mob_die(lp, &third);
-            let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(
-                host.play[&12]
-                    .common
-                    .stats
-                    .get("custom", "minecraft:mob_kills"),
-                3
-            );
-            lp.common.lv.entities.mobs[0].extra.owner = None;
-            game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
-            assert!(!game.server.last_hurt_by_player.contains_key(&101));
-        });});
+                    .update(0, |guest| {
+                        assert!(guest.advancements.has("test:catalyst", "kill"));
+                        guest.advancements = Default::default();
+                    });
+                let mut second = victim.clone();
+                second.core.id = 102;
+                game.server.last_hurt_by_player.insert(
+                    102,
+                    sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
+                );
+                game.as_guest(lp, 12, |game, lp| game.mob_die(lp, &second))
+                    .unwrap();
+                let host = game.server.lan.as_ref().unwrap();
+                assert_eq!(
+                    host.play[&12]
+                        .common
+                        .stats
+                        .get("custom", "minecraft:mob_kills"),
+                    2
+                );
+                assert!(host.hub.guests[0].advancements.has("test:catalyst", "kill"));
+                {
+                    let value = "minecraft:the_nether".into();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| guest.dimension = value);
+                }
+                let mut third = victim.clone();
+                third.core.id = 103;
+                game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
+                let credit = game.server.last_hurt_by_player.remove(&101).unwrap();
+                game.server.last_hurt_by_player.insert(103, credit);
+                game.mob_die(lp, &third);
+                let host = game.server.lan.as_ref().unwrap();
+                assert_eq!(
+                    host.play[&12]
+                        .common
+                        .stats
+                        .get("custom", "minecraft:mob_kills"),
+                    3
+                );
+                lp.common.lv.entities.mobs[0].extra.owner = None;
+                game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
+                assert!(!game.server.last_hurt_by_player.contains_key(&101));
+            });
+        });
     }
 }

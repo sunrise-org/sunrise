@@ -26,7 +26,11 @@ impl ServerGame<'_> {
     /// `pos`: a wet block gives nausea; a dormant one counts down, then gives
     /// nausea; an erupting one pushes entities, then counts down; a continuous
     /// one pushes entities. A dry block has no ticker.
-    pub(in crate::game) fn tick_potent_sulfur(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) -> Result<()> {
+    pub(in crate::game) fn tick_potent_sulfur(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) -> Result<()> {
         let Some((state, geyser)) = self.common.potent_sulfur_state(&lp.common, pos) else {
             return Ok(());
         };
@@ -49,7 +53,11 @@ impl ServerGame<'_> {
     /// `PotentSulfurBlockEntity.SERVER_NAUSEA_EFFECT_TICKER`: every 10 ticks,
     /// the living entities near the source block that its gas reaches (at
     /// their eyes) get nausea for 4 seconds.
-    pub fn server_nausea_effect_ticker(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub fn server_nausea_effect_ticker(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         if lp.common.lv.world.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
             return;
         }
@@ -62,7 +70,9 @@ impl ServerGame<'_> {
             .into_iter()
             .filter(|p| p.alive && p.bounds.intersects(area))
         {
-            self.as_fight_player(lp, player.who, |g, lp| g.apply_nausea_effect_to_player(lp, source));
+            self.as_fight_player(lp, player.who, |g, lp| {
+                g.apply_nausea_effect_to_player(lp, source)
+            });
         }
         let mut near = Vec::new();
         if !self.mobs_in_pass(lp, area, &mut near) {
@@ -106,7 +116,12 @@ impl ServerGame<'_> {
 
     /// The slots of the mobs whose box may meet `area`, from a grid kept for
     /// the block entity pass; false outside the pass: scan them all.
-    pub fn mobs_in_pass(&mut self, lp: &mut crate::game::server_side::ServerTurn, area: Aabb, out: &mut Vec<u32>) -> bool {
+    pub fn mobs_in_pass(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        area: Aabb,
+        out: &mut Vec<u32>,
+    ) -> bool {
         let Some(pass) = self.server.pass_mobs.as_mut() else {
             return false;
         };
@@ -117,7 +132,11 @@ impl ServerGame<'_> {
     /// `PotentSulfurBlockEntity.applyNauseaEffect` on the player acting (a
     /// guest is swapped in as the player) when the gas reaches their eyes;
     /// spectators are not affected.
-    pub(in crate::game::server_side) fn apply_nausea_effect_to_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: [i32; 3]) {
+    pub(in crate::game::server_side) fn apply_nausea_effect_to_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        source: [i32; 3],
+    ) {
         if self.common.spectator(&lp.common) {
             return;
         }
@@ -151,7 +170,8 @@ impl ServerGame<'_> {
     /// block turns erupting (dormant) or dormant (erupting). `state` is the
     /// block state the tick began with.
     pub(in crate::game::server_side) fn server_waiting_countdown_ticker(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         state: BlockStateId,
         geyser: Geyser,
@@ -199,13 +219,13 @@ impl ServerGame<'_> {
             return Ok(());
         };
         let at = BlockPos::new(pos.0, pos.1, pos.2);
-        self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, next, flags::UPDATE_ALL));
-        lp.common.lv
-            .world
-            .modified
-            .insert((pos.0 >> 4, pos.2 >> 4));
+        self.with_level(lp, |b, level, ticks| {
+            b.set_block(level, ticks, at, next, flags::UPDATE_ALL)
+        });
+        lp.common.lv.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
         if to_set == "dormant" {
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:block_deactivate",
                 [pos.0, pos.1, pos.2],
                 None,
@@ -220,7 +240,11 @@ impl ServerGame<'_> {
     /// `0.3 + 0.1 * water` upward speed get 0.2 more, unless they ride
     /// something or are of a type geysers do not move. Players are moved by
     /// their own client.
-    pub(in crate::game::server_side) fn launch_entity_ticker(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: Pos) {
+    pub(in crate::game::server_side) fn launch_entity_ticker(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
         let Some(source) = self.common.potent_sulfur_source(&lp.common, pos) else {
             return;
         };
@@ -265,7 +289,9 @@ impl ServerGame<'_> {
         {
             pass.wrote(&lp.common.lv.entities.mobs);
         }
-        for item in lp.common.lv
+        for item in lp
+            .common
+            .lv
             .entities
             .dropped
             .iter_mut()
@@ -275,7 +301,9 @@ impl ServerGame<'_> {
                 item.core.velocity.y += push;
             }
         }
-        for tnt in lp.common.lv
+        for tnt in lp
+            .common
+            .lv
             .entities
             .tnts
             .iter_mut()

@@ -341,7 +341,7 @@ fn spawn_tree(
 
 /// The rows' ids in storage order.
 fn row_ids(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<u32> {
     lp.common

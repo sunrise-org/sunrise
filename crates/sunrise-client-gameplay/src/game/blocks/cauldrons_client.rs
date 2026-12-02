@@ -6,7 +6,8 @@ impl crate::game::ClientGame<'_> {
     /// sneak with something in hand skips `useItemOn`
     /// (`Player.isSecondaryUseActive`).
     pub fn cauldron_outcome(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> sunrise_sim::cauldron::Outcome {

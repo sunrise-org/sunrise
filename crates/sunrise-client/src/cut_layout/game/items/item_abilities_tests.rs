@@ -365,12 +365,17 @@ impl Hooks for Lights {
 /// `movement_speed` its first tick would set, so standing still passes the sweep's speed bound.
 #[cfg(feature = "client")]
 #[cfg(feature = "client")]
-fn sweeps<'g, G>(game: &mut G, lp: &mut sunrise_gameplay_common::game::Turn<<G as sunrise_gameplay_common::game::SideGame<'g>>::TurnSide>) -> [bool; 3]
+fn sweeps<'g, G>(
+    game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::Turn<
+        <G as sunrise_gameplay_common::game::SideGame<'g>>::TurnSide,
+    >,
+) -> [bool; 3]
 where
     G: sunrise_gameplay_common::game::GameGameExt1<'g>,
 {
     let start = Vec3::new(0.5, 64.0, 0.5);
-    let mut player = sunrise_sim::motion::PlayerMotion::new(&game.common().motion, start);
+    let mut player = sunrise_sim::motion::PlayerMotion::new(game.common().motion, start);
     player.ground.on_ground = true;
     player.speed = 0.1;
     lp.common.pl.player = Some(Box::new(player));

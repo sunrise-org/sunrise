@@ -141,14 +141,19 @@ impl crate::game::ClientGame<'_> {
     /// `ClientLevel.tickBlockEntities` for the beacon at `key`: a server's chunk data
     /// carries no beam sections, so the client builds them too; effects,
     /// sounds and the advancement stay with the server.
-    pub(in crate::game) fn client_tick_beacon(&mut self, lp: &mut crate::game::ClientTurn, key: (i32, i32, i32)) {
+    pub(in crate::game) fn client_tick_beacon(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: (i32, i32, i32),
+    ) {
         let Some((lease, BlockEntity::Beacon(mut b))) =
             lp.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
         let _ = self.advance_beacon_beam(lp, key, &mut b);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beacon(b));
@@ -161,7 +166,9 @@ impl crate::game::ClientGame<'_> {
             return levels;
         }
         let pos = s.pos;
-        match lp.common.lv
+        match lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -185,12 +192,15 @@ impl crate::game::ClientGame<'_> {
     /// Directly activate a beacon button by its bound native action, without coordinate
     /// re-hit-testing. Returns `false` when the button's live preconditions fail (declined press).
     pub(in crate::game) fn beacon_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         action: crate::game::client_side::screen_widgets::BeaconAction,
     ) -> bool {
         use crate::game::client_side::screen_widgets::BeaconAction;
         let levels = self.beacon_levels(lp);
-        let Some((sel, paid)) = lp.common.pl
+        let Some((sel, paid)) = lp
+            .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == super::stations::Kind::Beacon)
@@ -260,7 +270,11 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
-    pub(in crate::game::client_side) fn beacon_click(&mut self, lp: &mut crate::game::ClientTurn, local: (f32, f32)) -> bool {
+    pub(in crate::game::client_side) fn beacon_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        local: (f32, f32),
+    ) -> bool {
         let l = (local.0 - SHIFT, local.1);
         let levels = self.beacon_levels(lp);
         let Some(sel) = lp.common.pl.station.as_ref().map(|s| s.beacon) else {
@@ -307,7 +321,9 @@ impl crate::game::ClientGame<'_> {
             return true;
         }
         if inside(l, 164.0, 107.0, 22.0, 22.0) {
-            let paid = lp.common.pl
+            let paid = lp
+                .common
+                .pl
                 .station
                 .as_ref()
                 .is_some_and(|s| s.inputs[0].is_some());
@@ -339,16 +355,24 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `BeaconScreen`: background, labels, payment icons, power buttons.
-    pub(in crate::game::client_side) fn draw_beacon(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_beacon(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let (ox, oy) = self.inventory_origin(lp, batch);
         let (bx, by) = (ox + SHIFT, oy);
         let local = (self.client.cursor.0 - bx, self.client.cursor.1 - by);
         let levels = self.beacon_levels(lp);
-        let sel = lp.common.pl
+        let sel = lp
+            .common
+            .pl
             .station
             .as_ref()
             .map_or([None; 2], |s| s.beacon);
-        let paid = lp.common.pl
+        let paid = lp
+            .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.inputs[0].is_some());
@@ -367,7 +391,11 @@ impl crate::game::ClientGame<'_> {
             r.v1 = r.v0 + HEIGHT * dv;
             batch.rect_uv(bx, by, 230.0, HEIGHT, r, u32::MAX);
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let label = 0xFFE0_E0E0;
         for (key, fallback, cx) in [
             ("block.minecraft.beacon.primary", "Primary Power", 62.0),
@@ -579,14 +607,30 @@ impl crate::game::ClientGame<'_> {
             stack_tip = self.slot_mut(lp, slot).clone();
         }
         let browser_tip = self.draw_mod_browser(lp, batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if lp.common.pl.carried.is_some() {
             self.draw_carried(lp, batch);
             if let Some(stack) = stack_tip.filter(|s| self.tooltip_with_carried(lp, s)) {
-                self.draw_stack_tooltip(lp, batch, &stack, self.client.cursor.0, self.client.cursor.1);
+                self.draw_stack_tooltip(
+                    lp,
+                    batch,
+                    &stack,
+                    self.client.cursor.0,
+                    self.client.cursor.1,
+                );
             }
         } else if let Some(stack) = stack_tip {
-            self.draw_stack_tooltip(lp, batch, &stack, self.client.cursor.0, self.client.cursor.1);
+            self.draw_stack_tooltip(
+                lp,
+                batch,
+                &stack,
+                self.client.cursor.0,
+                self.client.cursor.1,
+            );
         } else if let Some((text, positioner)) = tooltip {
             self.draw_tooltip_lines_positioned(lp, batch, &[(text, u32::MAX)], anchor, &positioner);
         }
@@ -595,7 +639,13 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `BeaconRenderer`: each section's rotating solid beam and its glow.
-    pub fn beacon_geometry(&mut self, lp: &mut crate::game::ClientTurn, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub fn beacon_geometry(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         let Some(s) = self
             .client
             .gui
@@ -611,7 +661,9 @@ impl crate::game::ClientGame<'_> {
         // `BeaconRenderer.shouldRender` and `TestInstanceRenderer.shouldRender` cull at the
         // effective render distance.
         let view = self.effective_render_distance();
-        let beams = lp.common.lv
+        let beams = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()

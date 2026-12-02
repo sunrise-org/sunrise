@@ -82,7 +82,8 @@ impl crate::game::ServerGame<'_> {
     /// [`GameLevel::roll_block_loot`] for a roll outside a level write:
     /// `entity` is `THIS_ENTITY`'s id. With no listener it builds no level.
     pub(in crate::game) fn roll_block_loot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         entity: Option<u32>,
@@ -101,7 +102,13 @@ impl crate::game::ServerGame<'_> {
                         &block.name,
                         world_items!(self),
                         |key, entity, block| {
-                            self.encode_live_block_entity(lp, key, entity, block, world_items!(self))
+                            self.encode_live_block_entity(
+                                lp,
+                                key,
+                                entity,
+                                block,
+                                world_items!(self),
+                            )
                         },
                     )
                 })
@@ -149,7 +156,8 @@ impl crate::game::ServerGame<'_> {
     /// supplies `BLOCK_STATE`, `ORIGIN` (block centre), optional `BLOCK_ENTITY`,
     /// optional `INTERACTING_ENTITY`, optional `TOOL`, and the level.
     pub(in crate::game) fn interact_loot_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         pos: [i32; 3],
         state: BlockStateId,
@@ -205,7 +213,8 @@ impl crate::game::ServerGame<'_> {
         })
     }
     pub(in crate::game) fn entity_interact_loot_at(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         table: &str,
         target: sunrise_world::loot::LootEntity,
         interacting: Option<sunrise_world::loot::LootEntity>,
@@ -249,7 +258,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Apply the shared block-drop event's item entities and experience unchanged.
     pub(in crate::game::server_side) fn spawn_block_drops(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         dropped: BlockDrops,
     ) {
@@ -261,10 +271,15 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Adds a drop's item entity, with the state a drop hook set.
-    pub(in crate::game) fn add_item_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, drop: BlockItemDrop) {
+    pub(in crate::game) fn add_item_drop(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        drop: BlockItemDrop,
+    ) {
         let random = drop.random_with_state();
         let velocity = Some(drop.velocity);
-        self.add_item_entity_prepared(lp,
+        self.add_item_entity_prepared(
+            lp,
             drop.stack,
             drop.position,
             velocity,
@@ -273,13 +288,15 @@ impl crate::game::ServerGame<'_> {
         );
     }
     pub(in crate::game) fn publish_removal_spawns(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         spawns: Vec<Spawn>,
         orbs: Vec<([f64; 3], u32, i32)>,
     ) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         for spawn in spawns {
-            self.push_item_entity(lp,
+            self.push_item_entity(
+                lp,
                 spawn.stack,
                 spawn.pos,
                 spawn.motion,
@@ -295,7 +312,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Publish item entities and orbs already prepared by a block operation.
     pub(in crate::game) fn publish_block_spawns(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         spawns: Vec<Spawn>,
         orbs: Vec<([f64; 3], u32, i32)>,
     ) {
@@ -322,7 +340,8 @@ impl crate::game::ServerGame<'_> {
         let player = Some(self.native_acting_id(lp));
         retell_runs(&mut spill.spawns, &used, |used, origin, drops| {
             let block = Some((used.pos, used.state));
-            self.native_use_drops(lp,
+            self.native_use_drops(
+                lp,
                 used.table,
                 origin,
                 block,
@@ -389,38 +408,40 @@ mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| game.with_turn(|game, lp| {
-                game.options.dedicated = Some(Vec::new());
-                assert!(game.ui.rules.set(
-                    "block_drops",
-                    sunrise_game_data::gamerules::Value::Bool(false),
-                ));
-                let dirt = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:dirt")
-                    .unwrap();
-                lp.common.lv.world.random.set_seed(7);
-                let (dropped, seeds) = record_seeds(|| {
-                    game.with_level(lp, |_, level, _| {
-                        level.block_dropped(
-                            BlockPos::new(2, 64, 1),
-                            dirt,
-                            None,
-                            None,
-                            BlockDropEntity::None,
-                            vec![ItemStack::new("minecraft:dirt", 1)],
-                            Some(5),
-                        )
-                    })
-                });
-                assert!(dropped.items.is_empty());
-                assert_eq!(dropped.experience, 0);
-                assert!(seeds.complete(), "no entity RNG seed is drawn");
-                // Java Random(7) after three nextDouble calls for the offsets.
-                assert_eq!(lp.common.lv.world.random.next_int(), -441_191_359);
-            }));
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    assert!(game.ui.rules.set(
+                        "block_drops",
+                        sunrise_game_data::gamerules::Value::Bool(false),
+                    ));
+                    let dirt = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:dirt")
+                        .unwrap();
+                    lp.common.lv.world.random.set_seed(7);
+                    let (dropped, seeds) = record_seeds(|| {
+                        game.with_level(lp, |_, level, _| {
+                            level.block_dropped(
+                                BlockPos::new(2, 64, 1),
+                                dirt,
+                                None,
+                                None,
+                                BlockDropEntity::None,
+                                vec![ItemStack::new("minecraft:dirt", 1)],
+                                Some(5),
+                            )
+                        })
+                    });
+                    assert!(dropped.items.is_empty());
+                    assert_eq!(dropped.experience, 0);
+                    assert!(seeds.complete(), "no entity RNG seed is drawn");
+                    // Java Random(7) after three nextDouble calls for the offsets.
+                    assert_eq!(lp.common.lv.world.random.next_int(), -441_191_359);
+                })
+            });
         });
         assert_eq!(*seen.lock().unwrap(), [0]);
     }

@@ -35,7 +35,9 @@ fn summon(
     tags: Vec<(&str, Tag)>,
 ) -> u32 {
     let nbt: Compound = tags.into_iter().map(|(k, v)| (k.into(), v)).collect();
-    let level = game.level(lp, "minecraft:overworld").expect("the overworld");
+    let level = game
+        .level(lp, "minecraft:overworld")
+        .expect("the overworld");
     game.level_summon(lp, level, kind, at, nbt)
         .expect("a level write")
         .expect("summoned")
@@ -67,37 +69,39 @@ fn mob(lp: &mut crate::game::server_side::ServerTurn, id: u32) -> &mut Mob {
 #[ignore = "daily"]
 fn a_walking_villagers_previous_tick_on_the_server() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_game(|game| game.with_turn(|game, lp| {
-            server_level(game, lp);
-            let id = summon(
-                game,
-                lp,
-                "minecraft:villager",
-                [1.5, 70.0, 1.5],
-                vec![("NoAI", Tag::Byte(1)), ("Rotation", floats([30.0, 10.0]))],
-            );
-            let entity = game.entity(lp, id).expect("its handle");
-            game.tick_mobs(lp).unwrap();
-            // Its walk this tick, as its travel leaves it.
-            let m = mob(lp, id);
-            m.core.position = Vec3::new(1.75, 70.0, 1.25);
-            m.yaw = 40.0;
-            m.head_pitch = 5.0;
-            let at = game.at_ref(lp);
-            let host: &dyn mod_api::Host = &at;
-            assert_eq!(entity.previous_position(host), Some([1.5, 70.0, 1.5]));
-            assert_eq!(entity.previous_rotation(host), Some([30.0, 10.0]));
-            assert_eq!(entity.position(host), Some([1.75, 70.0, 1.25]));
-            assert_eq!(entity.rotation(host), Some([40.0, 5.0]));
-            game.tick_mobs(lp).unwrap();
-            let at = game.at_ref(lp);
-            let host: &dyn mod_api::Host = &at;
-            assert_eq!(entity.previous_position(host), Some([1.75, 70.0, 1.25]));
-            assert_eq!(entity.previous_rotation(host), Some([40.0, 5.0]));
-            let stale = mod_api::EntityRef::new(entity.epoch(), 9_999);
-            assert_eq!(stale.previous_position(host), None);
-            assert_eq!(stale.previous_rotation(host), None);
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                server_level(game, lp);
+                let id = summon(
+                    game,
+                    lp,
+                    "minecraft:villager",
+                    [1.5, 70.0, 1.5],
+                    vec![("NoAI", Tag::Byte(1)), ("Rotation", floats([30.0, 10.0]))],
+                );
+                let entity = game.entity(lp, id).expect("its handle");
+                game.tick_mobs(lp).unwrap();
+                // Its walk this tick, as its travel leaves it.
+                let m = mob(lp, id);
+                m.core.position = Vec3::new(1.75, 70.0, 1.25);
+                m.yaw = 40.0;
+                m.head_pitch = 5.0;
+                let at = game.at_ref(lp);
+                let host: &dyn mod_api::Host = &at;
+                assert_eq!(entity.previous_position(host), Some([1.5, 70.0, 1.5]));
+                assert_eq!(entity.previous_rotation(host), Some([30.0, 10.0]));
+                assert_eq!(entity.position(host), Some([1.75, 70.0, 1.25]));
+                assert_eq!(entity.rotation(host), Some([40.0, 5.0]));
+                game.tick_mobs(lp).unwrap();
+                let at = game.at_ref(lp);
+                let host: &dyn mod_api::Host = &at;
+                assert_eq!(entity.previous_position(host), Some([1.75, 70.0, 1.25]));
+                assert_eq!(entity.previous_rotation(host), Some([40.0, 5.0]));
+                let stale = mod_api::EntityRef::new(entity.epoch(), 9_999);
+                assert_eq!(stale.previous_position(host), None);
+                assert_eq!(stale.previous_rotation(host), None);
+            })
+        });
     });
 }
 
@@ -107,22 +111,24 @@ fn a_walking_villagers_previous_tick_on_the_server() {
 #[ignore = "daily"]
 fn an_arrows_previous_position_is_before_its_last_move() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_game(|game| game.with_turn(|game, lp| {
-            server_level(game, lp);
-            let id = summon(
-                game,
-                lp,
-                "minecraft:arrow",
-                [1.5, 70.0, 1.5],
-                vec![("Motion", doubles([1.0, 0.0, 0.0]))],
-            );
-            let entity = game.entity(lp, id).expect("its handle");
-            game.tick_mobs(lp).unwrap();
-            let at = game.at_ref(lp);
-            let host: &dyn mod_api::Host = &at;
-            assert_eq!(entity.previous_position(host), Some([1.5, 70.0, 1.5]));
-            assert_eq!(entity.position(host), Some([2.5, 70.0, 1.5]));
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                server_level(game, lp);
+                let id = summon(
+                    game,
+                    lp,
+                    "minecraft:arrow",
+                    [1.5, 70.0, 1.5],
+                    vec![("Motion", doubles([1.0, 0.0, 0.0]))],
+                );
+                let entity = game.entity(lp, id).expect("its handle");
+                game.tick_mobs(lp).unwrap();
+                let at = game.at_ref(lp);
+                let host: &dyn mod_api::Host = &at;
+                assert_eq!(entity.previous_position(host), Some([1.5, 70.0, 1.5]));
+                assert_eq!(entity.position(host), Some([2.5, 70.0, 1.5]));
+            })
+        });
     });
 }
 
@@ -131,30 +137,32 @@ fn an_arrows_previous_position_is_before_its_last_move() {
 #[ignore = "daily"]
 fn position_at_eases_from_the_previous_position() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_game(|game| game.with_turn(|game, lp| {
-            server_level(game, lp);
-            let id = summon(
-                game,
-                lp,
-                "minecraft:villager",
-                [1.5, 70.0, 1.5],
-                vec![("NoAI", Tag::Byte(1))],
-            );
-            let entity = game.entity(lp, id).expect("its handle");
-            game.tick_mobs(lp).unwrap();
-            mob(lp, id).core.position = Vec3::new(2.25, 70.5, 1.0);
-            let at = game.at_ref(lp);
-            let host: &dyn mod_api::Host = &at;
-            // 1.5 + 0.5 * (2.25 - 1.5), 70 + 0.5 * 0.5, 1.5 + 0.5 * (1.0 - 1.5).
-            assert_eq!(entity.position_at(host, 0.5), Some([1.875, 70.25, 1.25]));
-            assert_eq!(
-                entity.position_at(host, 0.25),
-                Some([1.6875, 70.125, 1.375])
-            );
-            assert_eq!(entity.position_at(host, 0.0), Some([1.5, 70.0, 1.5]));
-            assert_eq!(entity.position_at(host, 1.0), Some([2.25, 70.5, 1.0]));
-            let stale = mod_api::EntityRef::new(entity.epoch(), 9_999);
-            assert_eq!(stale.position_at(host, 0.5), None);
-        }));
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                server_level(game, lp);
+                let id = summon(
+                    game,
+                    lp,
+                    "minecraft:villager",
+                    [1.5, 70.0, 1.5],
+                    vec![("NoAI", Tag::Byte(1))],
+                );
+                let entity = game.entity(lp, id).expect("its handle");
+                game.tick_mobs(lp).unwrap();
+                mob(lp, id).core.position = Vec3::new(2.25, 70.5, 1.0);
+                let at = game.at_ref(lp);
+                let host: &dyn mod_api::Host = &at;
+                // 1.5 + 0.5 * (2.25 - 1.5), 70 + 0.5 * 0.5, 1.5 + 0.5 * (1.0 - 1.5).
+                assert_eq!(entity.position_at(host, 0.5), Some([1.875, 70.25, 1.25]));
+                assert_eq!(
+                    entity.position_at(host, 0.25),
+                    Some([1.6875, 70.125, 1.375])
+                );
+                assert_eq!(entity.position_at(host, 0.0), Some([1.5, 70.0, 1.5]));
+                assert_eq!(entity.position_at(host, 1.0), Some([2.25, 70.5, 1.0]));
+                let stale = mod_api::EntityRef::new(entity.epoch(), 9_999);
+                assert_eq!(stale.position_at(host, 0.5), None);
+            })
+        });
     });
 }

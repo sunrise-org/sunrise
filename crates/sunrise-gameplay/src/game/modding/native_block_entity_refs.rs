@@ -21,7 +21,11 @@ use sunrise_sim::save;
 use sunrise_world::registry::BlockStateId;
 
 impl ServerGame<'_> {
-    pub fn block_entity_sync(&mut self, lp: &mut crate::game::server_side::ServerTurn, entity: BlockEntityRef) -> Result<(), LevelWriteError> {
+    pub fn block_entity_sync(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: BlockEntityRef,
+    ) -> Result<(), LevelWriteError> {
         if !self.common.is_logical_server() {
             return Err(LevelWriteError::Unavailable);
         }
@@ -47,7 +51,8 @@ impl ServerGame<'_> {
     /// the world by then, so it is read first. None for a block without one, or while
     /// no mod listens.
     pub(in crate::game::server_side) fn removed_block_entity_data(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<Compound> {
@@ -68,7 +73,8 @@ impl ServerGame<'_> {
     /// The saved data of `entity` at `key` without identity or position metadata, with its
     /// `CustomName`, for a block `block`: what a handle to it reads.
     pub(in crate::game) fn saved_block_entity_data(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         entity: &BlockEntity,
         block: &str,
@@ -86,13 +92,15 @@ impl ServerGame<'_> {
     /// Returns Stale for an invalidated entity; Ok(false) for a wrong-level player,
     /// non-provider, cancelled open, or an unconnected player such as a fake player.
     pub(in crate::game) fn player_open_menu(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         entity: BlockEntityRef,
     ) -> Result<bool, BlockEntityError> {
         self.native_block_entity_target(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
-        if self.player_handle_read(lp, player).is_none() || !self.level_in_place(lp, entity.fields().level)
+        if self.player_handle_read(lp, player).is_none()
+            || !self.level_in_place(lp, entity.fields().level)
         {
             return Ok(false);
         }
@@ -121,7 +129,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn finish_player_open_menu(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         player: PlayerRef,
         entity: BlockEntityRef,
@@ -156,7 +165,8 @@ impl ServerGame<'_> {
     /// `min..max` and the build height, read from loaded chunks only (`ServerChunkCache.getChunkNow`,
     /// `LevelChunk.getBlockEntities`). None for reversed bounds, a stale handle or a client.
     pub(in crate::game) fn level_block_entities(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         min: [i32; 3],
         max: [i32; 3],
@@ -209,7 +219,8 @@ impl ServerGame<'_> {
 
     /// Change the lock through the same storage used by container opening and saving.
     pub(in crate::game) fn block_entity_set_lock(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         lock: Option<Compound>,
     ) -> Result<bool, BlockEntityError> {
@@ -221,7 +232,9 @@ impl ServerGame<'_> {
         {
             return Ok(false);
         }
-        let Some(mut tag) = lp.common.lv
+        let Some(mut tag) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&key)
@@ -246,9 +259,7 @@ impl ServerGame<'_> {
             }
         }
         self.journal_block_entity(lp, key);
-        lp.common.lv
-            .world
-            .set_block_lock(key, &Tag::Compound(tag));
+        lp.common.lv.world.set_block_lock(key, &Tag::Compound(tag));
         self.block_entity_updated(lp, key);
         self.container_changed(lp, key);
         Ok(true)
@@ -256,7 +267,8 @@ impl ServerGame<'_> {
 
     /// A loaded block entity of the server level in place, when a write may change it.
     pub(in crate::game) fn native_block_entity_write_key(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Option<(i32, i32, i32)> {
         if !self.level_in_place(lp, entity.fields().level) {
@@ -269,7 +281,8 @@ impl ServerGame<'_> {
 
     /// The block entity's key and block name when a write may change it.
     fn native_block_entity_write_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Option<((i32, i32, i32), String)> {
         let key = self.native_block_entity_write_key(lp, entity)?;
@@ -288,7 +301,8 @@ impl ServerGame<'_> {
     /// Ok(false) for a vanilla entity, invalid slot or equal value; Stale for an invalidated
     /// or unwritable handle. Notification is explicit; this does not resize slots.
     pub(in crate::game) fn block_entity_set_data_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         slot: u32,
         value: i32,
@@ -314,7 +328,8 @@ impl ServerGame<'_> {
     /// Sizes a mod block entity's transient menu data using the same silent
     /// write and journal as scalar data-slot writes.
     pub(in crate::game) fn block_entity_set_data_slots(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         values: Vec<i32>,
     ) -> Result<bool, BlockEntityDataError> {
@@ -331,7 +346,11 @@ impl ServerGame<'_> {
         Ok(true)
     }
 
-    fn mod_block_entity_write_target<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, key: (i32, i32, i32)) -> Option<&'a ModBlockEntity> {
+    fn mod_block_entity_write_target<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+    ) -> Option<&'a ModBlockEntity> {
         let BlockEntity::Mod(block_entity) = lp.common.lv.world.block_entities.get(&key)? else {
             return None;
         };
@@ -340,7 +359,8 @@ impl ServerGame<'_> {
 
     // The target was resolved above, and journaling invokes no listener that could replace it.
     fn write_mod_block_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         edit: impl FnOnce(&mut ModBlockEntity),
     ) {
@@ -351,7 +371,8 @@ impl ServerGame<'_> {
     /// `edit` on a resolved mod holder; the caller journaled the storage. Notification is the
     /// mod's explicit responsibility, including any notice it wants while restoring storage.
     fn edit_mod_block_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         edit: impl FnOnce(&mut ModBlockEntity),
     ) {
@@ -365,7 +386,8 @@ impl ServerGame<'_> {
 
     /// Replace internal storage under the existing transaction; external ITEMS routing is separate.
     pub(in crate::game) fn block_entity_set_item_slot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         tx: &TransactionContext,
         slot: u32,
@@ -414,7 +436,8 @@ impl ServerGame<'_> {
                 *block_entity.item_slot_mut(index) = stack;
             });
         }
-        self.journal_chunk_save(lp, 
+        self.journal_chunk_save(
+            lp,
             (key.0 >> 4, key.2 >> 4),
             sunrise_gameplay_common::game::transactions::SaveChunkScope::Level,
         );
@@ -429,7 +452,8 @@ impl ServerGame<'_> {
     /// handles return BlockEntityError::Stale. Inside a transaction an
     /// abort puts the block entity, its name, `lock`, loot table roll and attachments back.
     pub(in crate::game) fn block_entity_merge_data(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         data: Compound,
     ) -> Result<bool, BlockEntityError> {
@@ -438,7 +462,8 @@ impl ServerGame<'_> {
 
     /// `merge_data` with `BlockEntity.setChanged` only: no `Level.sendBlockUpdated`.
     pub(in crate::game) fn block_entity_merge_data_quiet(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         data: Compound,
     ) -> Result<bool, BlockEntityError> {
@@ -449,7 +474,8 @@ impl ServerGame<'_> {
     /// Uses the same transactional load and client update path as `merge_data`.
     /// Ok(false) for unsupported data or no change; Stale for an invalidated handle.
     pub(in crate::game) fn block_entity_replace_data(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         data: Compound,
     ) -> Result<bool, BlockEntityError> {
@@ -458,7 +484,8 @@ impl ServerGame<'_> {
 
     /// `replace_data` with `BlockEntity.setChanged` only: no `Level.sendBlockUpdated`.
     pub(in crate::game) fn block_entity_replace_data_quiet(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         data: Compound,
     ) -> Result<bool, BlockEntityError> {
@@ -466,7 +493,8 @@ impl ServerGame<'_> {
     }
 
     fn write_block_entity_data(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         data: Compound,
         replace: bool,
@@ -479,7 +507,9 @@ impl ServerGame<'_> {
         if sunrise_game_data::nbt_path::too_deep(&nbt, 0) {
             return Ok(false);
         }
-        let Some(old) = lp.common.lv
+        let Some(old) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&key)
@@ -509,8 +539,7 @@ impl ServerGame<'_> {
             return Ok(false);
         }
         if cleared
-            && let Some(BlockEntity::Mod(loaded)) =
-                lp.common.lv.world.block_entities.get_mut(&key)
+            && let Some(BlockEntity::Mod(loaded)) = lp.common.lv.world.block_entities.get_mut(&key)
         {
             loaded.keep_shapes_cleared(true);
         }
@@ -529,7 +558,8 @@ impl ServerGame<'_> {
     /// block entity as a vanilla chest's is, and rolled by its first access
     /// (`container_loot::unpack_loot`).
     pub(in crate::game) fn block_entity_set_loot_table(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         table: &str,
         seed: i64,
@@ -552,7 +582,9 @@ impl ServerGame<'_> {
             table: Tag::String(table.as_str().into()),
             seed: (seed != 0).then_some(Tag::Long(seed)),
         };
-        let current = lp.common.lv
+        let current = lp
+            .common
+            .lv
             .world
             .chunks
             .get(&(key.0 >> 4, key.2 >> 4))
@@ -567,10 +599,7 @@ impl ServerGame<'_> {
         lp.common.lv.world.with_chunk_extras(key, |extras| {
             extras.pending_loot.insert(key, pending);
         });
-        lp.common.lv
-            .world
-            .modified
-            .insert((key.0 >> 4, key.2 >> 4));
+        lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
         Ok(true)
     }
 
@@ -578,7 +607,8 @@ impl ServerGame<'_> {
     /// `removeItem` and `isEmpty` run first: a pending table rolls into the container's empty
     /// slots now, with no player. False when no table waits.
     pub(in crate::game) fn block_entity_unpack_loot_table(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Result<bool, BlockEntityError> {
         let (key, _) = self
@@ -595,7 +625,8 @@ impl ServerGame<'_> {
     /// `BlockEntity.setChanged`: notify at once, including inside a transaction. An abort
     /// restores storage, not notifications already delivered to observers or comparators.
     pub(in crate::game) fn block_entity_set_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Result<bool, BlockEntityError> {
         let key = self
@@ -609,14 +640,17 @@ impl ServerGame<'_> {
     /// `LevelChunk.removeBlockEntity`, `BlockEntity.setRemoved`), without changing its
     /// block or state and without running `pre_remove_side_effects`.
     pub(in crate::game) fn block_entity_remove(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Result<(), BlockEntityError> {
         let key = self
             .native_block_entity_write_key(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
         let state = lp.common.lv.world.block(key.0, key.1, key.2);
-        let current = lp.common.lv
+        let current = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&key)
@@ -635,7 +669,8 @@ impl ServerGame<'_> {
         // watches, invalidate generation, and free/remove the ticker.
         lp.common.lv.world.block_entities.remove(&key);
         lp.common.lv.world.block_names.remove(&key);
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .forget_block_entity_source_unmodified(key);
         lp.lv.hoppers.remove(&key);
@@ -650,7 +685,8 @@ impl ServerGame<'_> {
     /// block entity's published shapes disappeared): immediately outside a transaction,
     /// or at root commit when deferred.
     pub(in crate::game) fn apply_removed_block_entity_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         effects: sunrise_gameplay_common::game::transactions::RemovedBlockEntityEffects,
     ) {
         // (ii) Server-side game-event listener unregister (LevelChunk.java:486-493).
@@ -658,24 +694,25 @@ impl ServerGame<'_> {
             self.sculk_unregister_listener(lp, effects.pos);
         }
         if effects.gateway {
-            lp.lv.anims.gateway_servers.remove(&[
-                effects.pos.0,
-                effects.pos.1,
-                effects.pos.2,
-            ]);
+            lp.lv
+                .anims
+                .gateway_servers
+                .remove(&[effects.pos.0, effects.pos.1, effects.pos.2]);
         }
         let at = BlockPos::new(effects.pos.0, effects.pos.1, effects.pos.2);
         // (iii) BlockEntity.setRemoved subclass effects: JukeboxBlockEntity stops its
         // song, BeaconBlockEntity plays its deactivation sound.
         if effects.jukebox {
-            lp.common.lv
+            lp.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::GameEvent {
                     pos: at,
                     event: "minecraft:jukebox_stop_play",
                     state: Some(effects.state),
                 });
-            lp.common.lv
+            lp.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::LevelEvent {
                     id: 1011,
@@ -685,7 +722,8 @@ impl ServerGame<'_> {
                 });
         }
         if effects.beacon {
-            lp.common.lv
+            lp.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::Sound {
                     pos: at,
@@ -701,7 +739,9 @@ impl ServerGame<'_> {
         // Fluids and neighbours read published shapes; notify them when shapes disappear,
         // matching `block_entity_set_shapes(..., None)`.
         if effects.had_shapes {
-            let state = lp.common.lv
+            let state = lp
+                .common
+                .lv
                 .world
                 .block(effects.pos.0, effects.pos.1, effects.pos.2);
             self.with_level(lp, |b, level, ticks| {
@@ -714,7 +754,8 @@ impl ServerGame<'_> {
 
     /// Register a generation-bound observer in its level's keyed contents index.
     pub(in crate::game) fn block_entity_watch_contents(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         source: mod_api::BlockPos,
         enabled: bool,
@@ -733,7 +774,9 @@ impl ServerGame<'_> {
             return Err(mod_api::ContentsWatchError::NotSubscribed);
         }
         self.journal_block_entity(lp, (x, y, z));
-        let observer = lp.common.lv
+        let observer = lp
+            .common
+            .lv
             .world
             .block_entities
             .identity((x, y, z))
@@ -751,7 +794,8 @@ impl ServerGame<'_> {
     /// neighbours are notified; clients get them with the block entity update. Inside a
     /// transaction an abort puts the old ones back.
     pub fn block_entity_set_shapes(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         shapes: Option<BlockEntityShapes>,
     ) -> Result<bool, BlockEntityShapesError> {
@@ -812,7 +856,11 @@ impl ServerGame<'_> {
     /// has none or isn't nameable (chests, barrels, furnaces, hoppers, brewing stands,
     /// banners, beacons, enchanting tables, command blocks...), or for a stale handle or a
     /// client.
-    pub(in crate::game) fn block_entity_name(&self, lp: &crate::game::server_side::ServerTurn, entity: BlockEntityRef) -> Option<String> {
+    pub(in crate::game) fn block_entity_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: BlockEntityRef,
+    ) -> Option<String> {
         let (world, block_entity) = self.native_block_entity_target(lp, entity)?;
         let [x, y, z] = entity.fields().position;
         match block_entity {
@@ -831,7 +879,8 @@ impl ServerGame<'_> {
     /// their action opened, which the hub records when the action ends. None for a
     /// stale handle or a client.
     pub(in crate::game) fn block_entity_viewers(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Option<Vec<PlayerRef>> {
         if !self.common.is_logical_server() {
@@ -872,9 +921,9 @@ impl ServerGame<'_> {
         if self.level_in_place(lp, level)
             && !lp.pl.lan_acting_fake
             && !self.common.spectator(&lp.common)
-            && lp.common.pl
-                .container
-                .is_some_and(|open| open == key || self.common.chest_other_half(&lp.common, open) == Some(key))
+            && lp.common.pl.container.is_some_and(|open| {
+                open == key || self.common.chest_other_half(&lp.common, open) == Some(key)
+            })
             && let Some(player) = self.native_acting_player(lp)
             && !viewers.contains(&player)
         {
@@ -888,14 +937,17 @@ impl ServerGame<'_> {
     /// Ok(false) for an entity that is not nameable; Stale for an invalidated or
     /// unwritable handle. Inside a transaction an abort puts the name back.
     pub(in crate::game) fn block_entity_set_name(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
         name: Option<&str>,
     ) -> Result<bool, BlockEntityError> {
         let (key, block) = self
             .native_block_entity_write_target(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
-        let nameable = lp.common.lv
+        let nameable = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&key)
@@ -908,7 +960,9 @@ impl ServerGame<'_> {
             Some(BlockEntity::Banner(banner)) => banner.name = name.map(str::to_owned),
             _ => {
                 match name {
-                    Some(name) => lp.common.lv
+                    Some(name) => lp
+                        .common
+                        .lv
                         .world
                         .block_names
                         .insert(key, Tag::String(name.into())),

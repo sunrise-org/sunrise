@@ -22,14 +22,14 @@ mod tests {
     ) {
         assert_eq!(
             level.entity_ticking(
-                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                 pos
             ),
             expected
         );
         assert_eq!(
             level.should_tick_blocks_at(
-                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                 pos
             ),
             expected

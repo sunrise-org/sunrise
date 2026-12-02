@@ -37,7 +37,10 @@ pub fn entity_sound_state(
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn apply_remote_health(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn apply_remote_health(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         let Some((health, food, saturation)) = self.client.remote.as_ref().map(|r| r.health) else {
             return;
         };
@@ -51,7 +54,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Entity.push`'s share of the other entities' ticks: added to the local
     /// player's deltaMovement, unless it lies dead, sleeps or rides.
-    pub(in crate::game::client_side) fn apply_remote_push(&mut self, lp: &mut crate::game::ClientTurn, pushed: Vec3) {
+    pub(in crate::game::client_side) fn apply_remote_push(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pushed: Vec3,
+    ) {
         let still = self.client.screen == Screen::Dead
             || lp.common.pl.sleeping.is_some()
             || lp.common.pl.riding.is_some();
@@ -61,7 +68,10 @@ impl crate::game::ClientGame<'_> {
             player.velocity = player.velocity.add_vector(pushed);
         }
     }
-    pub(in crate::game) fn creative_stacks(&self, lp: &crate::game::ClientTurn) -> Vec<Option<ItemStack>> {
+    pub(in crate::game) fn creative_stacks(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> Vec<Option<ItemStack>> {
         creative_sync_stacks(
             &lp.common.pl.inventory,
             &lp.common.pl.offhand,
@@ -134,8 +144,7 @@ impl crate::game::ClientGame<'_> {
     /// before the player (`ticked_before_player`), else those that tick after
     /// it.
     pub fn remote_pushes(&self, lp: &crate::game::ClientTurn, before_player: bool) -> Vec3 {
-        let (Some(p), Some(r)) = (lp.common.pl.player.as_ref(), self.client.remote.as_ref())
-        else {
+        let (Some(p), Some(r)) = (lp.common.pl.player.as_ref(), self.client.remote.as_ref()) else {
             return Vec3::ZERO;
         };
         // LivingEntity.isPushable: alive, no spectator, off ladders.
@@ -158,7 +167,9 @@ impl crate::game::ClientGame<'_> {
         let player_team = board.players_team(&r.profile_name);
         let mut push = Vec3::ZERO;
         let order = |id: u32| r.ticked_before_player.contains(&id) == before_player;
-        for m in lp.common.lv
+        for m in lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -168,7 +179,9 @@ impl crate::game::ClientGame<'_> {
             // box test comes before the lookups that far mobs never need (#14053).
             if !m.alive()
                 || m.species() == sunrise_sim::mobs::Species::Bat
-                || lp.common.pl
+                || lp
+                    .common
+                    .pl
                     .riding
                     .is_some_and(|v| v == m.core.id || m.extra.mount == Some(v))
                 || !m.bounds().intersects(bounds)
@@ -211,7 +224,9 @@ impl crate::game::ClientGame<'_> {
         // by 0.2 sideways) and from the player's pushEntities (its box).
         let area = Vec3::new(f64::from(0.2_f32), f64::from(-0.01_f32), f64::from(0.2_f32));
         // A boat pushes from its own tick, in the same order as the mobs.
-        for b in lp.common.lv
+        for b in lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -244,9 +259,12 @@ impl crate::game::ClientGame<'_> {
             && r.carried.get() != Some(lp.common.pl.selected)
         {
             r.carried.set(Some(lp.common.pl.selected));
-            self.send_play(lp, S::SetCarriedItem(play::SetCarriedItem {
-                slot: lp.common.pl.selected as i16,
-            }));
+            self.send_play(
+                lp,
+                S::SetCarriedItem(play::SetCarriedItem {
+                    slot: lp.common.pl.selected as i16,
+                }),
+            );
         }
     }
     /// The end of the player's tick: `AbstractBoat.tick`'s paddles (the vehicle ticks before its
@@ -416,7 +434,8 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn remote_sound_entity_state(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
     ) -> Option<sunrise_game_data::sound_source::SoundEntityState> {
         let r = self.client.remote.as_ref()?;
@@ -440,7 +459,9 @@ impl crate::game::ClientGame<'_> {
                 silent: m.silent,
                 removed: m.removed,
             });
-        let dragon = lp.common.lv
+        let dragon = lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -532,9 +553,15 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// ClientPacketListener.handleMovePlayer.
-    pub fn remote_teleport(&mut self, lp: &mut crate::game::ClientTurn, p: &play::PlayerPosition) -> Result<()> {
+    pub fn remote_teleport(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: &play::PlayerPosition,
+    ) -> Result<()> {
         use play::relative as rel;
-        let (had_player, current) = lp.common.pl
+        let (had_player, current) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|pl| (true, pl.position))
@@ -544,7 +571,9 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_mut()
             .and_then(|r| r.respawn_velocity.take());
-        let velocity = lp.common.pl
+        let velocity = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|pl| pl.velocity)
@@ -582,14 +611,17 @@ impl crate::game::ClientGame<'_> {
             && let Some(player) = lp.common.pl.player.as_ref()
         {
             let at = player.position;
-            self.send(lp, S::AcceptTeleportation(play::AcceptTeleportation {
-                id: p.teleport,
-                x: at.x,
-                y: at.y,
-                z: at.z,
-                yaw: lp.common.pl.yaw,
-                pitch: lp.common.pl.pitch,
-            }));
+            self.send(
+                lp,
+                S::AcceptTeleportation(play::AcceptTeleportation {
+                    id: p.teleport,
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                    yaw: lp.common.pl.yaw,
+                    pitch: lp.common.pl.pitch,
+                }),
+            );
             self.stop_remote_mining(lp);
             self.set_client_mining(lp, None);
             return Ok(());
@@ -643,14 +675,17 @@ impl crate::game::ClientGame<'_> {
         }
         // handleMovePlayer does not change LocalPlayer.sendPosition's baseline:
         // the next tick must still report the corrected state.
-        self.send(lp, S::AcceptTeleportation(play::AcceptTeleportation {
-            id: p.teleport,
-            x: position.x,
-            y: position.y,
-            z: position.z,
-            yaw,
-            pitch,
-        }));
+        self.send(
+            lp,
+            S::AcceptTeleportation(play::AcceptTeleportation {
+                id: p.teleport,
+                x: position.x,
+                y: position.y,
+                z: position.z,
+                yaw,
+                pitch,
+            }),
+        );
         // Then MultiPlayerGameMode.stopDestroyBlock: a dig the teleport (an
         // anticheat's setback, a /tp) interrupts is aborted on the wire, and the
         // attack strength starts again.
@@ -659,7 +694,12 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// `MultiPlayerGameMode.handleCreativeModeItemAdd`, shared by each creative slot sender.
-    pub(in crate::game) fn send_creative_item_add(&self, lp: &crate::game::ClientTurn, slot: i16, stack: Option<ItemStack>) {
+    pub(in crate::game) fn send_creative_item_add(
+        &self,
+        lp: &crate::game::ClientTurn,
+        slot: i16,
+        stack: Option<ItemStack>,
+    ) {
         if !lp.common.pl.creative || self.client.remote.is_none() {
             return;
         }
@@ -685,10 +725,13 @@ impl crate::game::ClientGame<'_> {
         if !enabled {
             return;
         }
-        self.send_play(lp, S::SetCreativeModeSlot(play::SetCreativeModeSlot {
-            slot,
-            item: self.to_network(&stack),
-        }));
+        self.send_play(
+            lp,
+            S::SetCreativeModeSlot(play::SetCreativeModeSlot {
+                slot,
+                item: self.to_network(&stack),
+            }),
+        );
     }
     /// `CreativeInventoryListener.slotChanged`: `handleCreativeModeItemAdd` for every slot the
     /// player's inventory menu changed. `CreativeModeInventoryScreen.slotClicked` ends in
@@ -715,7 +758,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub fn remote_tab_players(&mut self, lp: &mut crate::game::ClientTurn) -> Option<(Vec<TabPlayer>, bool, Vec<u128>)> {
+    pub fn remote_tab_players(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Option<(Vec<TabPlayer>, bool, Vec<u128>)> {
         self.update_remote_skins(lp);
         self.publish_tab_object_skins();
         let r = self.client.remote.as_ref()?;

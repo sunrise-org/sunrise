@@ -70,7 +70,7 @@ mod tests {
                         "minecraft:witch",
                         params,
                         false,
-                        |_, lp, _| {},
+                        |_, _lp, _| {},
                     )
                     .unwrap();
                 assert_eq!(

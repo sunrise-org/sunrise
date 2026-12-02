@@ -165,7 +165,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::sc
     fn an_unknown_source_objective_fails_a_terminal_condition() {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             assert!(game.run_command(lp, "scoreboard objectives add a dummy"));
             for sign in ["if", "unless"] {
@@ -191,7 +191,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::sc
     fn an_unknown_source_objective_drops_a_forked_condition_silently() {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             assert!(game.run_command(lp, "scoreboard objectives add a dummy"));
             for sign in ["if", "unless"] {

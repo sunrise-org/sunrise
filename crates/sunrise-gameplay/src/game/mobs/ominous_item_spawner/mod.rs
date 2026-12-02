@@ -37,9 +37,16 @@ pub(in crate::game::server_side) fn block(p: [f64; 3]) -> [i32; 3] {
 
 impl ServerGame<'_> {
     /// `OminousItemSpawner.create` added at `position`.
-    pub fn add_ominous_item_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, item: ItemStack, position: [f64; 3], delay: i32) {
+    pub fn add_ominous_item_spawner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: ItemStack,
+        position: [f64; 3],
+        delay: i32,
+    ) {
         advance_entity_id_counter(&mut self.server.next_entity);
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .ominous_spawners
             .push(OminousItemSpawner {
@@ -59,11 +66,16 @@ impl ServerGame<'_> {
     }
     /// A saved spawner, as `readAdditionalSaveData` leaves it: its tick
     /// count starts again from 0.
-    pub fn load_ominous_item_spawner(&mut self, lp: &mut crate::game::server_side::ServerTurn, tag: sunrise_core::nbt::Tag) {
+    pub fn load_ominous_item_spawner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        tag: sunrise_core::nbt::Tag,
+    ) {
         self.load_ominous_item_spawner_transferred(lp, tag, None);
     }
     pub(in crate::game::server_side) fn load_ominous_item_spawner_transferred(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut tag: sunrise_core::nbt::Tag,
         transferred: Option<super::entity_initialization::TransferredEntityState>,
     ) {
@@ -87,7 +99,8 @@ impl ServerGame<'_> {
         let uuid = self.uuid_for(lp, id);
         let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(&tag);
         let has_visual_fire = sunrise_sim::entity_nbt::flag(&tag, "HasVisualFire");
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .ominous_spawners
             .push(OminousItemSpawner {
@@ -107,13 +120,19 @@ impl ServerGame<'_> {
     }
     #[inline(always)]
     fn with_lifted_ominous_spawners<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::ResidentList<OminousItemSpawner>) -> R,
+        work: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+            &mut sunrise_sim::join_seq::ResidentList<OminousItemSpawner>,
+        ) -> R,
     ) -> R {
         let mut spawners = lp.common.lv.entities.ominous_spawners.lift();
         let result = work(self, lp, &mut spawners);
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .ominous_spawners
             .restore(spawners, order);
@@ -127,7 +146,8 @@ impl ServerGame<'_> {
         // ServerLevel.tick: only entities in entity-ticking chunks that joined before the pass tick.
         let ticking = self.entity_ticking_area(lp);
         let through = self.server.ticked_entities_through;
-        self.with_lifted_ominous_spawners(lp, 
+        self.with_lifted_ominous_spawners(
+            lp,
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lp, spawners| {
                 #[cfg(any(test, feature = "test-support"))]
@@ -178,7 +198,11 @@ impl ServerGame<'_> {
     }
     /// `spawnItem`: a projectile shot down, or an item entity; level event
     /// 3021 and the entity_place game event.
-    pub(in crate::game::server_side) fn spawn_ominous_item(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &OminousItemSpawner) {
+    pub(in crate::game::server_side) fn spawn_ominous_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: &OminousItemSpawner,
+    ) {
         // An empty item spawns nothing, and no event marks it.
         if &*s.item.item == "minecraft:air" {
             return;

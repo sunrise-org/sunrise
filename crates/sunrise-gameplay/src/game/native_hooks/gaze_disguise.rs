@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// their gaze from mob `observer` (an enderman's stare, an awake creaking's
     /// look). `disguised` comes in as vanilla's `#gaze_disguise_equipment` test.
     pub(in crate::game) fn native_gaze_disguise(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         observer: EntityRef,
         player: PlayerRef,
         disguised: &mut bool,

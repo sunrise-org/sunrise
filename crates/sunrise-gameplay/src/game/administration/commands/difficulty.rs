@@ -1,7 +1,11 @@
 use crate::game::server_side::commands::*;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn cmd_difficulty(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_difficulty(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let name = |d: u8| {
             Text::translate(
                 &format!("options.difficulty.{}", DIFFICULTIES[d as usize]),
@@ -10,10 +14,10 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(i) = DIFFICULTIES.iter().position(|d| ctx.has(d)) else {
             let current = self.common.ui.difficulty;
-            self.feedback_unbroadcast(lp, Text::translate(
-                "commands.difficulty.query",
-                &[name(current)],
-            ));
+            self.feedback_unbroadcast(
+                lp,
+                Text::translate("commands.difficulty.query", &[name(current)]),
+            );
             return Ok(i32::from(current));
         };
         let i = i as u8;
@@ -24,7 +28,10 @@ impl crate::game::ServerGame<'_> {
             )));
         }
         self.set_difficulty_forced(lp, i);
-        self.feedback(lp, Text::translate("commands.difficulty.success", &[name(i)]));
+        self.feedback(
+            lp,
+            Text::translate("commands.difficulty.success", &[name(i)]),
+        );
         Ok(0)
     }
     /// `MinecraftServer.setDifficulty(difficulty, true)`.

@@ -22,7 +22,8 @@ fn matches_effect(stored: &str, effect: &Identifier) -> bool {
 
 impl ServerGame<'_> {
     fn post_effects_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<PostEffectsTarget, PlayerWorldRefusal> {
         if !self.is_logical_server() {
@@ -53,7 +54,9 @@ impl ServerGame<'_> {
                 .player_uuid
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(player.uuid())
-            && lp.common.pl
+            && lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|body| body.entity_id as u32 == player.entity().id())
@@ -64,7 +67,8 @@ impl ServerGame<'_> {
     }
 
     fn edit_player_post_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         edit: impl FnOnce(&mut Vec<String>) -> bool,
     ) -> Result<bool, PlayerWorldRefusal> {
@@ -87,7 +91,8 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.getPostEffects`: ordered active post effects on this server player.
     pub(in crate::game) fn player_post_effects(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<Vec<Identifier>, PlayerWorldRefusal> {
         let list = match self.post_effects_target(lp, player)? {
@@ -110,7 +115,8 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.addPostEffect`: appends `effect` if absent and marks dirty for sync.
     pub(in crate::game) fn player_add_post_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         effect: &Identifier,
     ) -> Result<bool, PlayerWorldRefusal> {
@@ -126,7 +132,8 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.removePostEffect`: removes `effect` if present and marks dirty for sync.
     pub(in crate::game) fn player_remove_post_effect(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         effect: &Identifier,
     ) -> Result<bool, PlayerWorldRefusal> {
@@ -141,7 +148,8 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.clearPostEffects`: clears all active post effects and marks dirty for sync.
     pub(in crate::game) fn player_clear_post_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<bool, PlayerWorldRefusal> {
         self.edit_player_post_effects(lp, player, |list| {

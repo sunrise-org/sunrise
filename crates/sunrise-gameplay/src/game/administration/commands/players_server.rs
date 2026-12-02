@@ -8,7 +8,12 @@ impl crate::game::ServerGame<'_> {
     /// not a reachable player or their level cannot be entered.
     /// What `f` tells the player (`system_message`) goes to their chat; the
     /// command's own feedback is the caller's to send.
-    pub fn for_player<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> Option<T> {
+    pub fn for_player<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> Option<T> {
         let conn = match t {
             Target::Player => return Some(f(self, lp)),
             // Their body is already in place, but a nested call can reach here in another
@@ -79,7 +84,8 @@ impl crate::game::ServerGame<'_> {
     /// (`isWorldLimited`); with only the `Entity::isAlive` ones when
     /// `alive_only` (the built-in `@e` and `@n`).
     pub(in crate::game::server_side) fn player_candidates(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         s: &Selector,
         alive_only: bool,
     ) -> Vec<Target> {
@@ -87,9 +93,7 @@ impl crate::game::ServerGame<'_> {
             || s.pos.iter().any(Option::is_some)
             || s.delta.iter().any(Option::is_some);
         let here = lp.common.lv.dim.id();
-        let in_place = lp.pl
-            .lan_acting
-            .filter(|_| lp.common.pl.player.is_some());
+        let in_place = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
         self.server
             .lan
             .iter()
@@ -111,7 +115,11 @@ impl crate::game::ServerGame<'_> {
     /// (`native_set_nickname`), a name no player has finds the player going
     /// by it, without its `~` or with it (quoted), so `/msg` and `/tell`
     /// reach a player by the name chat shows. No nickname, no change.
-    pub(in crate::game::server_side) fn player_named(&self, lp: &crate::game::server_side::ServerTurn, name: &str) -> Option<Target> {
+    pub(in crate::game::server_side) fn player_named(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        name: &str,
+    ) -> Option<Target> {
         if !lp.pl.lan_acting_fake
             && lp.common.pl.player.is_some()
             && name.eq_ignore_ascii_case(self.acting_player_name(lp))
@@ -135,7 +143,10 @@ impl crate::game::ServerGame<'_> {
     /// `CommandSourceStack.getDisplayName`: the executing entity's name, the
     /// command block's or minecart's own name when the source has no entity,
     /// or the server's.
-    pub(in crate::game::server_side) fn source_display_name(&self, lp: &crate::game::server_side::ServerTurn) -> Text {
+    pub(in crate::game::server_side) fn source_display_name(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Text {
         match &self.server.command_source {
             Some(source) => match source.entity {
                 Some(target) => self.target_name(lp, target),
@@ -149,7 +160,8 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         source.cart.and_then(|id| {
-                            lp.common.lv
+                            lp.common
+                                .lv
                                 .entities
                                 .carts
                                 .iter()

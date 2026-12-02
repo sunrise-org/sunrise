@@ -15,7 +15,8 @@ impl crate::game::ClientGame<'_> {
     /// type id; custom payloads also expose their channel and raw bytes.
     /// Play-phase pongs pass through this hook; mods cancel by returning `Flow::Cancel`.
     pub(in crate::game) fn native_client_packet_send(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         packet: &ClientPacket<'_>,
         canceled: &mut bool,
     ) {

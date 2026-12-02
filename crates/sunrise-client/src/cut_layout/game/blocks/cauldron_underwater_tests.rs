@@ -54,7 +54,7 @@ fn name(
 }
 
 fn held(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Option<String> {
     lp.common.pl.inventory[0]
@@ -119,7 +119,7 @@ fn a_cauldron_under_water_swallows_a_lava_or_powder_snow_bucket() {
     use sunrise_sim::cauldron::Outcome;
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for (bucket, filled) in [
             ("minecraft:lava_bucket", "minecraft:lava_cauldron"),

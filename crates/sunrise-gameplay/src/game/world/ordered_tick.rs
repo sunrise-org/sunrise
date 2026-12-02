@@ -93,7 +93,12 @@ struct OrderedCut {
 
 impl OrderedCut {
     #[inline(always)]
-    fn open_legacy_pass(lp: &mut crate::game::server_side::ServerTurn, game: &mut crate::game::ServerGame<'_>, cut: JoinSeq, late: bool) -> Self {
+    fn open_legacy_pass(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut crate::game::ServerGame<'_>,
+        cut: JoinSeq,
+        late: bool,
+    ) -> Self {
         let (done, born, announced) = (
             game.server.ordered.done,
             game.server.ordered.born,
@@ -112,17 +117,20 @@ impl OrderedCut {
                 pending.push((j, kind));
             }
         };
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .orbs
             .iter()
             .for_each(|e| offer(e.core.join, Pending::Orb));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .tnts
             .iter()
             .for_each(|e| offer(e.core.join, Pending::Tnt));
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .falling
             .iter()
@@ -197,7 +205,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Ticks each ordered entity that joined before `cut` and has not ticked yet.
-    pub fn run_ordered_ticks(&mut self, lp: &mut crate::game::server_side::ServerTurn, cut: JoinSeq, late: bool) -> Result<()> {
+    pub fn run_ordered_ticks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cut: JoinSeq,
+        late: bool,
+    ) -> Result<()> {
         let _span = sunrise_level::spans::guard("ordered_ticks");
         let mut first_error = None;
         let mut followed = None;
@@ -219,7 +232,9 @@ impl crate::game::ServerGame<'_> {
             // ServerLevel.tick: only entities in entity-ticking chunks tick.
             match kind {
                 Pending::Dragon => {
-                    let Some(dragon) = lp.common.lv
+                    let Some(dragon) = lp
+                        .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
@@ -236,13 +251,16 @@ impl crate::game::ServerGame<'_> {
                             None
                         );
                         self.tick_dragon(lp);
-                        if let Some(dragon) = lp.common.lv
+                        if let Some(dragon) = lp
+                            .common
+                            .lv
                             .entities
                             .dragon
                             .as_ref()
                             .filter(|d| d.join == join)
                         {
-                            self.entity_section_step(lp, 
+                            self.entity_section_step(
+                                lp,
                                 dragon.id,
                                 at.components(),
                                 dragon.position.components(),
@@ -398,10 +416,13 @@ impl crate::game::ServerGame<'_> {
                     let Some(i) = lp.common.lv.entities.orbs.locate(join) else {
                         continue;
                     };
-                    let response = lp.common.lv.entities.orbs[i]
-                        .move_restitution(self.common.body_motion(&lp.common, &game_side!(lp; self)), tick);
+                    let response = lp.common.lv.entities.orbs[i].move_restitution(
+                        self.common.body_motion(&lp.common, &game_side!(lp; self)),
+                        tick,
+                    );
                     let entity = (orb_id, "minecraft:experience_orb");
-                    let mut velocity = self.finish_body_restitution(lp, 
+                    let mut velocity = self.finish_body_restitution(
+                        lp,
                         entity,
                         lp.common.lv.entities.orbs[i].core.position,
                         response,
@@ -415,7 +436,8 @@ impl crate::game::ServerGame<'_> {
                         .body_motion(&lp.common, &game_side!(lp; self))
                         .apply_block_speed(orb.core.position, &mut velocity);
                     if !tick.burnt_out {
-                        let writes = self.body_step_on(lp, entity, footprint, &ground, &mut velocity);
+                        let writes =
+                            self.body_step_on(lp, entity, footprint, &ground, &mut velocity);
                         for write in writes {
                             match write {
                                 mod_api::EntityWrite::Hurt {
@@ -440,18 +462,18 @@ impl crate::game::ServerGame<'_> {
                                         position: None,
                                         direct_type: None,
                                     };
-                                    let vanilla = self
-                                        .resident_item_or_orb_immune(lp, orb_id, entity.1, kind, false);
-                                    let invulnerable = self.native_nonliving_invulnerable(lp, 
-                                        orb_id, entity.1, source, vanilla,
+                                    let vanilla = self.resident_item_or_orb_immune(
+                                        lp, orb_id, entity.1, kind, false,
+                                    );
+                                    let invulnerable = self.native_nonliving_invulnerable(
+                                        lp, orb_id, entity.1, source, vanilla,
                                     );
                                     let Some(current) = lp.common.lv.entities.orbs.locate(join)
                                     else {
                                         continue 'entity;
                                     };
                                     i = current;
-                                    if !invulnerable && lp.common.lv.entities.orbs[i].hurt(amount)
-                                    {
+                                    if !invulnerable && lp.common.lv.entities.orbs[i].hurt(amount) {
                                         lp.common.lv.entities.orbs.remove(i);
                                         crate::game::record_departure!(
                                             lp.common.lv.dim,
@@ -551,7 +573,12 @@ impl crate::game::ServerGame<'_> {
                     self.entity_powder_snow_particles(lp, snow.0, snow.1, snow.2, snow.3, false);
                     // Its move is filed at once, also for an orb about to go.
                     let (from, to) = (snow.0, snow.1);
-                    self.entity_section_step(lp, orb_id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                    self.entity_section_step(
+                        lp,
+                        orb_id,
+                        [from.x, from.y, from.z],
+                        [to.x, to.y, to.z],
+                    );
                     if !stays {
                         lp.common.lv.entities.orbs.remove(i);
                         crate::game::record_departure!(
@@ -579,7 +606,8 @@ impl crate::game::ServerGame<'_> {
     fn remove_landed_falling(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !self.server.ordered.landed.is_empty() {
             let landed = &mut self.server.ordered.landed;
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .falling
                 .retain(|block| !landed.contains(&block.core.join));
@@ -589,7 +617,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Before a batch ticks, run the ordered entities that joined before
     /// everything still to tick in the batches from this one on.
-    pub(in crate::game) fn ordered_before(&mut self, lp: &mut crate::game::server_side::ServerTurn, batch: Batch) -> Result<()> {
+    pub(in crate::game) fn ordered_before(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        batch: Batch,
+    ) -> Result<()> {
         let cut = self.server.ordered.suffix_min[batch as usize];
         if cut == JoinSeq::MAX {
             return Ok(());
@@ -600,7 +632,12 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
-    pub fn orb_moved(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, step: sunrise_sim::entities::OrbMove) {
+    pub fn orb_moved(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        i: usize,
+        step: sunrise_sim::entities::OrbMove,
+    ) {
         let o = &lp.common.lv.entities.orbs[i];
         let effect = self
             .common
@@ -611,15 +648,16 @@ impl crate::game::ServerGame<'_> {
 
     /// The authoritative impact is part of the move, before the captured state's restitution.
     fn orb_fall(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
         step: sunrise_sim::entities::OrbMove,
         effect: sunrise_sim::motion::BodyContact,
     ) {
         let o = &lp.common.lv.entities.orbs[i];
-        let mut fall = self
-            .common
-            .vehicle_fall_reset(&lp.common, o.fall_distance, step.from, step.moved);
+        let mut fall =
+            self.common
+                .vehicle_fall_reset(&lp.common, o.fall_distance, step.from, step.moved);
         if !step.in_water && step.moved.y < 0.0 {
             fall -= f64::from(step.moved.y as f32);
         }

@@ -14,7 +14,8 @@ impl crate::game::ClientGame<'_> {
     /// and `native_draw_item`. Set `canceled` to leave out vanilla's arm;
     /// what the mods drew stays. Client-side.
     pub(in crate::game) fn native_render_arm(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         player: u128,
         player_entity_id: i32,
         left: bool,

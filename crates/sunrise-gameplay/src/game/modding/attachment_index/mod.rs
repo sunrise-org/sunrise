@@ -12,7 +12,8 @@ mod players;
 impl crate::game::ServerGame<'_> {
     /// Publish saved contents only when an authoritative entity owns their lifetime.
     pub(in crate::game::server_side) fn bind_saved_entity_attachments(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         slot: &mut AttachmentLifetime,
     ) {
@@ -43,16 +44,22 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Publish the dimension's saved maps before listeners observe its load.
-    pub fn bind_dimension_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+    pub fn bind_dimension_attachments(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
         let Some(level) = self.level(lp, dim.id()) else {
             return;
         };
         let index = self.common.attachment_indexes.entry(dim).or_default();
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .attachments
             .bind_index(index, AttachmentHolder::Level(level));
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .chunks
             .observe_attachments(Arc::new(IndexedAttachmentObserver::new(
@@ -62,7 +69,8 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 },
             )));
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .observe_attachments(Arc::new(IndexedAttachmentObserver::new(

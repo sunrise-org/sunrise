@@ -4,7 +4,8 @@ use super::*;
 pub trait ClipRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `clip_ray`; with `fluids`, the first fluid block a hit too, at its near face (`ClipContext.Fluid.ANY`).
     fn clip_ray_fluids(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         origin: [f64; 3],
         dir: [f64; 3],
         reach: f64,

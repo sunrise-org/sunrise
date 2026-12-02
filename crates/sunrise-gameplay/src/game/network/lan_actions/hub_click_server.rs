@@ -8,14 +8,18 @@ impl crate::game::ServerGame<'_> {
     /// the mods' `menu_slot_rules` (their read-only `Host`; what it reads of the LAN host answers
     /// as if none were open) and the mods' answer to the pickup, if they gave one.
     pub(in crate::game::server_side) fn hub_click_run(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: &play::ContainerClick,
         prepared: &RefCell<Option<sunrise_sim::lan::containers::PreparedClick>>,
         answer: Option<&StackedOutcome>,
     ) -> Option<(Vec<ItemStack>, Vec<usize>)> {
         let mut click = prepared.take()?;
         self.with_lan_lifted(lp, |game, lp, host| {
-            let at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+            let at = crate::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
             let rules = ItemRules(
                 game.items(),
                 &game.stations().enchantments,
@@ -34,7 +38,8 @@ impl crate::game::ServerGame<'_> {
     /// still in place); and the click itself runs with the host lifted out of the game. Returns
     /// the stacks the click threw out, or `None` for a refused click.
     pub(in crate::game::server_side) fn lan_hub_click(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
     ) -> Option<Vec<ItemStack>> {
@@ -67,16 +72,16 @@ impl crate::game::ServerGame<'_> {
             let shared = &prepared;
             let outcome_ref = &outcome;
             let (stacks, slot, primary) = (frozen.clone(), frozen.slot, frozen.primary);
-            let picked = self.stacked_pickup(lp, 
+            let picked = self.stacked_pickup(
+                lp,
                 route,
                 frozen,
                 move |game, lp| {
-                    let (carried, clicked) =
-                        game.server
-                            .lan
-                            .as_ref()?
-                            .hub
-                            .click_stacks(conn, slot, &lp.common.lv.world)?;
+                    let (carried, clicked) = game.server.lan.as_ref()?.hub.click_stacks(
+                        conn,
+                        slot,
+                        &lp.common.lv.world,
+                    )?;
                     (carried == stacks.carried && clicked == stacks.clicked).then(|| stacks.clone())
                 },
                 |game, lp, carried, clicked| {
@@ -85,7 +90,10 @@ impl crate::game::ServerGame<'_> {
                         let Some(prepared) = prepared.as_mut() else {
                             return false;
                         };
-                        let at = crate::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                        let at = crate::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        };
                         let rules = ItemRules(
                             game.items(),
                             &game.stations().enchantments,
@@ -134,11 +142,13 @@ impl crate::game::ServerGame<'_> {
     /// the call and the game is not left without it. `None` when there is no host to lift,
     /// which includes a call made while the host is already lifted.
     pub fn with_lan_lifted<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut LanHost) -> R,
     ) -> Option<R> {
         let mut host = self.server.lan.take()?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp, &mut host)));
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp, &mut host)));
         debug_assert!(self.server.lan.is_none(), "a lifted LAN host was replaced");
         self.server.lan = Some(host);
         match result {

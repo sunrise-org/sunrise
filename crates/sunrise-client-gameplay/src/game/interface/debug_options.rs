@@ -209,10 +209,22 @@ impl crate::game::ClientGame<'_> {
             .settings
             .save(&sunrise_gameplay_common::game::options_path());
     }
-    pub(in crate::game::client_side) fn draw_debug_options(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_debug_options(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let Some(s) = self.client.debug_options.as_ref() else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         let (w, h) = (batch.width, batch.height);
@@ -240,7 +252,11 @@ impl crate::game::ClientGame<'_> {
         // The list's background and separators, then its clipped rows and scrollbar.
         ui::list_background(batch, atlas, top, bottom, in_world);
         ui::separators(batch, atlas, top, bottom, in_world);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let (title_x, header_top, lines) = self.debug_options_header(w);
         let gui_scale_label = self.debug_gui_scale_label();
         let s = self.client.debug_options.as_mut().unwrap();
@@ -375,7 +391,11 @@ impl crate::game::ClientGame<'_> {
                 tooltip = Some(Text::translate("options.debugGuiScale.tooltip", &[]));
             }
         }
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         if let Some(tooltip) = tooltip {
             let lines = atlas.font.split(&tooltip, 200.0);
             ui::tooltip(batch, atlas, &lines, self.client.cursor);
@@ -384,7 +404,8 @@ impl crate::game::ClientGame<'_> {
     /// Directly activate the selected DebugOptions child by its bound native action tag without
     /// coordinate re-hit-testing (never touching the scrollbar or sibling controls).
     pub(in crate::game) fn debug_options_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         mapped_cursor: (f32, f32),
     ) -> bool {
@@ -583,7 +604,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// A key the debug keys left: Escape closes, the rest edits the search.
     pub(in crate::game::client_side) fn debug_options_key(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
     ) -> bool {

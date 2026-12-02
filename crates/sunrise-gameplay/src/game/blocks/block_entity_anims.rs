@@ -29,7 +29,8 @@ impl ServerGame<'_> {
     /// count went from 0 to 1 or back to 0: the only moments the container
     /// plays its open or close sound.
     pub(in crate::game::server_side) fn container_opener_event(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         open: bool,
     ) -> bool {
@@ -37,13 +38,19 @@ impl ServerGame<'_> {
         !self.common.spectator(&lp.common) && self.container_openers_changed(lp, key, open)
     }
     /// `container_opener_event` for a player who is not a spectator (a guest).
-    pub fn container_openers_changed(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), open: bool) -> bool {
+    pub fn container_openers_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+        open: bool,
+    ) -> bool {
         let partner = self.common.chest_other_half(&lp.common, key);
         self.container_openers_changed_for(lp, key, partner, open)
     }
 
     pub(in crate::game::server_side) fn container_openers_changed_for(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         partner: Option<(i32, i32, i32)>,
         open: bool,
@@ -92,7 +99,8 @@ impl ServerGame<'_> {
     /// `ChestBlockEntity.signalOpenCount`: block event 1 with the count, here
     /// and for the guests. True when the count crossed zero.
     pub(in crate::game::server_side) fn lid_openers_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         open: bool,
     ) -> bool {
@@ -118,14 +126,16 @@ impl ServerGame<'_> {
     /// (`open=true`), the last one to leave closes it (`updateBlockState`).
     /// True when the count crossed zero.
     pub(in crate::game::server_side) fn barrel_openers_changed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         open: bool,
     ) -> bool {
         let (before, count) = self.count_opener(lp, key, open);
         let edge = (before == 0) != (count == 0);
         if edge {
-            self.set_bool_prop(lp,
+            self.set_bool_prop(
+                lp,
                 key,
                 "open",
                 count > 0,
@@ -137,7 +147,8 @@ impl ServerGame<'_> {
     /// One opener more (`open`) or less at `key`: the count before and after
     /// (`ContainerOpenersCounter.incrementOpeners` / `decrementOpeners`).
     pub(in crate::game::server_side) fn count_opener(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         open: bool,
     ) -> (i32, i32) {
@@ -145,7 +156,8 @@ impl ServerGame<'_> {
         // the same position opens from zero instead of inheriting the count
         // (and the first-open sound) of the entity it replaced.
         if let Some(generation) = lp.common.lv.world.block_entities.generation(&key) {
-            if lp.lv
+            if lp
+                .lv
                 .lid_opener_entities
                 .get(&key)
                 .is_some_and(|known| *known != generation)
@@ -173,7 +185,11 @@ impl ServerGame<'_> {
     }
     /// `BellBlockEntity.updateEntities`: the living entities whose bounding
     /// box meets the bell's block box inflated by 48.
-    pub(in crate::game) fn server_bell_gather(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Vec<u64> {
+    pub(in crate::game) fn server_bell_gather(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Vec<u64> {
         let area = Aabb::new(
             Vec3::new(
                 f64::from(pos[0]) - 48.0,
@@ -203,8 +219,14 @@ impl ServerGame<'_> {
     /// `BellBlockEntity.updateEntities`: every gathered entity alive within 32
     /// blocks of the bell's centre gets `HEARD_BELL_TIME` (only villagers
     /// have a brain that reads it).
-    pub(in crate::game) fn server_bell_heard(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], now: i64) {
-        let nearby = lp.lv
+    pub(in crate::game) fn server_bell_heard(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        now: i64,
+    ) {
+        let nearby = lp
+            .lv
             .anims
             .bells
             .get(&pos)
@@ -226,7 +248,8 @@ impl ServerGame<'_> {
     }
     /// `BellBlockEntity.serverTick` and `makeRaidersGlow` on the server.
     pub(in crate::game) fn server_tick_bell(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         tags: &sunrise_items::items::EntityTypeTags,
     ) {
@@ -250,12 +273,7 @@ impl ServerGame<'_> {
                 ),
             })
         };
-        let tick = lp.lv
-            .anims
-            .bells
-            .entry(pos)
-            .or_default()
-            .tick(pos, entity);
+        let tick = lp.lv.anims.bells.entry(pos).or_default().tick(pos, entity);
         let centre = [
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]) + 0.5,
@@ -266,7 +284,9 @@ impl ServerGame<'_> {
         }
         if let Some((_, glow)) = tick.ended {
             // makeRaidersGlow (the server's effect).
-            let targets: Vec<u32> = lp.common.lv
+            let targets: Vec<u32> = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -280,12 +300,17 @@ impl ServerGame<'_> {
     }
     /// `ShulkerBoxBlock.canOpen`: a closed box opens only when its lid has
     /// room to rise (`level.noCollision` of the half-open lid box).
-    pub(in crate::game::server_side) fn shulker_can_open(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn shulker_can_open(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state) else {
             return true;
         };
-        let closed = lp.lv
+        let closed = lp
+            .lv
             .anims
             .shulkers
             .get(&pos)
@@ -306,7 +331,10 @@ impl ServerGame<'_> {
     }
     /// `BellBlockEntity.serverTick`: ringing server bells belong to the world,
     /// including when no renderer is attached.
-    pub(in crate::game::server_side) fn tick_bell_servers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_bell_servers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.lv.anims.bells.is_empty() {
             return;
         }
@@ -328,7 +356,10 @@ impl ServerGame<'_> {
     }
 
     /// The server tickers of the bells and conduits, which a server runs in its block-entity pass.
-    pub(in crate::game::server_side) fn tick_block_entity_servers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_block_entity_servers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         self.tick_conduit_servers(lp);
         self.tick_bell_servers(lp);
     }
@@ -336,12 +367,16 @@ impl ServerGame<'_> {
     /// tick blocks, with or without a renderer. The conduits are looked for
     /// when the shape is checked, every 40 ticks (they have no block entity
     /// of their own here).
-    pub(in crate::game::server_side) fn tick_conduit_servers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_conduit_servers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.common.lv.world.game_time % 40 == 0 {
             self.find_conduits(lp);
         }
         let ticking = self.block_ticking_area(lp);
-        let mut positions: Vec<[i32; 3]> = lp.lv
+        let mut positions: Vec<[i32; 3]> = lp
+            .lv
             .anims
             .conduit_servers
             .keys()
@@ -354,7 +389,10 @@ impl ServerGame<'_> {
         }
     }
     /// Updates `be_anims.level.conduit_servers` from block-ticking chunks, preserving existing state.
-    pub(in crate::game::server_side) fn find_conduits(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn find_conduits(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let levels = lp.lv.chunk_ticking.tickets.levels();
         let kinds = &self.server.be_anims.kinds;
         let is_conduit = |id: u32| matches!(kinds.get(id as usize), Some(Some(Ticker::Conduit)));
@@ -388,30 +426,33 @@ impl ServerGame<'_> {
     /// that ticks blocks: the shape check every 40 ticks with its sounds, the
     /// power for players in range, the hurt for an enemy, then the ambient
     /// sounds.
-    pub(in crate::game::server_side) fn tick_conduit_server(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn tick_conduit_server(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         if self.server.be_anims.ticker(state) != Some(Ticker::Conduit) {
             // Broken since the chunks were searched.
             lp.lv.anims.conduit_servers.remove(&pos);
             return;
         }
-        if !lp.lv
+        if !lp
+            .lv
             .chunk_ticking
             .tickets
             .levels()
             .block_ticking_at(pos[0], pos[2])
-            || !lp.common.lv
+            || !lp
+                .common
+                .lv
                 .border
                 .contains(f64::from(pos[0]), f64::from(pos[2]))
         {
             return;
         }
         let time = lp.common.lv.world.game_time;
-        let mut conduit = lp.lv
-            .anims
-            .conduit_servers
-            .remove(&pos)
-            .unwrap_or_default();
+        let mut conduit = lp.lv.anims.conduit_servers.remove(&pos).unwrap_or_default();
         let check = {
             let world = &lp.common.lv.world;
             let facts = self.common.res.facts();
@@ -465,13 +506,20 @@ impl ServerGame<'_> {
     /// `ConduitBlockEntity.applyEffects`: conduit power for every player
     /// in water or rain within `frames / 7 * 16` blocks.
     pub(in crate::game::server_side) fn conduit_apply_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         frames: usize,
     ) {
         let range = (frames / 7 * 16) as i64;
         self.for_each_player(lp, |g, lp| {
-            let Some(p) = lp.common.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
+            let Some(p) = lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .filter(|p| !p.health.dead_or_dying())
+            else {
                 return;
             };
             if g.spectator(&lp.common) {
@@ -498,26 +546,39 @@ impl ServerGame<'_> {
         });
     }
     /// `Entity.isInRain`: rain at the block position or at the top of the box.
-    pub(in crate::game) fn in_rain(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Vec3, top: f64) -> bool {
+    pub(in crate::game) fn in_rain(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: Vec3,
+        top: f64,
+    ) -> bool {
         // A server's client has no live biome features to ask: it answers from
         // the chunks and the weather it was sent.
         if !self.common.is_logical_server() {
             return self.rain_falls_on(lp, at, top);
         }
         let (p, up) = rain_positions(at, top);
-        self.with_level(lp, |b, level, _| b.is_raining_at(level, p) || b.is_raining_at(level, up))
+        self.with_level(lp, |b, level, _| {
+            b.is_raining_at(level, p) || b.is_raining_at(level, up)
+        })
     }
     /// [`Self::in_rain`] read without the level access (no snapshot, no flushes): a server's
     /// client asks the chunks and weather it was sent, single player the side's read-only
     /// `Level.isRainingAt`.
-    pub(in crate::game) fn rain_falls_on(&self, lp: &crate::game::server_side::ServerTurn, at: Vec3, top: f64) -> bool {
+    pub(in crate::game) fn rain_falls_on(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: Vec3,
+        top: f64,
+    ) -> bool {
         use sunrise_sim::motion::SideLevel;
         let (p, up) = rain_positions(at, top);
         if !self.common.is_logical_server() {
             return self.raining_at(lp, p) || self.raining_at(lp, up);
         }
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
-        let side = sunrise_gameplay_common::game_side!(lp.common; self, self.side_game_side_meta(lp));
+        let side =
+            sunrise_gameplay_common::game_side!(lp.common; self, self.side_game_side_meta(lp));
         side.is_raining_at(&lp.common.lv.world, p) || side.is_raining_at(&lp.common.lv.world, up)
     }
     /// `ConduitBlockEntity.updateAndAttackTarget`: while the conduit hunts
@@ -526,7 +587,8 @@ impl ServerGame<'_> {
     /// takes 4 magic damage. The target is the block entity's (`Target`), so
     /// a saved or `/data` one is kept or dropped as vanilla's reference is.
     pub(in crate::game::server_side) fn conduit_attack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conduit: &mut ConduitServer,
         pos: [i32; 3],
         hunting: bool,
@@ -547,7 +609,9 @@ impl ServerGame<'_> {
             _ if !hunting => None,
             None => self.conduit_new_target(lp, pos),
             Some(None) => None,
-            Some(Some(id)) => lp.common.lv
+            Some(Some(id)) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -576,11 +640,10 @@ impl ServerGame<'_> {
                 self.mark_block_entity_updated(lp, key);
             }
         }
-        let Some(index) = conduit.target.and_then(|id| {
-            self.common
-                .mob_index
-                .find(&lp.common.lv.entities.mobs, id)
-        }) else {
+        let Some(index) = conduit
+            .target
+            .and_then(|id| self.common.mob_index.find(&lp.common.lv.entities.mobs, id))
+        else {
             return;
         };
         let m = &mut lp.common.lv.entities.mobs[index];
@@ -600,13 +663,19 @@ impl ServerGame<'_> {
     }
     /// `ConduitBlockEntity.selectNewTarget`: one of the enemies in water or
     /// rain whose box meets the conduit's block inflated by 8.
-    pub fn conduit_new_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<u32> {
+    pub fn conduit_new_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<u32> {
         let [x, y, z] = pos.map(f64::from);
         let area = Aabb::new(
             Vec3::new(x - 8.0, y - 8.0, z - 8.0),
             Vec3::new(x + 9.0, y + 9.0, z + 9.0),
         );
-        let near: Vec<(u32, bool, Vec3, f64)> = lp.common.lv
+        let near: Vec<(u32, bool, Vec3, f64)> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -626,7 +695,9 @@ impl ServerGame<'_> {
         if candidates.is_empty() {
             return None;
         }
-        let pick = lp.common.lv
+        let pick = lp
+            .common
+            .lv
             .world
             .random
             .next_int_bound(candidates.len() as i32)
@@ -638,14 +709,14 @@ impl ServerGame<'_> {
     /// which `/data get block` and the chunk save read; the cooldown an entry
     /// started runs out, and every 2400 ticks `triggerCooldown` sends its
     /// block event.
-    pub fn tick_end_gateway(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) {
+    pub fn tick_end_gateway(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: (i32, i32, i32),
+    ) {
         let key = [pos.0, pos.1, pos.2];
         let initial = self.common.gateway_loaded(&lp.common, key);
-        let server = lp.lv
-            .anims
-            .gateway_servers
-            .entry(key)
-            .or_insert(initial);
+        let server = lp.lv.anims.gateway_servers.entry(key).or_insert(initial);
         let triggered = server.portal_tick();
         let age = server.age;
         let mut aged = false;
@@ -658,17 +729,18 @@ impl ServerGame<'_> {
         if aged {
             // `TheEndGatewayBlockEntity.portalTick` ends with `setChanged`: the
             // age the beam and the chunk save read moved.
-            lp.common.lv
-                .world
-                .modified
-                .insert((pos.0 >> 4, pos.2 >> 4));
+            lp.common.lv.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
         }
         if triggered {
             self.gateway_cooldown_event(lp, key);
         }
     }
     /// Whether the gateway at `pos` can be entered (`!isCoolingDown`).
-    pub fn gateway_available(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
+    pub fn gateway_available(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
         lp.lv
             .anims
             .gateway_servers
@@ -681,9 +753,14 @@ impl ServerGame<'_> {
 
     /// `EndGatewayBlock.entityInside` on the server: whether the gateway at
     /// `pos` let the entity in (`triggerCooldown`, with its block event).
-    pub fn gateway_enter(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> bool {
+    pub fn gateway_enter(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
         let initial = self.common.gateway_loaded(&lp.common, pos);
-        let entered = lp.lv
+        let entered = lp
+            .lv
             .anims
             .gateway_servers
             .entry(pos)
@@ -698,13 +775,23 @@ impl ServerGame<'_> {
     }
     /// `triggerCooldown`'s block event 1, on this level and for the window
     /// (`ClientboundBlockEventPacket` within 64 blocks).
-    pub(in crate::game::server_side) fn gateway_cooldown_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game::server_side) fn gateway_cooldown_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         self.block_entity_event(lp, pos, 1, 0);
         self.lan_block_event(lp, pos, 1, 0);
     }
 
     /// `BlockEntity.triggerEvent(a, b)` on the block entity at `pos`.
-    pub(in crate::game) fn block_entity_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], a: i32, b: i32) {
+    pub(in crate::game) fn block_entity_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        a: i32,
+        b: i32,
+    ) {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         let time = lp.common.lv.world.game_time;
         // PotentSulfurBlock.triggerEvent.
@@ -724,12 +811,13 @@ impl ServerGame<'_> {
             }
             Some(Ticker::Bell) => {
                 let gathered = self.server_bell_gather(lp, pos);
-                let rung = lp.lv
-                    .anims
-                    .bells
-                    .entry(pos)
-                    .or_default()
-                    .trigger_event(a, b, time, || gathered);
+                let rung =
+                    lp.lv
+                        .anims
+                        .bells
+                        .entry(pos)
+                        .or_default()
+                        .trigger_event(a, b, time, || gathered);
                 if rung {
                     self.server_bell_heard(lp, pos, time);
                 }
@@ -743,13 +831,11 @@ impl ServerGame<'_> {
     /// `sync_moving_pistons` does for pistons.
     pub(in crate::game) fn sync_shulkers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         lp.common.lv.world.shulkers.clear();
-        lp.common.lv.world.shulkers.extend(
-            lp.lv
-                .anims
-                .shulkers
-                .iter()
-                .map(|(p, s)| (*p, s.clone())),
-        );
+        lp.common
+            .lv
+            .world
+            .shulkers
+            .extend(lp.lv.anims.shulkers.iter().map(|(p, s)| (*p, s.clone())));
     }
 }
 
@@ -770,7 +856,10 @@ pub mod conduit_target_tests {
     //! then spits a nautilus particle at the mob.
 
     /// A conduit in a loaded chunk.
-    pub fn setup(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn setup(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for command in [
             "difficulty normal",
             "forceload add 0 0",
@@ -782,11 +871,20 @@ pub mod conduit_target_tests {
 
     /// A mob of `kind` beside the conduit, in the water.
     pub fn summon(
-        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, kind: &str,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: &str,
     ) -> u32 {
         assert!(game.run_command(lp, &format!("summon minecraft:{kind} 4.5 100 8.5")));
         let id = lp.common.lv.entities.mobs.last().unwrap().core.id;
-        lp.common.lv.entities.mobs.last_mut().unwrap().fluids.in_water = true;
+        lp.common
+            .lv
+            .entities
+            .mobs
+            .last_mut()
+            .unwrap()
+            .fluids
+            .in_water = true;
         id
     }
 

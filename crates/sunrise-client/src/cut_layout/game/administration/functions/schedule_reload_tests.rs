@@ -42,21 +42,21 @@ fn schedule_game<'a>(
     .unwrap();
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     {
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        game.server.world_root = dir.clone();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.reload_datapacks(lp, false, &game.level.enabled_features.clone())
-            .unwrap();
-        assert!(game.server.fns.0.enabled.contains(&"file/hs".to_owned()));
-        assert!(
-            game.server.fns.0.store.errors.is_empty(),
-            "{:?}",
-            game.server.fns.0.store.errors
-        );
-        game.run_command(lp, "scoreboard objectives add hs dummy");
-    });
+        let game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.server.world_root = dir.clone();
+            game.build_registries();
+            game.set_allow_commands(true);
+            game.reload_datapacks(lp, false, &game.level.enabled_features.clone())
+                .unwrap();
+            assert!(game.server.fns.0.enabled.contains(&"file/hs".to_owned()));
+            assert!(
+                game.server.fns.0.store.errors.is_empty(),
+                "{:?}",
+                game.server.fns.0.store.errors
+            );
+            game.run_command(lp, "scoreboard objectives add hs dummy");
+        });
     }
     (fixture, dir)
 }
@@ -80,7 +80,7 @@ fn fired(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
 fn a_fired_or_cleared_event_stays_gone_across_a_reload() {
     let mut resources = None;
     let (mut fixture, dir) = schedule_game("gone", &mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // A fired event: saved while pending, then run, then reloaded.
     game.with_turn(|game, lp| {
         run(game, lp, "schedule function hs:hello 5t");
@@ -111,7 +111,7 @@ fn a_fired_or_cleared_event_stays_gone_across_a_reload() {
 fn a_pending_event_survives_a_save_and_a_reload() {
     let mut resources = None;
     let (mut fixture, dir) = schedule_game("pending", &mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         run(game, lp, "schedule function hs:hello 40t");
         game.save_schedule();

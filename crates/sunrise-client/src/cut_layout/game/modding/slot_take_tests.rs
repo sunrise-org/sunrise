@@ -644,7 +644,7 @@ fn click(
 }
 /// The count in pot slot `slot`.
 fn in_pot(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     slot: usize,
 ) -> u32 {
@@ -1033,7 +1033,7 @@ fn linked_sources_are_silent_and_linked_writes_abort_with_the_click() {
                 .set(LINK.0, LINK.1, LINK.2, state)
                 .unwrap();
             let put_link =
-                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common.lv.world.block_entities.insert(
                         LINK,
@@ -1055,7 +1055,7 @@ fn linked_sources_are_silent_and_linked_writes_abort_with_the_click() {
                 .guests
                 .update(0, |guest| guest.menu.as_mut().unwrap().links.push(LINK));
             let linked =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

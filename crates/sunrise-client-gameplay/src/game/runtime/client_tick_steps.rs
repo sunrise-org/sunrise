@@ -8,7 +8,8 @@ impl crate::game::ClientGame<'_> {
     /// does the client's own per-tick work and tells `client_tick_post`. With `event_loop`, an
     /// armed tick script plays its step before the game ticks.
     pub fn client_tick_steps(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         steps: u32,
         event_loop: Option<&dyn EventLoopCtl>,
     ) -> Result<()> {
@@ -73,7 +74,10 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// The window's own lead of a tick: debug keys and charts, the tutorial and the creative screen.
-    pub(in crate::game) fn tick_client_lead(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game) fn tick_client_lead(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         self.tick_debug_keys(lp)?;
         self.tick_debug_charts();
         self.tick_tutorial(lp);

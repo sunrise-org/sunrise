@@ -73,19 +73,19 @@ fn a_control_socket_key_counts_as_a_window_key() {
             game.apply_settings(lp);
             game.set_screen(lp, Screen::Playing);
             let zoom = ClientInputClientHost::mod_key_mapping(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 "keys",
                 "zoom",
             )
             .unwrap();
             let boost = ClientInputClientHost::mod_key_mapping(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 "keys",
                 "boost",
             )
             .unwrap();
             let grab = ClientInputClientHost::mod_key_mapping(
-                &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 "keys",
                 "grab",
             )
@@ -234,7 +234,7 @@ fn a_control_socket_key_counts_as_a_window_key() {
             line(game, lp, "key z up");
             // An overlay too.
             line(game, lp, "key z tap");
-            game.open_screen_overlay(lp, "link_prompt", |game, lp| {
+            game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                 game.client.link_prompt = Some("https://example.com".into());
             });
             game.client.link_prompt = None;
@@ -395,7 +395,7 @@ fn a_control_socket_key_counts_as_a_window_key() {
             for (owner, id) in [("other", "zoom"), ("keys", "missing")] {
                 assert_eq!(
                     ClientInputClientHost::mod_key_mapping(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         owner,
                         id
                     ),
@@ -426,13 +426,13 @@ fn a_window_losing_focus_lets_go_of_a_mod_mapping() {
                 game.apply_settings(lp);
                 game.set_screen(lp, Screen::Playing);
                 let zoom = ClientInputClientHost::mod_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "keys",
                     "zoom",
                 )
                 .unwrap();
                 let grab = ClientInputClientHost::mod_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "keys",
                     "grab",
                 )
@@ -552,19 +552,19 @@ fn a_mod_rebinds_and_resets_its_own_mapping() {
                 game.apply_settings(lp);
                 game.set_screen(lp, Screen::Playing);
                 let zoom = ClientInputClientHost::mod_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "keys",
                     "zoom",
                 )
                 .unwrap();
                 let boost = ClientInputClientHost::mod_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "keys",
                     "boost",
                 )
                 .unwrap();
                 let grab = ClientInputClientHost::mod_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "keys",
                     "grab",
                 )
@@ -860,7 +860,7 @@ fn a_mod_rebinds_and_resets_its_own_mapping() {
                         context: sunrise_client::keymapping::MappingContext::InGame,
                     }]);
                 let replacement = ClientInputClientHost::mod_key_mapping(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    &sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                     "keys",
                     "replacement",
                 )

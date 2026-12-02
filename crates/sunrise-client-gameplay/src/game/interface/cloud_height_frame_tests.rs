@@ -56,7 +56,8 @@ fn join_overworld(
         serde_json::from_slice(&std::fs::read(resources.join(path)).unwrap()).unwrap();
     json["attributes"]["minecraft:visual/cloud_height"] = serde_json::json!(height);
     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-    game.connect_local(lp, client, "CloudHeightFrameTest").unwrap();
+    game.connect_local(lp, client, "CloudHeightFrameTest")
+        .unwrap();
     let mut registries = (*game.client.remote.as_ref().unwrap().registries).clone();
     registries.registries.insert(
         "minecraft:dimension_type".into(),
@@ -67,31 +68,34 @@ fn join_overworld(
     );
     game.set_registries(lp, std::sync::Arc::new(registries))
         .unwrap();
-    game.handle_packet(lp, C::Login(play::Login {
-        player_id: 7,
-        hardcore: false,
-        levels: vec!["minecraft:overworld".into()],
-        max_players: 1,
-        chunk_radius: 2,
-        simulation_distance: 2,
-        reduced_debug_info: false,
-        show_death_screen: true,
-        limited_crafting: false,
-        spawn: play::SpawnInfo {
-            dimension_type: 0,
-            dimension: "minecraft:overworld".into(),
-            seed: 0,
-            game_type: 1,
-            previous_game_type: None,
-            debug: false,
-            flat: true,
-            last_death: None,
-            portal_cooldown: 0,
-            sea_level: 63,
-        },
-        online_mode: false,
-        enforces_secure_chat: false,
-    }))
+    game.handle_packet(
+        lp,
+        C::Login(play::Login {
+            player_id: 7,
+            hardcore: false,
+            levels: vec!["minecraft:overworld".into()],
+            max_players: 1,
+            chunk_radius: 2,
+            simulation_distance: 2,
+            reduced_debug_info: false,
+            show_death_screen: true,
+            limited_crafting: false,
+            spawn: play::SpawnInfo {
+                dimension_type: 0,
+                dimension: "minecraft:overworld".into(),
+                seed: 0,
+                game_type: 1,
+                previous_game_type: None,
+                debug: false,
+                flat: true,
+                last_death: None,
+                portal_cooldown: 0,
+                sea_level: 63,
+            },
+            online_mode: false,
+            enforces_secure_chat: false,
+        }),
+    )
     .unwrap();
     // The level's terrain is in: the loading screen closes.
     game.client.remote.as_mut().unwrap().level_load.finish();

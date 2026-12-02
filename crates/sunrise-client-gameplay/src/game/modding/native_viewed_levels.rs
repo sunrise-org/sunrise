@@ -38,12 +38,17 @@ impl ClientGame<'_> {
     }
     /// On a client, the world a handle names now: the player's own, or a viewed level's while
     /// the server keeps it open. None before login, for a stale handle and for any other level.
-    pub(in crate::game) fn client_view_world<'a>(&'a self, lp: &'a crate::game::ClientTurn, level: LevelRef) -> Option<&'a World> {
+    pub(in crate::game) fn client_view_world<'a>(
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
+        level: LevelRef,
+    ) -> Option<&'a World> {
         self.client_view_world_result(lp, level).ok()
     }
 
     pub(in crate::game) fn client_view_world_result<'a>(
-        &'a self, lp: &'a crate::game::ClientTurn,
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError> {
         let remote = self
@@ -98,12 +103,17 @@ impl ClientGame<'_> {
             depth_far,
         ))
     }
-    pub(in crate::game) fn client_level_view_world<'a>(&'a self, lp: &'a crate::game::ClientTurn, level: LevelRef) -> Option<&'a World> {
+    pub(in crate::game) fn client_level_view_world<'a>(
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
+        level: LevelRef,
+    ) -> Option<&'a World> {
         self.client_view_world(lp, level)
     }
 
     pub(in crate::game) fn client_collision_scan_world<'a>(
-        &'a self, lp: &'a crate::game::ClientTurn,
+        &'a self,
+        lp: &'a crate::game::ClientTurn,
         level: LevelRef,
     ) -> Option<(&'a World, bool)> {
         self.client_view_world(lp, level).map(|w| (w, true))

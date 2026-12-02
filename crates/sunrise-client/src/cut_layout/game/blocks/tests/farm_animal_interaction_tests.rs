@@ -202,7 +202,7 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
             ]
         );
         assert!(lp.common.lv.entities.mobs[0].extra.stew_effects.is_none());
-        drop(game);
+        let _ = game;
         std::fs::remove_dir_all(scratch).unwrap();
     });
 }

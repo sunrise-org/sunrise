@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// damage or knockback, no sound, particles or game event. Before
     /// `explosion_prime`, which a cancel skips. Server-side.
     pub(in crate::game) fn native_explosion_start(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         explosion: &ExplosionStart<'_>,
         cancel: &mut bool,
     ) {

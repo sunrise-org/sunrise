@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// (`BrewingStandMenu.PotionSlot.onTake`): `player` is their UUID and
     /// `player_entity_id` their network id.
     pub(in crate::game) fn native_player_brewed_potion(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         stack: &ItemStack,

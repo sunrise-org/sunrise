@@ -9,7 +9,8 @@ use sunrise_world::registry::BlockStateId;
 impl ClientGame<'_> {
     /// The block at `pos` went from `previous` to `state` in the client's world.
     pub(in crate::game) fn client_block_written(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         previous: BlockStateId,
         state: BlockStateId,
@@ -38,7 +39,9 @@ impl ClientGame<'_> {
         if mod_api::__private::has_scoped_hook(mod_api::HookId::OnBlockStateChange)
             && (listens(previous) || listens(state))
         {
-            self.with_level(lp, |_, level, _| level.block_state_change(at, previous, state, predicted));
+            self.with_level(lp, |_, level, _| {
+                level.block_state_change(at, previous, state, predicted)
+            });
         }
         // Then the client-wide listeners, a map's invalidation among them.
         if mod_api::__private::listened(mod_api::HookId::ClientBlockChanged)

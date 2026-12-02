@@ -113,7 +113,7 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
             let nether = game.level(lp, "minecraft:the_nether").unwrap();
             // The zombies' ids, read from the Nether's own memory while it is in place.
             game.enter_level(lp, Dim::Nether).unwrap();
-            let id = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, last: i32| {
+            let id = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, last: i32| {
                 let (&id, _) = lp.common.lv
                     .persist
                     .uuids

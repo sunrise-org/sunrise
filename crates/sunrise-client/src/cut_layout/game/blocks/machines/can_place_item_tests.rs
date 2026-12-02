@@ -165,7 +165,7 @@ fn source(
 }
 
 fn target<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    _game: &'a sunrise_gameplay::game::ServerGame<'_>,
     lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
 ) -> &'a ModBlockEntity {
     let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&TARGET) else {
@@ -414,7 +414,7 @@ fn refusing_a_capability_insert_does_not_journal_the_slot() {
 }
 
 fn prepare_counted_admission(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     mode: i32,
     counts: [u32; 3],
@@ -623,8 +623,12 @@ fn storage_rechecks_the_entity_after_an_accepted_write_in_the_same_attempt() {
             let resource =
                 ItemResource::of(&ItemStack::new("minecraft:stone", 1).try_into_api().unwrap());
             assert_eq!(
-                game.storage_transaction(lp, |host, lp, tx| handler
-                    .insert(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, &resource, 65)),
+                game.storage_transaction(lp, |host, lp, tx| handler.insert(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                    tx,
+                    &resource,
+                    65
+                )),
                 Ok(64)
             );
             // Slot 2 would take the remainder if the query still saw slot 1 empty.

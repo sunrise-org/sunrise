@@ -352,7 +352,8 @@ fn write_to(state: &mut MenuState, write: &Mutation) -> Result<(), InvalidReason
 
 /// Takes the decision by value, so cancellation and malformed output consume
 /// it too. Validation immediately precedes the first write to the live overlay.
-fn apply<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn, 
+fn apply<H: ActionHost, T: ActionTarget<H>>(
+    lp: &mut H::Turn,
     host: &mut H,
     token: Decision<T, T::Reads, T::Frozen>,
     reply: Reply,
@@ -451,7 +452,8 @@ impl<H: ActionHost> Drop for ActionGuard<'_, H> {
 /// Entry for subscribed actions only. Admission precedes savepoint creation,
 /// snapshot/plan allocation, and dispatch. The enclosing Host transaction owns
 /// every committed child and is the sole publisher of effects.
-pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn, 
+pub fn run<H: ActionHost, T: ActionTarget<H>>(
+    lp: &mut H::Turn,
     host: &mut H,
     menu: &T,
     decide: impl FnOnce(&H, &T::View) -> T::Plan,
@@ -524,7 +526,8 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn,
 /// Subscriber lookup is resolved by the caller at load, not by scanning mods.
 /// The fast branch does not enter the coordinator, snapshot a menu, or construct
 /// a Vec/read set/token. Baseline retains its enclosing transaction guarantees.
-pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn, 
+pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(
+    lp: &mut H::Turn,
     subscribed: bool,
     host: &mut H,
     menu: &T,

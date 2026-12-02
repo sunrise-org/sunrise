@@ -31,7 +31,7 @@ pub(crate) mod tests {
     fn rays_reusing_their_last_block_explode_what_each_step_did() {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let registry = &game.pack.assets.registry;
             let states: Vec<BlockStateId> = [
@@ -117,7 +117,7 @@ mod shulker_lock_drop_tests {
     fn destruction_captures_the_external_shulker_lock_before_removal() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         lp.common.lv

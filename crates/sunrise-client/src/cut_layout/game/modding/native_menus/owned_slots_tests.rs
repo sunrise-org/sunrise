@@ -1,4 +1,3 @@
-use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::{
     Flow, Hand, Hooks, HostTransaction, ItemPlace, ItemResource, MenuClickedEvent, MenuContainer,
     MenuItemsRefusal, MenuKey, MenuPart, MenuRef, MenuRemovedEvent, MenuReplace,
@@ -8,6 +7,7 @@ use mod_api::{
 };
 use std::sync::mpsc;
 use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play::{
     Clientbound as C, ContainerClick, ContainerClose, Serverbound as S, SetCursorItem,
@@ -1171,7 +1171,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
                 });
             };
             change_hand(game, |s| s.count = 3);
-            click(game, lp, window,1);
+            click(game, lp, window, 1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1185,7 +1185,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
             change_hand(game, |s| {
                 s.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("Different".into()));
             });
-            click(game, lp, window,1);
+            click(game, lp, window, 1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1205,7 +1205,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
                 .hub
                 .guests
                 .update(0, |g| g.offhand = None);
-            click(game, lp, window,1);
+            click(game, lp, window, 1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1231,7 +1231,7 @@ fn a_click_that_changes_the_opening_hand_cannot_run_the_default_pickup() {
             });
             sent(&rx);
             CLICK_ACTION.set(Some(ClickAction::InvalidateOpeningItem));
-            click(game, lp, window,0);
+            click(game, lp, window, 0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1262,7 +1262,7 @@ fn a_click_panic_keeps_a_committed_owned_slot_edit_without_running_default() {
             let (window, menu) = open(game, lp, key);
             sent(&rx);
             CLICK_ACTION.set(Some(ClickAction::PanicAfterCommit));
-            click(game, lp, window,0);
+            click(game, lp, window, 0);
             CLICK_ACTION.set(None);
             let expected = ItemStack::new("minecraft:stick", 1);
             assert_eq!(
@@ -1310,7 +1310,7 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
             CLICK_ACTION.set(Some(ClickAction::Close {
                 commit: Some(false),
             }));
-            click(game, lp, window,0);
+            click(game, lp, window, 0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1327,7 +1327,7 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
             assert_inventory_cursor(game, &rx, &inventory_cursor);
 
             CLICK_ACTION.set(Some(ClickAction::Close { commit: Some(true) }));
-            click(game, lp, window,0);
+            click(game, lp, window, 0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1498,38 +1498,38 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
     with_owned_menu(false, |game, rx, key| {
         let stack = |count| Some(ItemStack::new("minecraft:stone", count));
         game.with_turn(|game, lp| {
-        let (window, _) = open(game, lp, key);
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.carried = stack(6));
-        sent(&rx);
-        for (slot, step) in [(-999, 0), (0, 1), (1, 1), (-999, 2)] {
-            send_scoped_click(game, lp,Flow::Cancel, window, slot, step, QUICK_CRAFT);
-            assert!(
-                sent(&rx)
-                    .iter()
-                    .any(|p| matches!(p, C::ContainerSetContent(p) if p.container == window))
-            );
-            let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-            assert_eq!(g.native_menu, [None, None]);
-            assert_eq!(g.carried, stack(6));
-            // An enclosing abort must discard this step and its publications as well.
-            game.storage_scope(lp, |game, lp, _| {
-                send_scoped_click(game, lp,Flow::Continue, window, slot, step, QUICK_CRAFT);
-                assert!(sent(&rx).is_empty());
-                ((), false)
-            });
-            assert!(sent(&rx).is_empty());
-            send_scoped_click(game, lp,Flow::Continue, window, slot, step, QUICK_CRAFT);
+            let (window, _) = open(game, lp, key);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |g| g.carried = stack(6));
             sent(&rx);
-        }
-        let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-        assert_eq!(g.native_menu, [stack(1), stack(3)]);
-        assert_eq!(g.carried, stack(2));
+            for (slot, step) in [(-999, 0), (0, 1), (1, 1), (-999, 2)] {
+                send_scoped_click(game, lp, Flow::Cancel, window, slot, step, QUICK_CRAFT);
+                assert!(
+                    sent(&rx)
+                        .iter()
+                        .any(|p| matches!(p, C::ContainerSetContent(p) if p.container == window))
+                );
+                let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                assert_eq!(g.native_menu, [None, None]);
+                assert_eq!(g.carried, stack(6));
+                // An enclosing abort must discard this step and its publications as well.
+                game.storage_scope(lp, |game, lp, _| {
+                    send_scoped_click(game, lp, Flow::Continue, window, slot, step, QUICK_CRAFT);
+                    assert!(sent(&rx).is_empty());
+                    ((), false)
+                });
+                assert!(sent(&rx).is_empty());
+                send_scoped_click(game, lp, Flow::Continue, window, slot, step, QUICK_CRAFT);
+                sent(&rx);
+            }
+            let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+            assert_eq!(g.native_menu, [stack(1), stack(3)]);
+            assert_eq!(g.carried, stack(2));
         });
     });
 }
@@ -1594,7 +1594,7 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
                 RECORD_CLOSE.set(true);
                 CLICK_ACTION.set(Some(ClickAction::Close { commit: None }));
 
-                click(game, lp, window,0);
+                click(game, lp, window, 0);
                 CLICK_ACTION.set(None);
                 assert_eq!(
                     menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1651,7 +1651,7 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
             CLOSE_NOTICES.set(0);
             CLICK_ACTION.set(Some(ClickAction::Replace { mod_menu: key }));
 
-            click(game, lp, window,0);
+            click(game, lp, window, 0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1721,7 +1721,7 @@ fn owned_slot_queries_use_the_rule_a_click_will_apply() {
                 ),
                 Some(false)
             );
-            click(game, lp, window,0);
+            click(game, lp, window, 0);
             LOCK_FIRST_SLOT.set(false);
             let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
             assert_eq!(guest.native_menu[0], Some(stored));
@@ -3407,7 +3407,7 @@ fn owned_menu_slot_changed_rolls_back_listener_item_place_writes_on_invalid_outp
                 });
                 CHANGE_MODE.set(bad);
                 sent(&rx);
-                click(game, lp, window,0);
+                click(game, lp, window, 0);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
                 assert_eq!(
                     guest.native_menu,
@@ -4124,7 +4124,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             );
             game.run_native_menu_events(lp);
             assert_eq!(CLOSED_OWNED_LEN.get(), Some(0));
-            let dropped_count = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let dropped_count = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                  id: &str|
              -> u32 {
@@ -4187,7 +4187,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                     .map(|s| s.count)
                     .sum()
             };
-            let dropped_count = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let dropped_count = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                  id: &str|
              -> u32 {

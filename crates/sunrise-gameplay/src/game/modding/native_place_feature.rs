@@ -7,7 +7,8 @@ impl ServerGame<'_> {
     /// `Feature.place` of `feature` at `pos` in the level in place: the feature's own report of
     /// success. Blocks it set before reporting `false` are kept, as the command keeps them.
     pub(in crate::game) fn level_place_feature(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         feature: &str,
         pos: [i32; 3],
@@ -19,7 +20,8 @@ impl ServerGame<'_> {
     /// its modifiers from `pos`, then its feature at each position.
     /// `Ok(false)` when no position remains or every feature invocation reports failure.
     pub(in crate::game) fn level_place_placed_feature(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         placed_feature: &str,
         pos: [i32; 3],
@@ -29,7 +31,8 @@ impl ServerGame<'_> {
 
     /// The refusals and the placement both calls share; `placed` picks the registry.
     fn place_feature_by_id(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         feature: &str,
         pos: [i32; 3],

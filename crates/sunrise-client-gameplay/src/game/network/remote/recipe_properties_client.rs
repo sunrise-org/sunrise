@@ -59,7 +59,10 @@ impl crate::game::ClientGame<'_> {
             self.native_client_level_unload(lp, &dimension);
         }
     }
-    pub(in crate::game::client_side) fn refresh_remote_stonecutter(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn refresh_remote_stonecutter(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.common.recipe_tables.server_stations = self.client.remote.as_ref().map(|remote| {
             let item = |id: i32| {
                 remote
@@ -98,11 +101,15 @@ impl crate::game::ClientGame<'_> {
             // The table and the menu's cached indices are one generation. Rebuild even
             // when the input stack has not changed since the previous packet.
             crate::game::client_side::stations_client::reset_stonecutter_generation(station, ui);
-            self.remote_station_slot_changed(lp, sunrise_gameplay_common::game::stations_common::INPUT);
+            self.remote_station_slot_changed(
+                lp,
+                sunrise_gameplay_common::game::stations_common::INPUT,
+            );
         }
     }
     pub(in crate::game::client_side) fn remote_recipe_properties(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         packet: sunrise_protocol::packets::recipes::UpdateRecipes,
     ) {
         self.common.recipe_tables.server_properties.replace(packet);

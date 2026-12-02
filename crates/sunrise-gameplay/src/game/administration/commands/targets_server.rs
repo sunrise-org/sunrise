@@ -6,19 +6,15 @@ use sunrise_gameplay_common::game::entity::{
 
 /// Read-only lookup of a server entity target through [`EntityProjection`].
 #[inline(always)]
-pub(in crate::game) fn with_server_entity_projection<R>(lp: &crate::game::server_side::ServerTurn, 
+pub(in crate::game) fn with_server_entity_projection<R>(
+    lp: &crate::game::server_side::ServerTurn,
     game: &crate::game::ServerGame<'_>,
     target: Target,
     visit: impl FnOnce(&dyn EntityProjection) -> R,
 ) -> Option<R> {
     match target {
         Target::Guest(conn) => game.command_guest(conn).map(|g| visit(g)),
-        Target::Other(id) => lp.lv
-            .others
-            .0
-            .iter()
-            .find(|o| o.id == id)
-            .map(|o| visit(o)),
+        Target::Other(id) => lp.lv.others.0.iter().find(|o| o.id == id).map(|o| visit(o)),
         Target::Hook(id) => game.fishing_hook_by_id(lp, id).map(|(h, _)| visit(h)),
         Target::DragonPart(id) => game
             .resident_dragon_part(lp, id)
@@ -40,7 +36,11 @@ impl crate::game::ServerGame<'_> {
         conn.and_then(|c| self.command_guest(c))
             .map_or(lp.common.lv.dim, |g| Dim::from_id(&g.dimension))
     }
-    pub fn target_position(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Option<[f64; 3]> {
+    pub fn target_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<[f64; 3]> {
         match t {
             Target::Knot(id) => self.natural_knot(lp, id).map(|fence| {
                 let p = sunrise_sim::mobs::leash::knot_state(fence).position;

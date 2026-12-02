@@ -119,7 +119,7 @@ mod tests {
                 // An item a hook spawns while the tick has the list out joins after
                 // the others, which keep their numbers.
                 use sunrise_sim::join_seq::Joined;
-                let joins = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                let joins = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn|
                  -> Vec<(u32, u64)> {
                     lp.common

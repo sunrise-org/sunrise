@@ -187,7 +187,7 @@ pub(crate) fn assert_row_core(
     let label = row["step"].as_str().unwrap();
     let local_ref = game.local_player().expect("local_player handle");
     let ab = local_ref
-        .abilities(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp })
+        .abilities(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp })
         .expect("client abilities");
     let p = lp.common.pl.player.as_ref().expect("local player present");
     let want_ab = &row["abilities"];

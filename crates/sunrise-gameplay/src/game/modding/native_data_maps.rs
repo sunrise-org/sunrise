@@ -51,7 +51,8 @@ impl ServerGame<'_> {
     /// Tell the mods the data maps of every registry with a type were merged
     /// (`DataMapsUpdatedEvent`), once the server's tables hold them.
     pub(in crate::game::server_side) fn announce_data_maps_updated(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         cause: mod_api::DataMapsUpdateCause,
     ) {
         for registry in self.server.data_map_registries.clone() {

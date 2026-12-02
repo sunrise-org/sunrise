@@ -23,7 +23,8 @@ impl<'a> Provider<'a> {
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn contents_slots(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: Slot,
         component: Component,
     ) -> Vec<Slot> {
@@ -35,7 +36,8 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     fn select_contents_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         candidate: &SlotCandidate,
         selected: &mut usize,
         stack: Option<&ItemStack>,
@@ -93,12 +95,17 @@ impl crate::game::ServerGame<'_> {
     /// ComponentSlotCollection.modifySlots: visit occupied slots only, then
     /// commit the component through the same live parent slot.
     pub(in crate::game::server_side) fn modify_contents(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: &Slot,
         component: Component,
         candidate: &SlotCandidate,
         selected: &mut usize,
-        mut modifier: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, ItemStack) -> Option<ItemStack>,
+        mut modifier: impl FnMut(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+            ItemStack,
+        ) -> Option<ItemStack>,
     ) -> i32 {
         let Some(mut stack) = self.slot_get(lp, parent) else {
             return 0;
@@ -129,7 +136,8 @@ impl crate::game::ServerGame<'_> {
     /// GrowableMutableContainer.replaceSlotItems: consume one provider shared
     /// by the owner's source terms, including new component slots.
     pub(in crate::game) fn replace_contents(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: &Slot,
         component: Component,
         candidate: &SlotCandidate,

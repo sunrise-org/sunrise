@@ -18,7 +18,8 @@ impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> 
     }
 
     fn equipment_layers(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.g.mob_equipment_layers(self.lp,
+        self.g.mob_equipment_layers(
+            self.lp,
             mob,
             super::equipment_piece::EquipmentPass::Draw,
             StockLayerMask::EMPTY,
@@ -26,7 +27,8 @@ impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> 
     }
 
     fn equipment_inventory(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.g.mob_equipment_layers(self.lp,
+        self.g.mob_equipment_layers(
+            self.lp,
             mob,
             super::equipment_piece::EquipmentPass::TextureInventory,
             StockLayerMask::EMPTY,
@@ -57,7 +59,8 @@ impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> 
                 .get(TAG)
                 .is_some_and(|members| members.iter().any(|&id| ids.name(id) == Some(item)));
         }
-        self.g.items()
+        self.g
+            .items()
             .item_tags
             .get(TAG)
             .is_some_and(|members| members.contains(item))
@@ -87,7 +90,8 @@ impl render::RenderDataSource for HiddenLayersData<'_, '_> {
     }
 
     fn equipment_layers(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.game.mob_equipment_layers(self.lp,
+        self.game.mob_equipment_layers(
+            self.lp,
             mob,
             super::equipment_piece::EquipmentPass::Draw,
             self.hidden_layers,
@@ -123,7 +127,10 @@ impl render::RenderDataSource for HiddenLayersData<'_, '_> {
 
 impl<'a, 'game> HiddenLayersData<'a, 'game> {
     fn at(&self) -> crate::game::client_side::ClientAtRef<'a, 'game> {
-        crate::game::client_side::ClientAtRef { g: self.game, lp: self.lp }
+        crate::game::client_side::ClientAtRef {
+            g: self.game,
+            lp: self.lp,
+        }
     }
 }
 
@@ -173,7 +180,14 @@ impl anim::HumanoidSetup for crate::game::client_side::ClientAtRef<'_, '_> {
             main_arm_pose: main.try_into_api().unwrap(),
             off_arm_pose: off.try_into_api().unwrap(),
         };
-        self.g.setup_humanoid_parts(self.lp, mob.core.id, &mob.kind.id, &humanoid, state.partial, poses);
+        self.g.setup_humanoid_parts(
+            self.lp,
+            mob.core.id,
+            &mob.kind.id,
+            &humanoid,
+            state.partial,
+            poses,
+        );
     }
 }
 
@@ -191,26 +205,30 @@ impl crate::game::ClientGame<'_> {
 
     /// Lends the live pose to listeners at the shared humanoid seam.
     pub(in crate::game) fn setup_humanoid_parts(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity_id: u32,
         entity_type: &str,
         humanoid: &mod_api::HumanoidRenderState<'_>,
         partial_tick: f32,
         poses: &mut anim::Poses,
     ) {
-        self.native_humanoid_setup_anim(lp, mod_api::__private::HumanoidSetupAnimCall {
-            entity_id,
-            entity_type,
-            humanoid,
-            partial_tick,
-            game_time: self
-                .client
-                .title
-                .0
-                .is_none()
-                .then_some(lp.common.lv.world.game_time),
-            parts: poses,
-        });
+        self.native_humanoid_setup_anim(
+            lp,
+            mod_api::__private::HumanoidSetupAnimCall {
+                entity_id,
+                entity_type,
+                humanoid,
+                partial_tick,
+                game_time: self
+                    .client
+                    .title
+                    .0
+                    .is_none()
+                    .then_some(lp.common.lv.world.game_time),
+                parts: poses,
+            },
+        );
     }
 }
 
@@ -228,34 +246,36 @@ mod piglin_loved_tests {
     #[test]
     #[ignore = "daily"]
     fn a_client_reads_piglin_loved_from_the_servers_tags() {
-        with_client_game(|game| game.with_here(|game, lp| {
-            let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(lp, pipe, "PiglinLoved").unwrap();
-            let stick = game
-                .client
-                .remote
-                .as_ref()
-                .unwrap()
-                .builtin
-                .get("minecraft:item")
-                .unwrap()
-                .id("minecraft:stick")
-                .unwrap();
-            let registries = &mut game.client.remote.as_mut().unwrap().registries;
-            Arc::make_mut(registries).add_tags(&UpdateTags {
-                registries: vec![RegistryTags {
-                    registry: "minecraft:item".into(),
-                    tags: vec![TagEntry {
-                        name: "minecraft:piglin_loved".into(),
-                        ids: vec![stick],
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, pipe, "PiglinLoved").unwrap();
+                let stick = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .id("minecraft:stick")
+                    .unwrap();
+                let registries = &mut game.client.remote.as_mut().unwrap().registries;
+                Arc::make_mut(registries).add_tags(&UpdateTags {
+                    registries: vec![RegistryTags {
+                        registry: "minecraft:item".into(),
+                        tags: vec![TagEntry {
+                            name: "minecraft:piglin_loved".into(),
+                            ids: vec![stick],
+                        }],
                     }],
-                }],
-            });
-            assert!(game.at_ref(lp).piglin_loves("minecraft:stick"));
-            assert!(!game.at_ref(lp).piglin_loves("minecraft:gold_ingot"));
-            game.client.remote = None;
-            assert!(game.at_ref(lp).piglin_loves("minecraft:gold_ingot"));
-            assert!(!game.at_ref(lp).piglin_loves("minecraft:stick"));
-        }));
+                });
+                assert!(game.at_ref(lp).piglin_loves("minecraft:stick"));
+                assert!(!game.at_ref(lp).piglin_loves("minecraft:gold_ingot"));
+                game.client.remote = None;
+                assert!(game.at_ref(lp).piglin_loves("minecraft:gold_ingot"));
+                assert!(!game.at_ref(lp).piglin_loves("minecraft:stick"));
+            })
+        });
     }
 }

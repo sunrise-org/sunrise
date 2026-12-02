@@ -13,7 +13,11 @@ const RADIUS: i32 = 2;
 const ROUNDS: u64 = 4;
 
 impl crate::game::ServerGame<'_> {
-    pub(super) fn hot_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn, recorder: &mut Recorder) -> Result<()> {
+    pub(super) fn hot_chunks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        recorder: &mut Recorder,
+    ) -> Result<()> {
         if !recorder.wants("chunk.") {
             return Ok(());
         }
@@ -27,23 +31,29 @@ impl crate::game::ServerGame<'_> {
                 for (low, high, block) in
                     [(0, 39, "deepslate"), (40, 59, "stone"), (60, 62, "dirt")]
                 {
-                    self.hot_command(lp, &format!(
-                        "fill {x} {low} {z} {} {high} {} minecraft:{block}",
-                        x + 15,
-                        z + 15
-                    ))?;
+                    self.hot_command(
+                        lp,
+                        &format!(
+                            "fill {x} {low} {z} {} {high} {} minecraft:{block}",
+                            x + 15,
+                            z + 15
+                        ),
+                    )?;
                 }
                 for _ in 0..96 {
                     let ore = ["coal_ore", "iron_ore", "copper_ore", "gravel"]
                         [places.next_int_bound(4)? as usize];
                     // A place drawn twice with the same ore changes nothing, which the command
                     // reports as a failure.
-                    self.run_command_quietly(lp, &format!(
-                        "setblock {} {} {} minecraft:{ore}",
-                        x + places.next_int_bound(16)?,
-                        places.next_int_bound(FLOOR)?,
-                        z + places.next_int_bound(16)?
-                    ));
+                    self.run_command_quietly(
+                        lp,
+                        &format!(
+                            "setblock {} {} {} minecraft:{ore}",
+                            x + places.next_int_bound(16)?,
+                            places.next_int_bound(FLOOR)?,
+                            z + places.next_int_bound(16)?
+                        ),
+                    );
                 }
             }
         }

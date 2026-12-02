@@ -28,7 +28,12 @@ impl crate::game::ClientGame<'_> {
     /// is the vanilla default the pressed mapping translates to, `raw` the
     /// physical key as pressed (the same where the caller had no window key).
     /// The input dispatcher runs a receiving screen's key actions separately.
-    pub fn key_pressed(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode, raw: KeyCode) -> Result<()> {
+    pub fn key_pressed(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+        raw: KeyCode,
+    ) -> Result<()> {
         // Scripted presses and controller presses are delivered to the same mappings
         // as window input; direct screen keys remain immediate.
         if !self.mod_mappings_screen_open() {
@@ -65,7 +70,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn immediate_key_pressed(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         raw: KeyCode,
     ) -> Result<()> {
@@ -237,7 +243,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The inventory key either asks the vehicle's server menu or opens the local inventory.
-    pub(in crate::game::client_side) fn open_inventory_key_action(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn open_inventory_key_action(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.in_portal_transition() {
             return;
         }

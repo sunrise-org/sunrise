@@ -34,7 +34,8 @@ impl ClientGame<'_> {
     /// provider or missing sprite set draws nothing. False on a server, without a
     /// client player/level, or for non-finite numeric input. API @API:client_particles@.
     pub(in crate::game) fn add_particle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         options: &ParticleOptions,
         at: [f64; 3],
         velocity: [f64; 3],
@@ -63,7 +64,8 @@ impl ClientGame<'_> {
         true
     }
     pub(in crate::game) fn level_add_breaking_particles(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
         state: BlockStateId,
@@ -76,7 +78,8 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn level_add_terrain_particle(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         level: LevelRef,
         state: BlockStateId,
         source_pos: [i32; 3],
@@ -103,7 +106,11 @@ impl ClientGame<'_> {
     /// `audible` as a rocket's by its silence. No entity, no damage, nothing on the server.
     /// True means queued; false on a server, without a client player/level or for non-finite
     /// input. API @API:client_fireworks@.
-    pub(in crate::game) fn create_fireworks(&mut self, lp: &mut crate::game::ClientTurn, request: &FireworksRequest) -> bool {
+    pub(in crate::game) fn create_fireworks(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        request: &FireworksRequest,
+    ) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine;
         if !self.common.native_window()
             || lp.common.pl.player.is_none()

@@ -23,7 +23,8 @@ impl crate::game::ClientGame<'_> {
     /// as this client doesn't predict every use the way vanilla's does
     /// (a thrown snowball's stack shrinks only when the server says so).
     pub(in crate::game::client_side) fn remote_hand_slot_set(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         slot: usize,
         changed: bool,
     ) {
@@ -52,7 +53,8 @@ impl crate::game::ClientGame<'_> {
             .map_or(0, |m| m.0)
     }
     pub(in crate::game::client_side) fn set_menu_slot(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         container: i32,
         slot: i32,
         item: Option<ItemStack>,
@@ -106,7 +108,8 @@ impl crate::game::ClientGame<'_> {
         if internal < 36 {
             self.remote_hand_slot_set(lp, internal, changed);
         } else if internal == 504 {
-            self.remote_hand_slot_set(lp, 
+            self.remote_hand_slot_set(
+                lp,
                 sunrise_gameplay_common::game::held_items::OFFHAND_SLOT,
                 changed,
             );

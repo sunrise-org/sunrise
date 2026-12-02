@@ -8,7 +8,8 @@ impl ServerGame<'_> {
     /// `GiveCommand.giveItem` for one stack: `Inventory.add`, the rest thrown for the player
     /// alone to pick up in their level, even when the hook is running in another one.
     pub(in crate::game) fn player_give_stack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         stack: ItemStack,
     ) -> Result<Option<ItemStack>, PlayerDataRefusal> {
@@ -19,7 +20,8 @@ impl ServerGame<'_> {
             rest = game.give_acting_stack(lp, stack, owner);
             // containerMenu.broadcastChanges: InventoryChangeTrigger.
             if lp.common.pl.player.is_some() {
-                game.after_commit(lp, 
+                game.after_commit(
+                    lp,
                     sunrise_gameplay_common::game::transactions::After::InventoryTrigger(
                         player.uuid(),
                     ),

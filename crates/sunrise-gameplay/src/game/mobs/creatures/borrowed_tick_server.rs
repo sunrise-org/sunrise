@@ -323,11 +323,16 @@ fn repair_projection(
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn retained_passenger_snapshot(&self, lp: &crate::game::server_side::ServerTurn, uuid: Option<[i32; 4]>) -> Vec<Seen> {
+    pub(in crate::game) fn retained_passenger_snapshot(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: Option<[i32; 4]>,
+    ) -> Vec<Seen> {
         if lp.common.lv.persist.off_level.is_empty() {
             Vec::new()
         } else {
-            lp.common.lv
+            lp.common
+                .lv
                 .persist
                 .off_level
                 .values()
@@ -339,7 +344,11 @@ impl crate::game::ServerGame<'_> {
 
     /// The killing blow of a mob as the death hooks name it: its damage
     /// type and the causing entity's id (0 for none).
-    pub fn mob_damage_source(&self, lp: &crate::game::server_side::ServerTurn, m: &Mob) -> (&'static str, u32) {
+    pub fn mob_damage_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        m: &Mob,
+    ) -> (&'static str, u32) {
         let (damage_type, attacker) = match m.last_damage {
             Some((d, _)) => (source_damage_type(d), d.attacker),
             None => ("minecraft:generic", None),
@@ -358,7 +367,8 @@ impl crate::game::ServerGame<'_> {
         (damage_type, attacker)
     }
     pub(in crate::game::server_side) fn tick_borrowed_creatures(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         state: BorrowedMobTick<'_>,
     ) -> (
         sunrise_sim::health::LentLevel,
@@ -513,14 +523,18 @@ impl crate::game::ServerGame<'_> {
                 let mut leash_boats = std::mem::take(&mut self.server.leash_boats);
                 leash_boats.clear();
                 leash_boats.extend(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .boats
                         .iter()
                         .map(super::super::boat_leads::boat_state),
                 );
                 self.server.leash_boats = leash_boats;
-                let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+                let mob_at = crate::game::server_side::ServerAtRef {
+                    g: &*self,
+                    lp: &*lp,
+                };
                 let mut base = mob_at.mob_world_base(&[]);
                 // Install the shared observer only on the per-mob view below; keeping the
                 // reusable base empty lets its reference fields remain copyable between rows.
@@ -542,7 +556,7 @@ impl crate::game::ServerGame<'_> {
                     crate::game::server_side::entity_server::player_resolver!(lp; self),
                     &mut player_credit,
                 )
-                .with_effects(crate::game::server_side::entity_server::hit_effects_of!(lp; 
+                .with_effects(crate::game::server_side::entity_server::hit_effects_of!(lp;
                     self,
                     None,
                     in hit_sounds
@@ -720,7 +734,8 @@ impl crate::game::ServerGame<'_> {
                                     live_mobs: None,
                                     ..base.clone()
                                 };
-                                self.native_mob_despawn_in_tick(lp, 
+                                self.native_mob_despawn_in_tick(
+                                    lp,
                                     m,
                                     &world,
                                     lp.common.lv.dim.id(),
@@ -809,10 +824,7 @@ impl crate::game::ServerGame<'_> {
                     if !resuming
                         && !retried
                         && m.extra.mount.is_some_and(|vehicle| {
-                            lp.common.lv
-                                .persist
-                                .removed_vehicles
-                                .contains_key(&vehicle)
+                            lp.common.lv.persist.removed_vehicles.contains_key(&vehicle)
                         })
                     {
                         retry_rider = Some(m.core.id);
@@ -840,11 +852,10 @@ impl crate::game::ServerGame<'_> {
                     let difficulty = match cached_difficulty {
                         Some((key, difficulty)) if key == chunk_key => difficulty,
                         _ => {
-                            let difficulty = self.common.local_difficulty(&lp.common, [
-                                m.core.position.x,
-                                m.core.position.y,
-                                m.core.position.z,
-                            ]);
+                            let difficulty = self.common.local_difficulty(
+                                &lp.common,
+                                [m.core.position.x, m.core.position.y, m.core.position.z],
+                            );
                             cached_difficulty = Some((chunk_key, difficulty));
                             difficulty
                         }
@@ -1491,7 +1502,7 @@ impl crate::game::ServerGame<'_> {
                 gone_rows = false;
             }
             // Mobs that joined during the pass go first on a restore: the rows move.
-            let (relifted, (callback_panic, legacy_unchanged)) = self.hand_back_mob_batch(lp, 
+            let (relifted, (callback_panic, legacy_unchanged)) = self.hand_back_mob_batch(lp,
                 mobs,
                 observer.as_ref(),
                 |game, lp, restored_offset, restored| {
@@ -1520,7 +1531,7 @@ impl crate::game::ServerGame<'_> {
                                 game.villager_offers_open(lp, restock);
                             }
                             if let Some(index) = section_hint {
-                                let written = game.entity_sections_ticked_live(lp, 
+                                let written = game.entity_sections_ticked_live(lp,
                                     &mut section_moves,
                                     Some(restored_offset + index),
                                 );
@@ -1582,7 +1593,7 @@ impl crate::game::ServerGame<'_> {
                                             .mob_object(&lp.common, sting.target)
                                             .is_some_and(|mob| sting.same_target(mob))
                                     {
-                                        game.add_mob_effect(lp, 
+                                        game.add_mob_effect(lp,
                                             sting.target,
                                             sunrise_level::effects::EffectInstance::new(
                                                 "poison", ticks, 0,
@@ -1662,7 +1673,7 @@ impl crate::game::ServerGame<'_> {
                                     }
                                     Pause::InsideEffects(inside) => {
                                         let effects = std::mem::take(&mut inside.effects);
-                                        game.flush_mob_inside_live(lp, 
+                                        game.flush_mob_inside_live(lp,
                                             inside.mob,
                                             inside.join,
                                             effects,
@@ -1739,7 +1750,7 @@ impl crate::game::ServerGame<'_> {
                                     .mob_object(&lp.common, id)
                                     .is_some_and(|mob| mob.core.join == join && !mob.removed)
                             {
-                                game.tick_equipment_enchantments(lp, 
+                                game.tick_equipment_enchantments(lp,
                                     crate::game::commands::Target::Mob(id),
                                     id,
                                 );
@@ -1996,17 +2007,24 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn hand_back_mob_batch<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mobs: sunrise_sim::join_seq::JoinList<Mob>,
         observer: Option<&WriteObserver>,
-        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, usize, &mut Option<sunrise_sim::join_seq::ListStamp>) -> R,
+        run: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+            usize,
+            &mut Option<sunrise_sim::join_seq::ListStamp>,
+        ) -> R,
     ) -> (sunrise_sim::join_seq::JoinList<Mob>, R) {
         let restored_offset = lp.common.lv.entities.mobs.len();
         let before_restore = mobs.stamp();
         if let Some(observer) = observer {
             observer.pause(before_restore);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
@@ -2071,7 +2089,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn flush_mob_inside_live(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob_id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
         mut effects: mod_api::InsideEffects,
@@ -2090,7 +2109,8 @@ impl crate::game::ServerGame<'_> {
             game: self,
             mob_id,
             join,
-            slot, lp: &mut *lp
+            slot,
+            lp: &mut *lp,
         };
         effects.apply_and_clear(&mut access);
     }
@@ -2242,7 +2262,8 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         };
         let instance =
             sunrise_level::effects::EffectInstance::from_def(def, duration, i32::from(amplifier));
-        self.game.add_mob_effect(self.lp, self.mob_id, instance, None)
+        self.game
+            .add_mob_effect(self.lp, self.mob_id, instance, None)
     }
 
     #[inline]
@@ -2257,7 +2278,8 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
             return false;
         };
         let subject_pos = [m.core.position.x, m.core.position.y, m.core.position.z];
-        let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(self.lp, 
+        let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(
+            self.lp,
             self.mob_id,
             crate::game::commands::Target::Mob(self.mob_id),
             subject_pos,
@@ -2267,7 +2289,8 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         ) else {
             return false;
         };
-        self.game.hurt_target(self.lp, 
+        self.game.hurt_target(
+            self.lp,
             crate::game::commands::Target::Mob(self.mob_id),
             amount,
             damage_type,
@@ -2356,7 +2379,8 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
             mod_api::__private::BuiltinInsideAction::LayeredCauldronExtinguish { pos, state } => {
                 if self.mob().is_some_and(Mob::is_on_fire) {
                     let [x, y, z] = pos;
-                    self.game.cauldron_extinguish_at(self.lp,
+                    self.game.cauldron_extinguish_at(
+                        self.lp,
                         sunrise_core::position::BlockPos::new(x, y, z),
                         sunrise_world::registry::BlockStateId(state),
                     );

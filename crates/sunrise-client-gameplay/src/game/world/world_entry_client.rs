@@ -30,7 +30,8 @@ impl crate::game::ClientGame<'_> {
         None
     }
     pub(in crate::game::client_side) fn defer_world_entry(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         entry: PendingWorldEntry,
     ) -> Result<bool> {
         self.common.poll_world_rest()?;
@@ -133,7 +134,14 @@ impl crate::game::ClientGame<'_> {
                 creative,
                 create,
             }) => {
-                self.open_world(lp, &folder, name.as_deref(), seed, creative, create.as_deref())?;
+                self.open_world(
+                    lp,
+                    &folder,
+                    name.as_deref(),
+                    seed,
+                    creative,
+                    create.as_deref(),
+                )?;
             }
             Some(PendingWorldEntry::Server {
                 address,
@@ -143,7 +151,8 @@ impl crate::game::ClientGame<'_> {
                 lan,
                 realm,
             }) => {
-                self.connect_server_with_options(lp, 
+                self.connect_server_with_options(
+                    lp,
                     &address,
                     &name,
                     cookies,

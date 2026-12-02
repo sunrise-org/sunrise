@@ -12,7 +12,8 @@ pub(super) struct Resolver<'a, 'w> {
 
 impl<'a, 'w> Resolver<'a, 'w> {
     #[cfg(feature = "client")]
-    pub(super) fn new(lp: &'a crate::game::ClientTurn, 
+    pub(super) fn new(
+        lp: &'a crate::game::ClientTurn,
         game: &'a crate::game::ClientGame<'w>,
         stocks: &'a Stacked,
         placement_stocks: &'a [(ItemStack, i32)],
@@ -20,7 +21,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
         Self {
             game,
             stocks,
-            placement_stocks, lp: &*lp
+            placement_stocks,
+            lp,
         }
     }
 

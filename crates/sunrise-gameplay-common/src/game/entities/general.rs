@@ -947,7 +947,11 @@ impl RiderIndex {
 }
 
 impl crate::game::CommonGame<'_> {
-    pub fn general_passengers<'a>(&self, lp: &'a crate::game::CommonTurn, vehicle: u32) -> impl Iterator<Item = &'a GeneralRow> {
+    pub fn general_passengers<'a>(
+        &self,
+        lp: &'a crate::game::CommonTurn,
+        vehicle: u32,
+    ) -> impl Iterator<Item = &'a GeneralRow> {
         let store = &lp.lv.entities.general;
         let fresh = store.riders.is_fresh(&store.rows, store.mount_writes);
         // The vehicle's sibling chain while the index is current, else every row.
@@ -967,7 +971,8 @@ impl crate::game::CommonGame<'_> {
                     }
                 };
                 if lp.lv.persist.removals.is_empty()
-                    || !lp.lv
+                    || !lp
+                        .lv
                         .persist
                         .removals
                         .contains(&Target::General(row.core.id))
@@ -981,7 +986,11 @@ impl crate::game::CommonGame<'_> {
 
 impl crate::game::CommonGame<'_> {
     /// A general entity row in the active level. Removal hides it before the sweep.
-    pub fn general_row<'a>(&self, lp: &'a crate::game::CommonTurn, id: u32) -> Option<&'a GeneralRow> {
+    pub fn general_row<'a>(
+        &self,
+        lp: &'a crate::game::CommonTurn,
+        id: u32,
+    ) -> Option<&'a GeneralRow> {
         if !lp.lv.persist.removals.is_empty()
             && lp.lv.persist.removals.contains(&Target::General(id))
         {
@@ -992,7 +1001,11 @@ impl crate::game::CommonGame<'_> {
 
     /// The owning row through its removal callback, before the physical sweep. Through the rider
     /// index's place map while it is current (a miss then is final), else by scan.
-    pub fn general_object<'a>(&self, lp: &'a crate::game::CommonTurn, id: u32) -> Option<&'a GeneralRow> {
+    pub fn general_object<'a>(
+        &self,
+        lp: &'a crate::game::CommonTurn,
+        id: u32,
+    ) -> Option<&'a GeneralRow> {
         let store = &lp.lv.entities.general;
         if store.rows.is_empty() {
             return None;

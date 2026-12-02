@@ -45,7 +45,9 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     slp.lv.streaming.insert_remote(&mut slp.common.lv.world, c);
                                 });
                                 arena(client, lp2, roof, |g, clp, c| {
-                                    g.client.streaming.insert_remote(&mut clp.common.lv.world, c);
+                                    g.client
+                                        .streaming
+                                        .insert_remote(&mut clp.common.lv.world, c);
                                 });
                                 let start = if grounded {
                                     START
@@ -88,7 +90,8 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     .unwrap();
 
                                 client.release_remote_use(lp2);
-                                let packets = client_tick_to_server(server, lp, client, lp2, &mut peer);
+                                let packets =
+                                    client_tick_to_server(server, lp, client, lp2, &mut peer);
                                 assert!(
                                     packets
                                         .iter()
@@ -128,7 +131,8 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     let input =
                                         client.tick_remote_own_player(lp2).unwrap().unwrap();
                                     client.remote_send_state(lp2, input);
-                                    let packets = client_tick_to_server(server, lp, client, lp2, &mut peer);
+                                    let packets =
+                                        client_tick_to_server(server, lp, client, lp2, &mut peer);
                                     assert!(packets.iter().any(|p| matches!(
                                         p,
                                         S::MovePlayerPos(_) | S::MovePlayerPosRot(_)

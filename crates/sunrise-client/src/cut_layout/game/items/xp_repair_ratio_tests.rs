@@ -72,7 +72,7 @@ fn with_parts(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &Ra
 /// Holds a Mending diamond pickaxe with `damage`, and the helmet slot an
 /// undamaged Mending diamond helmet.
 fn hold_pickaxe(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     damage: u32,
 ) {
@@ -88,7 +88,7 @@ fn hold_pickaxe(
 }
 
 fn pickaxe_damage(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> u32 {
     lp.common.pl.inventory[0].as_ref().unwrap().damage

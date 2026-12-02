@@ -138,7 +138,11 @@ pub(in crate::game) enum Target {
 
 impl crate::game::ServerGame<'_> {
     /// Run every case of `spec` ("CASES,OUTPUT") and write the results.
-    pub fn dispense_fixture(&mut self, lp: &mut crate::game::server_side::ServerTurn, spec: &str) -> Result<()> {
+    pub fn dispense_fixture(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        spec: &str,
+    ) -> Result<()> {
         assert!(
             !self.options.execution_role.is_client(),
             "fixture requires a server Game"
@@ -166,7 +170,11 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    pub(in crate::game::server_side) fn fixture_reset(&mut self, lp: &mut crate::game::server_side::ServerTurn, seed: i64) {
+    pub(in crate::game::server_side) fn fixture_reset(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        seed: i64,
+    ) {
         lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, seed);
         // The oracle level is plains everywhere (bone meal's flowers, freezing).
@@ -180,10 +188,7 @@ impl crate::game::ServerGame<'_> {
                         plains,
                     );
                 }
-                lp.common.lv
-                    .world
-                    .chunks
-                    .insert((cx, cz), Arc::new(chunk));
+                lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
             }
         }
         lp.common.lv.block_ticks = Ticks::new(0);
@@ -218,7 +223,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn dispense_case(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         case: &Value,
     ) -> Result<Vec<String>> {
         let seed = case["seed"].as_i64().unwrap_or(0);
@@ -284,7 +290,9 @@ impl crate::game::ServerGame<'_> {
         }
         // CrafterBlock.newBlockEntity copies the state's triggered flag;
         // CrafterBlockEntity.setSlotState disables only empty slots.
-        let crafter_positions: Vec<(i32, i32, i32)> = lp.common.lv
+        let crafter_positions: Vec<(i32, i32, i32)> = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()
@@ -334,7 +342,9 @@ impl crate::game::ServerGame<'_> {
                 Some(Target::Mob(h)) => sunrise_sim::mobs::leash::Holder::Mob(*h),
                 _ => continue,
             };
-            if let Some(m) = lp.common.lv
+            if let Some(m) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -348,13 +358,17 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.block_log = Some(Vec::new());
         self.start_audio_capture();
         LOG.with(|log| *log.borrow_mut() = Some(Vec::new()));
-        let old_mobs: Vec<u32> = lp.common.lv
+        let old_mobs: Vec<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
             .map(|m| m.core.id)
             .collect();
-        let old_stands: Vec<u32> = lp.common.lv
+        let old_stands: Vec<u32> = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -383,7 +397,8 @@ impl crate::game::ServerGame<'_> {
                 op["center"][2].as_f64().ok_or("wind center z")?,
             ];
             let breeze = op["breeze"].as_bool().unwrap_or(false);
-            self.wind_burst(lp, 
+            self.wind_burst(
+                lp,
                 center,
                 op["radius"].as_f64().unwrap_or(3.0) as f32,
                 1.0,
@@ -426,7 +441,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.dispense_from(lp, origin, state)?;
             // CrafterBlockEntity.serverTick, the crafting animation running down.
-            let mut crafters: Vec<(i32, i32, i32)> = lp.common.lv
+            let mut crafters: Vec<(i32, i32, i32)> = lp
+                .common
+                .lv
                 .world
                 .block_entities
                 .iter()
@@ -460,12 +477,7 @@ impl crate::game::ServerGame<'_> {
                 out.push(format!("set {},{},{} {now}", p.0, p.1, p.2));
             }
         }
-        let mut containers: Vec<_> = lp.common.lv
-            .world
-            .block_entities
-            .keys()
-            .copied()
-            .collect();
+        let mut containers: Vec<_> = lp.common.lv.world.block_entities.keys().copied().collect();
         containers.sort_unstable();
         for p in containers {
             let entity = &lp.common.lv.world.block_entities[&p];
@@ -485,7 +497,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        let mut crafters: Vec<_> = lp.common.lv
+        let mut crafters: Vec<_> = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()
@@ -512,7 +526,9 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         // A spawner's next spawn data (its id and number of keys), potentials and delay.
-        let mut spawners: Vec<_> = lp.common.lv
+        let mut spawners: Vec<_> = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()
@@ -540,7 +556,9 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         // A command block's flags, as the oracle prints `CommandBlockEntity`'s.
-        let mut commands: Vec<_> = lp.common.lv
+        let mut commands: Vec<_> = lp
+            .common
+            .lv
             .world
             .block_entities
             .iter()
@@ -567,7 +585,9 @@ impl crate::game::ServerGame<'_> {
             for x in -3..=3 {
                 for z in -3..=3 {
                     let chunk = sunrise_core::position::ChunkPos::new(x, z);
-                    for t in lp.common.lv
+                    for t in lp
+                        .common
+                        .lv
                         .block_ticks
                         .blocks
                         .chunk(chunk)
@@ -625,7 +645,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Actual player combat and blocking-item side effects, without a window or connection.
     pub(in crate::game::server_side) fn fixture_shield_hit(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         op: &Value,
     ) -> Result<Vec<String>> {
         let stack = parse_stack(op["item"].as_str().ok_or("shield_hit item")?)?
@@ -671,7 +692,8 @@ impl crate::game::ServerGame<'_> {
         );
         arrow.core.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.0, 1.0);
         arrow.arrow.as_mut().unwrap().pierce = u8::from(op["pierce"].as_bool().unwrap_or(false));
-        self.projectile_hit(lp, 
+        self.projectile_hit(
+            lp,
             &arrow,
             sunrise_sim::projectiles::Hit::Entity {
                 who: sunrise_sim::mobs::Who::Player,
@@ -680,9 +702,12 @@ impl crate::game::ServerGame<'_> {
         )?;
         let out = vec![format!(
             "shield health={} used={} stack={}",
-            num(f64::from(lp.common.pl.player.as_ref().unwrap().health.health())),
+            num(f64::from(
+                lp.common.pl.player.as_ref().unwrap().health.health()
+            )),
             lp.common.pl.stats.get("used", &item) - before,
-            lp.common.pl
+            lp.common
+                .pl
                 .offhand
                 .as_ref()
                 .map_or_else(|| "-".to_owned(), |s| format!("{}:{}", s.count, s.damage))
@@ -697,7 +722,8 @@ impl crate::game::ServerGame<'_> {
     /// (`use_item_as_player`'s block steps): the statistics, the result
     /// and the held stack, as `VanillaDispenserOracle.use` prints them.
     pub(in crate::game::server_side) fn fixture_use(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         op: &Value,
     ) -> Result<Vec<String>> {
@@ -765,7 +791,8 @@ impl crate::game::ServerGame<'_> {
     /// the held stack and the item it started using, as
     /// `VanillaDispenserOracle.useItem` prints them.
     pub(in crate::game::server_side) fn fixture_use_item(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         op: &Value,
     ) -> Result<Vec<String>> {
@@ -888,7 +915,9 @@ impl crate::game::ServerGame<'_> {
                 out.push(format!("stat {item} minecraft:used {used}"));
             }
         }
-        let using = lp.common.pl
+        let using = lp
+            .common
+            .pl
             .using
             .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
             .map_or("-".to_owned(), |s| s.item.to_string());
@@ -918,7 +947,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Compare a raised item's durability across two frontal hits.
     pub(in crate::game::server_side) fn fixture_blocking_wear(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         op: &Value,
     ) -> Result<Vec<String>> {
         let stack = parse_stack(op["item"].as_str().ok_or("missing blocking stack")?)?
@@ -947,7 +977,8 @@ impl crate::game::ServerGame<'_> {
         }
         let mut lines = Vec::new();
         for _ in 0..2 {
-            self.hurt_player_from(lp, 
+            self.hurt_player_from(
+                lp,
                 4.0,
                 Some([0.0, 64.0, 2.0]),
                 "minecraft:arrow",
@@ -972,7 +1003,8 @@ impl crate::game::ServerGame<'_> {
     /// (the mace's smash, post-attack enchantments, the wear), as
     /// `VanillaDispenserOracle.attack` prints them.
     pub(in crate::game::server_side) fn fixture_attack(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         op: &Value,
         targets: &[Target],
     ) -> Result<Vec<String>> {
@@ -1015,7 +1047,9 @@ impl crate::game::ServerGame<'_> {
         let source = self.attack_source(lp, feet);
         let (bonus, hurt) = match targets.first() {
             Some(&Target::Mob(id)) => {
-                let index = lp.common.lv
+                let index = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1046,7 +1080,9 @@ impl crate::game::ServerGame<'_> {
                 (bonus, hurt)
             }
             Some(&Target::Stand(id)) => {
-                let index = lp.common.lv
+                let index = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -1062,7 +1098,9 @@ impl crate::game::ServerGame<'_> {
         // What the player's tick makes of its own hurt (the victim's Thorns):
         // the combat record with its statistic, the hurt sound where it
         // stands and the damage game event of the health it lost.
-        let events = lp.common.pl
+        let events = lp
+            .common
+            .pl
             .player
             .as_mut()
             .map(|p| std::mem::take(&mut p.events))
@@ -1073,12 +1111,18 @@ impl crate::game::ServerGame<'_> {
                 out.push(format!("S {} {sound}", floor_pos(feet)));
             }
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.health.health() < 20.0)
         {
-            self.post_entity_event(lp, "minecraft:entity_damage", sunrise_sim::mobs::Who::Player);
+            self.post_entity_event(
+                lp,
+                "minecraft:entity_damage",
+                sunrise_sim::mobs::Who::Player,
+            );
         }
         if let Some(s) = &stack {
             let used = lp.common.pl.stats.get("used", &s.item) - used_before;
@@ -1103,16 +1147,15 @@ impl crate::game::ServerGame<'_> {
         ));
         for (i, t) in targets.iter().enumerate() {
             let (health, v) = match *t {
-                Target::Mob(id) => match lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                {
-                    Some(m) => (num(f64::from(m.health)), m.core.velocity),
-                    None => continue,
-                },
-                Target::Stand(id) => match lp.common.lv
+                Target::Mob(id) => {
+                    match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+                        Some(m) => (num(f64::from(m.health)), m.core.velocity),
+                        None => continue,
+                    }
+                }
+                Target::Stand(id) => match lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -1135,11 +1178,7 @@ impl crate::game::ServerGame<'_> {
         }
         // What the first target wears, worn by its Thorns.
         if let Some(&Target::Mob(id)) = targets.first()
-            && let Some(m) = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            && let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)
         {
             use sunrise_sim::mobs::finalize as f;
             for (slot, name) in [
@@ -1186,7 +1225,8 @@ impl crate::game::ServerGame<'_> {
     /// A stack in a block entity's slot: a container's, a jukebox's record, a
     /// lectern's book, or the items of a block entity Sunrise keeps as saved.
     pub(in crate::game::server_side) fn fixture_fill(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: (i32, i32, i32),
         slot: usize,
         stack: Option<ItemStack>,
@@ -1233,7 +1273,8 @@ impl crate::game::ServerGame<'_> {
     /// The saved block entity of a campfire, decorated pot, chiseled
     /// bookshelf or shelf, as a loaded world keeps it.
     pub(in crate::game::server_side) fn fixture_fill_saved(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         p: (i32, i32, i32),
         slot: usize,
         stack: Option<ItemStack>,
@@ -1301,7 +1342,8 @@ impl crate::game::ServerGame<'_> {
     /// `Level.setBlock`, `destroyBlock` or `removeBlock` on the case's block, or
     /// a player mining it (`fixture_mine`).
     pub(in crate::game::server_side) fn fixture_remove(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         origin: BlockPos,
         op: &Value,
     ) -> Result<Vec<String>> {
@@ -1309,14 +1351,20 @@ impl crate::game::ServerGame<'_> {
             "set" => {
                 let state = BlockStateId(op["state"].as_u64().unwrap_or(0) as u32);
                 let flags = op["flags"].as_i64().unwrap_or(3) as i32;
-                self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, origin, state, flags));
+                self.with_level(lp, |b, level, ticks| {
+                    b.set_block(level, ticks, origin, state, flags)
+                });
             }
             "destroy" => {
                 let drop = op["drop"].as_bool().unwrap_or(true);
-                self.with_level(lp, |b, level, ticks| b.destroy_block(level, ticks, origin, drop));
+                self.with_level(lp, |b, level, ticks| {
+                    b.destroy_block(level, ticks, origin, drop)
+                });
             }
             "remove" => {
-                self.with_level(lp, |b, level, ticks| b.remove_block(level, ticks, origin, false));
+                self.with_level(lp, |b, level, ticks| {
+                    b.remove_block(level, ticks, origin, false)
+                });
             }
             "mine" => return self.fixture_mine(lp, origin, op),
             other => return Err(format!("unknown removal {other}").into()),
@@ -1331,7 +1379,8 @@ impl crate::game::ServerGame<'_> {
     /// statistics and the held stack, as `VanillaDispenserOracle.mine` prints
     /// them.
     pub(in crate::game::server_side) fn fixture_mine(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         op: &Value,
     ) -> Result<Vec<String>> {
@@ -1359,7 +1408,9 @@ impl crate::game::ServerGame<'_> {
         let block = self.common.res.facts().get(state).name.clone();
         let item = stack.as_ref().map(|s| s.item.clone());
         let before = |lp: &crate::game::server_side::ServerTurn| {
-            let used = item.as_ref().map_or(0, |i| lp.common.pl.stats.get("used", i));
+            let used = item
+                .as_ref()
+                .map_or(0, |i| lp.common.pl.stats.get("used", i));
             (used, lp.common.pl.stats.get("mined", &block))
         };
         let (used, mined) = before(lp);
@@ -1390,7 +1441,8 @@ impl crate::game::ServerGame<'_> {
     /// A villager lying in the bed at `origin` with `yaw` wakes up
     /// (`Villager.stopSleeping`): where it stands and the yaw it turns to.
     pub(in crate::game::server_side) fn fixture_wake(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         origin: BlockPos,
         op: &Value,
     ) -> Result<String> {
@@ -1411,7 +1463,10 @@ impl crate::game::ServerGame<'_> {
         let mut villager = Mob::new(1, kind, lying, yaw);
         sunrise_sim::mobs::villager::ext_mut(&mut villager).sleeping_pos = Some(bed);
         let mut events = Vec::new();
-        let mob_at = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+        let mob_at = crate::game::server_side::ServerAtRef {
+            g: &*self,
+            lp: &*lp,
+        };
         let w = mob_at.mob_world_base(&[]);
         sunrise_sim::mobs::villager::stop_sleeping(&mut villager, &w, &mut events);
         let p = villager.core.position;
@@ -1425,7 +1480,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `EntityType.create` and `snapTo` for one target: no spawn finalization.
-    pub(in crate::game::server_side) fn fixture_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, e: &Value) -> Result<Target> {
+    pub(in crate::game::server_side) fn fixture_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        e: &Value,
+    ) -> Result<Target> {
         let kind = e["type"].as_str().unwrap_or("minecraft:pig");
         let p = &e["pos"];
         let at = sunrise_core::geometry::Vec3::new(
@@ -1550,17 +1609,22 @@ impl crate::game::ServerGame<'_> {
 
     /// Occupied vehicle slots, shared by the target summary and full item records.
     pub(in crate::game::server_side) fn fixture_vehicle_stacks<'a>(
-        &self, lp: &'a crate::game::server_side::ServerTurn,
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
         target: &Target,
     ) -> impl Iterator<Item = (usize, &'a ItemStack)> {
         let items = match *target {
-            Target::Boat(id) => lp.common.lv
+            Target::Boat(id) => lp
+                .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)
                 .map(|b| &b.items),
-            Target::Cart(id) => lp.common.lv
+            Target::Cart(id) => lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -1578,7 +1642,8 @@ impl crate::game::ServerGame<'_> {
     /// `Tinv` lines: a container entity target's items by slot, as
     /// `VanillaDispenserOracle` prints a `ContainerEntity`'s.
     pub(in crate::game::server_side) fn fixture_vehicle_items(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         index: usize,
         target: &Target,
         out: &mut Vec<String>,
@@ -1593,33 +1658,30 @@ impl crate::game::ServerGame<'_> {
 
     /// `T` lines: removal, equipment by `EquipmentSlot`, shearing readiness, chests.
     pub(in crate::game::server_side) fn fixture_describe(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         index: usize,
         target: &Target,
     ) -> String {
         let mut line = format!("T {index} ");
         match *target {
-            Target::Boat(id) => match lp.common.lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-            {
-                Some(b) => line.push_str(&b.entity_type()),
-                None => line.push_str("removed"),
-            },
-            Target::Cart(id) => match lp.common.lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
-            {
-                Some(c) => line.push_str(c.kind.id()),
-                None => line.push_str("removed"),
-            },
+            Target::Boat(id) => {
+                match lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
+                    Some(b) => line.push_str(&b.entity_type()),
+                    None => line.push_str("removed"),
+                }
+            }
+            Target::Cart(id) => {
+                match lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
+                    Some(c) => line.push_str(c.kind.id()),
+                    None => line.push_str("removed"),
+                }
+            }
             Target::Stand(id) => {
                 line.push_str("minecraft:armor_stand");
-                let Some(stand) = lp.common.lv
+                let Some(stand) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -1642,12 +1704,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Mob(id) => {
-                let Some(m) = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                else {
+                let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
                     return line + "removed";
                 };
                 line.push_str(&m.kind.id);
@@ -1676,8 +1733,10 @@ impl crate::game::ServerGame<'_> {
                     Species::Bogged => Some(!x.sheared),
                     Species::SnowGolem => Some(!x.sheared),
                     Species::CopperGolem => Some(
-                        self.common.golem_shearable(&lp.common, 
-                            lp.common.lv
+                        self.common.golem_shearable(
+                            &lp.common,
+                            lp.common
+                                .lv
                                 .entities
                                 .mobs
                                 .iter()
@@ -1715,7 +1774,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `N` lines for every entity the dispenser added.
     pub(in crate::game::server_side) fn fixture_entities(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         old_mobs: &[u32],
         old_stands: &[u32],
         old_vehicles: &[u32],
@@ -1737,7 +1797,9 @@ impl crate::game::ServerGame<'_> {
             }
             l
         };
-        for m in lp.common.lv
+        for m in lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1755,7 +1817,9 @@ impl crate::game::ServerGame<'_> {
                 "",
             ));
         }
-        for s in lp.common.lv
+        for s in lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1817,7 +1881,9 @@ impl crate::game::ServerGame<'_> {
                 &format!("fuse={}", t.fuse),
             ));
         }
-        for b in lp.common.lv
+        for b in lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -1840,7 +1906,9 @@ impl crate::game::ServerGame<'_> {
                 ));
             }
         }
-        for c in lp.common.lv
+        for c in lp
+            .common
+            .lv
             .entities
             .carts
             .iter()

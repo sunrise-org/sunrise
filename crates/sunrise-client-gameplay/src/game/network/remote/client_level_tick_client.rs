@@ -17,7 +17,10 @@ impl crate::game::ClientGame<'_> {
         }
         Ok(())
     }
-    pub(in crate::game::client_side) fn tick_remote_level_body(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn tick_remote_level_body(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         // MultiPlayerGameMode.tick, first in Minecraft.tick, before the GUI and its screens tick:
         // the slot chosen since the last tick (the wheel, the last tick's number keys, the
         // server's SetHeldSlot), then its Connection.tick's ClientPacketListener.tick (the key
@@ -88,7 +91,8 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     pub fn tick_remote_level_with(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         body: impl FnOnce(&mut Self, &mut crate::game::ClientTurn) -> Result<()>,
     ) -> Result<()> {
         let level = (mod_api::__private::listened(mod_api::HookId::LevelTickPre)

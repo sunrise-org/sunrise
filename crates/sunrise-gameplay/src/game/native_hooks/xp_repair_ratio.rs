@@ -5,7 +5,8 @@ impl crate::game::ServerGame<'_> {
     /// restores to `stack` per point of `experience`, arriving as vanilla's.
     /// Server-side, at orb pickup.
     pub(in crate::game) fn native_xp_repair_ratio(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         player: u128,
         stack: &ItemStack,
         experience: u32,

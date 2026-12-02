@@ -36,12 +36,12 @@ fn item_replace_asks_the_slot_predicate_of_a_stand_and_the_dragon() {
                            item: &str| {
                 game.run_command(lp, &format!("item replace entity {who} {slot} with {item}"));
             };
-            let stand_slot = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let stand_slot = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                               lp: &sunrise_gameplay::game::server_side::ServerTurn,
                               slot| {
                 lp.common.lv.entities.armor_stands[0].equipment[slot].clone()
             };
-            let dragon_slot = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let dragon_slot = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                slot| {
                 lp.common.lv.entities.dragon.as_ref().unwrap().equipment[slot].clone()

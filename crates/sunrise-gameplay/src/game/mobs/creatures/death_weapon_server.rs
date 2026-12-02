@@ -1,7 +1,11 @@
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    pub fn projectile_attack(&self, lp: &crate::game::server_side::ServerTurn, shot: &Projectile) -> Attack {
+    pub fn projectile_attack(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        shot: &Projectile,
+    ) -> Attack {
         let mut attack = match shot.owner {
             Some(Who::Player) => self
                 .player_entity_id_by_connection(lp, shot.guest)
@@ -42,7 +46,13 @@ impl crate::game::ServerGame<'_> {
             attack.projectile_weapon = weapon.cloned();
         }
     }
-    pub fn shot_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, shot: &mut Projectile, victim: Option<&str>, who: Who) -> f32 {
+    pub fn shot_damage(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        shot: &mut Projectile,
+        victim: Option<&str>,
+        who: Who,
+    ) -> f32 {
         let base = self.shot_damage_base(lp, shot, victim, who);
         if matches!(shot.kind, ProjectileKind::Trident) {
             base as f32
@@ -51,7 +61,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub fn drop_death_loot(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         m: &mut Mob,
         player_uuid: Option<u128>,
         player_killed: bool,
@@ -60,7 +71,8 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         source: Option<(&'static str, u32)>,
     ) {
-        let orbs = self.drop_death_loot_items(lp, 
+        let orbs = self.drop_death_loot_items(
+            lp,
             m,
             player_uuid,
             player_killed,
@@ -75,7 +87,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `EnchantmentHelper.processMobExperience`: the killer's equipment, the killed mob's random.
-    pub(super) fn mob_kill_experience(&mut self, lp: &mut crate::game::server_side::ServerTurn, killed: &mut Mob, amount: i32) -> i32 {
+    pub(super) fn mob_kill_experience(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        killed: &mut Mob,
+        amount: i32,
+    ) -> i32 {
         let killer = self.mob_damage_source(lp, killed).1;
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(&killed.kind.id),
@@ -86,7 +103,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn kill_experience(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         killer: u32,
         ctx: sunrise_items::enchant::EffectContext<'_>,
         killed_random: &mut sunrise_core::random::LegacyRandom,
@@ -157,7 +175,8 @@ impl crate::game::ServerGame<'_> {
         value as i32
     }
     pub(in crate::game) fn death_experience(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         m: &mut Mob,
         player_uuid: Option<u128>,
         player_killed: bool,
@@ -177,7 +196,8 @@ impl crate::game::ServerGame<'_> {
     /// Hurt and settle a living target before the projectile resumes its on-hit work.
     /// The weapon is committed only when hurtServer accepts this projectile's source.
     pub fn damage_projectile_with_weapon(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         projectile: &Projectile,
         id: u32,
         amount: f32,
@@ -198,20 +218,17 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        let plan = self.prepare_knockback_credit(lp, 
-            id as i32,
-            source.attacker,
-            lp.pl.combat.0.attack(),
-        );
+        let plan =
+            self.prepare_knockback_credit(lp, id as i32, source.attacker, lp.pl.combat.0.attack());
         // The projectile's shooter, the hit's causing entity.
         let shooter = lp.pl.combat.0.attack().attacker;
         let decision = crate::game::server_side::entity_server::causer_decision!(lp; self, shooter);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp; 
+        let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
             self, index, shooter, decision
         );
         let hurt = victim.damage_projectile(
-            crate::game::server_side::entity_server::damage_level_of!(lp; 
+            crate::game::server_side::entity_server::damage_level_of!(lp;
                 self,
                 lp.pl.combat.0.attack(),
                 &mut credit,
@@ -235,7 +252,8 @@ impl crate::game::ServerGame<'_> {
     /// (`living_drops`); the item entities still join the level before the
     /// orbs, which the caller spawns from the returned amount.
     pub(in crate::game) fn drop_death_loot_items(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         m: &mut Mob,
         player_uuid: Option<u128>,
         player_killed: bool,
@@ -250,7 +268,9 @@ impl crate::game::ServerGame<'_> {
             .accepted_hit
             .take()
             .filter(|hit| hit.belongs_to(m.last_damage));
-        if let Some(body) = lp.common.lv
+        if let Some(body) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -267,7 +287,9 @@ impl crate::game::ServerGame<'_> {
         let damage = m.last_damage.map(|(d, _)| {
             let source = match d.attacker {
                 Some(Who::Player) => Some(player()),
-                Some(Who::Mob(id)) => lp.common.lv
+                Some(Who::Mob(id)) => lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -289,7 +311,10 @@ impl crate::game::ServerGame<'_> {
             };
             loot_damage(d, source)
         });
-        let vehicle = m.extra.mount.and_then(|id| self.vehicle_loot_entity(lp, id));
+        let vehicle = m
+            .extra
+            .mount
+            .and_then(|id| self.vehicle_loot_entity(lp, id));
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(m);
         let death_variants = matches!(m.species(), Species::Chicken | Species::Frog)
             .then(|| self.world_variants().clone());
@@ -323,7 +348,8 @@ impl crate::game::ServerGame<'_> {
             }
         };
         // LootContextParams.ORIGIN of a death: the mob's position.
-        let place = self.common.loot_place_at(&lp.common, 
+        let place = self.common.loot_place_at(
+            &lp.common,
             [m.core.position.x, m.core.position.y, m.core.position.z],
             None,
         );
@@ -368,7 +394,8 @@ impl crate::game::ServerGame<'_> {
                 let Ok(stack) = stack.try_into_api() else {
                     return chance;
                 };
-                self.native_get_equipment_drop_chance(lp, 
+                self.native_get_equipment_drop_chance(
+                    lp,
                     mod_api::__private::GetEquipmentDropChanceCall {
                         entity: id,
                         kind: &kind,
@@ -387,12 +414,10 @@ impl crate::game::ServerGame<'_> {
         });
         if skulls && let Some(Who::Mob(id)) = m.last_damage.and_then(|(d, _)| d.attacker) {
             // Creeper.droppedSkulls: one head per charged explosion.
-            lp.pl
-                .combat
-                .0
-                .charged_exploders
-                .retain(|c| *c != id);
-            if let Some(creeper) = lp.common.lv
+            lp.pl.combat.0.charged_exploders.retain(|c| *c != id);
+            if let Some(creeper) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -451,7 +476,8 @@ impl crate::game::ServerGame<'_> {
                         &mut m.random,
                         special,
                     );
-                    let drops = self.roll_block_loot(lp, 
+                    let drops = self.roll_block_loot(
+                        lp,
                         at.map(|c| c.floor() as i32),
                         state,
                         Some(m.core.id),
@@ -503,7 +529,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Evaluate weapon `minecraft:damage` modifier for `shot` without drawing crit RNG.
     pub(in crate::game) fn shot_damage_base(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         shot: &Projectile,
         victim: Option<&str>,
         who: Who,
@@ -545,7 +572,8 @@ impl crate::game::ServerGame<'_> {
             Who::Mob(id) => id,
         };
         let victim = if victim >= sunrise_gameplay_common::game::dragon_common::SPECIAL {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .dragon
                 .as_ref()

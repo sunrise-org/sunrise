@@ -17,14 +17,23 @@ impl SideOps for crate::game::client_side::ClientState {
             .as_ref()
             .is_some_and(|r| r.entity_id as u32 == id)
     }
-    fn side_command_hook_rotation(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> Option<[f32; 2]> {
+    fn side_command_hook_rotation(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<[f32; 2]> {
         client_fishing_hook_by_id(lp, game, id).map(|hook| [hook.yaw, hook.pitch])
     }
-    fn side_fishing_hook_on_ground(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> Option<bool> {
+    fn side_fishing_hook_on_ground(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<bool> {
         client_fishing_hook_by_id(lp, game, id).map(|hook| hook.ground.on_ground)
     }
 
-    fn side_emit_consume(lp: &mut crate::game::ClientTurn, 
+    fn side_emit_consume(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         consumable: &ItemConsumable,
         stack: &ItemStack,
@@ -34,7 +43,8 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_emit_consume(lp, consumable, stack, count);
         }
     }
-    fn side_move_bobber_response(lp: &mut crate::game::ClientTurn, 
+    fn side_move_bobber_response(
+        lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         id: u32,
         position: Vec3,
@@ -47,17 +57,29 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_move_bobber_response(lp, id, position, ground, wanted, moved, velocity);
         }
     }
-    fn side_consume_held_slot(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, amount: u32) {
+    fn side_consume_held_slot(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        amount: u32,
+    ) {
         {
             game.client_consume_held_slot(lp, amount);
         }
     }
-    fn side_on_start_using_item(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_on_start_using_item(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    ) {
         {
             game.client_on_start_using_item(stack);
         }
     }
-    fn side_apply_use_cooldown(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_apply_use_cooldown(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        stack: &ItemStack,
+    ) {
         {
             game.client_apply_use_cooldown(lp, stack);
         }
@@ -65,28 +87,49 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_item_pick(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<Hit> {
         game.client_item_pick(lp)
     }
-    fn side_bucket_liquid_user_entity_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<u32> {
+    fn side_bucket_liquid_user_entity_id(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<u32> {
         game.client_bucket_liquid_user_entity_id(lp)
     }
-    fn side_in_rain(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, at: Vec3, top: f64) -> bool {
+    fn side_in_rain(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        at: Vec3,
+        top: f64,
+    ) -> bool {
         game.client_in_rain(lp, at, top)
     }
-    fn side_projectile_player_uuid(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> Option<u128> {
+    fn side_projectile_player_uuid(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+    ) -> Option<u128> {
         game.client_projectile_player_uuid()
     }
-    fn side_acting_player_ref(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<mod_api::PlayerRef> {
+    fn side_acting_player_ref(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<mod_api::PlayerRef> {
         game.client_acting_player_ref()
     }
-    fn side_destroy_progress_player_ref(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<mod_api::PlayerRef> {
+    fn side_destroy_progress_player_ref(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<mod_api::PlayerRef> {
         game.client_acting_player_ref()
     }
-    fn side_current_level_ref(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<mod_api::LevelRef> {
+    fn side_current_level_ref(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<mod_api::LevelRef> {
         game.client_current_level_ref()
     }
 }
 
 #[cfg(feature = "client")]
-fn client_fishing_hook_by_id<'a>(lp: &'a crate::game::ClientTurn, 
+fn client_fishing_hook_by_id<'a>(
+    lp: &'a crate::game::ClientTurn,
     game: &'a crate::game::ClientGame<'_>,
     id: u32,
 ) -> Option<&'a sunrise_gameplay_common::game::fishing_common::Hook> {

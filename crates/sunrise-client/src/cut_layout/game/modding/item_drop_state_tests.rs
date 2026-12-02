@@ -171,7 +171,7 @@ fn ids(items: &[ItemEntity]) -> Vec<u32> {
 }
 
 fn on_ground(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ids: &[u32],
 ) -> usize {

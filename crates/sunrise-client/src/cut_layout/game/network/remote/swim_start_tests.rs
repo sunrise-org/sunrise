@@ -51,7 +51,10 @@ impl Hooks for MutatesQuery {
     }
 }
 
-fn water_column(game: &mut sunrise_gameplay_common::game::CommonGame<'_>, lp: &mut sunrise_gameplay_common::game::CommonTurn) {
+fn water_column(
+    game: &mut sunrise_gameplay_common::game::CommonGame<'_>,
+    lp: &mut sunrise_gameplay_common::game::CommonTurn,
+) {
     let water = game
         .pack
         .assets

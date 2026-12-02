@@ -11,7 +11,8 @@ impl crate::game::ClientGame<'_> {
     /// `VaultRenderer`: the display item of every vault near the camera that
     /// shows one, turning above its floor.
     pub(in crate::game) fn vault_geometry(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -23,7 +24,8 @@ impl crate::game::ClientGame<'_> {
     /// The items [`Self::vault_geometry`] draws: each copy of a display item's
     /// cluster (`ItemEntityRenderer.renderMultipleFromCount`).
     pub fn vault_items(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         mut draw: impl FnMut(BlockItemDraw),
@@ -77,7 +79,8 @@ impl crate::game::ClientGame<'_> {
     /// SUCCESS_SERVER, so the click ends there (no UseItem, no other hand, no swing); only the
     /// server tries the key.
     pub(in crate::game::client_side) fn vault_takes_click(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {

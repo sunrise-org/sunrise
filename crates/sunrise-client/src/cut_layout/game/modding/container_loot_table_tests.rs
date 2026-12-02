@@ -77,7 +77,7 @@ fn summary(slots: &[Option<ItemStack>]) -> Vec<Option<(String, u32)>> {
 }
 
 fn slots(
-    game: &ServerGame<'_>,
+    _game: &ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<Option<(String, u32)>> {
     summary(lp.common.lv.world.block_entities[&KEY].slots())
@@ -399,7 +399,7 @@ fn a_slotless_mod_block_entitys_loot_fields_stay_in_a_captured_structure() {
     // A mod block entity at a block with no container slots owns its `LootTable` and
     // `LootTableSeed` fields: the structure capture writes them as they are.
     with_crate(|game, _| {
-        game.with_turn(|game, lp| {
+        game.with_turn(|_game, lp| {
             let at = (3, 64, 2);
             let saved = sunrise_core::nbt::parse_snbt(
             r#"{id:"fixture:crate_entity",x:3,y:64,z:2,LootTable:"fixture:own",LootTableSeed:5L}"#,

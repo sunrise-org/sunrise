@@ -29,13 +29,17 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn install_save_codec_context(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         save: &sunrise_sim::save::SaveDir,
     ) {
         save.install_codec_context(self.server_attachment_codec_context(lp));
     }
 
-    pub fn refresh_attachment_codec_context(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn refresh_attachment_codec_context(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let codec = self.server_attachment_codec_context(lp);
         lp.lv.save.0.install_codec_context(codec.clone());
         self.server
@@ -67,7 +71,11 @@ impl crate::game::ServerGame<'_> {
         self.save_chunks_eagerly_at(lp, Instant::now());
     }
 
-    pub fn save_chunks_eagerly_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, now: Instant) {
+    pub fn save_chunks_eagerly_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        now: Instant,
+    ) {
         // No world open (`world_root` is set by `finish_open_world`): the save
         // is `Game::new`'s placeholder under the working directory.
         if lp.common.lv.world.carrier_fences.is_broken()

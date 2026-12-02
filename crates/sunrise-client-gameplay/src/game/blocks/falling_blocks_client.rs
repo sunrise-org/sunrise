@@ -12,7 +12,11 @@ use sunrise_world::{
 impl crate::game::ClientGame<'_> {
     /// Client-side `FallingBlockEntity.tick` motion prediction (no landing, dropping,
     /// impact, portal transfer, lava-hurt, or server-broadcast particles).
-    pub(in crate::game) fn client_fall_step(&mut self, lp: &mut crate::game::ClientTurn, f: &mut FallingBlock) -> Result<()> {
+    pub(in crate::game) fn client_fall_step(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        f: &mut FallingBlock,
+    ) -> Result<()> {
         if self.common.res.facts().is_air(f.state) {
             return Ok(());
         }
@@ -125,7 +129,8 @@ impl crate::game::ClientGame<'_> {
         let side = client_game_side!(lp; self, side_server);
         let body = self.common.body_motion(&lp.common, &side);
         body.apply_block_speed(f.core.position, &mut f.core.velocity);
-        let _ = self.body_step_on(lp, 
+        let _ = self.body_step_on(
+            lp,
             entity,
             (f.core.position, f.bounds()),
             &f.ground,

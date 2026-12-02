@@ -45,7 +45,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn tutorial_get_item(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         stack: Option<&sunrise_items::items::ItemStack>,
     ) {
         // The server thread's settings are a stale copy of the window's: a
@@ -67,7 +68,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn tutorial_destroy(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         state: sunrise_world::registry::BlockStateId,
         progress: f32,
     ) {
@@ -135,7 +137,9 @@ impl crate::game::ClientGame<'_> {
         if self.client.tutorial.waiting == 0
             && !matches!(self.client.tutorial.step, Step::Movement | Step::None)
         {
-            for stack in lp.common.pl
+            for stack in lp
+                .common
+                .pl
                 .inventory
                 .iter()
                 .chain(lp.common.pl.armor.iter())
@@ -175,11 +179,7 @@ impl crate::game::ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(
-                    lp.common.lv
-                        .world
-                        .block(hit.pos[0], hit.pos[1], hit.pos[2]),
-                )
+                .get(lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
                 .name;
             if self.tutorial_tagged(false, "minecraft:completes_find_tree_tutorial", name)
                 && self.client.tutorial.look_at_tree()
@@ -213,7 +213,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `Tutorial.key`: bold belongs to the bound key, not the translation using it.
-    pub fn tutorial_toast(&self, lp: &crate::game::ClientTurn, hint: Hint, progress: Option<f32>) -> Option<HintToast> {
+    pub fn tutorial_toast(
+        &self,
+        lp: &crate::game::ClientTurn,
+        hint: Hint,
+        progress: Option<f32>,
+    ) -> Option<HintToast> {
         use sunrise_client::keybinds;
         use sunrise_game_data::text::Text;
         let key =
@@ -287,7 +292,12 @@ impl crate::game::ClientGame<'_> {
             description,
             &desc_args,
         ));
-        if !self.admit_toast(lp, mod_api::ToastKind::Tutorial, &mut title, &mut description) {
+        if !self.admit_toast(
+            lp,
+            mod_api::ToastKind::Tutorial,
+            &mut title,
+            &mut description,
+        ) {
             return None;
         }
         let font = &self.client.gui.atlas.font;
@@ -311,7 +321,10 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game::client_side) fn update_tutorial_toasts(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn update_tutorial_toasts(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.common.clock.still() {
             return;
         }

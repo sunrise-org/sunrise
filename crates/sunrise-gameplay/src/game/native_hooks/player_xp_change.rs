@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// orb path. `native_player_exp_change` is separate and still fires first
     /// for an orb pickup. Server-side. API 394.
     pub(in crate::game) fn native_player_xp_change(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: u128,
         player_entity_id: i32,
         name: &str,

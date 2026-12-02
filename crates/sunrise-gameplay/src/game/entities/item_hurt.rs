@@ -8,7 +8,8 @@ use sunrise_world::damage_source::DamageTypeId;
 impl crate::game::ServerGame<'_> {
     /// `ItemEntity.hurtServer`: the item branch reached by `DamageCommand.damage`.
     pub fn hurt_item_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         amount: f32,
         damage_type: &str,
@@ -16,7 +17,9 @@ impl crate::game::ServerGame<'_> {
         causing: Option<Target>,
         position: Option<[f64; 3]>,
     ) -> bool {
-        let Some(index) = lp.common.lv
+        let Some(index) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -51,7 +54,9 @@ impl crate::game::ServerGame<'_> {
             (hurt, deferred)
         });
         if let Some((ty, at)) = deferred {
-            let contents = if let Some(k) = lp.common.lv
+            let contents = if let Some(k) = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -61,7 +66,9 @@ impl crate::game::ServerGame<'_> {
             } else {
                 Vec::new()
             };
-            if let Some(k) = lp.common.lv
+            if let Some(k) = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -75,13 +82,17 @@ impl crate::game::ServerGame<'_> {
                     Some("killed")
                 );
             }
-            self.spawn_destroyed_contents(lp, contents.into_iter().map(|stack| (stack, at)).collect());
+            self.spawn_destroyed_contents(
+                lp,
+                contents.into_iter().map(|stack| (stack, at)).collect(),
+            );
         }
         hurt
     }
 
     pub(in crate::game) fn hurt_lent_item_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemEntity,
         amount: f32,
         damage_type: &str,
@@ -121,7 +132,8 @@ impl crate::game::ServerGame<'_> {
                 self.server.item_destroyed_damage = Some((item.core.id, damage_type.to_owned()));
             } else {
                 let contents = item.hurt(self.common.res.items(), 0).unwrap_or_default();
-                self.spawn_destroyed_contents(lp, 
+                self.spawn_destroyed_contents(
+                    lp,
                     contents.into_iter().map(|stack| (stack, at)).collect(),
                 );
             }
@@ -130,20 +142,22 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn item_damage_kind(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         source: HurtSource<'_>,
         causing: Option<Target>,
     ) -> Option<DamageTypeId> {
         let damage_type = source.damage_type;
         let kind = self.common.health_resources.damage.id(damage_type)?;
-        let vanilla = self.resident_item_or_orb_immune(lp, 
+        let vanilla = self.resident_item_or_orb_immune(
+            lp,
             id,
             "minecraft:item",
             kind,
             self.creative_source_of(lp, causing),
         );
-        if crate::game::server_side::entity_server::damage_level_of!(lp; 
+        if crate::game::server_side::entity_server::damage_level_of!(lp;
             self,
             lp.pl.combat.0.attack(),
             no_push,
@@ -171,7 +185,12 @@ impl crate::game::ServerGame<'_> {
         self.stack_can_be_hurt_by(stack, damage_type) != Some(false)
     }
 
-    fn post_item_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: Vec3, causing: Option<Target>) {
+    fn post_item_damage(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: Vec3,
+        causing: Option<Target>,
+    ) {
         self.sculk_prepare(lp);
         let who = match causing {
             Some(Target::Player) => Some(Who::Player),

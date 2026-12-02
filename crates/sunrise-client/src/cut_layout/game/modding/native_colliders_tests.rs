@@ -255,7 +255,7 @@ fn drop_item(
 }
 
 fn item_y(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<f64> {
@@ -429,7 +429,7 @@ fn a_call_into_another_level_reads_that_levels_colliders_and_restores_the_caller
             );
             assert_eq!((meets(spot), meets(other)), (1, 0));
             game.enter_level(lp, Dim::Nether).unwrap();
-            game.in_this_levels_colliders(lp, |_, lp| {
+            game.in_this_levels_colliders(lp, |_, _lp| {
                 assert_eq!(
                     (meets(spot), meets(other)),
                     (0, 1),
@@ -782,7 +782,7 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
             .iter()
             .position(|m| m.core.id == holder)
             .unwrap();
-        let mut step = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+        let mut step = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
             lp.common.lv
                 .entities
                 .mobs
@@ -821,7 +821,7 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
 
 /// Where an item is.
 fn item_at(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Vec3 {
@@ -855,7 +855,7 @@ fn drop_dirt(
 
 /// Moves the pig that holds a collider, as a mod's own tick would.
 fn shift_stand(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     by: Vec3,
@@ -1258,7 +1258,7 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
             let (vehicle, _) = stand_with_id(game, lp, [8.5, 70.0, 8.0]);
             let (middle, _) = stand_with_id(game, lp, [8.5, 71.0, 8.0]);
             let (top, _) = stand_with_id(game, lp, [8.5, 72.0, 8.0]);
-            let update = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+            let update = |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                           lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                           id: u32,
                           f: &dyn Fn(&mut sunrise_sim::mobs::Mob)| {
@@ -1276,7 +1276,7 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
             update(game, lp, middle, &|m| m.extra.mount = Some(vehicle));
             update(game, lp, top, &|m| m.extra.mount = Some(middle));
             game.position_riders(lp);
-            let position = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let position = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                             lp: &sunrise_gameplay::game::server_side::ServerTurn,
                             id: u32| {
                 lp.common
@@ -1324,7 +1324,7 @@ fn the_level_records_its_colliders_as_each_tick_begins() {
                 )
                 .unwrap();
             let x_of =
-                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv

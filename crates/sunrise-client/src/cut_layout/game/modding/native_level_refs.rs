@@ -15,6 +15,7 @@ mod tests {
     use sunrise_gameplay_common::game::Dim;
     #[cfg(feature = "client")]
     use sunrise_gameplay_common::game::GameGameExt1;
+    #[cfg(feature = "client")]
     use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
@@ -1986,7 +1987,7 @@ mod tests {
                                 pos| {
                     level
                         .block_property(
-                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                             pos,
                             "moisture",
                         )
@@ -3681,7 +3682,11 @@ pub(crate) mod environment_read_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
-                lp.common.lv.world.chunks.insert((0, 0), Arc::new(biome_chunk(game, "minecraft:plains")));
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(biome_chunk(game, "minecraft:plains")));
                 let before = (lp.common.lv.world.chunks.len(), lp.lv.streaming.pending());
                 assert_eq!(
                     overworld
@@ -3703,7 +3708,11 @@ pub(crate) mod environment_read_tests {
                     before,
                     (lp.common.lv.world.chunks.len(), lp.lv.streaming.pending())
                 );
-                lp.common.lv.world.chunks.insert((0, 0), Arc::new(biome_chunk(game, "minecraft:desert")));
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(biome_chunk(game, "minecraft:desert")));
                 assert_eq!(
                     overworld
                         .biome_at(
@@ -3758,7 +3767,10 @@ pub(crate) mod environment_read_tests {
                     "not logged in"
                 );
                 game.client.remote.as_mut().unwrap().logged_in = true;
-                lp.common.lv.world.chunks.insert((0, 0), Arc::new(biome_chunk(game, "minecraft:snowy_plains")));
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    Arc::new(biome_chunk(game, "minecraft:snowy_plains")),
+                );
                 let client_level = game.level(lp, "minecraft:overworld").unwrap();
                 let before = (
                     lp.common.lv.world.chunks.len(),

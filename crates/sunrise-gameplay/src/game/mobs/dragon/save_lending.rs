@@ -8,7 +8,9 @@ impl crate::game::ServerGame<'_> {
     /// first dragon's egg, and no new dragon. No experience: `tickDeath`
     /// drops it, and a killed dragon never gets there.
     pub fn kill_dragon(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        if lp.common.lv
+        if lp
+            .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -20,10 +22,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(d) = lp.common.lv.entities.dragon.extract() {
                 // remove, then gameEvent(ENTITY_DIE), before the fight hears of it.
                 self.dragon_died_event(lp, d.id, d.position, d.alive());
-                lp.common.lv
-                    .entities
-                    .dragon
-                    .retire_extracted(d.id, d.join);
+                lp.common.lv.entities.dragon.retire_extracted(d.id, d.join);
                 crate::game::record_departure!(
                     lp.common.lv.dim,
                     d.id,

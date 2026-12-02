@@ -4,7 +4,11 @@ use crate::game::pack_discovery::{DiscoveredPack, Registry};
 use mod_api::{HookId, PackType};
 
 pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn discover_mod_packs(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, kind: PackType) -> Vec<DiscoveredPack> {
+    fn discover_mod_packs(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        kind: PackType,
+    ) -> Vec<DiscoveredPack> {
         if !mod_api::__private::enabled_listened(HookId::AddPackFinders) {
             return Vec::new();
         }

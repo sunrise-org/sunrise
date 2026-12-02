@@ -9,7 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// the entity where it is; the command still reports success.
     /// `native_entity_teleport` and `native_player_teleported` hear it after.
     pub(in crate::game) fn native_teleport_command(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: &str,
         entity: u32,
         from: [f64; 3],

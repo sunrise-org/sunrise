@@ -7,7 +7,8 @@ use sunrise_sim::mobs::sheep_dye;
 impl ClientGame<'_> {
     /// Whether `interact_sheep_dye` would act on a client, on a copy of the sheep.
     pub(in crate::game::client_side) fn sheep_would_take_dye(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         index: usize,
         hand: Hand,
     ) -> bool {
@@ -22,7 +23,12 @@ impl ClientGame<'_> {
     }
 
     /// Client-side sheep dyeing prediction: plays local sound and leaves wool/dye to server sync.
-    pub(in crate::game) fn client_interact_sheep_dye(&mut self, lp: &mut crate::game::ClientTurn, index: usize, hand: Hand) -> bool {
+    pub(in crate::game) fn client_interact_sheep_dye(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        index: usize,
+        hand: Hand,
+    ) -> bool {
         let Some(mut stack) = self.with_hand(lp, hand, |g, lp| g.held(&lp.common).cloned()) else {
             return false;
         };
@@ -36,7 +42,8 @@ impl ClientGame<'_> {
                 mob.core.position.y,
                 mob.core.position.z,
             ];
-            self.play_client_local_sound(lp, 
+            self.play_client_local_sound(
+                lp,
                 LevelSound::new("minecraft:item.dye.use", at, 1.0, 1.0)
                     .in_source(SoundSource::Players),
             );

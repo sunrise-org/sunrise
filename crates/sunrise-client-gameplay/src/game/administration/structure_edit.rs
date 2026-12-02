@@ -413,11 +413,13 @@ impl Editor for StructureEditor {
 impl crate::game::ClientGame<'_> {
     /// `BlockEntityWithBoundingBoxRenderer`: structure and test-instance boxes within `Reach`.
     pub(in crate::game::client_side) fn bounding_box_gizmos(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         camera: [f64; 3],
         g: &mut Gizmos,
     ) {
-        let game_master = self.common.can_use_game_master_blocks(&lp.common) || self.common.spectator(&lp.common);
+        let game_master =
+            self.common.can_use_game_master_blocks(&lp.common) || self.common.spectator(&lp.common);
         let facts = self.common.res.facts();
         let render_distance = self.effective_render_distance();
         let camera_at = glam::DVec3::from_array(camera);
@@ -434,7 +436,8 @@ impl crate::game::ClientGame<'_> {
                     }
                     // TestInstanceBlockEntity.renderMode: BOX.
                     let padding = self.side_test_holder_padding(lp, *pos);
-                    let (offset, size) = b.renderable_box(padding, self.side_test_rotation(lp, *pos));
+                    let (offset, size) =
+                        b.renderable_box(padding, self.side_test_rotation(lp, *pos));
                     (
                         RenderMode::Box,
                         sunrise_level::structure_block::RenderableBox { offset, size },
@@ -476,7 +479,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `LocalPlayer.openStructureBlock`.
-    pub(in crate::game::client_side) fn open_structure_block(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn open_structure_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         let Some(BlockEntity::StructureBlock(b)) = lp.common.lv.world.block_entities.get(&pos)
         else {
             return;

@@ -450,7 +450,8 @@ pub fn start_client_game<'a>(
                 && std::env::var_os("SUNRISE_COMMAND_OUTPUT").is_some())
             || (game.options.server.is_some() && std::env::var_os("SUNRISE_NET_REPORT").is_some());
         if game.options.headless || startup_fixture {
-            let ready = game.with_here(|game, lp| game.apply_pending_client_start(lp, pending, Ok(None)))?;
+            let ready =
+                game.with_here(|game, lp| game.apply_pending_client_start(lp, pending, Ok(None)))?;
             Ok(ready.then_some(game))
         } else {
             game.client.pending_initial_models.0 = Some(Box::new(pending));
@@ -464,7 +465,10 @@ pub fn start_client_game<'a>(
 
 impl crate::game::ClientGame<'_> {
     /// Pump the client connection without movement prediction until the harness server stops.
-    pub(in crate::game::client_side) fn wait_command_harness(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+    pub(in crate::game::client_side) fn wait_command_harness(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         let server = self
             .client
             .integrated
@@ -501,7 +505,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn apply_pending_client_start(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pending: initial_client_models::PendingClientStart,
         renderer: Result<Option<Box<Renderer>>>,
     ) -> Result<bool> {
@@ -510,7 +515,12 @@ impl crate::game::ClientGame<'_> {
         self.finish_start_game(lp, pending.pack_error, pending.handoff)
     }
 
-    fn finish_start_game(&mut self, lp: &mut crate::game::ClientTurn, pack_error: Option<String>, handoff: bool) -> Result<bool> {
+    fn finish_start_game(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pack_error: Option<String>,
+        handoff: bool,
+    ) -> Result<bool> {
         let game: &mut super::ClientGame<'_> = self;
         if let Some(directory) = std::env::var_os("SUNRISE_NATIVE_CLIENT_PARTICLES_FIXTURE") {
             game.run_native_client_particles_fixture(lp, std::path::Path::new(&directory))?;

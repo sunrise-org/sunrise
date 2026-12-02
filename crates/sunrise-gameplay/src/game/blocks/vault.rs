@@ -51,7 +51,10 @@ impl VaultLevel for Players<'_, '_> {
 }
 
 impl ServerGame<'_> {
-    pub(in crate::game::server_side) fn vault_players(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<VaultPlayer> {
+    pub(in crate::game::server_side) fn vault_players(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<VaultPlayer> {
         let host = lp.common.pl.player.as_ref().map(|p| VaultPlayer {
             uuid: self.acting_uuid(lp),
             block: [p.position.x, p.position.y, p.position.z].map(|v| v.floor() as i32),
@@ -65,7 +68,11 @@ impl ServerGame<'_> {
         host.into_iter().chain(guests).collect()
     }
     /// The vault at `key` with its block's state and ominous flag.
-    pub(in crate::game) fn take_vault(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) -> Option<TakenVault> {
+    pub(in crate::game) fn take_vault(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: Pos,
+    ) -> Option<TakenVault> {
         let state = lp.common.lv.world.block(key.0, key.1, key.2);
         let block = self.common.pack.assets.registry.state(state)?;
         if sunrise_game_data::block_entity_types::factory_block(&block.name) != "minecraft:vault" {
@@ -77,8 +84,7 @@ impl ServerGame<'_> {
             .and_then(|s| VaultState::from_name(s))
             .unwrap_or_default();
         let ominous = block.properties.get("ominous").is_some_and(|v| v == "true");
-        let Some((lease, BlockEntity::Vault(vault))) =
-            lp.common.lv.world.block_entities.take(&key)
+        let Some((lease, BlockEntity::Vault(vault))) = lp.common.lv.world.block_entities.take(&key)
         else {
             return None;
         };
@@ -92,7 +98,8 @@ impl ServerGame<'_> {
     /// Runs `f` on the vault at `key` with the level random and a loot roll,
     /// then applies its events.
     pub(in crate::game::server_side) fn with_vault<T>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         eject: Option<&VaultEject>,
         f: impl FnOnce(
@@ -141,7 +148,8 @@ impl ServerGame<'_> {
                     entity: reward.map(|e| &e.player),
                     ..Default::default()
                 };
-                let caller = players.game.caller_loot(lp, 
+                let caller = players.game.caller_loot(
+                    lp,
                     Some([key.0, key.1, key.2].map(|v| f64::from(v) + 0.5)),
                     reward.map(|e| e.tool.clone()),
                 );
@@ -170,7 +178,8 @@ impl ServerGame<'_> {
         drop(lent);
         lp.common.lv.world.random = random;
         self.server.rand_sequences = sequences;
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Vault(vault));
@@ -178,11 +187,20 @@ impl ServerGame<'_> {
     }
     /// The server tick of the vault at `key`, then its client tick when there
     /// is a window.
-    pub fn tick_vault(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: Pos) -> Result<()> {
+    pub fn tick_vault(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: Pos,
+    ) -> Result<()> {
         let pos = [key.0, key.1, key.2];
-        let ticked = self.with_vault(lp, key, None, |v, l, random, state, ominous, roll, events| {
-            v.server_tick(l, random, pos, state, ominous, roll, events);
-        });
+        let ticked = self.with_vault(
+            lp,
+            key,
+            None,
+            |v, l, random, state, ominous, roll, events| {
+                v.server_tick(l, random, pos, state, ominous, roll, events);
+            },
+        );
         if let Some(result) = ticked {
             result?;
         }
@@ -191,7 +209,8 @@ impl ServerGame<'_> {
     /// `VaultBlock.useItemOn` with `held` in the hand that acts: true when the
     /// vault took the click (an active vault, with anything in the hand).
     pub(in crate::game::server_side) fn use_vault(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> Result<bool> {
@@ -204,7 +223,8 @@ impl ServerGame<'_> {
             tool: sunrise_gameplay_common::game::creatures::to_loot(&stack),
             luck: self.acting_luck(lp),
         };
-        let used = self.with_vault(lp, 
+        let used = self.with_vault(
+            lp,
             (pos[0], pos[1], pos[2]),
             Some(&eject),
             |v, l, random, state, ominous, roll, events| {
@@ -237,7 +257,8 @@ impl ServerGame<'_> {
     }
     /// `setBlockAndUpdate` with the new `vault_state`.
     pub(in crate::game::server_side) fn set_vault_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         state: VaultState,
     ) -> Result<()> {
@@ -250,7 +271,8 @@ impl ServerGame<'_> {
             .insert("vault_state".into(), state.name().into());
         let id = self.common.pack.assets.registry.resolve(&block)?;
         self.level_set(lp, [key.0, key.1, key.2], id)?;
-        self.native_vault_change_state(lp, 
+        self.native_vault_change_state(
+            lp,
             lp.common.lv.dim.id(),
             [key.0, key.1, key.2],
             state.name(),
@@ -261,7 +283,8 @@ impl ServerGame<'_> {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn vault_events(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         events: Vec<VaultEvent>,
     ) -> Result<()> {
@@ -278,7 +301,8 @@ impl ServerGame<'_> {
                 // Vec3.atBottomCenterOf(pos).relative(UP, 1.2), lowered by spawnItem.
                 VaultEvent::Eject(stack, v) => {
                     self.native_vault_loot(lp, pos, &stack.item);
-                    self.spawn_item_thrown(lp, 
+                    self.spawn_item_thrown(
+                        lp,
                         stack,
                         [center[0], center[1] + 0.7 - 0.125, center[2]],
                         v,

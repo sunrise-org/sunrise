@@ -38,7 +38,7 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
@@ -182,148 +182,148 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap()
-            .0;
-        let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
-        for x in 0..16 {
-            for z in 0..16 {
-                chunk.set(x, 99, z, stone);
-            }
-        }
-        lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-        lp.common
-            .lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command(lp, "forceload add 0 0"));
-        assert!(game.run_command(lp, "tick freeze"));
-        assert!(game.run_command(lp, "summon minecraft:oak_boat 0.5 100 0.5"));
-        let (boat, start) = (
-            lp.common.lv.entities.boats[0].core.id,
-            lp.common.lv.entities.boats[0].core.position,
-        );
-        game.lan_host(
-            lp,
-            sunrise_gameplay::game::lan::LanSettings {
-                port: 0,
-                guest_commands: false,
-                force_game_mode: false,
-            },
-            NetConfig {
-                listen: false,
-                announce: false,
-                ..NetConfig::loopback(0, "entity-move-boat-unit".into(), 2)
-            },
-            HubConfig {
-                default_game_mode: 0,
-                guest_commands: false,
-                force_game_mode: false,
-                hardcore: false,
-                view_distance: 2,
-                simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
-                allow_flight: false,
-                seed: 0,
-                max_players: 2,
-                integrated: false,
-                levels: Default::default(),
-                level_seeds: Default::default(),
-            },
-        )
-        .unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let guest_entity_id = game.take_entity_id() as i32;
-        let mut guest = Guest::new(
-            Joined {
-                conn: 1,
-                uuid: 1,
-                name: "Boater".into(),
-                properties: Vec::new(),
-                info: ClientInformation::new(2),
-                brand: "unit".into(),
-                sender: PlayerSender::new(tx, Arc::default()),
-                latency: Arc::new(AtomicI32::new(0)),
-                address: "127.0.0.1:1".parse().unwrap(),
-                expected: false,
-            },
-            guest_entity_id,
-            [start.x, start.y, start.z],
-            2,
-        );
-        guest.placed = true;
-        guest.loaded = true;
-        guest.load_timeout = 0;
-        guest.dimension = "minecraft:overworld".into();
-        // Seated as the driver (the first seat, `vehicle_order` 1), its
-        // client the one that drives the boat.
-        (guest.vehicle, guest.vehicle_order) = (Some(boat), 1);
-        guest.vehicle_good = Some([start.x, start.y, start.z]);
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        game.sync_tick_chunks(lp);
-        game.server.ticked_entities_through = game.server.next_entity;
-        // The driver's client sends the boat two blocks east; the listener
-        // cancels every move.
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.inbox.push_back(InboxItem::Packet(
-                S::MoveVehicle(sunrise_protocol::packets::play::MoveVehicleRequest {
-                    position: [start.x + 2.0, start.y, start.z],
-                    yaw: 0.0,
-                    pitch: 0.0,
-                    on_ground: true,
-                }),
-                None,
-            ));
-        });
-        game.tick_lan_packets(lp);
-        // The cancelled move left the boat where it was.
-        assert_eq!(
-            lp.common.lv.entities.boats[0].core.position, start,
-            "the cancelled packet did not move the boat"
-        );
-        // The hook heard the move with the player cause.
-        assert_eq!(
-            std::mem::take(&mut *causes.lock().unwrap()),
-            vec![MoveCause::Player],
-            "the vehicle packet's move fires once, with the player cause"
-        );
-        // The tick holds what it sends a guest until its end; let the held
-        // correction through, as the tick's own flush would.
-        sunrise_sim::lan::flush_all(
-            game.server
-                .lan
-                .as_ref()
+            game.build_registries();
+            game.set_allow_commands(true);
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
                 .unwrap()
-                .hub
-                .guests
-                .iter()
-                .map(|g| &g.sender),
-        );
-        // The correction is the vehicle put-back the guest's client obeys.
-        // The flush hands the held packets over as one batch.
-        let put_back = rx.try_iter().any(|out| {
-            let bodies = match out {
-                sunrise_sim::lan::Out::Packet(body) => vec![body],
-                sunrise_sim::lan::Out::Packets(bodies) => bodies,
-                _ => return false,
-            };
-            bodies.iter().any(|body| {
-                let mut r = sunrise_protocol::buf::Reader::new(body);
-                let id = r.varint().unwrap();
-                matches!(C::decode(id, r.rest()), Ok(C::MoveVehicle(_)))
-            })
-        });
-        assert!(
-            put_back,
-            "the refused vehicle move sent the guest a correction"
-        );
+                .0;
+            let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
+            for x in 0..16 {
+                for z in 0..16 {
+                    chunk.set(x, 99, z, stone);
+                }
+            }
+            lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            assert!(game.run_command(lp, "tick freeze"));
+            assert!(game.run_command(lp, "summon minecraft:oak_boat 0.5 100 0.5"));
+            let (boat, start) = (
+                lp.common.lv.entities.boats[0].core.id,
+                lp.common.lv.entities.boats[0].core.position,
+            );
+            game.lan_host(
+                lp,
+                sunrise_gameplay::game::lan::LanSettings {
+                    port: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                },
+                NetConfig {
+                    listen: false,
+                    announce: false,
+                    ..NetConfig::loopback(0, "entity-move-boat-unit".into(), 2)
+                },
+                HubConfig {
+                    default_game_mode: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                    hardcore: false,
+                    view_distance: 2,
+                    simulation_distance: 2,
+                    dimension: "minecraft:overworld".into(),
+                    allow_flight: false,
+                    seed: 0,
+                    max_players: 2,
+                    integrated: false,
+                    levels: Default::default(),
+                    level_seeds: Default::default(),
+                },
+            )
+            .unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let guest_entity_id = game.take_entity_id() as i32;
+            let mut guest = Guest::new(
+                Joined {
+                    conn: 1,
+                    uuid: 1,
+                    name: "Boater".into(),
+                    properties: Vec::new(),
+                    info: ClientInformation::new(2),
+                    brand: "unit".into(),
+                    sender: PlayerSender::new(tx, Arc::default()),
+                    latency: Arc::new(AtomicI32::new(0)),
+                    address: "127.0.0.1:1".parse().unwrap(),
+                    expected: false,
+                },
+                guest_entity_id,
+                [start.x, start.y, start.z],
+                2,
+            );
+            guest.placed = true;
+            guest.loaded = true;
+            guest.load_timeout = 0;
+            guest.dimension = "minecraft:overworld".into();
+            // Seated as the driver (the first seat, `vehicle_order` 1), its
+            // client the one that drives the boat.
+            (guest.vehicle, guest.vehicle_order) = (Some(boat), 1);
+            guest.vehicle_good = Some([start.x, start.y, start.z]);
+            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.sync_tick_chunks(lp);
+            game.server.ticked_entities_through = game.server.next_entity;
+            // The driver's client sends the boat two blocks east; the listener
+            // cancels every move.
+            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.inbox.push_back(InboxItem::Packet(
+                    S::MoveVehicle(sunrise_protocol::packets::play::MoveVehicleRequest {
+                        position: [start.x + 2.0, start.y, start.z],
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        on_ground: true,
+                    }),
+                    None,
+                ));
+            });
+            game.tick_lan_packets(lp);
+            // The cancelled move left the boat where it was.
+            assert_eq!(
+                lp.common.lv.entities.boats[0].core.position, start,
+                "the cancelled packet did not move the boat"
+            );
+            // The hook heard the move with the player cause.
+            assert_eq!(
+                std::mem::take(&mut *causes.lock().unwrap()),
+                vec![MoveCause::Player],
+                "the vehicle packet's move fires once, with the player cause"
+            );
+            // The tick holds what it sends a guest until its end; let the held
+            // correction through, as the tick's own flush would.
+            sunrise_sim::lan::flush_all(
+                game.server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .map(|g| &g.sender),
+            );
+            // The correction is the vehicle put-back the guest's client obeys.
+            // The flush hands the held packets over as one batch.
+            let put_back = rx.try_iter().any(|out| {
+                let bodies = match out {
+                    sunrise_sim::lan::Out::Packet(body) => vec![body],
+                    sunrise_sim::lan::Out::Packets(bodies) => bodies,
+                    _ => return false,
+                };
+                bodies.iter().any(|body| {
+                    let mut r = sunrise_protocol::buf::Reader::new(body);
+                    let id = r.varint().unwrap();
+                    matches!(C::decode(id, r.rest()), Ok(C::MoveVehicle(_)))
+                })
+            });
+            assert!(
+                put_back,
+                "the refused vehicle move sent the guest a correction"
+            );
         });
     });
 }

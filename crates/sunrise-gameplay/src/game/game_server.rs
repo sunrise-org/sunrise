@@ -34,14 +34,22 @@ impl Drop for ActiveBreakGuard<'_, '_> {
 
 impl crate::game::ServerGame<'_> {
     /// The UUID of the player acting: the guest whose turn it is, else the host.
-    pub fn acting_player_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> [i32; 4] {
+    pub fn acting_player_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> [i32; 4] {
         match lp.pl.lan_acting_uuid {
             Some(guest) => sunrise_sim::lan::playerdata::uuid_ints(guest),
             None => self.common.level.ensure_player_uuid(),
         }
     }
     /// `ItemCooldowns.addCooldown` (a guest also gets the packet).
-    pub fn add_cooldown(&mut self, lp: &mut crate::game::server_side::ServerTurn, group: Arc<str>, ticks: i32) {
+    pub fn add_cooldown(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        group: Arc<str>,
+        ticks: i32,
+    ) {
         lp.common.pl.cooldowns.add(Arc::clone(&group), ticks);
         if lp.pl.lan_acting.is_some() {
             lp.pl.guest_cooldowns.push((group, ticks));
@@ -49,7 +57,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Joins an item only after drop hooks have seen its constructor's motion.
     pub(in crate::game) fn add_item_entity_prepared(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         position: [f64; 3],
         velocity: Option<[f64; 3]>,
@@ -64,7 +73,11 @@ impl crate::game::ServerGame<'_> {
     /// `use_cooldown` component starts its entry (`UseCooldown.apply`). A
     /// server's guest also gets `ClientboundCooldownPacket`
     /// (`ServerItemCooldowns.onCooldownStarted`), queued for their turn's end.
-    pub(crate) fn apply_use_cooldown(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) {
+    pub(crate) fn apply_use_cooldown(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) {
         let default = self
             .common
             .res
@@ -76,11 +89,9 @@ impl crate::game::ServerGame<'_> {
         };
         let group = sunrise_items::cooldowns::group(stack, default.as_ref());
         let mut cancel = false;
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
-            self.native_player_item_cooldown(lp, 
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+            self.native_player_item_cooldown(
+                lp,
                 player,
                 &name,
                 &stack.item,
@@ -95,7 +106,11 @@ impl crate::game::ServerGame<'_> {
             lp.pl.guest_cooldowns.push((group, 0));
         }
     }
-    pub(in crate::game) fn invalidate_active_player_breaks(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn invalidate_active_player_breaks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let dim = lp.common.lv.dim;
         for active in &mut self.server.active_player_breaks {
             if active.dim == dim && active.pos == pos {
@@ -104,7 +119,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn break_block_precanceled(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: BlockStateId) -> Result<bool> {
+    fn break_block_precanceled(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) -> Result<bool> {
         Ok(!self.debug_stick_can_destroy(lp, pos)?
             || !self
                 .common
@@ -117,7 +137,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn break_block_allowed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> Result<Option<(BlockStateId, Option<u32>)>> {
         self.with_hand(lp, Hand::Main, |game, lp| {
@@ -141,7 +162,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn break_block_as_player(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         collect: Option<&mut Vec<ItemStack>>,
     ) -> Result<bool> {
@@ -241,9 +263,10 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let hive = match lp.common.lv.world.block_entities.get(&key) {
-            Some(BlockEntity::Beehive(h)) => {
-                self.common.hive_state(&lp.common, pos).map(|s| ((**h).clone(), s))
-            }
+            Some(BlockEntity::Beehive(h)) => self
+                .common
+                .hive_state(&lp.common, pos)
+                .map(|s| ((**h).clone(), s)),
             _ => None,
         };
         let filled_hive = hive
@@ -266,7 +289,8 @@ impl crate::game::ServerGame<'_> {
                     p.cause_food_exhaustion(0.005);
                 }
                 if let (Some((entity, _)), Some((generation, name, lock))) = (&live, mod_source) {
-                    let saved = self.encode_removed_block_entity(lp, 
+                    let saved = self.encode_removed_block_entity(
+                        lp,
                         key,
                         entity,
                         generation,
@@ -289,7 +313,8 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .and_then(|(_, data)| data.as_ref())
                     .or(saved_data.as_ref());
-                let dropped = self.player_block_dropped(lp, 
+                let dropped = self.player_block_dropped(
+                    lp,
                     (pos, state),
                     (breaker, held.as_ref(), block_entity_data),
                     (stacks, exp_to_drop),
@@ -328,7 +353,8 @@ impl crate::game::ServerGame<'_> {
                         f64::from(pos[1]),
                         f64::from(pos[2]) + 0.5,
                     ];
-                    if let Some(id) = self.spawn_mob(lp, 
+                    if let Some(id) = self.spawn_mob(
+                        lp,
                         "minecraft:silverfish",
                         at,
                         false,
@@ -390,15 +416,23 @@ impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn server_expire_cracks(&mut self) {}
     #[inline(always)]
-    pub(in crate::game) fn server_pick_camera_id(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
-        lp.common.pl
+    pub(in crate::game) fn server_pick_camera_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<u32> {
+        lp.common
+            .pl
             .player
             .as_ref()
             .map(|p| p.entity_id as u32)
             .filter(|&id| id != 0)
     }
     #[inline(always)]
-    pub(in crate::game) fn server_is_pick_camera(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    pub(in crate::game) fn server_is_pick_camera(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
         self.server_pick_camera_id(lp) == Some(id)
     }
     #[inline(always)]
@@ -422,12 +456,7 @@ impl crate::game::ServerGame<'_> {
         );
         self.close_station_server(lp);
         let mut returned: Vec<ItemStack> = lp.common.pl.carried.take().into_iter().collect();
-        returned.extend(
-            lp.common.pl
-                .craft_grid
-                .iter_mut()
-                .filter_map(Option::take),
-        );
+        returned.extend(lp.common.pl.craft_grid.iter_mut().filter_map(Option::take));
         for stack in returned {
             if let Some(rest) = self.add_stack_to_inventory(lp, stack)
                 && let Some(eye) = self.common.eye_position(&lp.common)
@@ -447,7 +476,8 @@ impl crate::game::ServerGame<'_> {
             self.close_cart_container(lp, key);
             let last = self.container_opener_event(lp, key, false);
             if last {
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:container_close",
                     [key.0, key.1, key.2],
                     Some(sunrise_sim::mobs::Who::Player),
@@ -455,10 +485,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 self.container_edge_sound(lp, key, false);
             }
-            lp.common.lv
-                .world
-                .modified
-                .insert((key.0 >> 4, key.2 >> 4));
+            lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
         }
         self.close_ender_chest(lp);
     }
@@ -473,7 +500,8 @@ impl crate::game::ServerGame<'_> {
         self.server.startup_ticket_restore_pending = false;
     }
     pub fn finish_open_world(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mut prepared: world_loading::PreparedWorld,
     ) -> Result<function_pack_stack::PackStack> {
         self.server.server_loot.0 = Default::default();
@@ -530,7 +558,10 @@ impl crate::game::ServerGame<'_> {
         if self.common.is_logical_server() {
             self.read_raids(lp);
         }
-        self.announce_data_bound(lp, mod_api::TagsUpdateCause::ServerDataLoad { reload: false });
+        self.announce_data_bound(
+            lp,
+            mod_api::TagsUpdateCause::ServerDataLoad { reload: false },
+        );
         self.announce_data_maps_updated(lp, mod_api::DataMapsUpdateCause::ServerReload);
         self.sync_recipe_content(lp);
         self.server.restore_player_state = true;
@@ -661,7 +692,13 @@ impl crate::game::ServerGame<'_> {
     /// (`Entity.checkFallDamage`): a mod block's `fall_on` Part hears it, through the same
     /// `block_contact::fall` as a player's and a mob's landing. An item takes no fall damage.
     /// Nothing is lent or built unless a Part of that block listens.
-    pub fn item_fall_on(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32, on: sunrise_core::position::BlockPos, distance: f64) {
+    pub fn item_fall_on(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        on: sunrise_core::position::BlockPos,
+        distance: f64,
+    ) {
         let state = lp.common.lv.world.block(on.x, on.y, on.z);
         if !sunrise_sim::block_contact::fall_listens(state) {
             return;
@@ -694,7 +731,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// An item-specific POV outline ray at the current rotation and block reach.
-    pub(in crate::game::server_side) fn item_pick(&self, lp: &crate::game::server_side::ServerTurn) -> Option<Hit> {
+    pub(in crate::game::server_side) fn item_pick(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<Hit> {
         if let Some(hit) = self.server.forced_hit {
             return Some(hit);
         }
@@ -704,7 +744,11 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.startSleeping`: the player takes the bed whose head
     /// `head` names, moved onto it and asleep from now on. False when the
     /// bed gives no shape to lie on.
-    pub(in crate::game::server_side) fn lie_in_bed(&mut self, lp: &mut crate::game::server_side::ServerTurn, head: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn lie_in_bed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> bool {
         // The shape the bed gives the player to lie on (`getSleepHeight`).
         // A straw bed's head answers with its foot's shape, and with no foot
         // of its own there is none, so the player stays up as
@@ -740,7 +784,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// The saved player's hands, armor, body, saddle and ender chest go in
     /// their fields; the 36 inventory slots come back.
-    pub fn load_saved_inventory(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: &Level) -> Vec<Option<ItemStack>> {
+    pub fn load_saved_inventory(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: &Level,
+    ) -> Vec<Option<ItemStack>> {
         let mut inventory = vec![None; 36];
         lp.common.pl.armor = [None, None, None, None];
         lp.common.pl.offhand = None;
@@ -770,7 +818,11 @@ impl crate::game::ServerGame<'_> {
         inventory
     }
     /// Menus opened by PlayerEffect::OpenMenu.
-    pub fn open_block_effect_menu(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub fn open_block_effect_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         if self.fake_blocks(lp, mod_api::FakeEffect::Menu) {
             return;
         }
@@ -827,7 +879,8 @@ impl crate::game::ServerGame<'_> {
             // Guests start the opener only when the handoff installs their menu.
             // EnderChestBlockEntity.startOpen: the first opener's CONTAINER_OPEN.
             if lp.pl.lan_acting.is_none() && self.container_opener_event(lp, key, true) {
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:container_open",
                     [key.0, key.1, key.2],
                     Some(sunrise_sim::mobs::Who::Player),
@@ -839,7 +892,8 @@ impl crate::game::ServerGame<'_> {
             && self.open_station(lp, pos, &name)
         {
             // Station menus whose block has a block entity, not a container.
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .get_or_insert_with(key, || {
@@ -850,7 +904,8 @@ impl crate::game::ServerGame<'_> {
         {
             // ShulkerBoxBlock.canOpen: the lid has no room; nothing opens.
         } else if let Some(entity) = BlockEntity::for_block(&name) {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .get_or_insert_with(key, || entity);
@@ -864,13 +919,14 @@ impl crate::game::ServerGame<'_> {
                 self.resolve_container_maps(lp, key, centre);
             });
             lp.common.pl.container = Some(key);
-            self.server.open_container_slots = Some((key, self.common.open_container_size(&lp.common)));
+            self.server.open_container_slots =
+                Some((key, self.common.open_container_size(&lp.common)));
             // ChestMenu and ShulkerBoxMenu start the opener in their constructors.
             // For a guest, open_block_menu does that after the turn's handoff.
-            let first =
-                lp.pl.lan_acting.is_none() && self.container_opener_event(lp, key, true);
+            let first = lp.pl.lan_acting.is_none() && self.container_opener_event(lp, key, true);
             if first {
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:container_open",
                     [key.0, key.1, key.2],
                     Some(sunrise_sim::mobs::Who::Player),
@@ -906,10 +962,13 @@ impl crate::game::ServerGame<'_> {
         } else if self.open_station(lp, pos, &name) {
             // Workstation menus: game/blocks/stations.rs.
         } else {
-            self.server_send_overlay_message(lp, sunrise_game_data::text::Text::literal(format!(
-                "{} is not available yet",
-                name.trim_start_matches("minecraft:").replace('_', " ")
-            )));
+            self.server_send_overlay_message(
+                lp,
+                sunrise_game_data::text::Text::literal(format!(
+                    "{} is not available yet",
+                    name.trim_start_matches("minecraft:").replace('_', " ")
+                )),
+            );
             return;
         }
         self.server_set_acting_use(lp, false);
@@ -917,12 +976,17 @@ impl crate::game::ServerGame<'_> {
     /// `ExperienceOrb.followNearbyPlayer`'s candidates: each orb goes for the
     /// nearest living player within 8 blocks, the host's own or a guest. Each
     /// is the player's feet, the point the orb homes on and the player's UUID.
-    pub fn orb_followed(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<xp_orb_targeting::OrbCandidate> {
+    pub fn orb_followed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<xp_orb_targeting::OrbCandidate> {
         let spectator = self.common.spectator(&lp.common);
-        let player =
-            lp.common.pl.player.as_ref().filter(|p| {
-                !p.health.dead_or_dying() && !spectator && !lp.pl.lan_acting_fake
-            });
+        let player = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .filter(|p| !p.health.dead_or_dying() && !spectator && !lp.pl.lan_acting_fake);
         // ExperienceOrb.followNearbyPlayer: each orb goes for the nearest
         // living player within 8 blocks, the host's own or a guest.
         let uuid = self
@@ -970,7 +1034,8 @@ impl crate::game::ServerGame<'_> {
         followed
     }
     pub(in crate::game) fn spawn_falling_block_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         state: BlockStateId,
         position: Vec3,
         velocity: Vec3,
@@ -1006,7 +1071,10 @@ impl crate::game::ServerGame<'_> {
         self.announce_fresh_join(lp, slot, id).then_some(id)
     }
 
-    pub fn server_process_level_events(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+    pub fn server_process_level_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
         let mut events = std::mem::take(&mut lp.common.lv.level_events);
         if mod_api::__private::listened(mod_api::HookId::ServerLevelEvent)
             && !crate::game::native_hooks::server_level_event::LevelEventsAsked::marked()
@@ -1028,10 +1096,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(mut entity) = lp.common.lv.world.block_entities.remove(&key) {
                         self.take_loot_table(lp, key, &tag, &mut entity);
                         lp.common.lv.world.block_entities.insert(key, entity);
-                        lp.common.lv
-                            .world
-                            .modified
-                            .insert((pos.x >> 4, pos.z >> 4));
+                        lp.common.lv.world.modified.insert((pos.x >> 4, pos.z >> 4));
                     }
                 }
                 // A prime the mods refused is silent: no fuse sound, no game event.
@@ -1103,18 +1168,23 @@ impl crate::game::ServerGame<'_> {
                     let _ = self.spawn_falling_block_entity(lp, state, p, Vec3::ZERO, true, damage);
                 }
                 LevelEvent::Player { pos, effect, .. } => match effect {
-                    PlayerEffect::OpenMenu => self.open_block_effect_menu(lp, [pos.x, pos.y, pos.z]),
+                    PlayerEffect::OpenMenu => {
+                        self.open_block_effect_menu(lp, [pos.x, pos.y, pos.z])
+                    }
                     PlayerEffect::Sleep if self.beds_destroy_on_use(lp) => {
                         self.destroy_bed_on_use(lp, [pos.x, pos.y, pos.z])?
                     }
                     PlayerEffect::Sleep => self.try_sleep(lp, [pos.x, pos.y, pos.z]),
                     PlayerEffect::GiveItem(item) => {
-                        if let Some(rest) = self.add_stack_to_inventory(lp, ItemStack {
-                            item,
-                            count: 1,
-                            damage: 0,
-                            extra: None,
-                        }) {
+                        if let Some(rest) = self.add_stack_to_inventory(
+                            lp,
+                            ItemStack {
+                                item,
+                                count: 1,
+                                damage: 0,
+                                extra: None,
+                            },
+                        ) {
                             self.pop_resource(lp, [pos.x, pos.y, pos.z], rest);
                         }
                     }
@@ -1191,7 +1261,8 @@ impl crate::game::ServerGame<'_> {
                             f64::from(pos.y) - 0.5,
                             f64::from(pos.z) + dz,
                         ];
-                        let _ = self.spawn_mob(lp, 
+                        let _ = self.spawn_mob(
+                            lp,
                             "minecraft:tadpole",
                             spawn,
                             true,
@@ -1237,7 +1308,9 @@ impl crate::game::ServerGame<'_> {
                     kind: "note_custom_sound",
                     ..
                 } => {
-                    if let Some(BlockEntity::Skull(skull)) = lp.common.lv
+                    if let Some(BlockEntity::Skull(skull)) = lp
+                        .common
+                        .lv
                         .world
                         .block_entities
                         .get(&(pos.x, pos.y + 1, pos.z))
@@ -1257,7 +1330,8 @@ impl crate::game::ServerGame<'_> {
                     state,
                     kind: "push_entities_up",
                 } => {
-                    self.push_entities_up(lp, 
+                    self.push_entities_up(
+                        lp,
                         pos,
                         state,
                         lp.common.lv.world.block(pos.x, pos.y, pos.z),
@@ -1271,7 +1345,11 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(())
     }
-    pub(in crate::game) fn rebuild_chunk_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn, notify: bool) {
+    pub(in crate::game) fn rebuild_chunk_tickets(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        notify: bool,
+    ) {
         let rule = self
             .common
             .ui
@@ -1356,7 +1434,8 @@ impl crate::game::ServerGame<'_> {
     pub fn start_ticking_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let levels = lp.lv.chunk_ticking.tickets.levels();
         let world = &lp.common.lv.world;
-        let started = lp.lv
+        let started = lp
+            .lv
             .tick_chunks
             .start_ticking(|(x, z)| levels.loaded_ticking(x, z) && ticking_chunk(world, x, z));
         let time = lp.common.lv.world.game_time - 1;
@@ -1367,7 +1446,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Copy the live player and world state into the `Level` that gets saved.
-    pub(in crate::game) fn sync_world_level_data(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game) fn sync_world_level_data(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         // Level.write saves the game rules (game_rules.dat) with the rest.
         self.common.level.game_rules = self.common.ui.rules.by_name();
         // PrimaryLevelData.setDifficulty: /difficulty and the options button change it.
@@ -1377,17 +1459,23 @@ impl crate::game::ServerGame<'_> {
         self.common.level.time = lp.common.lv.world.game_time;
         self.common.level.weather = lp.common.lv.world.weather;
         // level.dat holds the Overworld clock's total, whichever level is in place.
-        self.common.level.day_time = self.common.command_clock_time(&lp.common, "minecraft:overworld");
+        self.common.level.day_time = self
+            .common
+            .command_clock_time(&lp.common, "minecraft:overworld");
         self.common.level.end_clock = Some(lp.common.lv.world.end_clock);
     }
 
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.sync_world_level_data(lp);
-        self.common.level.player_impulse_grace = lp.common.pl
+        self.common.level.player_impulse_grace = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| p.impulse.reset_grace_time);
-        self.common.level.player_fall_particles = lp.common.pl
+        self.common.level.player_fall_particles = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| p.spawn_extra_particles_on_fall);
@@ -1473,7 +1561,9 @@ impl crate::game::ServerGame<'_> {
             level.saturation = p.health.food.saturation;
             level.flying = p.flying;
         }
-        level.inventory = lp.common.pl
+        level.inventory = lp
+            .common
+            .pl
             .inventory
             .iter()
             .enumerate()
@@ -1482,7 +1572,9 @@ impl crate::game::ServerGame<'_> {
                     .map(|s| (i as u8, s.item.to_string(), s.count, s.damage))
             })
             .collect();
-        level.inventory_components = lp.common.pl
+        level.inventory_components = lp
+            .common
+            .pl
             .inventory
             .iter()
             .enumerate()
@@ -1531,7 +1623,8 @@ impl crate::game::ServerGame<'_> {
     /// `sendOverlayMessage` (the action bar), else `sendSystemMessage` (chat).
     /// A guest gets a packet, so its own client translates it.
     pub(in crate::game::server_side) fn tell_sleeper(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: &str,
         _fallback: &str,
         overlay: bool,
@@ -1541,7 +1634,10 @@ impl crate::game::ServerGame<'_> {
             "tell_sleeper called on Client role"
         );
         if overlay {
-            self.server_send_overlay_message(lp, sunrise_game_data::text::Text::translate(key, &[]));
+            self.server_send_overlay_message(
+                lp,
+                sunrise_game_data::text::Text::translate(key, &[]),
+            );
         } else {
             self.server_system_message(lp, sunrise_game_data::text::Text::translate(key, &[]));
         }
@@ -1577,7 +1673,9 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.destroy_delay > 0 {
             return Ok(());
         }
-        if lp.common.pl
+        if lp
+            .common
+            .pl
             .mining
             .as_ref()
             .is_none_or(|m| m.pos != hit.pos)
@@ -1590,9 +1688,7 @@ impl crate::game::ServerGame<'_> {
                 ticks: 0,
             });
         }
-        let state = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let progress = self.destroy_progress(lp, hit.pos);
         if progress == 0.0 && self.common.res.facts().get(state).hardness < 0.0 {
             // The server still counts its destroy ticks on an unbreakable block.
@@ -1622,10 +1718,8 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     pub fn tick_sleep(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        lp.common.pl.sleep_timer = tick_sleep_timer(
-            lp.common.pl.sleep_timer,
-            lp.common.pl.sleeping.is_some(),
-        );
+        lp.common.pl.sleep_timer =
+            tick_sleep_timer(lp.common.pl.sleep_timer, lp.common.pl.sleeping.is_some());
         if let Some(head) = lp.common.pl.sleeping {
             // LivingEntity.tick's checkBedExists: a sleeper whose bed is
             // gone gets up.
@@ -1634,7 +1728,9 @@ impl crate::game::ServerGame<'_> {
             // Vanilla has no Shift wake-up: the chat screen's capitals must
             // not get the sleeper up.
             let wake_immediately = bed_gone
-                || lp.common.pl
+                || lp
+                    .common
+                    .pl
                     .player
                     .as_ref()
                     .is_none_or(|p| p.health.dead_or_dying());
@@ -1665,7 +1761,8 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME)
                 && let Some((clock, target)) = self.sleep_finished_move(lp)
             {
-                self.common.set_command_clock_time(&mut lp.common, &clock, target);
+                self.common
+                    .set_command_clock_time(&mut lp.common, &clock, target);
             }
             // Level.isRaining: the rain level is above 0.2.
             if self
@@ -1728,7 +1825,12 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|s| s.properties.get("occupied").is_some_and(|v| v == "true"));
         if occupied {
             if !self.kick_villager_out_of_bed(lp, head) {
-                self.tell_sleeper(lp, "block.minecraft.bed.occupied", "This bed is occupied", true);
+                self.tell_sleeper(
+                    lp,
+                    "block.minecraft.bed.occupied",
+                    "This bed is occupied",
+                    true,
+                );
             }
             return;
         }
@@ -1764,11 +1866,11 @@ impl crate::game::ServerGame<'_> {
         // and finds where to stand up (findRespawnAndUseSpawnBlock).
         // Straw beds never set it (`straw_bed_rule`).
         if problem.is_none() && self.bed_sets_spawn(lp, state) {
-            let config =
-                respawn_anchor::RespawnConfig::wrapped(lp.common.lv.dim, head, yaw, false);
+            let config = respawn_anchor::RespawnConfig::wrapped(lp.common.lv.dim, head, yaw, false);
             // ServerPlayer.setRespawnPosition: the chat message only when the
             // point moved (`isSamePosition`).
-            let moved = lp.pl
+            let moved = lp
+                .pl
                 .respawn_config
                 .is_none_or(|c| (c.dim, c.pos) != (config.dim, config.pos));
             // `canSetSpawn` calls the setter every time, the same bed too (it
@@ -1817,30 +1919,31 @@ impl crate::game::ServerGame<'_> {
         // NeoForge's CanPlayerSleepEvent: a mod may clear or replace the
         // problem vanilla found, or add one.
         let mut problem = problem.map(str::to_owned);
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             self.native_can_player_sleep(lp, player, &name, head, &mut problem);
         }
         if let Some(problem) = problem {
             match problem.as_str() {
-                "too_far_away" => self.tell_sleeper(lp, 
+                "too_far_away" => self.tell_sleeper(
+                    lp,
                     "block.minecraft.bed.too_far_away",
                     "You may not rest now; the bed is too far away",
                     true,
                 ),
-                "obstructed" => self.tell_sleeper(lp, 
+                "obstructed" => self.tell_sleeper(
+                    lp,
                     "block.minecraft.bed.obstructed",
                     "This bed is obstructed",
                     true,
                 ),
-                "not_safe" => self.tell_sleeper(lp, 
+                "not_safe" => self.tell_sleeper(
+                    lp,
                     "block.minecraft.bed.not_safe",
                     "You may not rest now; there are monsters nearby",
                     true,
                 ),
-                "not_possible_now" => self.tell_sleeper(lp, 
+                "not_possible_now" => self.tell_sleeper(
+                    lp,
                     "block.minecraft.bed.no_sleep",
                     "You can sleep only at night or during thunderstorms",
                     true,
@@ -1858,16 +1961,14 @@ impl crate::game::ServerGame<'_> {
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE)
             > 100
         {
-            self.tell_sleeper(lp, 
+            self.tell_sleeper(
+                lp,
                 "sleep.not_possible",
                 "No amount of rest can pass this night",
                 true,
             );
         }
-        if let (Some(player), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
             let mut cancel = false;
             self.native_player_bed_enter(lp, player, &name, head, &mut cancel);
             if cancel {
@@ -1878,17 +1979,28 @@ impl crate::game::ServerGame<'_> {
             let bed = lp.common.lv.world.block(head[0], head[1], head[2]);
             self.award_custom_stat(lp, self.slept_in_bed_stat(bed), 1);
             self.trigger_player(lp, "minecraft:slept_in_bed");
-            lp.common.pl
+            lp.common
+                .pl
                 .stats
                 .reset("custom", "minecraft:time_since_rest");
         }
     }
-    pub fn use_block_transformer(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, hit: &Hit) -> Result<bool> {
+    pub fn use_block_transformer(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        hit: &Hit,
+    ) -> Result<bool> {
         let pos = hit.pos;
         let face = hit.face;
         let mut random = lp.common.lv.world.random.clone();
-        let candidate =
-            self.block_transform_with_random(lp, stack, hit, self.server_acting_sneak(lp), &mut random);
+        let candidate = self.block_transform_with_random(
+            lp,
+            stack,
+            hit,
+            self.server_acting_sneak(lp),
+            &mut random,
+        );
         lp.common.lv.world.random = random;
         let Some((new, sound, loot, damage, particle, kind)) = candidate else {
             return Ok(false);
@@ -1896,7 +2008,9 @@ impl crate::game::ServerGame<'_> {
         // BlockTransformer.transformBlock: neighbor-shaped result is computed before action effects.
         let new = if kind.update_from_neighbors {
             let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-            self.with_level(lp, |b, level, ticks| b.update_from_neighbour_shapes(level, ticks, at, new))
+            self.with_level(lp, |b, level, ticks| {
+                b.update_from_neighbour_shapes(level, ticks, at, new)
+            })
         } else {
             new
         };
@@ -1955,7 +2069,13 @@ impl crate::game::ServerGame<'_> {
         }
         // ItemStack.useOn: a use that acted counts as one of the item.
         self.award_stat(lp, "used", &stack.item, 1);
-        self.post_block_game_event(lp, "minecraft:block_change", pos, self.sculk_actor(), Some(new));
+        self.post_block_game_event(
+            lp,
+            "minecraft:block_change",
+            pos,
+            self.sculk_actor(),
+            Some(new),
+        );
         if kind.transform_type == "copper_chest" {
             self.transform_copper_chest_neighbour(lp, pos, old, &particle);
         }
@@ -1963,7 +2083,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Block tool use: distinguish success, failure and fall-through for hand feedback.
     pub(in crate::game::server_side) fn use_tool(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         allow_block_actions: bool,
     ) -> Result<sunrise_sim::first_person_sim::UseResult> {
@@ -2004,9 +2125,9 @@ impl crate::game::ServerGame<'_> {
             // or powder snow. A block that gives nothing fails the click.
             let pos = BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]);
             let creative = lp.common.pl.creative;
-            let Some(filled) =
-                self.with_level(lp, |b, level, ticks| b.bucket_pickup(level, ticks, pos, creative))
-            else {
+            let Some(filled) = self.with_level(lp, |b, level, ticks| {
+                b.bucket_pickup(level, ticks, pos, creative)
+            }) else {
                 return Ok(UseResult::Fail);
             };
             self.server_process_level_events(lp)?;
@@ -2019,7 +2140,8 @@ impl crate::game::ServerGame<'_> {
                 "minecraft:item.bucket.fill"
             };
             self.server_play_sound(sound, at(hit.pos), 1.0, 1.0);
-            self.post_block_game_event(lp, 
+            self.post_block_game_event(
+                lp,
                 "minecraft:fluid_pickup",
                 hit.pos,
                 Some(sunrise_sim::mobs::Who::Player),
@@ -2042,9 +2164,7 @@ impl crate::game::ServerGame<'_> {
         let Some(hit) = hit else {
             return Ok(UseResult::Pass);
         };
-        let clicked = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let clicked = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if let Some((content, sound, mob)) = bucket {
             if self.bucket_use_refused(lp, hit.pos) {
                 return Ok(UseResult::Fail);
@@ -2082,10 +2202,13 @@ impl crate::game::ServerGame<'_> {
             // its DryLevel prediction (#4684).
             self.keep_guest_bucket_sounds(lp, sound);
             if let Some(kind) = mob {
-                if let Some(id) = self.spawn_mob_at(lp, kind, (target[0], target[1], target[2]), true) {
+                if let Some(id) =
+                    self.spawn_mob_at(lp, kind, (target[0], target[1], target[2]), true)
+                {
                     self.mob_placed(lp, id, stack)?;
                 }
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:entity_place",
                     target,
                     self.sculk_actor(),
@@ -2109,13 +2232,15 @@ impl crate::game::ServerGame<'_> {
                 // HoneycombItem.useOn: ITEM_USED_ON_BLOCK before the swap.
                 self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, stack);
                 self.level_set(lp, hit.pos, state)?;
-                let source = lp.pl
+                let source = lp
+                    .pl
                     .lan_acting_uuid
                     .map(sunrise_world::level::LevelEventPlayer);
                 self.level_event_from(lp, source, 3003, hit.pos, 0);
                 self.wax_on_sound(lp, at(hit.pos));
                 // HoneycombItem.useOn's game event, and ItemStack.useOn's used statistic.
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:block_change",
                     hit.pos,
                     self.sculk_actor(),
@@ -2125,7 +2250,8 @@ impl crate::game::ServerGame<'_> {
                 // a second sound from the clicked block.
                 if let Some(other) = other {
                     let now = lp.common.lv.world.block(other[0], other[1], other[2]);
-                    self.post_block_game_event(lp, 
+                    self.post_block_game_event(
+                        lp,
                         "minecraft:block_change",
                         other,
                         self.sculk_actor(),
@@ -2159,7 +2285,8 @@ impl crate::game::ServerGame<'_> {
                 self.play_block_use_sound(lp, sound, at(hit.pos), pitch);
                 // FlintAndSteelItem / FireChargeItem.useOn: BLOCK_CHANGE at the lit block,
                 // and ItemStack.useOn's used statistic.
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:block_change",
                     hit.pos,
                     self.sculk_actor(),
@@ -2198,7 +2325,8 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     hit.pos
                 };
-                self.post_block_game_event(lp, 
+                self.post_block_game_event(
+                    lp,
                     "minecraft:block_place",
                     placed_at,
                     self.sculk_actor(),
@@ -2217,7 +2345,12 @@ impl crate::game::ServerGame<'_> {
         Ok(UseResult::Pass)
     }
     /// `Player.stopSleepInBed`: preserve the flags of the owning wake caller.
-    pub fn wake_up(&mut self, lp: &mut crate::game::server_side::ServerTurn, wake_immediately: bool, update_level: bool) {
+    pub fn wake_up(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        wake_immediately: bool,
+        update_level: bool,
+    ) {
         // PlayerWakeUpEvent: heard at the start of stopSleepInBed, still in bed;
         // a listener may have woken the player, so the sleep is read after it.
         self.native_acting_bed_leave(lp, wake_immediately, update_level);
@@ -2227,9 +2360,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.sleep_timer = if wake_immediately { 0 } else { 100 };
         // The active guest's live body wakes here; the hub owns its wake
         // animation and sleeping metadata, not the suspended outer actor.
-        if let Some(i) = lp.pl
-            .lan_acting
-            .and_then(|conn| self.guest_index(conn))
+        if let Some(i) = lp.pl.lan_acting.and_then(|conn| self.guest_index(conn))
             && let Some(host) = self.server.lan.as_mut()
         {
             // The live turn may have changed its bed since entry.
@@ -2261,7 +2392,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `HoneycombItem.useOn`'s `Level.playSound(player, ...)`: the actor's client
     /// already played it in `predict_item_on_block`.
-    pub(in crate::game::server_side) fn wax_on_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, at: [f64; 3]) {
+    pub(in crate::game::server_side) fn wax_on_sound(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: [f64; 3],
+    ) {
         let sound = "minecraft:item.honeycomb.wax_on";
         if lp.pl.lan_acting.is_some() {
             lp.pl
@@ -2272,7 +2407,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game) fn server_set_block_live_with_entity(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
@@ -2289,15 +2425,13 @@ impl crate::game::ServerGame<'_> {
             && b.block(previous) != b.block(state)
             && !b.keeps_block_entity(previous, state)
             && (self.common.res.facts().get(previous).block_entity
-                || lp.common.lv
+                || lp
+                    .common
+                    .lv
                     .world
                     .block_entities
                     .stateful_entity(previous.0)
-                || lp.common.lv
-                    .world
-                    .block_entities
-                    .get(&(x, y, z))
-                    .is_some());
+                || lp.common.lv.world.block_entities.get(&(x, y, z)).is_some());
         if !server_removal && live_factory {
             return self.with_level(lp, |b, level, ticks| {
                 let changed = b.set_block(level, ticks, at, state, flags);
@@ -2348,7 +2482,8 @@ impl crate::game::ServerGame<'_> {
         })
     }
     pub(in crate::game) fn with_level_access<R>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
@@ -2371,7 +2506,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             // Spectators ignore block triggers (Entity.isIgnoringBlockTriggers).
             let spectator = self.common.spectator(&lp.common);
-            let player_box = lp.common.pl
+            let player_box = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| !spectator)
@@ -2386,12 +2523,16 @@ impl crate::game::ServerGame<'_> {
                         ],
                     )
                 });
-            let player_collision = lp.common.pl
+            let player_collision = lp
+                .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| !spectator)
                 .map(|p| {
-                    let main_hand = lp.common.pl
+                    let main_hand = lp
+                        .common
+                        .pl
                         .inventory
                         .get(lp.common.pl.selected)
                         .and_then(Option::as_ref);
@@ -2407,7 +2548,9 @@ impl crate::game::ServerGame<'_> {
                         leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
                     }
                 });
-            let cart_boxes = lp.common.lv
+            let cart_boxes = lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -2419,14 +2562,17 @@ impl crate::game::ServerGame<'_> {
                     )
                 })
                 .collect();
-            let arrow_boxes = lp.common.lv
+            let arrow_boxes = lp
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .filter(|p| p.arrow.is_some())
                 .map(|p| p.core.position)
                 .chain(
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .entities
                         .tridents
                         .iter()
@@ -2438,13 +2584,14 @@ impl crate::game::ServerGame<'_> {
                 })
                 .collect();
             let guest_boxes = self.lan_block_trigger_boxes();
-            let building_player_boxes = lp.pl.lan_acting.is_some().then(|| {
-                lp.pl
-                    .lan_building_boxes
-                    .0
-                    .boxes(lp.common.lv.dim)
-            });
-            let fire_players: Vec<[f64; 3]> = lp.common.pl
+            let building_player_boxes = lp
+                .pl
+                .lan_acting
+                .is_some()
+                .then(|| lp.pl.lan_building_boxes.0.boxes(lp.common.lv.dim));
+            let fire_players: Vec<[f64; 3]> = lp
+                .common
+                .pl
                 .player
                 .iter()
                 .filter(|_| !spectator)
@@ -2457,14 +2604,18 @@ impl crate::game::ServerGame<'_> {
                         .map(|g| g.position)
                 }))
                 .collect();
-            let mut trigger_hooks: Vec<(Aabb, bool)> = lp.common.pl
+            let mut trigger_hooks: Vec<(Aabb, bool)> = lp
+                .common
+                .pl
                 .hook
                 .iter()
                 .map(|h| (h.bounds(), h.applies_block_effects()))
                 .collect();
             self.lan_hook_triggers(&mut trigger_hooks);
             // EntityType.LIGHTNING_BOLT: 0 x 0.
-            let trigger_extras: Vec<Aabb> = lp.common.lv
+            let trigger_extras: Vec<Aabb> = lp
+                .common
+                .lv
                 .entities
                 .bolts
                 .iter()
@@ -2478,7 +2629,9 @@ impl crate::game::ServerGame<'_> {
             // double chest answers for both halves (`ChestBlockEntity$1` takes a
             // `CompoundContainer`), and a spectator's menu counts for nothing.
             let mut open_containers: Vec<(i32, i32, i32)> = Vec::new();
-            for key in lp.common.pl
+            for key in lp
+                .common
+                .pl
                 .container
                 .into_iter()
                 .filter(|_| !spectator)

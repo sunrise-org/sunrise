@@ -137,45 +137,56 @@ fn only_the_recorded_direct_entity_counts_and_an_ownerless_projectile_is_its_own
 fn a_blast_records_the_entity_that_went_off() {
     use crate::game::explosion::{BlockInteraction, ExplosionSource};
     use sunrise_sim::health::DirectEntity;
-    crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
-        let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        let blast = |game: &mut crate::game::ServerGame<'_>,
-                     lp: &mut crate::game::server_side::ServerTurn,
-                     source: ExplosionSource| {
-            lp.common.lv.entities.mobs.clear();
-            let mut target = sunrise_sim::mobs::Mob::new(
-                70,
-                pig.clone(),
-                sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-                0.0,
+    crate::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+            let blast = |game: &mut crate::game::ServerGame<'_>,
+                         lp: &mut crate::game::server_side::ServerTurn,
+                         source: ExplosionSource| {
+                lp.common.lv.entities.mobs.clear();
+                let mut target = sunrise_sim::mobs::Mob::new(
+                    70,
+                    pig.clone(),
+                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                );
+                target.health = 1000.0;
+                lp.common.lv.entities.mobs.push(target);
+                game.server_explode_from(
+                    lp,
+                    [0.5, 64.5, 2.0],
+                    4.0,
+                    BlockInteraction::Keep,
+                    false,
+                    source,
+                )
+                .unwrap();
+                let hit = lp
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 70)
+                    .unwrap();
+                let (damage, _) = hit.last_damage.expect("the blast hurt the pig");
+                seen(damage, None)
+            };
+            let tnt =
+                ExplosionSource::default().with_entity(900, "minecraft:tnt", DirectEntity::Other);
+            assert_eq!(
+                blast(game, lp, tnt),
+                (None, Some("minecraft:tnt".into()), false)
             );
-            target.health = 1000.0;
-            lp.common.lv.entities.mobs.push(target);
-            game.server_explode_from(lp, [0.5, 64.5, 2.0], 4.0, BlockInteraction::Keep, false, source)
-                .unwrap();
-            let hit = lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 70)
-                .unwrap();
-            let (damage, _) = hit.last_damage.expect("the blast hurt the pig");
-            seen(damage, None)
-        };
-        let tnt = ExplosionSource::default().with_entity(900, "minecraft:tnt", DirectEntity::Other);
-        assert_eq!(
-            blast(game, lp, tnt),
-            (None, Some("minecraft:tnt".into()), false)
-        );
-        let crystal = ExplosionSource::default().with_damage_direct(
-            901,
-            Some("minecraft:end_crystal"),
-            DirectEntity::Other,
-        );
-        assert_eq!(
-            blast(game, lp, crystal),
-            (None, Some("minecraft:end_crystal".into()), false)
-        );
-    }));
+            let crystal = ExplosionSource::default().with_damage_direct(
+                901,
+                Some("minecraft:end_crystal"),
+                DirectEntity::Other,
+            );
+            assert_eq!(
+                blast(game, lp, crystal),
+                (None, Some("minecraft:end_crystal".into()), false)
+            );
+        })
+    });
 }

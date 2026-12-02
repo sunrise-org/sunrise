@@ -157,7 +157,11 @@ pub(in crate::game) const CLIENT_SOUNDS: &[&str] = &[
 
 impl crate::game::ServerGame<'_> {
     /// Run every scenario of `spec` ("SCENARIOS,OUTPUT") and write the results.
-    pub fn sculk_fixture(&mut self, lp: &mut crate::game::server_side::ServerTurn, spec: &str) -> Result<()> {
+    pub fn sculk_fixture(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        spec: &str,
+    ) -> Result<()> {
         assert!(
             !self.options.execution_role.is_client(),
             "fixture requires a server Game"
@@ -231,7 +235,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn fixture_info(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         info: Option<&Info>,
         names: &HashMap<u32, String>,
     ) -> String {
@@ -241,7 +246,9 @@ impl crate::game::ServerGame<'_> {
         // A source entity that is gone reads as none (VibrationInfo.getEntity).
         let alive = |w: Option<Who>| match w {
             Some(Who::Mob(id))
-                if !lp.common.lv
+                if !lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -271,7 +278,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn sculk_describe(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         p: [i32; 3],
         names: &HashMap<u32, String>,
     ) -> String {
@@ -340,7 +348,11 @@ impl crate::game::ServerGame<'_> {
         line
     }
 
-    pub(in crate::game::server_side) fn sculk_fixture_reset(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Scenario) -> Result<()> {
+    pub(in crate::game::server_side) fn sculk_fixture_reset(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: &Scenario,
+    ) -> Result<()> {
         lp.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
@@ -361,10 +373,7 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
                 chunk.lit = true;
-                lp.common.lv
-                    .world
-                    .chunks
-                    .insert((cx, cz), Arc::new(chunk));
+                lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
                 for x in 0..16 {
                     for z in 0..16 {
                         for (y, layer) in layers.iter().enumerate() {
@@ -434,7 +443,11 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    pub(in crate::game::server_side) fn sculk_scenario(&mut self, lp: &mut crate::game::server_side::ServerTurn, s: &Scenario) -> Result<String> {
+    pub(in crate::game::server_side) fn sculk_scenario(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        s: &Scenario,
+    ) -> Result<String> {
         self.sculk_fixture_reset(lp, s)?;
         let at = s.player.unwrap_or([
             f64::from(s.origin[0]) + 0.5,
@@ -529,7 +542,9 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.day_time = 6000;
         lp.common.lv.world.random.set_seed(s.level_seed);
         self.start_audio_capture();
-        let mut known: HashSet<u32> = lp.common.lv
+        let mut known: HashSet<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -561,8 +576,7 @@ impl crate::game::ServerGame<'_> {
                 for x in r[0]..=r[3] {
                     for y in r[1]..=r[4] {
                         for z in r[2]..=r[5] {
-                            let state =
-                                self.fixture_state_text(lp.common.lv.world.block(x, y, z));
+                            let state = self.fixture_state_text(lp.common.lv.world.block(x, y, z));
                             let before = region_last.insert([x, y, z], state.clone());
                             if t > 0 && before.as_ref() != Some(&state) {
                                 lines.push(format!("set {x},{y},{z} {state}"));
@@ -572,7 +586,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             let tr = self.server.sculk.tracker;
-            let dark = lp.common.pl
+            let dark = lp
+                .common
+                .pl
                 .potion_effects
                 .get("darkness")
                 .map_or("-".to_owned(), |e| e.duration.to_string());
@@ -584,7 +600,9 @@ impl crate::game::ServerGame<'_> {
                 last_player = now.clone();
                 lines.push(now);
             }
-            let mut fresh: Vec<&Mob> = lp.common.lv
+            let mut fresh: Vec<&Mob> = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -611,7 +629,9 @@ impl crate::game::ServerGame<'_> {
                 names.insert(id, format!("n{}", names.len()));
                 let seed = 0x5eed + names.len() as i64;
                 if seeded.insert(id)
-                    && let Some(m) = lp.common.lv
+                    && let Some(m) = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -707,7 +727,8 @@ impl crate::game::ServerGame<'_> {
 
     /// One `ServerLevel.tick` of a scenario.
     pub(in crate::game::server_side) fn sculk_fixture_tick(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: i32,
         s: &Scenario,
         sources: &[u32],
@@ -744,10 +765,10 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 "throw_snowball" => {
-                    self.throw_item(lp, &sunrise_items::items::ItemStack::new(
-                        "minecraft:snowball",
-                        1,
-                    ))?;
+                    self.throw_item(
+                        lp,
+                        &sunrise_items::items::ItemStack::new("minecraft:snowball", 1),
+                    )?;
                 }
                 "mob_snowball" => {
                     let owner = *sources.first().ok_or("mob_snowball needs a mob")?;
@@ -788,25 +809,25 @@ impl crate::game::ServerGame<'_> {
                         .get(2)
                         .and_then(|a| a.parse::<f32>().ok())
                         .unwrap_or(1000.0);
-                    let at = lp.common.pl
+                    let at = lp
+                        .common
+                        .pl
                         .player
                         .as_ref()
                         .map(|p| [p.position.x, p.position.y, p.position.z])
                         .unwrap_or_default();
                     let attack = self.attack_of_who(lp, Some(sunrise_sim::mobs::Who::Player));
-                    let plan = self.prepare_knockback_credit(lp, 
+                    let plan = self.prepare_knockback_credit(
+                        lp,
                         id as i32,
                         Some(sunrise_sim::mobs::Who::Player),
                         &attack,
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                    if let Some(index) = self
-                        .common
-                        .mob_index
-                        .find(&lp.common.lv.entities.mobs, id)
+                    if let Some(index) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
                     {
                         lp.common.lv.entities.mobs[index].damage(
-                            crate::game::server_side::entity_server::damage_level_of!(lp; 
+                            crate::game::server_side::entity_server::damage_level_of!(lp;
                                 self,
                                 &attack,
                                 &mut credit,
@@ -826,7 +847,9 @@ impl crate::game::ServerGame<'_> {
                         .copied()
                         .ok_or("no such mob")?;
                     let mut events = Vec::new();
-                    if let Some(m) = lp.common.lv
+                    if let Some(m) = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -856,7 +879,9 @@ impl crate::game::ServerGame<'_> {
         // Mobs that appeared during the block ticks (a summoned warden) tick
         // in this tick's entity phase: seed them now, as they are seeded
         // after the tick.
-        let mut born: Vec<u32> = lp.common.lv
+        let mut born: Vec<u32> = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -866,7 +891,9 @@ impl crate::game::ServerGame<'_> {
         born.sort_unstable();
         for (i, id) in born.into_iter().enumerate() {
             if seeded.insert(id)
-                && let Some(m) = lp.common.lv
+                && let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()

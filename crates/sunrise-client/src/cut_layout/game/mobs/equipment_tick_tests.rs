@@ -12,7 +12,7 @@ fn lodestone_world(
     resources: &mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
@@ -70,7 +70,7 @@ fn tracked(stack: &ItemStack) -> bool {
 fn a_mobs_compass_loses_a_broken_lodestone_and_keeps_the_others() {
     let mut resources = None;
     let mut fixture = lodestone_world(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     // A monster can't be summoned on peaceful.
     game.with_turn(|game, lp| {assert!(game.run_command(lp, "difficulty easy"));
     let overworld = "minecraft:overworld";
@@ -150,7 +150,7 @@ fn a_mobs_compass_loses_a_broken_lodestone_and_keeps_the_others() {
 fn a_players_non_compass_keeps_its_lodestone_tracker() {
     let mut resources = None;
     let mut fixture = lodestone_world(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     let target_5 = tracker("minecraft:overworld", [5, 64, 5]);
     game.with_turn(|game, lp| {
         assert!(game.run_command(

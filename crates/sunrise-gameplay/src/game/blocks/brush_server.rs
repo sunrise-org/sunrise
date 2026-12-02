@@ -7,7 +7,8 @@ use sunrise_sim::save;
 impl crate::game::ServerGame<'_> {
     /// `BrushableBlockEntity.brush`: whether the block changed (the brush wears).
     pub(in crate::game::server_side) fn brush_block(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: [i32; 3],
         slot: usize,
@@ -24,7 +25,9 @@ impl crate::game::ServerGame<'_> {
             [1, 0, 0] => 5,
             _ => return false,
         };
-        if let Some(BlockEntity::Brushable(b)) = lp.common.lv
+        if let Some(BlockEntity::Brushable(b)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -55,10 +58,13 @@ impl crate::game::ServerGame<'_> {
     /// One stroke on the block aimed at: dust (this window only), the brush
     /// sound, and the block entity's count. The brush wears when the block
     /// changed state.
-    pub(in crate::game::server_side) fn brush_stroke(&mut self, lp: &mut crate::game::server_side::ServerTurn, hit: &Hit, slot: usize) {
-        let state = lp.common.lv
-            .world
-            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
+    pub(in crate::game::server_side) fn brush_stroke(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        hit: &Hit,
+        slot: usize,
+    ) {
+        let state = lp.common.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let (sound, brushable) = match &*name {
             "minecraft:suspicious_sand" => ("minecraft:item.brush.brushing.sand", true),
@@ -73,7 +79,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `BrushableBlockEntity.checkReset`, from `BrushableBlock.tick`: a block
     /// left alone loses two counts, again every four ticks.
-    pub(in crate::game) fn brushable_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+    pub(in crate::game) fn brushable_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) {
         let time = lp.common.lv.world.game_time;
         let Some(mut brush) = self.server.brushing.remove(&pos) else {
             return;
@@ -87,7 +97,9 @@ impl crate::game::ServerGame<'_> {
         if brush.count != 0 {
             self.server.brushing.insert(pos, brush);
             self.schedule_brushable_tick(lp, pos);
-        } else if let Some(BlockEntity::Brushable(b)) = lp.common.lv
+        } else if let Some(BlockEntity::Brushable(b)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -101,7 +113,8 @@ impl crate::game::ServerGame<'_> {
     /// `BrushableBlockEntity.brushingCompleted`: the item drops out of the
     /// brushed face and the block turns into its sand or gravel.
     pub(in crate::game::server_side) fn brushing_completed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         face: Option<[i32; 3]>,
         slot: usize,
@@ -113,7 +126,9 @@ impl crate::game::ServerGame<'_> {
             _ => "minecraft:air",
         };
         // dropContent: the item at the middle of the block beside that face.
-        let item = match lp.common.lv
+        let item = match lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -134,7 +149,8 @@ impl crate::game::ServerGame<'_> {
             let tool = self.common.stack_in(&lp.common, slot).cloned();
             let origin = pos.map(|c| f64::from(c) + 0.5);
             let player = Some(self.native_acting_id(lp));
-            self.native_use_drops(lp, 
+            self.native_use_drops(
+                lp,
                 "",
                 origin,
                 Some((pos, state)),
@@ -156,7 +172,8 @@ impl crate::game::ServerGame<'_> {
     /// `BrushItem.onUseTick` for a brush used `ticks` ticks so far, the
     /// hand of `slot` acting.
     pub(in crate::game::server_side) fn tick_brush(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_items::items::ItemStack,
         slot: usize,
         ticks: u32,
@@ -204,7 +221,12 @@ impl crate::game::ServerGame<'_> {
     /// block entity's item. `LootContextParamSets.ARCHAEOLOGY`: the brusher is
     /// THIS_ENTITY, the brush in `slot` the TOOL and the block's centre the
     /// ORIGIN, with the brusher's luck.
-    pub(in crate::game::server_side) fn unpack_brush_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], slot: usize) {
+    pub(in crate::game::server_side) fn unpack_brush_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        slot: usize,
+    ) {
         let key = (pos[0], pos[1], pos[2]);
         let Some(BlockEntity::Brushable(b)) = lp.common.lv.world.block_entities.get(&key) else {
             return;
@@ -248,7 +270,8 @@ impl crate::game::ServerGame<'_> {
             b.table_seed_tag = tag.get("LootTableSeed").cloned();
             b.item = tag.get("item").and_then(save::item_from_nbt);
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));

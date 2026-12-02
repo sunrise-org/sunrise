@@ -16,7 +16,7 @@ use sunrise_sim::motion::PlayerMotion;
 fn items_fall_to_each_dimensions_own_void_floor() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,

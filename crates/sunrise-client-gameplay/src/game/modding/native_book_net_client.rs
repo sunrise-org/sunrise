@@ -56,7 +56,8 @@ impl ClientGame<'_> {
 
     /// Queue intent without changing the authoritative or saved pair.
     pub fn request_custom_book_settings(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         book: &mod_api::RecipeBookTypeKey,
         flags: mod_api::RecipeBookSettings,
     ) -> bool {
@@ -86,7 +87,10 @@ impl ClientGame<'_> {
         true
     }
 
-    pub(in crate::game::client_side) fn begin_book_negotiation(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn begin_book_negotiation(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.reset_book_view(lp);
         if self
             .client

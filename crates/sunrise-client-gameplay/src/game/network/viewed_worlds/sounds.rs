@@ -69,7 +69,8 @@ impl crate::game::ClientGame<'_> {
     /// when the world holds no such entity; it plays where the listener puts it, and does not
     /// follow the emitter.
     pub(super) fn viewed_level_sound(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         level: i32,
         id: i32,
         body: &[u8],
@@ -97,7 +98,8 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         };
         if let Some(play) = play {
-            self.play_audio_on_seeded(lp, 
+            self.play_audio_on_seeded(
+                lp,
                 play.source.index(),
                 &play.name,
                 Some(play.at),
@@ -113,7 +115,12 @@ impl crate::game::ClientGame<'_> {
     /// level, with the volume and pitch the listeners left and the server's seed. None when they
     /// left `play_at` None or gave a non-finite position. The sound engine handles gain and pitch
     /// just as it does for a sound in the player's own level.
-    pub fn ask_viewed_level_sound(&mut self, lp: &mut crate::game::ClientTurn, level: i32, p: ViewedSound<'_>) -> Option<ViewedPlay> {
+    pub fn ask_viewed_level_sound(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        level: i32,
+        p: ViewedSound<'_>,
+    ) -> Option<ViewedPlay> {
         let name = self.remote_sound_name(p.sound)?;
         let sound = Identifier::parse(&name).ok()?;
         let handle = self.viewed_level_handle(level)?;
@@ -125,16 +132,19 @@ impl crate::game::ClientGame<'_> {
             source = *sent;
         }
         let (mut volume, mut pitch, mut play_at) = (p.volume, p.pitch, None);
-        self.native_viewed_level_sound(lp, mod_api::__private::ViewedLevelSoundCall {
-            level: handle,
-            sound: &sound,
-            source,
-            position: p.position,
-            volume: &mut volume,
-            pitch: &mut pitch,
-            seed: p.seed,
-            play_at: &mut play_at,
-        });
+        self.native_viewed_level_sound(
+            lp,
+            mod_api::__private::ViewedLevelSoundCall {
+                level: handle,
+                sound: &sound,
+                source,
+                position: p.position,
+                volume: &mut volume,
+                pitch: &mut pitch,
+                seed: p.seed,
+                play_at: &mut play_at,
+            },
+        );
         let at = play_at.filter(|at| at.iter().all(|v| v.is_finite()))?;
         Some(ViewedPlay {
             name,

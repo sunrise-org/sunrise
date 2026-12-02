@@ -16,11 +16,17 @@ use mod_api::{EntityRef, MobAiPauseRefusal, MobRef};
 impl crate::game::ServerGame<'_> {
     /// Whether a mod paused the mob's AI step. None for a stale or held-out
     /// handle, anything but a mob, the dragon, or on a client.
-    pub(in crate::game) fn mob_ai_paused(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<bool> {
+    pub(in crate::game) fn mob_ai_paused(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: MobRef,
+    ) -> Option<bool> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -31,12 +37,15 @@ impl crate::game::ServerGame<'_> {
     /// Pauses or resumes the mob's AI step while `aiStep`'s physics runs on.
     /// Refused, with nothing changed, as `MobAiPauseRefusal` names.
     pub(in crate::game) fn mob_set_ai_paused(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         mob: MobRef,
         paused: bool,
     ) -> Result<(), MobAiPauseRefusal> {
         let id = self.ai_pause_target(lp, mob.entity())?;
-        let m = lp.common.lv
+        let m = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -55,7 +64,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The mob a pause names, or which of the named refusals it is.
-    fn ai_pause_target(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Result<u32, MobAiPauseRefusal> {
+    fn ai_pause_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Result<u32, MobAiPauseRefusal> {
         if !self.common.is_logical_server() {
             return Err(MobAiPauseRefusal::Client);
         }

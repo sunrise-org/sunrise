@@ -3,7 +3,8 @@ use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_item_combat_actor(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         actor: mod_api::LivingRef,
     ) -> Option<(bool, bool, f64, bool)> {
         use super::commands::Target;
@@ -11,12 +12,7 @@ impl ServerGame<'_> {
         Some(match target {
             Target::Player => {
                 let p = lp.common.pl.player.as_ref()?;
-                (
-                    true,
-                    lp.common.pl.creative,
-                    p.fall_distance,
-                    p.fall_flying,
-                )
+                (true, lp.common.pl.creative, p.fall_distance, p.fall_flying)
             }
             Target::Guest(conn) => {
                 let guest = self.command_guest(conn)?;
@@ -24,7 +20,9 @@ impl ServerGame<'_> {
                 (true, guest.creative(), p.fall_distance, p.fall_flying)
             }
             Target::Mob(id) => {
-                let mob = lp.common.lv
+                let mob = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -44,7 +42,8 @@ impl ServerGame<'_> {
     /// off the server, for another level than the one in place, or for a player who is not
     /// here or is in another level.
     pub(in crate::game) fn item_stack_hurt_and_break(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         level: mod_api::LevelRef,
         amount: i32,
@@ -99,7 +98,8 @@ impl ServerGame<'_> {
     /// stale handle is an absent entity (`causing` falls back to `direct`, as in
     /// `EntityRef::hurt`); an entity in another level than the one in place refuses the read.
     pub(in crate::game) fn item_resource_modify_knockback(
-        &self, lp: & crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         victim: mod_api::EntityRef,
         damage_type: &str,
@@ -131,10 +131,11 @@ impl ServerGame<'_> {
         let causing = resolve(causing)?.or(direct);
         // `DamageSource.isDirect`: the direct entity is the causing one.
         let is_direct = direct.map(|e| e.id()) == causing.map(|e| e.id());
-        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, &*lp);
+        let at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let this = self.entity_kind(lp, victim)?.id(&at)?;
-        let kind =
-            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(lp, e)?.id(&at));
+        let kind = |entity: Option<mod_api::EntityRef>| {
+            entity.and_then(|e| self.entity_kind(lp, e)?.id(&at))
+        };
         let direct_kind = kind(direct);
         let causing_kind = kind(causing);
         let motion = |entity: Option<mod_api::EntityRef>| {
@@ -171,13 +172,15 @@ impl ServerGame<'_> {
 
     /// Roll through the game's enchantment registry and the active level's random source.
     pub(in crate::game) fn item_resource_enchant_randomly(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         level: mod_api::LevelRef,
         power: i32,
         pool: &mod_api::Identifier,
     ) -> Result<Option<ItemStack>, mod_api::StackWriteError> {
-        if level.dimension() != lp.common.lv.dim.key() || self.native_level_world(lp, level).is_none()
+        if level.dimension() != lp.common.lv.dim.key()
+            || self.native_level_world(lp, level).is_none()
         {
             return Ok(None);
         }
@@ -203,7 +206,8 @@ impl ServerGame<'_> {
     /// enchantment definitions, drawing from the active level's random as Mending's repair does,
     /// behind `ItemResource::durability_to_repair_from_xp`. API @API:item_components@.
     pub(in crate::game) fn item_resource_durability_to_repair_from_xp(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         points: i32,
     ) -> u32 {

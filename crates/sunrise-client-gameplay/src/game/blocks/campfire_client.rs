@@ -10,13 +10,23 @@ impl crate::game::ClientGame<'_> {
     /// turned to `Direction.from2DDataValue((i + facing) % 4)`, laid flat
     /// (90° about X), at a corner and three eighths of its size, drawn as a
     /// FIXED item seeded by the block's position plus the slot.
-    pub fn campfire_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, out: &mut Vec<Vertex>) {
+    pub fn campfire_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        out: &mut Vec<Vertex>,
+    ) {
         self.campfire_items(lp, camera, |d| {
             self.submit_item_world(lp, d.state, d.pose, d.light, out);
         });
     }
     /// The items [`Self::campfire_geometry`] draws, in `CampfireRenderer.submit`'s order.
-    pub fn campfire_items(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, mut draw: impl FnMut(BlockItemDraw)) {
+    pub fn campfire_items(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        mut draw: impl FnMut(BlockItemDraw),
+    ) {
         let _items = sunrise_level::spans::raw_flight_guard("block_entity_items");
         let reach = Reach::Default;
         sunrise_level::spans::note_block_entity_item_visits(|| {

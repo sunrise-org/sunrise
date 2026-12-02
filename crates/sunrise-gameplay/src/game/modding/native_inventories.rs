@@ -11,7 +11,8 @@ impl crate::game::ServerGame<'_> {
     /// player joins. Use ids far from the world's own (they count up from 0).
     /// False for a player not here, or `colors` not 16384 long.
     pub(in crate::game) fn player_send_map(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         map_id: i32,
         colors: &[u8],
@@ -20,7 +21,8 @@ impl crate::game::ServerGame<'_> {
         if self.player_is_fake(lp, player) != Some(false) || colors.len() != 128 * 128 {
             return false;
         }
-        self.native_send(lp, 
+        self.native_send(
+            lp,
             player.fields().uuid,
             Clientbound::MapItemData(MapItemData {
                 map_id,

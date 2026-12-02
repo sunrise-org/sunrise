@@ -3,7 +3,8 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     /// `Animal.finalizeSpawnChildFromBreeding` before the experience orb.
     pub(in crate::game) fn finalize_breeding(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         parent: &Mob,
         partner: u32,
         child: Option<&Mob>,
@@ -12,7 +13,9 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(cause) = breeding_credit(&mut self.server.love_cause, parent.core.id, partner) {
             let parent_view = self.mob_entity(lp, parent);
-            let partner_view = lp.common.lv
+            let partner_view = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -30,7 +33,9 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if reset_parent
-            && let Some(p) = lp.common.lv
+            && let Some(p) = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -39,7 +44,9 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::mobs::finalize::set_age(p, 6000, None);
             p.extra.in_love = 0;
         }
-        if let Some(q) = lp.common.lv
+        if let Some(q) = lp
+            .common
+            .lv
             .entities
             .mobs
             .iter_mut()

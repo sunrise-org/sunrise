@@ -84,7 +84,7 @@ pub(crate) use crate::game::server_side::creatures_server::pending_birth_tests::
 
 /// The mobs the split added, in order (the fixture world starts with none).
 pub(crate) fn spawned(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<Mob> {
     lp.common.lv.entities.mobs.to_vec()
@@ -460,7 +460,7 @@ pub(crate) use sunrise_gameplay::game::server_side::creatures_server::pending_bi
 pub(crate) use crate::game::server_side::creatures_server::pending_birth_tests::breed_pair_credited;
 
 pub(crate) fn find(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Mob {
@@ -794,7 +794,7 @@ pub(crate) fn with_splits(
 }
 
 pub(crate) fn animals_bred(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
+    _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> i32 {
     lp.common.pl.stats.get("custom", "minecraft:animals_bred")

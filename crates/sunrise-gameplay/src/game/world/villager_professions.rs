@@ -145,12 +145,12 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn install_profession_save_snapshots(&self, lp: &crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn install_profession_save_snapshots(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
         let table = self.stations().professions.clone();
-        lp.lv
-            .save
-            .0
-            .install_profession_snapshot(table.clone());
+        lp.lv.save.0.install_profession_snapshot(table.clone());
         self.server
             .levels
             .0

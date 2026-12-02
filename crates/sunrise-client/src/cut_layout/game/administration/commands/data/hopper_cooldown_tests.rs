@@ -31,7 +31,7 @@ fn cooldown_shown(
 fn data_reads_a_hoppers_live_transfer_cooldown() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let mut game = fixture.game_mut();
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     lp.common.lv

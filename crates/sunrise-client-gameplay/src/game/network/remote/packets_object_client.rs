@@ -3,7 +3,11 @@ use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `C::AddEntity`: admit the entity before replacing an old ID.
-    pub(in crate::game::client_side) fn apply_add_entity_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::AddEntity) {
+    pub(in crate::game::client_side) fn apply_add_entity_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::AddEntity,
+    ) {
         let kind = self
             .client
             .remote
@@ -77,7 +81,8 @@ impl crate::game::ClientGame<'_> {
         }
         // Entity.getTeam: a mob is on a team by its UUID, a player by
         // its profile name (`Game::scoreboard_name`).
-        lp.common.lv
+        lp.common
+            .lv
             .persist
             .uuids
             .insert(p.id as u32, sunrise_sim::lan::playerdata::uuid_ints(p.uuid));
@@ -101,7 +106,9 @@ impl crate::game::ClientGame<'_> {
         // Entity.recreateFromPacket: objects must exist before applying motion.
         self.remote_motion(lp, p.id, p.velocity);
         if self.minecart_improvements()
-            && lp.common.lv
+            && lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -118,7 +125,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::EntityPositionSync`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_entity_position_sync_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::EntityPositionSync,
     ) {
         let path = match p.path {
@@ -137,7 +145,11 @@ impl crate::game::ClientGame<'_> {
         self.remote_position_sync_and_file(lp, p.id, path, p.yaw, p.pitch, p.on_ground);
     }
     /// `C::HurtAnimation`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_hurt_animation_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::HurtAnimation) {
+    pub(in crate::game) fn apply_hurt_animation_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::HurtAnimation,
+    ) {
         if self
             .client
             .remote
@@ -162,7 +174,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::MoveVehicle`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_move_vehicle_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::MoveVehicle) {
+    pub(in crate::game) fn apply_move_vehicle_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::MoveVehicle,
+    ) {
         // handleMoveVehicle: the vehicle this client moves goes where the server says,
         // unless it is within 1e-5 already, and is reported back at once.
         if let Some(at) = self.driven_client_position(lp) {
@@ -176,7 +192,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::ProjectilePower`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_projectile_power_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::ProjectilePower) {
+    pub(in crate::game) fn apply_projectile_power_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::ProjectilePower,
+    ) {
         // ClientPacketListener.handleProjectilePowerPacket: the power a
         // hurting projectile accelerates by, sent bundled with its motion.
         super::super::remote_projectiles::remote_projectile_power(
@@ -186,7 +206,11 @@ impl crate::game::ClientGame<'_> {
         );
     }
     /// `C::RemoveEntities`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_remove_entities_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::RemoveEntities) {
+    pub(in crate::game) fn apply_remove_entities_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::RemoveEntities,
+    ) {
         for &id in &p.ids {
             self.forget_remote_entity_construction(lp, id);
             self.forget_client_collider(id);
@@ -213,7 +237,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::SetEntityLink`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_set_entity_link_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::SetEntityLink,
     ) {
         // ClientPacketListener.handleEntityLinkPacket: who holds a mob's
@@ -228,7 +253,9 @@ impl crate::game::ClientGame<'_> {
                 Some(&block) => Some(Holder::Knot(block)),
                 // Not a known knot yet: kept by id until the knot
                 // arrives (game/network/remote_objects.rs).
-                None if lp.common.lv
+                None if lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -245,7 +272,9 @@ impl crate::game::ClientGame<'_> {
             .get_mut(&mut lp.common.lv.entities.mobs, p.source as u32)
         {
             m.extra.leash = holder;
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -259,7 +288,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::SetEntityMotion`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_set_entity_motion_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::SetEntityMotion,
     ) -> Result<()> {
         // ClientPacketListener.handleSetEntityMotion: knockback on this player.
@@ -279,7 +309,11 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// `C::SwingAnimation`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_swing_animation_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SwingAnimation) {
+    pub(in crate::game) fn apply_swing_animation_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::SwingAnimation,
+    ) {
         // ClientPacketListener.handleSwingAnimation: the entity swings
         // (LivingEntity.swing, which a swing in its first half ignores).
         let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
@@ -304,7 +338,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::TakeItemEntity`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_take_item_entity_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::TakeItemEntity,
     ) {
         // A client mod hears the pickup while what was taken is still whole (#5595): only of an
@@ -318,25 +353,32 @@ impl crate::game::ClientGame<'_> {
         // ClientPacketListener.handleTakeItemEntity: the pickup sound at
         // the orb, item or arrow, whoever collects it (the server sends
         // none); an entity this client doesn't track sounds at this player.
-        let orb_at = lp.common.lv
+        let orb_at = lp
+            .common
+            .lv
             .entities
             .orbs
             .iter()
             .find(|o| o.core.id == p.item as u32)
             .map(|o| o.core.position);
         let orb = orb_at.is_some();
-        let item = lp.common.lv
+        let item = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
             .find(|d| d.core.id == p.item as u32);
-        let shot = lp.common.lv
+        let shot = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
             .find(|s| s.core.id == p.item as u32);
         let shot = shot.map(|s| s.core.position).or_else(|| {
-            lp.common.lv
+            lp.common
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -362,7 +404,8 @@ impl crate::game::ClientGame<'_> {
         if let Some(o) = orb_at {
             let mut r = sunrise_level::random_source::create();
             let pitch = (r.next_float() - r.next_float()) * 0.35 + 0.9;
-            self.play_audio(lp, 
+            self.play_audio(
+                lp,
                 "minecraft:entity.experience_orb.pickup",
                 Some([o.x, o.y, o.z]),
                 0.1,
@@ -384,26 +427,37 @@ impl crate::game::ClientGame<'_> {
         } else {
             super::super::pickups::Collector::Mob(p.player as u32)
         };
-        if let Some(item) = lp.common.lv
+        if let Some(item) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter()
             .find(|d| d.core.id == p.item as u32)
             .cloned()
         {
-            self.add_pickup(lp, 
+            self.add_pickup(
+                lp,
                 super::super::pickups::Taken::Item(Box::new(item)),
                 collector,
             );
-        } else if let Some(orb) = lp.common.lv
+        } else if let Some(orb) = lp
+            .common
+            .lv
             .entities
             .orbs
             .iter()
             .find(|o| o.core.id == p.item as u32)
             .cloned()
         {
-            self.add_pickup(lp, super::super::pickups::Taken::Orb(Box::new(orb)), collector);
-        } else if let Some(shot) = lp.common.lv
+            self.add_pickup(
+                lp,
+                super::super::pickups::Taken::Orb(Box::new(orb)),
+                collector,
+            );
+        } else if let Some(shot) = lp
+            .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -411,11 +465,14 @@ impl crate::game::ClientGame<'_> {
             .cloned()
         {
             // An arrow flies to its collector too, then goes.
-            self.add_pickup(lp, 
+            self.add_pickup(
+                lp,
                 super::super::pickups::Taken::Arrow(Box::new(shot)),
                 collector,
             );
-        } else if let Some(i) = lp.common.lv
+        } else if let Some(i) = lp
+            .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -423,7 +480,8 @@ impl crate::game::ClientGame<'_> {
         {
             // So does a trident: a server's client keeps them apart.
             let trident = lp.common.lv.entities.tridents.remove(i);
-            self.add_pickup(lp, 
+            self.add_pickup(
+                lp,
                 super::super::pickups::Taken::Trident(Box::new(trident)),
                 collector,
             );
@@ -431,7 +489,9 @@ impl crate::game::ClientGame<'_> {
         // An orb stays: the server may still hold merged ones in it. An item shrinks by the
         // amount taken and goes only when its stack is empty, so a survivor stays in view.
         if !orb {
-            let remaining = lp.common.lv
+            let remaining = lp
+                .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -449,7 +509,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::TeleportEntity`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_teleport_entity_packet(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         p: play::TeleportEntity,
     ) -> Result<()> {
         // handleTeleportEntity: setValuesFromPositionPacket counts a relative part
@@ -535,7 +596,9 @@ impl crate::game::ClientGame<'_> {
                 i.previous_pitch,
                 [0.0; 3],
             )
-        } else if let Some(a) = lp.common.lv
+        } else if let Some(a) = lp
+            .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -561,7 +624,9 @@ impl crate::game::ClientGame<'_> {
                 a.previous_pitch,
                 [a.core.velocity.x, a.core.velocity.y, a.core.velocity.z],
             )
-        } else if let Some(b) = lp.common.lv
+        } else if let Some(b) = lp
+            .common
+            .lv
             .entities
             .boats
             .iter()
@@ -576,7 +641,9 @@ impl crate::game::ClientGame<'_> {
                 b.pitch,
                 [b.core.velocity.x, b.core.velocity.y, b.core.velocity.z],
             )
-        } else if let Some(c) = lp.common.lv
+        } else if let Some(c) = lp
+            .common
+            .lv
             .entities
             .carts
             .iter()
@@ -654,7 +721,8 @@ impl crate::game::ClientGame<'_> {
             vel(play::relative::DELTA_Z, 2),
         ];
         // setValuesFromPositionPacket: interpolated unless too far; old pose resolved separately on snap.
-        self.move_entity_with_old(lp, 
+        self.move_entity_with_old(
+            lp,
             p.id,
             Some(Path::Linear(target.position)),
             Some((target.yaw, target.pitch)),

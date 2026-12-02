@@ -30,7 +30,12 @@ impl crate::game::CommonGame<'_> {
         }
     }
 
-    pub fn set_command_clock_time(&mut self, lp: &mut crate::game::CommonTurn, clock: &str, total: i64) {
+    pub fn set_command_clock_time(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        clock: &str,
+        total: i64,
+    ) {
         if clock == "minecraft:the_end" {
             lp.lv.world.end_clock = total;
         }

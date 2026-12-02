@@ -2,7 +2,11 @@ use crate::game::Result;
 use sunrise_sim::mobs::MobEvent;
 
 pub trait MobsCreaturesSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
-    fn side_handle_mob_events_reusable(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, events: &mut Vec<MobEvent>) -> Result<()> {
+    fn side_handle_mob_events_reusable(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        events: &mut Vec<MobEvent>,
+    ) -> Result<()> {
         <Self::State as SideOps>::side_handle_mob_events_reusable(lp, self, events)
     }
 }
@@ -12,7 +16,8 @@ impl<'__sg, T: crate::game::SideGame<'__sg>> MobsCreaturesSideGameExt<'__sg> for
 pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
-    fn side_handle_mob_events_reusable(lp: &mut crate::game::Turn<Self::TurnSide>, 
+    fn side_handle_mob_events_reusable(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         game: &mut Self::Game<'_>,
         events: &mut Vec<MobEvent>,
     ) -> Result<()>;

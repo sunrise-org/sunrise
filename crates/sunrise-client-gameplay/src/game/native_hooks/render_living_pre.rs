@@ -9,7 +9,8 @@ impl crate::game::ClientGame<'_> {
     /// frame and its `render_living_post`; `model` lends the selected body's bind pose and
     /// draw-local visibility.
     pub(in crate::game) fn native_render_living_pre(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: &MobRender<'_>,
         draw: &mut BlockEntityDraw,
         model: &mut dyn FrameModelEdit,

@@ -15,7 +15,12 @@ use {
 impl crate::game::ServerGame<'_> {
     /// `Level.clip` with COLLIDER shapes and no fluids: where the segment
     /// first meets a block, if it does (tall grass lets a stab through).
-    pub(in crate::game::server_side) fn clip_collider(&self, lp: &crate::game::server_side::ServerTurn, from: Vec3, to: Vec3) -> Option<Vec3> {
+    pub(in crate::game::server_side) fn clip_collider(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<Vec3> {
         let mut scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.common.collision,
@@ -40,7 +45,8 @@ impl crate::game::ServerGame<'_> {
     /// damage indicator particles over a target that lost more than 2 health
     /// (`feet` and `height`: the target's).
     pub(in crate::game::server_side) fn damage_stats_and_hearts(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         actual: f32,
         feet: [f64; 3],
         height: f64,
@@ -66,8 +72,14 @@ impl crate::game::ServerGame<'_> {
     /// click: every mob along the view is stabbed, then `postPiercingAttack`
     /// (Lunge), the hit sound and the swing. Gives the sound of the jab
     /// (`makeSound`), which everyone but the user hears from the server.
-    pub(in crate::game) fn jab(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Option<&'static str> {
-        let kinetic = self.common.held(&lp.common).and_then(|s| Kinetic::of(&s.item))?;
+    pub(in crate::game) fn jab(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<&'static str> {
+        let kinetic = self
+            .common
+            .held(&lp.common)
+            .and_then(|s| Kinetic::of(&s.item))?;
         let eye = self.common.eye_position(&lp.common)?;
         let eye = Vec3::new(eye[0], eye[1], eye[2]);
         let look = view_vector(lp.common.pl.yaw, lp.common.pl.pitch);
@@ -88,9 +100,8 @@ impl crate::game::ServerGame<'_> {
                         last_mob = Some(contact);
                     }
                 }
-                Target::Player(k) => {
-                    on_players.extend(self.queue_player_stab(lp, k, contact, damage, true, true, false))
-                }
+                Target::Player(k) => on_players
+                    .extend(self.queue_player_stab(lp, k, contact, damage, true, true, false)),
             }
         }
         let hit = last_mob.is_some();
@@ -110,7 +121,11 @@ impl crate::game::ServerGame<'_> {
         }
         Some(kinetic.attack_sound)
     }
-    pub(in crate::game) fn server_play_at_feet(&mut self, lp: &mut crate::game::server_side::ServerTurn, sound: &str) {
+    pub(in crate::game) fn server_play_at_feet(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        sound: &str,
+    ) {
         if let Some(p) = &lp.common.pl.player {
             let at = [p.position.x, p.position.y, p.position.z];
             self.server_play_sound(sound, at, 1.0, 1.0);
@@ -119,7 +134,10 @@ impl crate::game::ServerGame<'_> {
     /// What follows a charge tick that affected an entity:
     /// `Level.broadcastEntityEvent(player, 2)`, felt by the player too, and
     /// SPEAR_MOBS_TRIGGER with the living entities stabbed in this use.
-    pub(in crate::game::server_side) fn spear_hit_feedback(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn spear_hit_feedback(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if lp.common.pl.player.is_none() {
             return;
         }
@@ -139,7 +157,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `KineticWeapon.damageEntities`: one tick of the spear in use, `ticks`
     /// ticks into the use.
-    pub(in crate::game::server_side) fn spear_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack, ticks: u32) {
+    pub(in crate::game::server_side) fn spear_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        ticks: u32,
+    ) {
         let Some(kinetic) = Kinetic::of(&stack.item) else {
             return;
         };
@@ -217,7 +240,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.stabAttack` on the mob at `index`: whether it was affected.
     pub(in crate::game::server_side) fn stab_mob(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         base_damage: f32,
         deals_damage: bool,
@@ -285,7 +309,7 @@ impl crate::game::ServerGame<'_> {
             let plan = self.prepare_knockback_credit(lp, id as i32, None, &attack);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             lp.common.lv.entities.mobs[index].attacker_aim = aim;
-            let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+            let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                 self,
                 &attack,
                 &mut credit,
@@ -299,7 +323,7 @@ impl crate::game::ServerGame<'_> {
                 let plan = self.prepare_knockback_credit(lp, id as i32, None, &attack);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 lp.common.lv.entities.mobs[index].attacker_aim = aim;
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp; 
+                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
@@ -317,16 +341,14 @@ impl crate::game::ServerGame<'_> {
                 lp.common.lv.entities.mobs[index].attacker_aim = None;
             }
             // ...and the attacker stops sprinting.
-            self.common.stop_sprint_after_extra_knockback(&mut lp.common);
+            self.common
+                .stop_sprint_after_extra_knockback(&mut lp.common);
         }
         // `Player.stabAttack`: a type in `cannot_be_dismounted_by_item_usage` stays seated.
         let dismounted = dismounts
             && lp.common.lv.entities.mobs[index].extra.mount.is_some()
             && !self.items().entity_type_tags.has_bit(
-                lp.common.lv.entities.mobs[index]
-                    .kind
-                    .flags
-                    .entity_tag_slot,
+                lp.common.lv.entities.mobs[index].kind.flags.entity_tag_slot,
                 sunrise_items::items::EntityTypeTags::CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE,
             );
         if dismounted {
@@ -348,14 +370,7 @@ impl crate::game::ServerGame<'_> {
         );
         // attackVisualEffects: no attack sound, the enchantments' magic crit.
         if magic_boost > 0.0 {
-            self.critical_hit(lp, 
-                lp.pl.lan_acting,
-                id as i32,
-                feet,
-                width,
-                height,
-                true,
-            );
+            self.critical_hit(lp, lp.pl.lan_acting, id as i32, feet, width, height, true);
         }
         self.remember_player_target(lp, Some(id));
         // itemAttackInteraction: hurtEnemy (statistic, wear), and the
@@ -379,7 +394,8 @@ impl crate::game::ServerGame<'_> {
     /// `ProjectileUtil.getHitEntitiesAlong` with the spear's `AttackRange`:
     /// the mobs and the other players along the view, nearest first.
     pub(in crate::game::server_side) fn stab_targets(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         eye: Vec3,
         look: Vec3,
         movement: Vec3,
@@ -410,7 +426,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Item.use` of a kinetic weapon: `startUsingItem` with a new
     /// `recentKineticEnemies`, and `KineticWeapon.makeSound` at the user.
-    pub(in crate::game::server_side) fn use_spear(&mut self, lp: &mut crate::game::server_side::ServerTurn, stack: &ItemStack) -> bool {
+    pub(in crate::game::server_side) fn use_spear(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+    ) -> bool {
         let Some(kinetic) = Kinetic::of(&stack.item) else {
             return false;
         };

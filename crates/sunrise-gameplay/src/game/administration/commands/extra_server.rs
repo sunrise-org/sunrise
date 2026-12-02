@@ -17,7 +17,8 @@ impl crate::game::ServerGame<'_> {
     /// Changes a player target's `postEffects`; whether `change` did, which
     /// sets `postEffectsDirty` for the packet.
     pub(in crate::game) fn change_post_effects(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         change: impl FnOnce(&mut Vec<String>) -> bool,
     ) -> bool {
@@ -43,7 +44,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `ServerPlayer.closeDialog` for every target of `/dialog clear`.
-    pub(in crate::game) fn clear_dialog_to(&mut self, lp: &mut crate::game::server_side::ServerTurn, targets: &[Target]) {
+    pub(in crate::game) fn clear_dialog_to(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        targets: &[Target],
+    ) {
         assert!(
             self.is_logical_server(),
             "clear_dialog_to called on Client role"
@@ -51,9 +56,7 @@ impl crate::game::ServerGame<'_> {
         let packet = C::ClearDialog(Empty);
         for &t in targets {
             match t {
-                Target::Player
-                    if lp.pl.lan_acting.is_some() || self.server.lan.is_none() =>
-                {
+                Target::Player if lp.pl.lan_acting.is_some() || self.server.lan.is_none() => {
                     lp.pl.guest_packets.push(packet.clone());
                 }
                 Target::Player => {}
@@ -66,7 +69,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    pub(in crate::game::server_side) fn cmd_debug(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_debug(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         if ctx.literals.iter().any(|l| l == "function") {
             return self.cmd_debug_function(lp, ctx);
         }
@@ -93,19 +100,26 @@ impl crate::game::ServerGame<'_> {
             None => (0.0, 0.0),
         };
         let tps = ticks / seconds;
-        self.feedback(lp, Text::translate(
-            "commands.debug.stopped",
-            &[
-                Text::literal(two_places(seconds)),
-                num(ticks as i64),
-                Text::literal(two_places(tps)),
-            ],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.debug.stopped",
+                &[
+                    Text::literal(two_places(seconds)),
+                    num(ticks as i64),
+                    Text::literal(two_places(tps)),
+                ],
+            ),
+        );
         Ok(tps as i32)
     }
     /// `DebugCommand.TraceCustomExecutor`: run the functions with a tracer
     /// writing to `debug/debug-trace-<time>.txt`.
-    pub(in crate::game::server_side) fn cmd_debug_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_debug_function(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         if !self.server.exec.0.functions.is_empty() {
             return Err(err("commands.debug.function.noRecursion", &[]));
         }
@@ -125,10 +139,13 @@ impl crate::game::ServerGame<'_> {
                     let args: Vec<&dyn std::fmt::Display> =
                         args.iter().map(|s| s as &dyn std::fmt::Display).collect();
                     let reason = Text::tr(&key, &args);
-                    self.command_failure(lp, Text::translate(
-                        "commands.function.instantiationFailure",
-                        &[Text::literal(f.id.clone()), reason],
-                    ));
+                    self.command_failure(
+                        lp,
+                        Text::translate(
+                            "commands.function.instantiationFailure",
+                            &[Text::literal(f.id.clone()), reason],
+                        ),
+                    );
                     continue;
                 }
             };
@@ -142,7 +159,10 @@ impl crate::game::ServerGame<'_> {
             .and_then(|()| std::fs::write(dir.join(&output), trace))
             .is_ok();
         if !written {
-            self.command_failure(lp, Text::translate("commands.debug.function.traceFailed", &[]));
+            self.command_failure(
+                lp,
+                Text::translate("commands.debug.function.traceFailed", &[]),
+            );
         }
         let message = if traced.len() == 1 {
             Text::translate(
@@ -166,7 +186,11 @@ impl crate::game::ServerGame<'_> {
     /// background threads (`Util.nonCriticalIoPool`, here the cached profile
     /// resolver's), and the answer is reported by a later tick;
     /// `printForEntity` reports the player's own profile at once.
-    pub(in crate::game::server_side) fn cmd_fetchprofile(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_fetchprofile(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         if ctx.literals.iter().any(|l| l == "name") {
             let name = match ctx.get("name") {
                 Some(Arg::Str(s)) => s.clone(),
@@ -205,7 +229,8 @@ impl crate::game::ServerGame<'_> {
         // The player in place: a guest's own profile while their command runs.
         let id = sunrise_sim::lan::playerdata::ints_uuid(self.acting_uuid(lp));
         let name = self.acting_player_name(lp).to_owned();
-        self.report_resolved_profile(lp, 
+        self.report_resolved_profile(
+            lp,
             "commands.fetchprofile.entity.success",
             Text::literal(&name),
             &ResolvedProfile {
@@ -218,7 +243,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `/jfr start|stop` (JfrCommand). Sunrise has no JVM flight recorder:
     /// the recording is its own tick timing, dumped as JSON.
-    pub(in crate::game::server_side) fn cmd_jfr(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_jfr(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         if ctx.literals.iter().any(|l| l == "start") {
             if self.server.cmds.0.jfr.is_some() {
                 return Err(err("commands.jfr.start.failed", &[]));
@@ -259,7 +288,11 @@ impl crate::game::ServerGame<'_> {
         Ok(1)
     }
     /// `SpectateCommand.spectate`.
-    pub(in crate::game::server_side) fn cmd_spectate(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_spectate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let target = if ctx.get("target").is_some() {
             Some(self.one_entity(lp, ctx, "target", false)?)
         } else {
@@ -304,17 +337,23 @@ impl crate::game::ServerGame<'_> {
         match target {
             Some(t) => {
                 let name = self.target_name(lp, t);
-                self.feedback(lp, Text::translate(
-                    "commands.spectate.success.started",
-                    &[name],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate("commands.spectate.success.started", &[name]),
+                );
             }
-            None => self.feedback(lp, Text::translate("commands.spectate.success.stopped", &[])),
+            None => self.feedback(
+                lp,
+                Text::translate("commands.spectate.success.stopped", &[]),
+            ),
         }
         Ok(1)
     }
     /// `VersionCommand`.
-    pub(in crate::game::server_side) fn cmd_version(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_version(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> R<i32> {
         if !self
             .server
             .command_source
@@ -330,7 +369,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.postEffects` of a player target: a connected player's
     /// (told to their client at the end of their tick), or the host's own.
-    pub(in crate::game) fn post_effects_of(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Vec<String> {
+    pub(in crate::game) fn post_effects_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Vec<String> {
         let conn = match t {
             Target::Guest(conn) => Some(conn),
             Target::Player => lp.pl.lan_acting,
@@ -358,7 +401,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.openDialog` for each target: the packet to a guest, the
     /// acting player's packet queue otherwise.
-    pub(in crate::game) fn send_dialog(&mut self, lp: &mut crate::game::server_side::ServerTurn, targets: &[Target], holder: &DialogHolder) {
+    pub(in crate::game) fn send_dialog(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        targets: &[Target],
+        holder: &DialogHolder,
+    ) {
         assert!(
             self.is_logical_server(),
             "send_dialog called on Client role"
@@ -368,9 +416,7 @@ impl crate::game::ServerGame<'_> {
         });
         for &t in targets {
             match t {
-                Target::Player
-                    if lp.pl.lan_acting.is_some() || self.server.lan.is_none() =>
-                {
+                Target::Player if lp.pl.lan_acting.is_some() || self.server.lan.is_none() => {
                     lp.pl.guest_packets.push(packet.clone());
                 }
                 Target::Player => {}
@@ -384,7 +430,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `ServerPlayer.setCamera`: a new camera moves the player to it.
-    pub(in crate::game::server_side) fn set_camera(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Option<Target>) {
+    pub(in crate::game::server_side) fn set_camera(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Option<Target>,
+    ) {
         let target = target.filter(|t| *t != Target::Player);
         if self.server.cmds.0.camera == target {
             return;
@@ -399,7 +449,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `WaypointCommand.mutateIcon`: untrack, change, track again.
-    pub(in crate::game) fn set_waypoint_icon(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, icon: Icon) {
+    pub(in crate::game) fn set_waypoint_icon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        icon: Icon,
+    ) {
         if t == Target::Player {
             Self::save_waypoint_icon(&icon, &mut self.common.level.player_extra);
         }
@@ -411,7 +466,12 @@ impl crate::game::ServerGame<'_> {
             tracked.push(t);
         }
     }
-    pub(in crate::game) fn set_waypoint_transmitter(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Target, on: bool) {
+    pub(in crate::game) fn set_waypoint_transmitter(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Target,
+        on: bool,
+    ) {
         let tracked = self.server.cmds.0.waypoints.get_or_insert_default();
         tracked.retain(|t| *t != target);
         if on {
@@ -430,7 +490,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The camera part of `ServerPlayer.tick`: follow a living camera, drop a
     /// removed one, and stop when the player sneaks or leaves spectator mode.
-    pub(in crate::game::server_side) fn tick_camera(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_camera(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(t) = self.server.cmds.0.camera else {
             return;
         };
@@ -453,7 +516,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// Per-tick server work of these commands: the delayed tick profiler
     /// start, queued messages and the spectator camera.
-    pub(in crate::game::server_side) fn tick_command_extras(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_command_extras(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if self.server.cmds.0.profiler_delay {
             self.server.cmds.0.profiler_delay = false;
             self.server.cmds.0.profiler = Some((Instant::now(), self.common.ticks));
@@ -462,7 +528,10 @@ impl crate::game::ServerGame<'_> {
         self.tick_camera(lp);
         self.tick_waypoints(lp);
     }
-    pub(in crate::game::server_side) fn tick_profile_fetches(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn tick_profile_fetches(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let fetches = std::mem::take(&mut self.server.cmds.0.profile_fetches);
         for fetch in fetches {
             let state = self.server.profile_resolver.lookup(&fetch.key);
@@ -471,15 +540,19 @@ impl crate::game::ServerGame<'_> {
                 Resolve::Done(result) => {
                     let outer = std::mem::replace(&mut self.server.command_source, fetch.source);
                     match result {
-                        Some(profile) => self.report_resolved_profile(lp, 
+                        Some(profile) => self.report_resolved_profile(
+                            lp,
                             &format!("commands.fetchprofile.{}.success", fetch.kind),
                             fetch.argument,
                             &profile,
                         ),
-                        None => self.command_failure(lp, Text::translate(
-                            &format!("commands.fetchprofile.{}.failure", fetch.kind),
-                            &[fetch.argument],
-                        )),
+                        None => self.command_failure(
+                            lp,
+                            Text::translate(
+                                &format!("commands.fetchprofile.{}.failure", fetch.kind),
+                                &[fetch.argument],
+                            ),
+                        ),
                     }
                     self.server.command_source = outer;
                 }
@@ -499,14 +572,20 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// A living entity's `waypoint_transmit_range` (`isTransmittingWaypoint`).
-    pub(in crate::game) fn transmit_range(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> f64 {
+    pub(in crate::game) fn transmit_range(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> f64 {
         if matches!(t, Target::Guest(_)) {
             return self
                 .for_player(lp, t, |g, lp| g.transmit_range(lp, Target::Player))
                 .unwrap_or(0.0);
         }
         if t == Target::Player {
-            return lp.common.pl
+            return lp
+                .common
+                .pl
                 .player
                 .as_mut()
                 .and_then(|p| {
@@ -520,7 +599,9 @@ impl crate::game::ServerGame<'_> {
         // A mob's is in its own store, an Invisibility effect's stored
         // modifier among the others (`Mob::set_effect_modifiers`).
         if let Target::Mob(id) = t {
-            return lp.common.lv
+            return lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -560,7 +641,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// A guest's body is only `Player` during its turn; retained command state
     /// must use its connection so the next server tick still finds that body.
-    pub(in crate::game::server_side) fn waypoint_target(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Target {
+    pub(in crate::game::server_side) fn waypoint_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Target {
         match t {
             Target::Player => lp.pl.lan_acting.map_or(t, Target::Guest),
             _ => t,
@@ -570,14 +655,17 @@ impl crate::game::ServerGame<'_> {
     /// joins tracked when transmitting; a changed range takes effect when the
     /// entity next ticks (`LivingEntity.onAttributeUpdated`), and
     /// `/waypoint modify` re-tracks its waypoint whatever its range.
-    pub(in crate::game) fn waypoint_transmitters(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Vec<Target> {
+    pub(in crate::game) fn waypoint_transmitters(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Vec<Target> {
         if self.server.cmds.0.waypoints.is_none() {
-            let tracked = if self.server.lan.is_none() && self.transmit_range(lp, Target::Player) > 0.0
-            {
-                vec![self.waypoint_target(lp, Target::Player)]
-            } else {
-                Vec::new()
-            };
+            let tracked =
+                if self.server.lan.is_none() && self.transmit_range(lp, Target::Player) > 0.0 {
+                    vec![self.waypoint_target(lp, Target::Player)]
+                } else {
+                    Vec::new()
+                };
             self.server.cmds.0.waypoints = Some(tracked);
         }
         let tracked = self.server.cmds.0.waypoints.clone().unwrap_or_default();

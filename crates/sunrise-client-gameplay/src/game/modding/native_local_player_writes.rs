@@ -19,7 +19,10 @@ impl ClientGame<'_> {
 
     /// Whether the local player can move itself rather than being held in place during its
     /// normal walking tick.
-    pub(in crate::game::client_side) fn can_move_local_player(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn can_move_local_player(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         lp.common.pl.riding.is_none()
             && lp.common.pl.sleeping.is_none()
             && self.client.screen != super::Screen::Dead

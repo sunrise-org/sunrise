@@ -13,8 +13,13 @@ use sunrise_items::blocks::Fluid;
 const POSTPROCESS_FLAGS: i32 = 276;
 
 impl ServerGame<'_> {
-    pub(in crate::game::server_side) fn postprocess_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
-        let ready: Vec<(i32, i32)> = lp.common.lv
+    pub(in crate::game::server_side) fn postprocess_chunks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
+        let ready: Vec<(i32, i32)> = lp
+            .common
+            .lv
             .world
             .chunks
             .iter()

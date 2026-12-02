@@ -176,7 +176,7 @@ macro_rules! game_side {
     ($lp:expr; $s:expr, $meta:expr) => {{
         let (player_uuid, level, session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
             $meta;
-        $crate::game_side!($lp; 
+        $crate::game_side!($lp;
             $s,
             (player_uuid, level, session_lock),
             $crate::game::side_ops::tables::SideOps::side_level_features(
@@ -1525,9 +1525,13 @@ pub trait Side:
     type Nominal<'g>;
 
     const IS_SERVER: bool;
-    fn streaming_state<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> &'a sunrise_level::chunk_streamer::ChunkState;
+    fn streaming_state<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+    ) -> &'a sunrise_level::chunk_streamer::ChunkState;
     fn shulkers<'a>(
-        &'a self, lp: &'a crate::game::Turn<Self::TurnSide>,
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
     ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker>;
     fn auto_jump(&self) -> bool;
     fn main_hand_left(&self) -> bool;
@@ -1568,7 +1572,10 @@ pub trait Side:
     fn lan_guest_swaps(&self) -> &[u32] {
         &[]
     }
-    fn acting_abilities(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
+    fn acting_abilities(
+        &self,
+        _lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
         None
     }
     fn native_command_filter(&self) -> bool {
@@ -2302,7 +2309,8 @@ impl crate::game::CommonGame<'_> {
     /// (`CollisionContext.isHoldingItem`), and `ShulkerBoxBlock.getShape`
     /// grows with the lid (`ShulkerBoxBlockEntity.getBoundingBox`).
     fn context_outline(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         pos: [i32; 3],
         state: BlockStateId,
         player_context: bool,
@@ -2347,7 +2355,8 @@ impl crate::game::CommonGame<'_> {
     /// The window's or the guest's own body reads the item in its selected slot
     /// (`getMainHandItem`) for the shapes that depend on it.
     pub fn sync_main_hand(&mut self, lp: &mut crate::game::CommonTurn) {
-        let held = lp.pl
+        let held = lp
+            .pl
             .inventory
             .get(lp.pl.selected)
             .and_then(Option::as_ref)
@@ -2363,7 +2372,8 @@ impl crate::game::CommonGame<'_> {
     /// `isThundering`: thunder above 0.9; neither where `canHaveWeather` is
     /// false: a level with a ceiling or no sky light, or the End).
     pub fn loot_place_at(
-        &self, lp: &crate::game::CommonTurn,
+        &self,
+        lp: &crate::game::CommonTurn,
         origin: [f64; 3],
         block_entity: Option<sunrise_core::nbt::Tag>,
     ) -> sunrise_world::loot::LootPlace {
@@ -2376,9 +2386,8 @@ impl crate::game::CommonGame<'_> {
         };
         let levels = lp.lv.world.weather.levels(1.0);
         // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let can_have_weather = lp.lv.world.shape.sky_light
-            && !lp.lv.world.shape.has_ceiling
-            && lp.lv.dim != Dim::End;
+        let can_have_weather =
+            lp.lv.world.shape.sky_light && !lp.lv.world.shape.has_ceiling && lp.lv.dim != Dim::End;
         let (raining, thundering) = weather::loot_weather(levels, can_have_weather);
         sunrise_world::loot::LootPlace {
             origin: Some(origin),
@@ -2398,7 +2407,11 @@ impl crate::game::CommonGame<'_> {
     /// The item entities `tick_dropped_items` took out, back in the level,
     /// before those its hooks spawned meanwhile (`addFreshEntity` appends).
     /// They keep their join numbers; the spawned ones got theirs on joining.
-    pub fn put_back_dropped(&mut self, lp: &mut crate::game::CommonTurn, items: sunrise_sim::join_seq::JoinList<ItemEntity>) {
+    pub fn put_back_dropped(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        items: sunrise_sim::join_seq::JoinList<ItemEntity>,
+    ) {
         lp.lv
             .entities
             .dropped
@@ -2463,7 +2476,11 @@ impl crate::game::CommonGame<'_> {
 
     /// The cauldron at `pos`, and whether water is above it
     /// (`CauldronInteractions.isUnderWater`).
-    pub fn cauldron_at(&self, lp: &crate::game::CommonTurn, pos: [i32; 3]) -> Option<(sunrise_world::chunk::BlockState, bool)> {
+    pub fn cauldron_at(
+        &self,
+        lp: &crate::game::CommonTurn,
+        pos: [i32; 3],
+    ) -> Option<(sunrise_world::chunk::BlockState, bool)> {
         let registry = self.pack.assets.registry;
         let id = lp.lv.world.block(pos[0], pos[1], pos[2]);
         let state = registry
@@ -2517,7 +2534,12 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// The non-air blocks of a box in this world, with counts per block.
-    pub fn blocks_json(&self, lp: &crate::game::CommonTurn, lo: [i32; 3], hi: [i32; 3]) -> serde_json::Value {
+    pub fn blocks_json(
+        &self,
+        lp: &crate::game::CommonTurn,
+        lo: [i32; 3],
+        hi: [i32; 3],
+    ) -> serde_json::Value {
         let mut list = Vec::new();
         let mut census: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
         for y in lo[1]..=hi[1] {
@@ -2553,7 +2575,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The level's dimension type: a mod's or a data pack's own when it has one, else the
     /// built-in level's.
     fn dimension_type<'__loan>(
-        &'__loan self, lp: &crate::game::Turn<Self::TurnSide>,
+        &'__loan self,
+        lp: &crate::game::Turn<Self::TurnSide>,
     ) -> &'__loan sunrise_world::dimension_type::DimensionFacts
     where
         '__sg: '__loan,
@@ -2596,15 +2619,29 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             DimensionFacts::of_level(key)
         }
     }
-    fn outline_context_kind(&self, lp: &crate::game::Turn<Self::TurnSide>) -> sunrise_world::collision_context::EntityContextKind {
+    fn outline_context_kind(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+    ) -> sunrise_world::collision_context::EntityContextKind {
         self.side_outline_camera_kind(lp)
     }
     /// A block's outline boxes in world space (`getShape` plus the random offset).
-    fn outline_boxes(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> Vec<[f64; 6]> {
-        self.outline_boxes_in_context(lp, &lp.common.lv.world, self.side_state().shulkers(lp), pos, true)
+    fn outline_boxes(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+    ) -> Vec<[f64; 6]> {
+        self.outline_boxes_in_context(
+            lp,
+            &lp.common.lv.world,
+            self.side_state().shulkers(lp),
+            pos,
+            true,
+        )
     }
     fn outline_boxes_in_context(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         world: &World,
         shulkers: &sunrise_level::fast_hash::FxHashMap<
             [i32; 3],
@@ -2613,7 +2650,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         pos: [i32; 3],
         player_context: bool,
     ) -> Vec<[f64; 6]> {
-        self.outline_boxes_iter(lp, 
+        self.outline_boxes_iter(
+            lp,
             world,
             world.block(pos[0], pos[1], pos[2]),
             shulkers,
@@ -2624,7 +2662,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// The declared outline uses vanilla's inside-ray test and interaction override.
     fn clip_declared_outline(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         state: BlockStateId,
         pos: [i32; 3],
         origin: [f64; 3],
@@ -2636,7 +2675,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let facts = self.res.facts().get(state);
         let cached = self.collision.cached_shapes();
         use native_state_shapes::Outline;
-        let (outline, offset) = self.selected_outline(lp, 
+        let (outline, offset) = self.selected_outline(
+            lp,
             &lp.common.lv.world,
             state,
             self.side_state().shulkers(lp),
@@ -2702,7 +2742,13 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The first block outline hit within `reach` along the unit `dir`.
-    fn clip_ray(&self, lp: &crate::game::Turn<Self::TurnSide>, origin: [f64; 3], dir: [f64; 3], reach: f64) -> Option<Hit> {
+    fn clip_ray(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        reach: f64,
+    ) -> Option<Hit> {
         self.clip_ray_fluids(lp, origin, dir, reach, false)
     }
     /// `LocalPlayer.moveTowardsClosestSpace` at the body's four corners
@@ -2712,9 +2758,12 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Suffocating is `LocalPlayer.suffocatesAt` (`closest_space_nudge`).
     fn closest_space_nudge(&self, lp: &crate::game::Turn<Self::TurnSide>) -> [Option<f64>; 2] {
         match lp.common.pl.player.as_ref() {
-            Some(p) if !p.spectator && lp.common.pl.riding.is_none() => {
-                closest_space_nudge(p, &lp.common.lv.world, self.collision, self.level_suffocation())
-            }
+            Some(p) if !p.spectator && lp.common.pl.riding.is_none() => closest_space_nudge(
+                p,
+                &lp.common.lv.world,
+                self.collision,
+                self.level_suffocation(),
+            ),
             _ => [None; 2],
         }
     }
@@ -2722,7 +2771,9 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.sync_main_hand(&mut lp.common);
         let glider = self.glider_worn(&lp.common);
         let sleeping = lp.common.pl.sleeping.is_some();
-        let item_in_use = lp.common.pl
+        let item_in_use = lp
+            .common
+            .pl
             .using
             .and_then(|(slot, _)| {
                 if slot == held_items::OFFHAND_SLOT {
@@ -2772,12 +2823,18 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// the swing from being sent back to the player who made it). `thrown_from_hand` names the
     /// player as the thrower, as the drop key does. The item's id, none for an empty stack or a
     /// toss a mod canceled.
-    fn drop_stack_from_eyes(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, stack: ItemStack, thrown_from_hand: bool) -> Option<u32> {
+    fn drop_stack_from_eyes(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        stack: ItemStack,
+        thrown_from_hand: bool,
+    ) -> Option<u32> {
         self.side_drop_stack_from_eyes(lp, stack, thrown_from_hand)
     }
     /// Run vanilla block behaviour against the world through `LevelAccess`.
     fn with_level<R>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
         self.ensure_stateful_entity_table(lp);
@@ -2788,31 +2845,48 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Placement queries need neither trigger snapshots nor live factory setup or effect drains.
     fn with_placement_preview_level<R>(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         f: impl FnOnce(&Behaviours, &GameLevel<'_>, &Ticks) -> R,
     ) -> R {
-        self.side_with_level_access(lp, true, |behaviours, level, ticks| f(behaviours, level, ticks))
+        self.side_with_level_access(lp, true, |behaviours, level, ticks| {
+            f(behaviours, level, ticks)
+        })
     }
 
-    fn native_block_ignite_allowed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: BlockPos, cause: &'static str) -> bool {
+    fn native_block_ignite_allowed(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: BlockPos,
+        cause: &'static str,
+    ) -> bool {
         self.with_level(lp, |_, level, _| level.allow_block_ignite(pos, cause))
     }
     fn native_cauldron_level_change_allowed(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: BlockPos,
         from: i32,
         to: i32,
         reason: &'static str,
     ) -> bool {
-        self.with_level(lp, |_, level, _| level.allow_cauldron_level_change(pos, from, to, reason))
+        self.with_level(lp, |_, level, _| {
+            level.allow_cauldron_level_change(pos, from, to, reason)
+        })
     }
     /// Level.setBlock(pos, state, UPDATE_ALL) with neighbour/shape updates.
-    fn level_set(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], state: BlockStateId) -> Result<()> {
+    fn level_set(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) -> Result<()> {
         self.level_set_with_flags(lp, pos, state, level_flags::UPDATE_ALL)
     }
     /// Level.setBlock with the caller's update flags.
     fn level_set_with_flags(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
@@ -2823,7 +2897,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Level.setBlock` with the full server available at the block-entity drop site.
     fn set_block_live(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
@@ -2831,7 +2906,11 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> bool {
         self.side_set_block_live(lp, pos, state, flags, create_entity)
     }
-    fn attack_block(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> Result<()> {
+    fn attack_block(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+    ) -> Result<()> {
         let note = self.with_level(lp, |b, level, ticks| {
             b.attack_block(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]))
         });
@@ -2859,7 +2938,9 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn sync_moving_pistons(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
         let previous = std::mem::take(&mut lp.common.lv.world.moving_pistons);
-        let current: Vec<_> = lp.common.lv
+        let current: Vec<_> = lp
+            .common
+            .lv
             .block_ticks
             .moving_pistons
             .iter()
@@ -2898,7 +2979,12 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `DecoratedPotBlock.playerWillDestroy`: a pot mined with an item in
     /// `breaks_decorated_pots`, unless an enchantment prevents shattering, is
     /// cracked first (flags 260), so it shatters into its sherds.
-    fn crack_mined_pot(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], state: BlockStateId) -> BlockStateId {
+    fn crack_mined_pot(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) -> BlockStateId {
         let registry = &self.pack.assets.registry;
         let Some(mut pot) = registry
             .state(state)
@@ -2930,13 +3016,20 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return state;
         };
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, cracked, 260));
+        self.with_level(lp, |b, level, ticks| {
+            b.set_block(level, ticks, at, cracked, 260)
+        });
         cracked
     }
     /// The `ItemStack.interactLivingEntity` fallback in `Player.interactOn`,
     /// currently for native Mob entries after the entity's own action passed.
-    fn item_interact_mob(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, target: Option<InteractTarget>) -> bool {
-        if self.spectator(&lp.common) || !mod_api::__private::has_part_hook(mod_api::HookId::ItemInteractMob)
+    fn item_interact_mob(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        target: Option<InteractTarget>,
+    ) -> bool {
+        if self.spectator(&lp.common)
+            || !mod_api::__private::has_part_hook(mod_api::HookId::ItemInteractMob)
         {
             return false;
         }
@@ -2951,7 +3044,11 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             mob.core.id as i32,
             sunrise_command::args::normalize(&mob.kind.id),
         );
-        let Some(stack) = self.held(&lp.common).filter(|stack| stack.count > 0).cloned() else {
+        let Some(stack) = self
+            .held(&lp.common)
+            .filter(|stack| stack.count > 0)
+            .cloned()
+        else {
             return false;
         };
         let mut result = None;
@@ -2973,7 +3070,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The game event the rule posts comes back for the caller to post with the
     /// landing player in place (`post_landing_vibration`).
     fn landing_block_updates(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         player: Option<u128>,
         event: &sunrise_sim::landing::FallEvent,
     ) -> Option<LandingVibration> {
@@ -3040,23 +3138,35 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             _ => return None,
         };
         if self.landing_change_cancelled(lp, player, position, from, to) {
-            lp.common.lv
+            lp.common
+                .lv
                 .world
                 .set(position.x, position.y, position.z, from)
                 .ok();
             return None;
         }
         if matches!(event, FallEvent::Destroy { .. }) {
-            self.side_level_event_at(lp, 2001, [position.x, position.y, position.z], from.0 as i32);
+            self.side_level_event_at(
+                lp,
+                2001,
+                [position.x, position.y, position.z],
+                from.0 as i32,
+            );
         }
-        self.with_level(lp, |b, level, ticks| b.notify_written(level, ticks, position, flags));
+        self.with_level(lp, |b, level, ticks| {
+            b.notify_written(level, ticks, position, flags)
+        });
         vibration
     }
     /// Post a landing's block game event (`FarmlandBlock.turnToBaseBlock`'s
     /// BLOCK_CHANGE, `TurtleEggBlock.decreaseEggs`' BLOCK_DESTROY) as the player
     /// whose landing it was, who must be in place (`as_guest`). A sculk sensor, a
     /// calibrated sensor and a warden hear it.
-    fn post_landing_vibration(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, vibration: LandingVibration) {
+    fn post_landing_vibration(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        vibration: LandingVibration,
+    ) {
         let at = [
             vibration.position.x,
             vibration.position.y,
@@ -3071,7 +3181,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`native_entity_change_block_pre`): asked with the two blocks' names and
     /// the player whose landing it was (`None` when no player did it).
     fn landing_change_cancelled(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         player: Option<u128>,
         position: BlockPos,
         from: BlockStateId,
@@ -3084,7 +3195,11 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The brush's `ProjectileUtil.getHitResultOnViewVector` excludes only the source entity.
-    fn mob_hit_within(&self, lp: &crate::game::Turn<Self::TurnSide>, reach: f64) -> Option<(usize, f64, [f64; 3])> {
+    fn mob_hit_within(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        reach: f64,
+    ) -> Option<(usize, f64, [f64; 3])> {
         let source = self.side_pick_camera_id(lp);
         let (eye, dir) = self.aim(lp)?;
         let mut nearest = f64::INFINITY;
@@ -3110,7 +3225,13 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// `Player.isSweepAttack` with the player's speed as it is, then
     /// `native_sweep_attack`, on either side: whether the hit on `target` sweeps.
-    fn sweep_decision(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, scale: f32, crit: bool, target: &str) -> bool {
+    fn sweep_decision(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        scale: f32,
+        crit: bool,
+        target: &str,
+    ) -> bool {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return false;
         };
@@ -3180,7 +3301,9 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     // outline, not its cell; it passes through the empty part
                     // of a torch, a fence or a flower to the water behind.
                     if let Some(hit) =
-                        outline_stop(origin, dir, self.reach(&lp.common), b, face, || self.outline_boxes(lp, b))
+                        outline_stop(origin, dir, self.reach(&lp.common), b, face, || {
+                            self.outline_boxes(lp, b)
+                        })
                     {
                         return Some(hit);
                     }
@@ -3198,7 +3321,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// sound, loot table, the durability it costs, its particle and its
     /// transform type.
     fn block_transform(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         hit: &Hit,
         sneaking: bool,
@@ -3217,7 +3341,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Like [`Self::block_transform`], drawing from `random` so authoritative
     /// actions advance the level's own `LevelRandom`.
     fn block_transform_with_random(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         hit: &Hit,
         sneaking: bool,
@@ -3230,17 +3355,22 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         String,
         TransformKind,
     )> {
-        let blocking = lp.common.pl
+        let blocking = lp
+            .common
+            .pl
             .offhand
             .as_ref()
             .is_some_and(|s| self.blocks_attacks(lp, s).is_some())
             && !sneaking;
-        self.block_transform_in_with_random(lp, 
+        self.block_transform_in_with_random(
+            lp,
             stack,
             hit,
             TransformContext {
                 world: &lp.common.lv.world,
-                player: lp.common.pl
+                player: lp
+                    .common
+                    .pl
                     .player
                     .is_some()
                     .then(|| self.own_entity_id(lp) as u32),
@@ -3253,7 +3383,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn block_transform_in(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         hit: &Hit,
         context: TransformContext<'_>,
@@ -3270,7 +3401,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn block_transform_in_with_random(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
         hit: &Hit,
         context: TransformContext<'_>,
@@ -3414,7 +3546,13 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         None
     }
-    fn set_state_named(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3], name: &str, keep: &[&str]) -> Result<bool> {
+    fn set_state_named(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+        name: &str,
+        keep: &[&str],
+    ) -> Result<bool> {
         let registry = &self.pack.assets.registry;
         let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let Some(default) = registry.default_state(name) else {
@@ -3432,7 +3570,11 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.level_set(lp, pos, id)?;
         Ok(true)
     }
-    fn can_place_used_fire(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, target: [i32; 3]) -> bool {
+    fn can_place_used_fire(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        target: [i32; 3],
+    ) -> bool {
         let pos = BlockPos::new(target[0], target[1], target[2]);
         let direction = match ((lp.common.pl.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
             0 => Direction::South,
@@ -3440,9 +3582,15 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             2 => Direction::North,
             _ => Direction::East,
         };
-        self.with_level(lp, |b, level, ticks| b.fire_can_be_placed_at(level, ticks, pos, direction))
+        self.with_level(lp, |b, level, ticks| {
+            b.fire_can_be_placed_at(level, ticks, pos, direction)
+        })
     }
-    fn place_used_fire(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, target: [i32; 3]) -> Result<()> {
+    fn place_used_fire(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        target: [i32; 3],
+    ) -> Result<()> {
         let pos = BlockPos::new(target[0], target[1], target[2]);
         let state = self.with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, pos));
         self.level_set(lp, target, state)
@@ -3576,66 +3724,66 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let border = Default::default();
         let adv = Default::default();
         let lv = Box::new(CommonLevel {
-                world,
-                entities,
-                dim,
-                end: Default::default(),
-                block_ticks,
-                level_events: Vec::new(),
-                persist,
-                border,
-            });
+            world,
+            entities,
+            dim,
+            end: Default::default(),
+            block_ticks,
+            level_events: Vec::new(),
+            persist,
+            border,
+        });
         let pl = Box::new(CommonPlayer {
-                player: None,
-                spawn: None,
-                eye: 1.62,
-                yaw,
-                pitch,
-                inventory,
-                selected: 0,
-                carried: None,
-                craft_grid,
-                craft_size: 2,
-                container: None,
-                station: None,
-                mining: None,
-                use_delay: 0,
-                creative,
-                mode,
-                using: None,
-                use_duration: 0,
-                use_start,
-                armor: [None, None, None, None],
-                offhand: None,
-                equipment,
-                cooldowns,
-                experience,
-                player_score: 0,
-                swing,
-                swings_started: 0,
-                sleeping: None,
-                sleep_timer: 0,
-                portal_player,
-                riding: None,
-                hook,
-                previous_mode: None,
-                entity_reach: 3.0,
-                block_reach: 4.5,
-                mount,
-                stats,
-                adv_progress: Default::default(),
-                adv_loaded: Default::default(),
-                adv_last_inventory: Default::default(),
-                adv_levitation: Default::default(),
-                adv_marks: Default::default(),
-                adv_changed: Default::default(),
-                adv_unlocked: Default::default(),
-                potion_effects: Default::default(),
-                potion_protection_for: Default::default(),
-                potion_enchant_modifiers: Default::default(),
-                player_attachments: Default::default(),
-                death_cause: Default::default(),
-            });
+            player: None,
+            spawn: None,
+            eye: 1.62,
+            yaw,
+            pitch,
+            inventory,
+            selected: 0,
+            carried: None,
+            craft_grid,
+            craft_size: 2,
+            container: None,
+            station: None,
+            mining: None,
+            use_delay: 0,
+            creative,
+            mode,
+            using: None,
+            use_duration: 0,
+            use_start,
+            armor: [None, None, None, None],
+            offhand: None,
+            equipment,
+            cooldowns,
+            experience,
+            player_score: 0,
+            swing,
+            swings_started: 0,
+            sleeping: None,
+            sleep_timer: 0,
+            portal_player,
+            riding: None,
+            hook,
+            previous_mode: None,
+            entity_reach: 3.0,
+            block_reach: 4.5,
+            mount,
+            stats,
+            adv_progress: Default::default(),
+            adv_loaded: Default::default(),
+            adv_last_inventory: Default::default(),
+            adv_levitation: Default::default(),
+            adv_marks: Default::default(),
+            adv_changed: Default::default(),
+            adv_unlocked: Default::default(),
+            potion_effects: Default::default(),
+            potion_protection_for: Default::default(),
+            potion_enchant_modifiers: Default::default(),
+            player_attachments: Default::default(),
+            death_cause: Default::default(),
+        });
         let game = CommonGame {
             world_biomes: None,
             world_biomes_base: None,
@@ -4224,7 +4372,8 @@ use self::transactions::entities::EntityRemovalGameExt as _;
 
 pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
     fn resident_source_target_visible(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
         dimension: mod_api::DimensionKey,
         target: commands_common::Target,
     ) -> bool {
@@ -4303,11 +4452,15 @@ pub trait SideAt: SideAtRef {
 
 pub trait SideGame<'g>: std::ops::DerefMut<Target = CommonGame<'g>> + Sized {
     /// The game and its turn together, mutably: what a mod's host, the slot rules and the crafting remainders ask of it.
-    type At<'a>: SideAt<Game = Self, Turn = Turn<Self::TurnSide>> + sunrise_sim::crafting::CraftingRemainder + sunrise_sim::menu::SlotRules
+    type At<'a>: SideAt<Game = Self, Turn = Turn<Self::TurnSide>>
+        + sunrise_sim::crafting::CraftingRemainder
+        + sunrise_sim::menu::SlotRules
     where
         Self: 'a;
     /// The same, shared.
-    type AtRef<'a>: SideAtRef + sunrise_sim::crafting::CraftingRemainder + sunrise_sim::menu::SlotRules
+    type AtRef<'a>: SideAtRef
+        + sunrise_sim::crafting::CraftingRemainder
+        + sunrise_sim::menu::SlotRules
     where
         Self: 'a;
     fn at<'a>(&'a mut self, lp: &'a mut Turn<Self::TurnSide>) -> Self::At<'a>;

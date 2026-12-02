@@ -331,7 +331,8 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
         if let Some(hit) = self.0.crosshair_entity_hit(self.1) {
             if self
                 .0
-                .native_interaction(self.1, 
+                .native_interaction(
+                    self.1,
                     InteractionKey::PickBlock,
                     Hand::Main,
                     mod_api::InteractionAttempt::Press,
@@ -340,14 +341,18 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
             {
                 return;
             }
-            self.0.send(self.1, S::PickItemFromEntity(play::PickItemFromEntity {
-                id: hit.id,
-                include_data: self.0.has_control_down(),
-            }));
+            self.0.send(
+                self.1,
+                S::PickItemFromEntity(play::PickItemFromEntity {
+                    id: hit.id,
+                    include_data: self.0.has_control_down(),
+                }),
+            );
         } else if let Some(hit) = self.0.pick(self.1) {
             if self
                 .0
-                .native_interaction(self.1, 
+                .native_interaction(
+                    self.1,
                     InteractionKey::PickBlock,
                     Hand::Main,
                     mod_api::InteractionAttempt::Press,
@@ -356,10 +361,13 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
             {
                 return;
             }
-            self.0.send(self.1, S::PickItemFromBlock(play::PickItemFromBlock {
-                pos: hit.pos,
-                include_data: self.0.has_control_down(),
-            }));
+            self.0.send(
+                self.1,
+                S::PickItemFromBlock(play::PickItemFromBlock {
+                    pos: hit.pos,
+                    include_data: self.0.has_control_down(),
+                }),
+            );
         }
     }
     fn use_delay(&self) -> u32 {
@@ -676,7 +684,8 @@ impl crate::game::ClientGame<'_> {
             }
             C::SetBorderLerpSize(p) => {
                 if let Err(error) =
-                    lp.common.lv
+                    lp.common
+                        .lv
                         .border
                         .lerp_between(p.old_size, p.new_size, p.lerp_time)
                 {
@@ -741,7 +750,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// Apply one `sunrise:data_map_sync` play payload on a remote client
     /// (`ClientRegistryManager.handleDataMapSync:39-53`).
-    pub(in crate::game) fn apply_synced_data_maps(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) -> Result<()> {
+    pub(in crate::game) fn apply_synced_data_maps(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) -> Result<()> {
         let (registry, maps) =
             sunrise_sim::data_map_net::decode_sync_payload(data).map_err(|error| {
                 DetailedPacketError(format!("Failed to handle registry data map sync: {error}"))
@@ -959,7 +972,11 @@ impl crate::game::ClientGame<'_> {
                 .get(&stack.item)
                 .is_none_or(|i| i.consumable.is_none())
     }
-    pub(in crate::game) fn play_predicted_sounds(&mut self, lp: &mut crate::game::ClientTurn, sounds: &[DrySound]) {
+    pub(in crate::game) fn play_predicted_sounds(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        sounds: &[DrySound],
+    ) {
         for (pos, sound, source, volume, pitch) in sounds {
             let at = [
                 f64::from(pos.x) + 0.5,
@@ -971,14 +988,17 @@ impl crate::game::ClientGame<'_> {
             } else {
                 format!("minecraft:{sound}")
             };
-            self.play_client_local_sound(lp,
+            self.play_client_local_sound(
+                lp,
                 LevelSound::new(&name, at, *volume, *pitch).in_source(*source),
             );
         }
     }
     /// The player's position, for `retainKnownServerState`'s `player.position()`.
     pub(in crate::game) fn player_position(&self, lp: &crate::game::ClientTurn) -> [f64; 3] {
-        let at = lp.common.pl
+        let at = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| p.position)
@@ -1011,7 +1031,11 @@ impl crate::game::ClientGame<'_> {
         }
         self.poll_remote_with(lp, true)
     }
-    pub(in crate::game) fn poll_remote_with(&mut self, lp: &mut crate::game::ClientTurn, before_tick: bool) -> Result<()> {
+    pub(in crate::game) fn poll_remote_with(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        before_tick: bool,
+    ) -> Result<()> {
         let polled = self.poll_remote_events(lp, before_tick);
         // The block events and block changes of a piston clock start and end
         // thousands of moves at once: the collision view and the renderer
@@ -1026,7 +1050,8 @@ impl crate::game::ClientGame<'_> {
     /// quietly), so this hand swings and the click ends. The caller applies
     /// ItemStack.useOn's adventure predicate before selecting this phase.
     pub(in crate::game::client_side) fn predict_map_on_banner(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         hit: &super::Hit,
     ) -> bool {
@@ -1039,7 +1064,12 @@ impl crate::game::ClientGame<'_> {
     /// server refused goes back). Only the blocks a hand opens or flips: a
     /// wooden or copper door, trapdoor or fence gate, a lever or a button;
     /// whatever else the use changes waits for the server.
-    pub fn predict_use(&mut self, lp: &mut crate::game::ClientTurn, (changes, sounds): &DryUse, seq: i32) {
+    pub fn predict_use(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        (changes, sounds): &DryUse,
+        seq: i32,
+    ) {
         let behaviours = self.common.res.behaviours();
         let predicted = |state: BlockStateId| hand_operated(behaviours, state);
         if changes.is_empty()
@@ -1085,7 +1115,8 @@ impl crate::game::ClientGame<'_> {
     /// `BoneMealItem.useOn` with the acting hand's `stack` on this client's
     /// level (a copy: nothing grows here): whether it succeeds.
     pub(in crate::game::client_side) fn remote_bone_meal_succeeds(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         hit: &super::Hit,
         stack: &ItemStack,
     ) -> bool {
@@ -1159,7 +1190,8 @@ impl crate::game::ClientGame<'_> {
     // remote_tab_players: remote/sync.rs
     // update_remote_skins: remote/status.rs
     pub(in crate::game::client_side) fn remote_item_data(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: i32,
         stack: &Option<Stack>,
     ) {
@@ -1171,7 +1203,9 @@ impl crate::game::ClientGame<'_> {
             // NoGravity may have arrived before the stack made the item body.
             Some((pending, r.entities.get(&id)?.no_gravity))
         });
-        if let Some(item) = lp.common.lv
+        if let Some(item) = lp
+            .common
+            .lv
             .entities
             .dropped
             .iter_mut()
@@ -1201,7 +1235,9 @@ impl crate::game::ClientGame<'_> {
         );
         // Metadata can arrive after newer entities (including other items). Insert at the
         // reserved ClientLevel.addEntity slot, not the tail at metadata time.
-        let index = lp.common.lv
+        let index = lp
+            .common
+            .lv
             .entities
             .dropped
             .partition_point(|item| item.core.join < join);
@@ -1251,12 +1287,18 @@ impl crate::game::ClientGame<'_> {
             remote.level_players.get(&(id as i32)).copied()
         }
     }
-    pub(in crate::game::client_side) fn remote_respawn(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn remote_respawn(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.send(lp, S::ClientCommand(play::ClientCommand { action: 0 }));
     }
     /// A connection's screen is over the world: connecting, reconfiguring, or
     /// the level loading screen, a portal's included (`remote_overlay`).
-    pub(in crate::game::client_side) fn remote_screen_up(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn remote_screen_up(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         self.client
             .remote
             .as_ref()
@@ -1273,9 +1315,15 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Whether secondary use skips a block's default interaction on this client.
-    pub(in crate::game::client_side) fn remote_secondary_use_skips_block(&self, lp: &crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn remote_secondary_use_skips_block(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> bool {
         self.remote_shift_down()
-            && (self.common.stack_in(&lp.common, lp.common.pl.selected).is_some()
+            && (self
+                .common
+                .stack_in(&lp.common, lp.common.pl.selected)
+                .is_some()
                 || lp.common.pl.offhand.is_some())
     }
     /// `handleServerData`: the server list entry of the server joined keeps
@@ -1308,11 +1356,14 @@ impl crate::game::ClientGame<'_> {
     /// ServerboundPlayerCommandPacket STOP_SLEEPING.
     pub(in crate::game) fn remote_stop_sleeping(&mut self, lp: &mut crate::game::ClientTurn) {
         let id = self.client.remote.as_ref().map_or(0, |r| r.entity_id);
-        self.send(lp, S::PlayerCommand(play::PlayerCommand {
-            id,
-            action: 0,
-            data: 0,
-        }));
+        self.send(
+            lp,
+            S::PlayerCommand(play::PlayerCommand {
+                id,
+                action: 0,
+                data: 0,
+            }),
+        );
     }
     // remote_player_eating: remote/use.rs
     /// Inventory as the server last described it.
@@ -1324,7 +1375,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The slots a server packet changed since `before` are as the server has them; the
     /// others keep what was last sent, so a creative click made since still goes out.
-    pub(in crate::game) fn remote_synced_since(&mut self, lp: &mut crate::game::ClientTurn, before: &[Option<ItemStack>]) {
+    pub(in crate::game) fn remote_synced_since(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        before: &[Option<ItemStack>],
+    ) {
         let now = self.creative_stacks(lp);
         if let Some(r) = self.client.remote.as_mut() {
             mark_synced(&mut r.synced, before, now);
@@ -1340,16 +1395,22 @@ impl crate::game::ClientGame<'_> {
             .flat_map(|r| r.entities.values().filter_map(|t| t.vehicle))
     }
     pub(in crate::game) fn send_action(&self, lp: &crate::game::ClientTurn, action: i32) {
-        self.send(lp, S::PlayerAction(play::PlayerAction {
-            action,
-            pos: [0; 3],
-            direction: 0,
-            sequence: 0,
-        }));
+        self.send(
+            lp,
+            S::PlayerAction(play::PlayerAction {
+                action,
+                pos: [0; 3],
+                direction: 0,
+                sequence: 0,
+            }),
+        );
     }
     /// ClientSuggestionProvider.customSuggestion: the chat's completion
     /// request for an `ask_server` node goes to the server.
-    pub(in crate::game::client_side) fn send_suggestion_request(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn send_suggestion_request(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         if self.client.remote.is_none() {
             return;
         }
@@ -1366,15 +1427,22 @@ impl crate::game::ClientGame<'_> {
         let mut w = ::sunrise_core::vanilla_bytes::Writer::new();
         w.varint(id);
         w.string(&command);
-        self.send(lp, S::Unknown(
-            sunrise_protocol::ids::play::serverbound::COMMAND_SUGGESTION,
-            w.data,
-        ));
+        self.send(
+            lp,
+            S::Unknown(
+                sunrise_protocol::ids::play::serverbound::COMMAND_SUGGESTION,
+                w.data,
+            ),
+        );
     }
     /// `Entity.absSnapTo`: the remembered point, clamped to the level's edge.
     /// The velocity is left alone, and the player has no separate previous
     /// position to reset (its box is drawn from `position`).
-    pub(in crate::game) fn snap_player_to(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3]) {
+    pub(in crate::game) fn snap_player_to(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        at: [f64; 3],
+    ) {
         let Some(player) = lp.common.pl.player.as_mut() else {
             return;
         };
@@ -1408,7 +1476,12 @@ impl crate::game::ClientGame<'_> {
     /// `isSweepAttack` for a damaging hit on `target` (`living`: a
     /// `LivingEntity`, which may be hit critically), heard by native mods on
     /// both sides. Only the server sweeps.
-    pub(in crate::game) fn remote_sweep_event(&mut self, lp: &mut crate::game::ClientTurn, target: &str, living: bool) {
+    pub(in crate::game) fn remote_sweep_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        target: &str,
+        living: bool,
+    ) {
         if mod_api::__private::mods().is_empty() {
             return;
         }
@@ -1445,12 +1518,16 @@ impl crate::game::ClientGame<'_> {
 
 /// The game as the tick's input sees it.
 #[cfg(feature = "client")]
-pub struct RemoteInputWorld<'g, 'a>(pub &'g mut crate::game::ClientGame<'a>, pub &'g mut crate::game::ClientTurn,);
+pub struct RemoteInputWorld<'g, 'a>(
+    pub &'g mut crate::game::ClientGame<'a>,
+    pub &'g mut crate::game::ClientTurn,
+);
 
 #[cfg(feature = "client")]
 pub struct RemoteUseWorld<'g, 'a>(
     pub &'g mut crate::game::ClientGame<'a>,
-    pub mod_api::InteractionAttempt, pub &'g mut crate::game::ClientTurn,
+    pub mod_api::InteractionAttempt,
+    pub &'g mut crate::game::ClientTurn,
 );
 
 #[cfg(feature = "client")]

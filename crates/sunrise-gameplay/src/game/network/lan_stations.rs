@@ -34,7 +34,12 @@ pub(in crate::game) struct GuestLectern {
 impl ServerGame<'_> {
     /// A workstation a guest's use opened (`ServerPlayer.openMenu`); false
     /// when guests can't use that one yet.
-    pub fn lan_open_station(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, station: &Station) -> bool {
+    pub fn lan_open_station(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        station: &Station,
+    ) -> bool {
         let Some((menu_type, kind, _)) = menu_of(station.kind) else {
             return false;
         };
@@ -107,7 +112,8 @@ impl ServerGame<'_> {
     /// None) with their inventory in it, then sends what changed. False when
     /// no such window is open.
     pub fn lan_station_op(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: Option<i32>,
         op: impl FnOnce(&mut Menu, &sunrise_sim::menu::Env),
@@ -118,7 +124,8 @@ impl ServerGame<'_> {
     /// Deliver any pending `AnvilMenu.createResult` or `GrindstoneMenu.createResult` hook
     /// live after a slot write or rename, updating `menu`'s result in place.
     pub(in crate::game::server_side) fn lan_station_deliver_result(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         kind: StationKind,
         pos: [i32; 3],
@@ -141,7 +148,8 @@ impl ServerGame<'_> {
         if kind == StationKind::Grindstone && menu.grindstone_created() && menu.grind_hook {
             if mod_api::__private::listened(mod_api::HookId::GrindstonePlace) {
                 let mut cancel = false;
-                let edits = self.api_grindstone_place(lp, 
+                let edits = self.api_grindstone_place(
+                    lp,
                     uuid,
                     entity_id,
                     pos,
@@ -158,7 +166,8 @@ impl ServerGame<'_> {
     /// `lan_station_op` for `op` that makes `click`, which the mods decide first when it is a
     /// pickup they listen to (`guest_menu_op_decided`).
     pub(in crate::game::server_side) fn lan_station_op_clicked(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: Option<i32>,
         click: Option<super::lan_pickup::Click>,
@@ -209,7 +218,8 @@ impl ServerGame<'_> {
             let _ = gs.menu.anvil_created();
             let _ = gs.menu.grindstone_created();
             if let Some(click) = click.filter(|_| track_results) {
-                self.guest_menu_action(lp, 
+                self.guest_menu_action(
+                    lp,
                     gi,
                     &mut gs.menu,
                     Some(click),
@@ -226,9 +236,10 @@ impl ServerGame<'_> {
                             let Some(step) = rest.ok().flatten() else {
                                 break;
                             };
-                            let next = game.guest_menu_op_with(lp, gi, menu, None, |menu, env| {
-                                menu.resume_click(env, step)
-                            })?;
+                            let next =
+                                game.guest_menu_op_with(lp, gi, menu, None, |menu, env| {
+                                    menu.resume_click(env, step)
+                                })?;
                             rest = Ok(next);
                         }
                         menu.track_results(false);
@@ -315,8 +326,14 @@ impl ServerGame<'_> {
 
     /// `LecternBlock.openScreen` for a guest: `minecraft:lectern` over the
     /// block entity, with its book and page.
-    pub(in crate::game) fn lan_open_lectern(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, key: (i32, i32, i32)) {
-        if self.guest_may_open(lp, conn, "minecraft:lectern", Some([key.0, key.1, key.2])) != Some(true)
+    pub(in crate::game) fn lan_open_lectern(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        key: (i32, i32, i32),
+    ) {
+        if self.guest_may_open(lp, conn, "minecraft:lectern", Some([key.0, key.1, key.2]))
+            != Some(true)
         {
             return;
         }
@@ -346,7 +363,12 @@ impl ServerGame<'_> {
 
     /// The lectern's book and page for the client: everything (`all`), or
     /// what changed since it was last sent.
-    pub(in crate::game::server_side) fn lan_send_lectern(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, all: bool) {
+    pub(in crate::game::server_side) fn lan_send_lectern(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        all: bool,
+    ) {
         let Some((key, window, sent)) = self
             .server
             .lan
@@ -398,7 +420,8 @@ impl ServerGame<'_> {
     /// inventory, the block entity takes the book and page back, and the
     /// client gets what changed. False when no such window is open.
     pub(in crate::game::server_side) fn lan_lectern_op(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: i32,
         op: impl FnOnce(&mut Menu, &sunrise_sim::menu::Env),
@@ -408,7 +431,8 @@ impl ServerGame<'_> {
 
     /// `lan_lectern_op` for `op` that makes `click` (see `lan_station_op_clicked`).
     pub(in crate::game::server_side) fn lan_lectern_op_clicked(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: i32,
         click: Option<super::lan_pickup::Click>,
@@ -472,7 +496,8 @@ impl ServerGame<'_> {
 
     /// A click on the guest's lectern window; false for other windows.
     pub(in crate::game) fn lan_lectern_click(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
     ) -> bool {
@@ -484,7 +509,8 @@ impl ServerGame<'_> {
 
     /// Result-slot onTake runs before doClick checks for another result or drops the stack.
     pub(in crate::game::server_side) fn lan_station_finish_take(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gi: usize,
         pos: [i32; 3],
@@ -518,9 +544,15 @@ impl ServerGame<'_> {
             if charge != 0 {
                 let _ = self.as_guest_at(lp, gi, conn, |g, lp| g.give_levels(lp, charge));
             }
-            menu.anvil_take_material(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
+            menu.anvil_take_material(&self.menu_env(
+                lp,
+                &sunrise_gameplay_common::game::SideGame::at_ref(self, lp),
+            ));
             self.lan_station_deliver_result(lp, gi, StationKind::Anvil, pos, menu);
-            menu.anvil_take_input(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
+            menu.anvil_take_input(&self.menu_env(
+                lp,
+                &sunrise_gameplay_common::game::SideGame::at_ref(self, lp),
+            ));
             self.lan_station_deliver_result(lp, gi, StationKind::Anvil, pos, menu);
             menu.combined = false;
             self.anvil_used(lp, pos, menu.creative);
@@ -547,7 +579,10 @@ impl ServerGame<'_> {
                 let xp = if take.xp >= 0 {
                     take.xp
                 } else {
-                    let amount = take.vanilla_amount(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
+                    let amount = take.vanilla_amount(&self.menu_env(
+                        lp,
+                        &sunrise_gameplay_common::game::SideGame::at_ref(self, lp),
+                    ));
                     self.journal_level_random(lp);
                     sunrise_sim::stations::grindstone_xp_roll(
                         amount,
@@ -557,11 +592,28 @@ impl ServerGame<'_> {
                 GrindstoneTakeEdits::initial(xp)
             };
             self.grindstone_award(lp, pos, edits.xp.max(0) as u32);
-            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)), 0, edits.new_top);
+            menu.set_slot(
+                &self.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(self, lp),
+                ),
+                0,
+                edits.new_top,
+            );
             self.lan_station_deliver_result(lp, gi, StationKind::Grindstone, pos, menu);
-            menu.set_slot(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)), 1, edits.new_bottom);
+            menu.set_slot(
+                &self.menu_env(
+                    lp,
+                    &sunrise_gameplay_common::game::SideGame::at_ref(self, lp),
+                ),
+                1,
+                edits.new_bottom,
+            );
             self.lan_station_deliver_result(lp, gi, StationKind::Grindstone, pos, menu);
-            menu.grindstone_inputs_changed(&self.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(self, lp)));
+            menu.grindstone_inputs_changed(&self.menu_env(
+                lp,
+                &sunrise_gameplay_common::game::SideGame::at_ref(self, lp),
+            ));
             self.lan_station_deliver_result(lp, gi, StationKind::Grindstone, pos, menu);
         }
     }
@@ -569,7 +621,8 @@ impl ServerGame<'_> {
     /// `EnchantmentMenu.slotsChanged` with a level: the costs and clues for
     /// the guest's seed and the bookshelves around the table.
     pub(in crate::game::server_side) fn lan_enchant_offers(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         gs: &mut GuestStation,
     ) {
@@ -676,7 +729,8 @@ impl ServerGame<'_> {
     /// the offer's enchantments, the guest pays its levels and lapis and
     /// gets a new seed, the table sounds, and the offers are made again.
     pub(in crate::game::server_side) fn lan_enchant(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         gs: &mut GuestStation,
         button: usize,
@@ -699,7 +753,8 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let Some(enchanted) = self.table_enchant(lp, seed, button, gs.menu.data[button], &item) else {
+        let Some(enchanted) = self.table_enchant(lp, seed, button, gs.menu.data[button], &item)
+        else {
             return;
         };
         let enchanted_for_hook = enchanted.clone();
@@ -758,7 +813,12 @@ impl ServerGame<'_> {
 
     /// `ServerGamePacketListenerImpl.handleRenameItem`: the guest's anvil
     /// takes the name (`AnvilMenu.setItemName`).
-    pub(in crate::game) fn lan_station_rename(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, name: &str) {
+    pub(in crate::game) fn lan_station_rename(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        name: &str,
+    ) {
         let anvil = self
             .server
             .lan
@@ -789,7 +849,8 @@ impl ServerGame<'_> {
 
     /// A click on the guest's station window; false for other windows.
     pub(in crate::game) fn lan_station_click(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         p: &play::ContainerClick,
     ) -> bool {
@@ -801,7 +862,13 @@ impl ServerGame<'_> {
 
     /// `ServerGamePacketListenerImpl.handleContainerButtonClick`:
     /// `clickMenuButton`, then `broadcastChanges` when the menu took it.
-    pub(in crate::game) fn lan_station_button(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, window: i32, id: i32) {
+    pub(in crate::game) fn lan_station_button(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        window: i32,
+        id: i32,
+    ) {
         // Route to the active menu type's listeners. Only a validated `Slots::Block`
         // supplies the optional position and entity backing.
         let mod_menu = self.server.lan.as_ref().and_then(|host| {
@@ -834,9 +901,10 @@ impl ServerGame<'_> {
                 // its own host too (`lan.rs:165`), so this one path covers
                 // both single player and a LAN guest.
                 let original_carried = carried.clone();
-                let backing =
-                    backing.filter(|&pos| self.common.mod_menu_at(&lp.common, pos) == Some(menu.as_ref()));
-                let block = backing.map(|(x, y, z)| self.common.data_block_name(&lp.common, [x, y, z]));
+                let backing = backing
+                    .filter(|&pos| self.common.mod_menu_at(&lp.common, pos) == Some(menu.as_ref()));
+                let block =
+                    backing.map(|(x, y, z)| self.common.data_block_name(&lp.common, [x, y, z]));
                 let mut accepted = false;
                 self.native_menu_button_valid(lp, &menu, block.as_deref(), id, &mut accepted);
                 if !accepted {
@@ -851,7 +919,14 @@ impl ServerGame<'_> {
                 // As that player: `native_acting_player` and `native_acting_id`
                 // answer for the one who pressed.
                 self.as_guest(lp, conn, |game, lp| {
-                    game.mod_menu_button(lp, &menu, context, block.as_deref(), backing, &mut carried)
+                    game.mod_menu_button(
+                        lp,
+                        &menu,
+                        context,
+                        block.as_deref(),
+                        backing,
+                        &mut carried,
+                    )
                 });
                 if carried != original_carried
                     && let Some(host) = self.server.lan.as_mut()
@@ -985,7 +1060,8 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn lan_station_removed(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: Option<i32>,
         removal: super::lan_crafting::MenuRemoval,
@@ -1041,8 +1117,14 @@ impl ServerGame<'_> {
 
     /// `BeaconBlockEntity.dataAccess`: the pyramid's levels and the powers
     /// (`BeaconMenu.encodeEffect`: the `mob_effect` id + 1, 0 for none).
-    pub(in crate::game::server_side) fn beacon_data(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> [i32; 3] {
-        let Some(BlockEntity::Beacon(b)) = lp.common.lv
+    pub(in crate::game::server_side) fn beacon_data(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> [i32; 3] {
+        let Some(BlockEntity::Beacon(b)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -1067,7 +1149,8 @@ impl ServerGame<'_> {
     /// become the block entity's (`dataAccess.set`: the power_select sound
     /// while the beam is up).
     pub(in crate::game) fn lan_station_beacon(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         primary: Option<i32>,
         secondary: Option<i32>,
@@ -1146,7 +1229,9 @@ impl ServerGame<'_> {
         });
         let [primary, secondary] = powers.map(|p| p.map(|(_, n)| n));
         let mut select_sound = false;
-        if let Some(BlockEntity::Beacon(b)) = lp.common.lv
+        if let Some(BlockEntity::Beacon(b)) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -1159,7 +1244,8 @@ impl ServerGame<'_> {
         if select_sound {
             self.beacon_sound(pos, "minecraft:block.beacon.power_select");
         }
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -1167,7 +1253,11 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.doTick`'s `stillValid`: a guest's station closes once its
     /// block is gone or the guest is out of reach (`isWithinBlockInteractionRange(pos, 4)`).
-    pub(in crate::game) fn lan_station_tick_one(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    pub(in crate::game) fn lan_station_tick_one(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         self.lan_lectern_tick_one(lp, conn);
         let Some(host) = self.server.lan.as_ref() else {
             return;
@@ -1181,7 +1271,8 @@ impl ServerGame<'_> {
         let (window, beacon, pos) = (gs.window, gs.kind == StationKind::Beacon, gs.pos);
         let invalid = !self.lan_station_valid(lp, g, gs);
         if invalid {
-            self.reply_menu_click(lp, 
+            self.reply_menu_click(
+                lp,
                 conn,
                 sunrise_gameplay_common::game::lan_menu_data::ClickReply::Close(window),
             );
@@ -1226,7 +1317,8 @@ impl ServerGame<'_> {
         if self.lan_lectern_valid(lp, g, key) {
             self.lan_send_lectern(lp, conn, false);
         } else {
-            self.reply_menu_click(lp, 
+            self.reply_menu_click(
+                lp,
                 conn,
                 sunrise_gameplay_common::game::lan_menu_data::ClickReply::Close(window),
             );
@@ -1280,12 +1372,11 @@ mod enchant_turn_tests {
                             .default_state("minecraft:enchanting_table")
                             .unwrap();
                         lp.common.lv.world.set(1, 64, 1, table).unwrap();
-                        assert!(
-                            game.lan_open_station(lp,
-                                12,
-                                &Station::new(StationKind::Enchanting, [1, 64, 1])
-                            )
-                        );
+                        assert!(game.lan_open_station(
+                            lp,
+                            12,
+                            &Station::new(StationKind::Enchanting, [1, 64, 1])
+                        ));
                         let mut gs = game
                             .server
                             .lan
@@ -1353,12 +1444,11 @@ mod enchant_turn_tests {
                             .default_state("minecraft:enchanting_table")
                             .unwrap();
                         lp.common.lv.world.set(1, 64, 1, table).unwrap();
-                        assert!(
-                            game.lan_open_station(lp,
-                                12,
-                                &Station::new(StationKind::Enchanting, [1, 64, 1])
-                            )
-                        );
+                        assert!(game.lan_open_station(
+                            lp,
+                            12,
+                            &Station::new(StationKind::Enchanting, [1, 64, 1])
+                        ));
                         let mut gs = game
                             .server
                             .lan

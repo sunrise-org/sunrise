@@ -111,7 +111,7 @@ fn a_handled_child_abort_rolls_back_work_but_still_reports_the_panicking_owner()
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let air = BlockStatesHost::block_state_id(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "minecraft:air",
                 )
                 .unwrap();

@@ -64,11 +64,15 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> cauldron::Player
         if stack.count == 0 {
             return false;
         }
-        let rest = self.game.add_stack_to_inventory(&mut *self.lp, stack.clone());
+        let rest = self
+            .game
+            .add_stack_to_inventory(&mut *self.lp, stack.clone());
         added(stack, rest, self.lp.common.pl.creative)
     }
     fn contains(&self, stack: &ItemStack) -> bool {
-        self.lp.common.pl
+        self.lp
+            .common
+            .pl
             .inventory
             .iter()
             .flatten()
@@ -98,7 +102,8 @@ pub trait FilledResultGameExt<'g>: crate::game::SideGame<'g> {
             game: self,
             slot,
             dropper: None,
-            resource_lifetime: std::marker::PhantomData, lp: &mut *lp
+            resource_lifetime: std::marker::PhantomData,
+            lp: &mut *lp,
         };
         cauldron::create_filled_result(&mut held, filled, true);
     }

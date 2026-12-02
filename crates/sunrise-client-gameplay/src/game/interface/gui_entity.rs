@@ -118,7 +118,8 @@ fn dragon_preview_from_data(data: &Compound) -> Result<DragonPreview, GuiEntityE
 impl ClientGame<'_> {
     /// `DrawContext::entity` on a screen's `batch`.
     pub fn native_draw_entity(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -130,7 +131,8 @@ impl ClientGame<'_> {
     /// screen GUI pixels) in place of `view.rect`: a `GuiCanvas` poses the vertices afterwards,
     /// so it passes the posed box's bounds.
     pub(in crate::game) fn native_draw_entity_clipped(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -150,7 +152,8 @@ impl ClientGame<'_> {
     }
 
     fn draw_entity_with(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -169,7 +172,8 @@ impl ClientGame<'_> {
         let height = match entity {
             GuiEntity::Kind { kind, data } if kind.as_str() == DRAGON => {
                 let preview = dragon_preview_from_data(data)?;
-                self.gui_dragon_geometry(lp, 
+                self.gui_dragon_geometry(
+                    lp,
                     preview,
                     dragon_look(turned),
                     &mut scratch.verts,
@@ -186,13 +190,16 @@ impl ClientGame<'_> {
             }
             GuiEntity::Existing(handle) => match self.native_entity_read_target(lp, *handle) {
                 Some(Target::Dragon(id)) => {
-                    let dragon = lp.common.lv
+                    let dragon = lp
+                        .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
                         .filter(|d| d.id == id)
                         .ok_or(GuiEntityError::NoEntity)?;
-                    self.gui_dragon_geometry(lp, 
+                    self.gui_dragon_geometry(
+                        lp,
                         DragonPreview::from_dragon(dragon),
                         dragon_look(turned),
                         &mut scratch.verts,
@@ -269,7 +276,8 @@ impl ClientGame<'_> {
     /// entities too): a new entity of a type made for drawing only, or a copy of the
     /// client's entity as it is this frame. Refused by the same named causes.
     pub(in crate::game::client_side) fn prepare_gui_entity(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         entity: &GuiEntity,
     ) -> Result<Mob, GuiEntityError> {
         match entity {
@@ -282,7 +290,11 @@ impl ClientGame<'_> {
 
     /// One copy of the client's entity `handle`, as vanilla's `createRenderState` makes one a
     /// frame.
-    fn existing_gui_entity(&self, lp: &crate::game::ClientTurn, handle: mod_api::EntityRef) -> Result<Mob, GuiEntityError> {
+    fn existing_gui_entity(
+        &self,
+        lp: &crate::game::ClientTurn,
+        handle: mod_api::EntityRef,
+    ) -> Result<Mob, GuiEntityError> {
         let target = self
             .native_entity_read_target(lp, handle)
             .ok_or(GuiEntityError::NoEntity)?;
@@ -290,9 +302,15 @@ impl ClientGame<'_> {
     }
 
     #[inline(always)]
-    fn existing_gui_mob(&self, lp: &crate::game::ClientTurn, target: Target) -> Result<Mob, GuiEntityError> {
+    fn existing_gui_mob(
+        &self,
+        lp: &crate::game::ClientTurn,
+        target: Target,
+    ) -> Result<Mob, GuiEntityError> {
         let found = match target {
-            Target::Mob(id) => lp.common.lv
+            Target::Mob(id) => lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -362,7 +380,12 @@ impl ClientGame<'_> {
     /// `mob`'s geometry around its feet, as the world draws it: a mod's
     /// renderer for its type in place of its model, else the model; then the
     /// mods' layers. Full bright, seen from its own position.
-    pub fn gui_entity_geometry(&self, lp: &crate::game::ClientTurn, mob: &Mob, out: &mut Vec<Vertex>) {
+    pub fn gui_entity_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        mob: &Mob,
+        out: &mut Vec<Vertex>,
+    ) {
         let p = mob.core.position;
         let origin = DVec3::new(p.x, p.y, p.z);
         let camera = mod_api::Camera {
@@ -394,7 +417,8 @@ impl ClientGame<'_> {
     /// `gui_entity_geometry` at `partial` into the tick, around `camera`: what a screen
     /// scene's entities submit, in the scene's own coordinates.
     pub(in crate::game::client_side) fn gui_entity_geometry_at(
-        &self, lp: &crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         mob: &Mob,
         partial: f32,
         camera: DVec3,
@@ -410,10 +434,13 @@ impl ClientGame<'_> {
         let extracted = (super::native_entity_renderers::living_renderer(mob).is_some()
             || added.is_some()
             || super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
-        .then(|| self.extract_living_render_state(lp, mob, mob.core.id, partial, view_camera, false));
+        .then(|| {
+            self.extract_living_render_state(lp, mob, mob.core.id, partial, view_camera, false)
+        });
         // A mod's renderer for the type draws in place of the model only: the mods' layers
         // still follow, as in the world.
-        let modded = self.mod_living_renderer_geometry_with_state(lp, 
+        let modded = self.mod_living_renderer_geometry_with_state(
+            lp,
             mob,
             partial,
             camera,
@@ -467,7 +494,8 @@ impl ClientGame<'_> {
                 };
                 self.held_item_geometry(lp, mob, view, false, hidden, None, out);
                 if !hidden.contains(StockLayer::CustomHead) {
-                    self.head_item_geometry(lp, 
+                    self.head_item_geometry(
+                        lp,
                         mob,
                         camera,
                         f64::from(partial),
@@ -494,7 +522,8 @@ impl ClientGame<'_> {
             },
             hidden,
         };
-        self.mod_layer_geometry_with_state(lp, 
+        self.mod_layer_geometry_with_state(
+            lp,
             mob,
             None,
             frame_draw.model(),
@@ -728,7 +757,9 @@ mod tests {
                     Position::ZERO,
                 )));
                 game.ensure_player_model(lp);
-                let drawn = |game: &crate::game::ClientGame<'_>, lp: &crate::game::ClientTurn, mob: &Mob| {
+                let drawn = |game: &crate::game::ClientGame<'_>,
+                             lp: &crate::game::ClientTurn,
+                             mob: &Mob| {
                     let mut out = Vec::new();
                     game.gui_entity_geometry(lp, mob, &mut out);
                     out.len()
@@ -739,7 +770,8 @@ mod tests {
 
                 lp.common.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
                 lp.common.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
-                *game.common.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:iron_sword", 1));
+                *game.common.held_mut(&mut lp.common) =
+                    Some(ItemStack::new("minecraft:iron_sword", 1));
                 let dressed = game.existing_gui_mob(lp, Target::Player).unwrap();
                 let worn = dressed.equipment_stacks();
                 let item = |slot: usize| worn[slot].as_ref().map(|s| s.item.to_string());
@@ -779,7 +811,10 @@ mod tests {
                 let view = GuiEntityView::new([26.0, 8.0, 75.0, 78.0], 4.0, 0.0, look);
                 let mut batch = HudBatch::scratch([320, 240]);
                 let dragon = GuiEntity::kind(DRAGON);
-                assert_eq!(game.native_draw_entity(lp, &mut batch, &dragon, view), Ok(()));
+                assert_eq!(
+                    game.native_draw_entity(lp, &mut batch, &dragon, view),
+                    Ok(())
+                );
                 // Body draws in the depth pass; eyes follow in the depth-tested additive run unshaded.
                 let runs = batch.runs();
                 assert_eq!(
@@ -797,7 +832,8 @@ mod tests {
                 assert!(!body_range.is_empty());
                 assert!(!eyes_range.is_empty());
                 assert_eq!(body_range.end, eyes_range.start);
-                let body_verts = &batch.vertices[body_range.start as usize..body_range.end as usize];
+                let body_verts =
+                    &batch.vertices[body_range.start as usize..body_range.end as usize];
                 let eye_verts = &batch.vertices[eyes_range.start as usize..eyes_range.end as usize];
                 assert!(
                     eye_verts
@@ -813,7 +849,10 @@ mod tests {
                 // Repeated by-type draws consume no process-wide entity seeds.
                 let ((), seeds) = record_seeds(|| {
                     for _ in 0..3 {
-                        assert_eq!(game.native_draw_entity(lp, &mut batch, &dragon, view), Ok(()));
+                        assert_eq!(
+                            game.native_draw_entity(lp, &mut batch, &dragon, view),
+                            Ok(())
+                        );
                     }
                 });
                 replay_seeds(seeds.clone(), || {});
@@ -826,7 +865,12 @@ mod tests {
                 other.insert("id".into(), Tag::String("minecraft:zombie".into()));
                 let mut refused = HudBatch::scratch([320, 240]);
                 assert_eq!(
-                    game.native_draw_entity(lp, &mut refused, &GuiEntity::with_data(DRAGON, other), view),
+                    game.native_draw_entity(
+                        lp,
+                        &mut refused,
+                        &GuiEntity::with_data(DRAGON, other),
+                        view
+                    ),
                     Err(GuiEntityError::BadData)
                 );
                 assert!(refused.vertices.is_empty());
@@ -852,13 +896,15 @@ mod tests {
                 let straight = GuiDragonLook::default();
                 let (mut fly_verts, mut fly_eyes) = (Vec::new(), Vec::new());
                 let (mut sit_verts, mut sit_eyes) = (Vec::new(), Vec::new());
-                game.gui_dragon_geometry(lp,
+                game.gui_dragon_geometry(
+                    lp,
                     DragonPreview::from_nbt(&flying_nbt),
                     straight,
                     &mut fly_verts,
                     &mut fly_eyes,
                 );
-                game.gui_dragon_geometry(lp,
+                game.gui_dragon_geometry(
+                    lp,
                     DragonPreview::from_nbt(&sitting_nbt),
                     straight,
                     &mut sit_verts,
@@ -897,8 +943,10 @@ mod tests {
                         .map(|vt| vt.pos.map(f32::to_bits))
                         .collect()
                 };
-                let fly_batch = batch_positions(&GuiEntity::with_data(DRAGON, flying_nbt), flat_view);
-                let sit_batch = batch_positions(&GuiEntity::with_data(DRAGON, sitting_nbt), flat_view);
+                let fly_batch =
+                    batch_positions(&GuiEntity::with_data(DRAGON, flying_nbt), flat_view);
+                let sit_batch =
+                    batch_positions(&GuiEntity::with_data(DRAGON, sitting_nbt), flat_view);
                 let sit_pos_batch =
                     batch_positions(&GuiEntity::with_data(DRAGON, sitting_pos_nbt), flat_view);
                 let hover_batch = batch_positions(&dragon, flat_view);
@@ -920,7 +968,8 @@ mod tests {
                     },
                 );
                 let (mut pitched_verts, mut pitched_eyes) = (Vec::new(), Vec::new());
-                game.gui_dragon_geometry(lp,
+                game.gui_dragon_geometry(
+                    lp,
                     DragonPreview::from_nbt(&Compound::new()),
                     GuiDragonLook {
                         body_yaw: 0.0,
@@ -959,20 +1008,35 @@ mod tests {
                 let part = game.entity(lp, 16).expect("dragon part handle");
                 let mut existing_batch = HudBatch::scratch([320, 240]);
                 assert_eq!(
-                    game.native_draw_entity(lp, &mut existing_batch, &GuiEntity::existing(tracked), view),
+                    game.native_draw_entity(
+                        lp,
+                        &mut existing_batch,
+                        &GuiEntity::existing(tracked),
+                        view
+                    ),
                     Ok(())
                 );
                 assert!(!existing_batch.vertices.is_empty());
                 let mut refused_part = HudBatch::scratch([320, 240]);
                 assert_eq!(
-                    game.native_draw_entity(lp, &mut refused_part, &GuiEntity::existing(part), view),
+                    game.native_draw_entity(
+                        lp,
+                        &mut refused_part,
+                        &GuiEntity::existing(part),
+                        view
+                    ),
                     Err(GuiEntityError::NoEntity)
                 );
                 assert!(refused_part.vertices.is_empty());
                 game.remove_entity(lp, 15);
                 let mut refused_gone = HudBatch::scratch([320, 240]);
                 assert_eq!(
-                    game.native_draw_entity(lp, &mut refused_gone, &GuiEntity::existing(tracked), view),
+                    game.native_draw_entity(
+                        lp,
+                        &mut refused_gone,
+                        &GuiEntity::existing(tracked),
+                        view
+                    ),
                     Err(GuiEntityError::NoEntity)
                 );
                 assert!(refused_gone.vertices.is_empty());

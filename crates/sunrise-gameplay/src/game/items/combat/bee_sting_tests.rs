@@ -5,7 +5,13 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_sim::mobs::{Mob, Who, ai::do_hurt_target, goals::Cx};
 
-pub fn spawn(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str, position: Vec3) -> u32 {
+pub fn spawn(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    kind: &str,
+    position: Vec3,
+) -> u32 {
     let kind = game.common.res.mob_types().get(kind).unwrap().clone();
     lp.common
         .lv
@@ -16,7 +22,12 @@ pub fn spawn(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::serve
 }
 
 /// One `Bee.doHurtTarget` from the bee, then the game's event handling.
-pub fn sting(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, bee_id: u32, who: Who) {
+pub fn sting(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    bee_id: u32,
+    who: Who,
+) {
     let mut mobs = lp.common.lv.entities.mobs.lift();
     let i = mobs.iter().position(|m| m.core.id == bee_id).unwrap();
     let mut test_level = sunrise_sim::health::TestLevel::new(0);

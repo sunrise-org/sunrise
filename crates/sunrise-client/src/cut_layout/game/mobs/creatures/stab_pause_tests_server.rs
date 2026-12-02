@@ -81,7 +81,7 @@ fn a_mob_stab_slows_the_attacker_before_it_moves() {
                     lp.common.lv.entities.mobs.push(attacker);
                     lp.common.lv.entities.mobs.push(target);
                     game.tick_mobs(lp).unwrap();
-                    let mob = |game: &ServerGame<'_>,
+                    let mob = |_game: &ServerGame<'_>,
                                lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                id| {
                         lp.common

@@ -11,6 +11,9 @@ impl crate::game::ClientGame<'_> {
     /// after the first client load has applied and before the title screen's first frame;
     /// never again on a reload (`client_resources_reloaded`) or a new world.
     pub fn native_client_setup(&mut self, lp: &mut crate::game::ClientTurn) {
-        native_client_setup(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
+        native_client_setup(&mut crate::game::client_side::ClientAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
 }

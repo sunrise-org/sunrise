@@ -175,7 +175,11 @@ fn write_tanks(nbt: &mut Compound, tanks: &[Tank]) {
 // Native mods use these; nothing in Sunrise does.
 impl ServerGame<'_> {
     /// What holds fluids at `pos` in the level in place: a mod block's tanks, or a cauldron.
-    fn native_fluid_at(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Option<FluidAt> {
+    fn native_fluid_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Option<FluidAt> {
         if !self.native_simulates() {
             return None;
         }
@@ -203,7 +207,12 @@ impl ServerGame<'_> {
         Some(FluidAt::Cauldron(CauldronFluids { contents, held }))
     }
     /// The cauldron at `pos` set to hold what `to` holds. Whether it changed.
-    fn cauldron_set(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], to: &CauldronFluids) -> bool {
+    fn cauldron_set(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        to: &CauldronFluids,
+    ) -> bool {
         let mut properties = std::collections::BTreeMap::new();
         let name = match to.held() {
             None | Some((_, 0)) => EMPTY_CAULDRON,
@@ -224,8 +233,15 @@ impl ServerGame<'_> {
         }
     }
     /// The saved tanks of the mod block entity at `pos`, `n` of them.
-    pub fn tank_state(&self, lp: &crate::game::server_side::ServerTurn, pos: [i32; 3], n: usize) -> Option<Vec<Tank>> {
-        match lp.common.lv
+    pub fn tank_state(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        n: usize,
+    ) -> Option<Vec<Tank>> {
+        match lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?
@@ -235,8 +251,15 @@ impl ServerGame<'_> {
         }
     }
     /// Read one tank directly from the authoritative NBT without copying its list.
-    fn tank_entry<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, pos: [i32; 3], index: usize) -> Option<(Option<&'a JavaString>, i32)> {
-        let BlockEntity::Mod(entity) = lp.common.lv
+    fn tank_entry<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        index: usize,
+    ) -> Option<(Option<&'a JavaString>, i32)> {
+        let BlockEntity::Mod(entity) = lp
+            .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?
@@ -272,19 +295,25 @@ impl ServerGame<'_> {
     }
 
     /// `tank_state`'s writer.
-    pub fn set_tank_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: &[Tank]) {
+    pub fn set_tank_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        state: &[Tank],
+    ) {
         let key = (pos[0], pos[1], pos[2]);
         self.journal_block_entity(lp, key);
         if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&key) {
             write_tanks(&mut m.nbt, state);
-            lp.common.lv
-                .world
-                .modified
-                .insert((key.0 >> 4, key.2 >> 4));
+            lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
         }
     }
     /// The tanks the game's own fluid capability reaches at `at`: in the level in place only.
-    fn capability_tanks(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<FluidAt> {
+    fn capability_tanks(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> Option<FluidAt> {
         if !self.level_in_place(lp, at.level) {
             return None;
         }
@@ -293,14 +322,23 @@ impl ServerGame<'_> {
     /// How many tanks of the block at `at` in the level in place its side reaches
     /// (none: every tank), for the game's own fluid capability: a mod block's by its table, a
     /// cauldron's one. None where no tanks are.
-    pub(in crate::game) fn fluid_tank_count(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide) -> Option<usize> {
+    pub(in crate::game) fn fluid_tank_count(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+    ) -> Option<usize> {
         match self.capability_tanks(lp, at)? {
             FluidAt::Mod(tanks) => Some(side_tanks(&tanks, at.side).count()),
             FluidAt::Cauldron(_) => Some(1),
         }
     }
     /// What tank `tank` of those `at`'s side reaches holds (`fluid_tank_count`).
-    pub(in crate::game) fn fluid_tank(&self, lp: &crate::game::server_side::ServerTurn, at: BlockSide, tank: usize) -> Option<FluidStack> {
+    pub(in crate::game) fn fluid_tank(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        at: BlockSide,
+        tank: usize,
+    ) -> Option<FluidStack> {
         match self.capability_tanks(lp, at)? {
             FluidAt::Mod(tanks) => {
                 let real = side_tanks(&tanks, at.side).nth(tank)?;
@@ -330,7 +368,8 @@ impl ServerGame<'_> {
     /// full; none for another tank, a drain-only one, or a fluid the tanks there don't take:
     /// one with no cauldron content, or with components into a mod block's tanks.
     pub(in crate::game) fn fluid_tank_capacity(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         at: BlockSide,
         tank: usize,
         fluid: Option<&FluidStack>,
@@ -357,7 +396,8 @@ impl ServerGame<'_> {
     /// discarding the fluid's components. What didn't fit. The write is kept by
     /// transaction `tx`.
     pub(in crate::game) fn fluid_tank_insert(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         tank: usize,
         fluid: FluidStack,
@@ -420,7 +460,8 @@ impl ServerGame<'_> {
     /// drainable tank, a cauldron by its content's whole levels (water's thirds, lava only
     /// whole). What came out. The write is kept by transaction `tx`.
     pub(in crate::game) fn fluid_tank_extract(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: BlockSide,
         tank: usize,
         max: u32,
@@ -663,55 +704,62 @@ mod tests {
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
             game.with_turn(|game, lp| {
-            game.options.dedicated = Some(Vec::new());
-            lp.common.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, "minecraft:overworld").unwrap();
-            let water = |game: &crate::game::ServerGame<'_>, n: u32| {
-                let state = sunrise_world::chunk::BlockState {
-                    name: "minecraft:water_cauldron".to_owned(),
-                    properties: [("level".to_owned(), n.to_string())].into_iter().collect(),
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let water = |game: &crate::game::ServerGame<'_>, n: u32| {
+                    let state = sunrise_world::chunk::BlockState {
+                        name: "minecraft:water_cauldron".to_owned(),
+                        properties: [("level".to_owned(), n.to_string())].into_iter().collect(),
+                    };
+                    game.pack.assets.registry.resolve(&state).unwrap()
                 };
-                game.pack.assets.registry.resolve(&state).unwrap()
-            };
-            let (full, one) = (water(game, 3), water(game, 1));
-            let (from, to) = ([0, 64, 0], [2, 64, 0]);
-            let flags = BlockUpdateFlags::NEIGHBORS;
-            assert_eq!(game.level_set_block(lp, level, from, full, flags), Ok(true));
-            assert_eq!(game.level_set_block(lp, level, to, one, flags), Ok(true));
-            // The source probes a bucket; the target accepts two levels, which the source
-            // can extract exactly.
-            let mut at = crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
-            let host: &mut dyn ServerHost = &mut at;
-            let source = level.capability(host, &FLUIDS, from, None).unwrap();
-            let target = level.capability(host, &FLUIDS, to, None).unwrap();
-            let moved = host.transaction(|host, tx| {
-                move_resources(host, &source, &target, |_| true, 1000, Some(tx))
-            });
-            assert_eq!(moved, Ok(667));
-            assert_eq!(lp.common.lv.world.block(from[0], from[1], from[2]), one);
-            assert_eq!(lp.common.lv.world.block(to[0], to[1], to[2]), full);
+                let (full, one) = (water(game, 3), water(game, 1));
+                let (from, to) = ([0, 64, 0], [2, 64, 0]);
+                let flags = BlockUpdateFlags::NEIGHBORS;
+                assert_eq!(game.level_set_block(lp, level, from, full, flags), Ok(true));
+                assert_eq!(game.level_set_block(lp, level, to, one, flags), Ok(true));
+                // The source probes a bucket; the target accepts two levels, which the source
+                // can extract exactly.
+                let mut at = crate::game::server_side::ServerAt {
+                    g: &mut *game,
+                    lp: &mut *lp,
+                };
+                let host: &mut dyn ServerHost = &mut at;
+                let source = level.capability(host, &FLUIDS, from, None).unwrap();
+                let target = level.capability(host, &FLUIDS, to, None).unwrap();
+                let moved = host.transaction(|host, tx| {
+                    move_resources(host, &source, &target, |_| true, 1000, Some(tx))
+                });
+                assert_eq!(moved, Ok(667));
+                assert_eq!(lp.common.lv.world.block(from[0], from[1], from[2]), one);
+                assert_eq!(lp.common.lv.world.block(to[0], to[1], to[2]), full);
 
-            // Into empty, one level costs 333 mB, but the full source gives its top
-            // level only for 334 mB. A mismatch must restore both cauldrons.
-            let empty = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:cauldron")
-                .unwrap();
-            assert_eq!(game.level_set_block(lp, level, from, full, flags), Ok(true));
-            assert_eq!(game.level_set_block(lp, level, to, empty, flags), Ok(true));
-            let mut at = crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
-            let host: &mut dyn ServerHost = &mut at;
-            let moved = host.transaction(|host, tx| {
-                move_resources(host, &source, &target, |_| true, 500, Some(tx))
-            });
-            assert_eq!(moved, Ok(0));
-            assert_eq!(lp.common.lv.world.block(from[0], from[1], from[2]), full);
-            assert_eq!(lp.common.lv.world.block(to[0], to[1], to[2]), empty);
+                // Into empty, one level costs 333 mB, but the full source gives its top
+                // level only for 334 mB. A mismatch must restore both cauldrons.
+                let empty = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:cauldron")
+                    .unwrap();
+                assert_eq!(game.level_set_block(lp, level, from, full, flags), Ok(true));
+                assert_eq!(game.level_set_block(lp, level, to, empty, flags), Ok(true));
+                let mut at = crate::game::server_side::ServerAt {
+                    g: &mut *game,
+                    lp: &mut *lp,
+                };
+                let host: &mut dyn ServerHost = &mut at;
+                let moved = host.transaction(|host, tx| {
+                    move_resources(host, &source, &target, |_| true, 500, Some(tx))
+                });
+                assert_eq!(moved, Ok(0));
+                assert_eq!(lp.common.lv.world.block(from[0], from[1], from[2]), full);
+                assert_eq!(lp.common.lv.world.block(to[0], to[1], to[2]), empty);
             });
         });
     }

@@ -3,7 +3,11 @@ use sunrise_sim::mobs::Who;
 
 impl ServerGame<'_> {
     /// A named name tag names the mob under the crosshair.
-    pub(in crate::game::server_side) fn name_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) -> bool {
+    pub(in crate::game::server_side) fn name_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+    ) -> bool {
         // `NameTagItem`: the mob takes the tag's `custom_name` component, style and all.
         let Some((name, text)) = self
             .common
@@ -37,10 +41,9 @@ impl ServerGame<'_> {
         let ctx = self.who_context(lp, Some(Who::Player), None);
         self.post_game_event(lp, "minecraft:entity_interact", at, ctx);
         self.swing_arm(lp);
-        if let (Some(player), Some(player_name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_name.clone(),
-        ) {
+        if let (Some(player), Some(player_name)) =
+            (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+        {
             self.native_player_name_entity(lp, player, &player_name, entity_id, &entity_name);
         }
         true

@@ -12,36 +12,48 @@ impl ServerGame<'_> {
         self.server_play_sound("minecraft:entity.generic.extinguish_fire", at, 0.7, pitch);
     }
     /// `PowderSnowBlock.entityInside` (runBefore EXTINGUISH) for a burning player.
-    pub(in crate::game) fn powder_snow_melt(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: BlockPos) {
+    pub(in crate::game) fn powder_snow_melt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: BlockPos,
+    ) {
         let at = [pos.x, pos.y, pos.z];
         if !self.may_interact_at(lp, pos) {
             return;
         }
-        self.with_level(lp, |b, level, ticks| b.destroy_block(level, ticks, pos, false));
+        self.with_level(lp, |b, level, ticks| {
+            b.destroy_block(level, ticks, pos, false)
+        });
         let _ = self.server_process_level_events(lp);
-        lp.common.lv
-            .world
-            .modified
-            .insert((at[0] >> 4, at[2] >> 4));
+        lp.common.lv.world.modified.insert((at[0] >> 4, at[2] >> 4));
     }
     /// `BucketItem.use` with an empty bucket on powder snow:
     /// `PowderSnowBlock.pickupBlock` (air, level event 2001), the used
     /// statistic, the fill sound, FLUID_PICKUP, `ItemUtils.createFilledResult`
     /// and the filled_bucket trigger.
-    pub(in crate::game) fn pick_up_powder_snow(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> Result<()> {
+    pub(in crate::game) fn pick_up_powder_snow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> Result<()> {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let creative = lp.common.pl.creative;
-        let picked = self.with_level(lp, |b, level, ticks| b.bucket_pickup(level, ticks, at, creative));
+        let picked = self.with_level(lp, |b, level, ticks| {
+            b.bucket_pickup(level, ticks, at, creative)
+        });
         self.server_process_level_events(lp)?;
         let Some(filled) = picked else {
             return Ok(());
         };
-        lp.common.lv
+        lp.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
         self.award_stat(lp, "used", "minecraft:bucket", 1);
-        if let Some(eye) = lp.common.pl
+        if let Some(eye) = lp
+            .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])
@@ -58,7 +70,10 @@ impl ServerGame<'_> {
     /// `Entity.applyEffectsFromBlocks`: a burning player in the rain
     /// (`isInRain`) has the fire put out (`clearFire`), with the extinguish
     /// sound that everyone near hears.
-    pub(in crate::game::server_side) fn rain_extinguish_player(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub(in crate::game::server_side) fn rain_extinguish_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let Some(player) = lp.common.pl.player.as_ref() else {
             return;
         };

@@ -38,7 +38,11 @@ impl crate::game::ClientGame<'_> {
     /// screen itself (`Player.openCommandBlock`) while the server only
     /// answers the click: the block at `pos`, when it is a command block the
     /// player may edit.
-    pub(in crate::game::client_side) fn open_command_block_if_editable(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn open_command_block_if_editable(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         let is_command_block = self
             .common
             .block_state_at(&lp.common, pos)
@@ -50,11 +54,14 @@ impl crate::game::ClientGame<'_> {
     /// The `BaseCommandBlock` an edit screen shows: the block entity's or the
     /// minecart's.
     pub(in crate::game::client_side) fn edit_base<'a>(
-        &self, lp: &'a crate::game::ClientTurn,
+        &self,
+        lp: &'a crate::game::ClientTurn,
         s: &CommandBlockScreen,
     ) -> Option<&'a CommandBlock> {
         match s.cart {
-            Some(id) => lp.common.lv
+            Some(id) => lp
+                .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -75,7 +82,11 @@ impl crate::game::ClientGame<'_> {
     /// `CommandBlockEditScreen.updateGui`: new data for the command block the
     /// edit screen shows refreshes its fields. The mode and conditional live in
     /// the block state here (vanilla's `CommandBlockEntity.Mode`).
-    pub(in crate::game::client_side) fn command_block_data_arrived(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn command_block_data_arrived(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         if self
             .client
             .command_block_screen
@@ -113,7 +124,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `LocalPlayer.openCommandBlock`.
-    pub(in crate::game::client_side) fn open_command_block(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
+    pub(in crate::game::client_side) fn open_command_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        pos: Pos,
+    ) {
         let Some(block) = self.common.command_block(&lp.common, pos).cloned() else {
             return;
         };
@@ -125,7 +140,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// The screen over `block`: a command block's at `pos`, or a minecart's.
     pub(in crate::game) fn open_edit_screen(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: Pos,
         cart: Option<u32>,
         block: CommandBlock,
@@ -152,21 +168,44 @@ impl crate::game::ClientGame<'_> {
         self.set_screen(lp, Screen::CommandBlock);
         self.capture(lp, false);
     }
-    pub(in crate::game::client_side) fn close_command_block(&mut self, lp: &mut crate::game::ClientTurn) {
+    pub(in crate::game::client_side) fn close_command_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
         self.client.command_block_screen.0 = None;
         self.set_screen(lp, Screen::Playing);
         self.capture(lp, true);
     }
-    pub(in crate::game::client_side) fn draw_command_block(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_command_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        batch: &mut HudBatch,
+    ) {
         let Some(s) = self.client.command_block_screen.0.as_ref() else {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             return;
         };
         // AbstractCommandBlockEditScreen.tick: the block (or the cart) is gone.
         if self.edit_base(lp, s).is_none() {
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Background,
+            );
+            self.draw_screen_phase(
+                lp,
+                batch,
+                sunrise_client::screen_draw::RenderPhase::Foreground,
+            );
             self.close_command_block(lp);
             return;
         }
@@ -192,7 +231,11 @@ impl crate::game::ClientGame<'_> {
             rgba(0x10, 0x10, 0x10, 0xD0),
         );
         self.draw_deferred_subtitles(batch);
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Background,
+        );
         let title = Text::translate("advMode.setCommand", &[]);
         let tw = atlas.font.width_text(&title);
         batch.text_styled(
@@ -263,7 +306,11 @@ impl crate::game::ClientGame<'_> {
         let tooltip = sunrise_client::widgets::with_native_action(0, || {
             sunrise_client::screen_draw::paint(batch, atlas, &draws)
         });
-        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(
+            lp,
+            batch,
+            sunrise_client::screen_draw::RenderPhase::Foreground,
+        );
         sunrise_client::screen_draw::paint_tooltip(batch, atlas, &draws, tooltip);
     }
     /// The wheel over the suggestion list (`CommandSuggestions.mouseScrolled`).
@@ -306,7 +353,8 @@ impl crate::game::ClientGame<'_> {
         self.client.command_block_screen.0 = Some(s);
     }
     pub(in crate::game) fn command_block_press_child(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         mapped_cursor: (f32, f32),
     ) -> bool {
@@ -364,7 +412,10 @@ impl crate::game::ClientGame<'_> {
         self.client.command_block_screen.0 = Some(s);
         true
     }
-    pub(in crate::game::client_side) fn command_block_click(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+    pub(in crate::game::client_side) fn command_block_click(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> bool {
         let Some(mut s) = self.client.command_block_screen.0.take() else {
             return false;
         };
@@ -436,7 +487,8 @@ impl crate::game::ClientGame<'_> {
     /// A key pressed on the command block screen, with the edit shortcut it
     /// makes and the text it types.
     pub(in crate::game::client_side) fn command_block_key_code(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
         key: KeyCode,
         shortcut: Option<sunrise_client::clipboard::EditShortcut>,
         text: Option<&str>,
@@ -510,7 +562,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The edit screen's Done: a server's client sends the packet, the
     /// window's own world applies it (`handleSetCommandBlock`).
-    pub(in crate::game::client_side) fn set_command_block(&mut self, lp: &mut crate::game::ClientTurn, s: &CommandBlockScreen) {
+    pub(in crate::game::client_side) fn set_command_block(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        s: &CommandBlockScreen,
+    ) {
         if !self.common.can_use_game_master_blocks(&lp.common) {
             self.client_system_message(lp, Text::translate("advMode.notAllowed", &[]));
             return;
@@ -531,14 +587,17 @@ impl crate::game::ClientGame<'_> {
             self.client.remote.is_some(),
             "set_command_block called without a server connection"
         );
-        self.send(lp, S::SetCommandBlock(play::SetCommandBlock {
-            pos: [edit.pos.0, edit.pos.1, edit.pos.2],
-            command: edit.command,
-            mode: edit.mode.ordinal(),
-            flags: i8::from(edit.track_output)
-                | (i8::from(edit.conditional) << 1)
-                | (i8::from(edit.auto) << 2),
-        }));
+        self.send(
+            lp,
+            S::SetCommandBlock(play::SetCommandBlock {
+                pos: [edit.pos.0, edit.pos.1, edit.pos.2],
+                command: edit.command,
+                mode: edit.mode.ordinal(),
+                flags: i8::from(edit.track_output)
+                    | (i8::from(edit.conditional) << 1)
+                    | (i8::from(edit.auto) << 2),
+            }),
+        );
     }
 }
 

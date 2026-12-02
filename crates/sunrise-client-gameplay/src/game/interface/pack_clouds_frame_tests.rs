@@ -119,7 +119,8 @@ fn a_packs_clouds_draw_with_and_without_improved_transparency() {
         return;
     }
     let improved = std::env::var(CASE).unwrap() == "improved_transparency";
-    with_client_game(|game| game.with_here(|game, lp| {
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
         game.client.gui =
             crate::game::UiResources::load(&pack(&[]), std::path::Path::new("")).unwrap();
         assert!(
@@ -228,5 +229,6 @@ fn a_packs_clouds_draw_with_and_without_improved_transparency() {
             drawn_frame(game, lp).0 == before.0,
             "the native clouds again, to the byte"
         );
-    }));
+    })
+    });
 }

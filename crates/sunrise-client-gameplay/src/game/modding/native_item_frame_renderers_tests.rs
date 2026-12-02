@@ -255,7 +255,12 @@ fn an_item_frame_registration_resolves_to_the_frame_slots() {
 /// kept once per process.
 fn in_scene(
     test: &str,
-    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, &Arc<Mutex<Heard>>, &Flaky),
+    check: impl FnOnce(
+        &mut crate::game::ClientGame<'_>,
+        &mut crate::game::ClientTurn,
+        &Arc<Mutex<Heard>>,
+        &Flaky,
+    ),
 ) {
     if std::env::var_os("SUNRISE_ITEM_FRAME_RENDERERS_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -441,53 +446,55 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
         assert!(status.success());
         return;
     }
-    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
-        game.resolve_entity_renderers(lp);
-        let first = frame_frame(game, lp, 92, false);
-        assert!(!first.is_empty(), "its vanilla frame model");
-        assert!(
-            first.iter().all(|v| above(v) < 2.0),
-            "near the entity: {first:?}"
-        );
-        assert_eq!(
-            verts(&first),
-            verts(&expected_frame(game, lp, &hanging(92, false), CAMERA)),
-            "matches the independent item-frame baseline"
-        );
-        let second = frame_frame(game, lp, 92, false);
-        assert_eq!(
-            verts(&first),
-            verts(&second),
-            "two frames of the same item frame match byte for byte"
-        );
-        let glow = frame_frame(game, lp, 95, true);
-        assert!(!glow.is_empty(), "its vanilla glow frame model");
-        assert!(
-            glow.iter().all(|v| above(v) < 2.0),
-            "glow near the entity: {glow:?}"
-        );
-        assert_eq!(
-            verts(&glow),
-            verts(&expected_frame(game, lp, &hanging(95, true), CAMERA)),
-            "glow matches the independent item-frame baseline"
-        );
-        let mut loaded = hanging(96, false);
-        loaded.item = Some(ItemStack::new("minecraft:diamond", 1));
-        lp.common.lv.entities.item_frames.clear();
-        lp.common.lv.entities.item_frames.push(loaded);
-        let mut with_item = Vec::new();
-        game.frame_geometry(lp, CAMERA, ALPHA, &mut with_item);
-        assert!(
-            with_item.len() > first.len(),
-            "fallback keeps the framed item: empty {} verts, with item {} verts: {with_item:?}",
-            first.len(),
-            with_item.len()
-        );
-        assert!(
-            with_item.iter().all(|v| above(v) < 2.0),
-            "item stays near the entity: {with_item:?}"
-        );
-    }));
+    super::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.resolve_entity_renderers(lp);
+            let first = frame_frame(game, lp, 92, false);
+            assert!(!first.is_empty(), "its vanilla frame model");
+            assert!(
+                first.iter().all(|v| above(v) < 2.0),
+                "near the entity: {first:?}"
+            );
+            assert_eq!(
+                verts(&first),
+                verts(&expected_frame(game, lp, &hanging(92, false), CAMERA)),
+                "matches the independent item-frame baseline"
+            );
+            let second = frame_frame(game, lp, 92, false);
+            assert_eq!(
+                verts(&first),
+                verts(&second),
+                "two frames of the same item frame match byte for byte"
+            );
+            let glow = frame_frame(game, lp, 95, true);
+            assert!(!glow.is_empty(), "its vanilla glow frame model");
+            assert!(
+                glow.iter().all(|v| above(v) < 2.0),
+                "glow near the entity: {glow:?}"
+            );
+            assert_eq!(
+                verts(&glow),
+                verts(&expected_frame(game, lp, &hanging(95, true), CAMERA)),
+                "glow matches the independent item-frame baseline"
+            );
+            let mut loaded = hanging(96, false);
+            loaded.item = Some(ItemStack::new("minecraft:diamond", 1));
+            lp.common.lv.entities.item_frames.clear();
+            lp.common.lv.entities.item_frames.push(loaded);
+            let mut with_item = Vec::new();
+            game.frame_geometry(lp, CAMERA, ALPHA, &mut with_item);
+            assert!(
+                with_item.len() > first.len(),
+                "fallback keeps the framed item: empty {} verts, with item {} verts: {with_item:?}",
+                first.len(),
+                with_item.len()
+            );
+            assert!(
+                with_item.iter().all(|v| above(v) < 2.0),
+                "item stays near the entity: {with_item:?}"
+            );
+        })
+    });
 }
 
 /// A renderer returning `Err` falls back to the frame model for that frame only and stays active

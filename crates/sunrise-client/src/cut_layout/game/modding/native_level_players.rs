@@ -45,7 +45,7 @@ mod tests {
         let mut players = Vec::new();
         assert_eq!(
             level.visit_online_players(
-                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                 &mut |player| {
                     players.push((player.uuid(), player.entity().id()));
                     ControlFlow::Continue(())

@@ -19,7 +19,8 @@ pub(crate) mod player_status_tests {
     #[test]
     #[ignore = "daily"]
     fn pack_status_follows_the_player() {
-        sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp2| {
+        sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp2| {
             stand_player(game, &mut lp2.common);
 
             let status = game.pack_player_status(lp2);
@@ -84,6 +85,7 @@ pub(crate) mod player_status_tests {
                 .set_health(0.0, false)
                 .unwrap();
             assert!(!game.pack_player_status(lp2).alive);
-        });});
+        });
+        });
     }
 }

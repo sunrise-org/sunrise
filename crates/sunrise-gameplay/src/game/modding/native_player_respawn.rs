@@ -9,15 +9,14 @@ impl crate::game::ServerGame<'_> {
     /// The Respawn button for a dead player (`handleClientCommand`'s `PERFORM_RESPAWN`), outside
     /// every player's hook. Each refusal is a variant of [`RespawnRefusal`], checked in its order.
     pub(in crate::game) fn player_respawn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<(), RespawnRefusal> {
         if !self.common.is_logical_server() {
             return Err(RespawnRefusal::Client);
         }
-        if lp.pl.lan_acting.is_some()
-            || !self.common.player_state.cloning_players.is_empty()
-        {
+        if lp.pl.lan_acting.is_some() || !self.common.player_state.cloning_players.is_empty() {
             return Err(RespawnRefusal::InPlayerHook);
         }
         let (conn, has_health, won_game) = match self.player_handle_read(lp, player) {
@@ -50,7 +49,8 @@ impl crate::game::ServerGame<'_> {
     /// level is gone (`TeleportTransition.createDefault`). Each level it reads is put in place
     /// for the read, and the caller's back before it returns.
     pub(in crate::game) fn player_respawn_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<RespawnTarget, RespawnTargetUnavailable> {
         let saved = match self
@@ -83,15 +83,18 @@ impl crate::game::ServerGame<'_> {
     /// `InPlayerHook` when `dim` is not in place and a player's state is swapped in, and with
     /// `Stale` when a level cannot be put in place.
     fn in_level_for_read<T>(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         back: Dim,
         dim: Option<Dim>,
-        read: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<T, RespawnTargetUnavailable>,
+        read: impl FnOnce(
+            &mut Self,
+            &mut crate::game::server_side::ServerTurn,
+        ) -> Result<T, RespawnTargetUnavailable>,
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
         if dim != lp.common.lv.dim
-            && (lp.pl.lan_acting.is_some()
-                || !self.common.player_state.cloning_players.is_empty())
+            && (lp.pl.lan_acting.is_some() || !self.common.player_state.cloning_players.is_empty())
         {
             return Some(Err(RespawnTargetUnavailable::InPlayerHook));
         }
@@ -109,7 +112,11 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.findRespawnAndUseSpawnBlock(level, config, false)` with the point's level in
     /// place: `Level.getBlockState` loads its column to FULL first (not outside the level's
     /// height, where it reads air without loading).
-    fn respawn_point_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: RespawnConfig) -> Option<RespawnTarget> {
+    fn respawn_point_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        c: RespawnConfig,
+    ) -> Option<RespawnTarget> {
         let [x, y, z] = c.pos;
         if lp.common.lv.world.shape.contains_y(y)
             && let Err(e) = self.load_full_chunk(lp, None, (x >> 4, z >> 4))
@@ -131,7 +138,8 @@ impl crate::game::ServerGame<'_> {
     /// in place: `findAdjustedSharedSpawnPos` (the spawn search around the world spawn, which
     /// holds a `SPAWN_SEARCH` ticket on the chunk it waits for) and the world spawn's angle.
     fn world_spawn_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         spawn: Dim,
         missing: bool,
     ) -> Result<RespawnTarget, RespawnTargetUnavailable> {
@@ -155,7 +163,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn respawn_target(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
         at: Vec3,
         [yaw, pitch]: [f32; 2],

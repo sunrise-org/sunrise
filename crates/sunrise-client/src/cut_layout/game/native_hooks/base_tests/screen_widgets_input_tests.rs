@@ -349,6 +349,6 @@ pub(crate) fn key(
             text: None,
             shortcut: None,
         },
-        |_, lp| false,
+        |_, _lp| false,
     );
 }

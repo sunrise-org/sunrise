@@ -9,7 +9,7 @@ mod typed_state_range_read_tests {
         let scratch = tempfile::tempdir().unwrap();
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let source =
             std::path::PathBuf::from(std::env::var_os("SUNRISE_TYPED_RANGE_PACK").unwrap());
         game.with_turn(|game, lp| {game.server.world_root = scratch.path().join("typed-range-world");
@@ -174,7 +174,7 @@ mod typed_state_range_read_tests {
         let scratch = tempfile::tempdir().unwrap();
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         let source =
             std::path::PathBuf::from(std::env::var_os("SUNRISE_TYPED_RANGE_PACK").unwrap());
         game.with_turn(|game, lp| {game.server.world_root = scratch.path().join("typed-direction-world");

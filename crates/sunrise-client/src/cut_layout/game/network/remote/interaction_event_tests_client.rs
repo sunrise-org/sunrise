@@ -281,8 +281,12 @@ fn a_stale_client_block_click_discards_the_part_decision() {
             let held = lp.common.pl.inventory[selected].clone();
             let click = game.block_click(lp, &hit(), Hand::Main, None);
             let mut calls = 0;
-            let answer =
-                game.with_block_click_part(lp, &click, lever, held.as_ref(), |game, lp, answer| {
+            let answer = game.with_block_click_part(
+                lp,
+                &click,
+                lever,
+                held.as_ref(),
+                |_game, lp, answer| {
                     calls += 1;
                     if replace_target {
                         lp.common.lv.world.set(0, 64, 0, stone).unwrap();
@@ -291,7 +295,8 @@ fn a_stale_client_block_click_discards_the_part_decision() {
                         lp.common.pl.inventory[selected].as_mut().unwrap().count += 1;
                     }
                     *answer = Some(Answer::Success);
-                });
+                },
+            );
             assert_eq!(calls, 1);
             assert_eq!(answer, Err(StaleBlockClick));
         }

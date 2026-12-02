@@ -61,7 +61,12 @@ macro_rules! target_entity_mut {
 pub(in crate::game) use target_entity_mut;
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn syntax_failure(&mut self, lp: &mut crate::game::server_side::ServerTurn, e: &CommandError, command: &str) {
+    pub(in crate::game::server_side) fn syntax_failure(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        e: &CommandError,
+        command: &str,
+    ) {
         self.command_failure(lp, e.message.clone());
         if let Some(context) =
             sunrise_gameplay_common::game::commands_common::format_syntax_failure_context(
@@ -73,12 +78,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// `sendSuccess(message, false)`: the source is told (when it takes
     /// success feedback), the operators are not.
-    pub(in crate::game) fn feedback_unbroadcast(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
+    pub(in crate::game) fn feedback_unbroadcast(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        message: Text,
+    ) {
         self.send_success(lp, message, false);
     }
     /// A vanilla command's success line: `sendSuccess(message, true)`, except the
     /// replies vanilla sends with `broadcast` false (`admin::QUIET`).
-    pub(in crate::game) fn feedback(&mut self, lp: &mut crate::game::server_side::ServerTurn, message: Text) {
+    pub(in crate::game) fn feedback(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        message: Text,
+    ) {
         let broadcast = !message
             .translation_key()
             .is_some_and(|k| admin::QUIET.contains(&k));
@@ -98,7 +111,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn position_arg(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
     ) -> Option<[f64; 3]> {
@@ -126,7 +140,8 @@ impl crate::game::ServerGame<'_> {
     /// The candidates of the level in place that pass the selector
     /// (EntitySelector.getPredicate).
     pub fn select_in_level(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         candidates: Vec<Target>,
         s: &Selector,
         origin: [f64; 3],
@@ -236,7 +251,11 @@ impl crate::game::ServerGame<'_> {
     /// unbounded arbitrary queries. Spatial queries keep their existing path;
     /// their section membership order is a separate traversal.
     /// With only the `Entity::isAlive` ones when `alive_only` (`@e` and `@n`).
-    pub(in crate::game) fn global_selector_candidates(&self, lp: &crate::game::server_side::ServerTurn, alive_only: bool) -> Vec<Target> {
+    pub(in crate::game) fn global_selector_candidates(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        alive_only: bool,
+    ) -> Vec<Target> {
         use super::entity::{Entity as _, entity_lists_of, with_entity};
         let original = self.level_candidates(lp, alive_only);
         // Counts preserve every occurrence, including nonwalk fallback targets.
@@ -247,7 +266,8 @@ impl crate::game::ServerGame<'_> {
         }
         let mut ordered = Vec::with_capacity(original.len());
         let walked = entity_lists_of!(lp.common).walk_in_join_order(|handle, _| {
-            if let Some(target) = with_entity!(lp.common, handle, entity => entity.selector_target())
+            if let Some(target) =
+                with_entity!(lp.common, handle, entity => entity.selector_target())
                 && let Some(count) = remaining.get_mut(&target)
                 && *count > 0
             {
@@ -272,7 +292,11 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.getEntityOrPart` for a part: the `EnderDragonPart` of the
     /// level in place with this network id. `level_entity` does not find it,
     /// as `Level.getEntity` does not: no selector or command reaches a part.
-    pub fn level_dragon_part(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Target> {
+    pub fn level_dragon_part(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<Target> {
         let part = Target::DragonPart(id);
         self.level_holds(lp, part).then_some(part)
     }
@@ -280,12 +304,18 @@ impl crate::game::ServerGame<'_> {
     /// (the entity ids are unique across the loaded levels) and put the
     /// level back afterwards. `f` does not run when no level holds the
     /// entity.
-    pub fn in_target_level<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
+    pub fn in_target_level<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Option<R> {
         self.with_level_in_place(lp, self.resident_target_dimension(lp, t)?, f)
     }
     /// EntityArgument.getEntities / getPlayers / getEntity / getPlayer.
     pub(in crate::game) fn entities(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
         players: bool,
@@ -297,7 +327,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Resolve an already parsed entity argument against the current command source.
     pub(in crate::game) fn resolve_entity_argument(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         selector: &Selector,
         players: bool,
     ) -> R<Vec<Target>> {
@@ -320,7 +351,11 @@ impl crate::game::ServerGame<'_> {
     }
     // ---- dispatch -------------------------------------------------------
 
-    pub(in crate::game::server_side) fn cmd_help(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_help(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let d = self.common.ui.dispatcher.0.clone();
         let level = self.common.ui.registries.permission;
         match ctx.get("command") {
@@ -351,7 +386,11 @@ impl crate::game::ServerGame<'_> {
             _ => Ok(0),
         }
     }
-    pub(in crate::game::server_side) fn cmd_gamemode(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_gamemode(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let Some(Arg::GameMode(mode)) = ctx.get("gamemode").cloned() else {
             return Ok(0);
         };
@@ -376,10 +415,10 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
                 if told {
-                    g.server_system_message(lp, Text::translate(
-                        "gameMode.changed",
-                        std::slice::from_ref(&mode_name),
-                    ));
+                    g.server_system_message(
+                        lp,
+                        Text::translate("gameMode.changed", std::slice::from_ref(&mode_name)),
+                    );
                 }
                 true
             });
@@ -388,21 +427,25 @@ impl crate::game::ServerGame<'_> {
             }
             count += 1;
             if own {
-                self.feedback(lp, Text::translate(
-                    "commands.gamemode.success.self",
-                    &[mode_name],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate("commands.gamemode.success.self", &[mode_name]),
+                );
             } else {
-                self.feedback(lp, Text::translate(
-                    "commands.gamemode.success.other",
-                    &[self.target_name(lp, t), mode_name],
-                ));
+                self.feedback(
+                    lp,
+                    Text::translate(
+                        "commands.gamemode.success.other",
+                        &[self.target_name(lp, t), mode_name],
+                    ),
+                );
             }
         }
         Ok(count)
     }
     pub fn teleport_to(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         pos: [f64; 3],
         rotation: Option<[f32; 2]>,
@@ -411,7 +454,8 @@ impl crate::game::ServerGame<'_> {
         self.teleport_to_relative(lp, t, pos, rotation, [false; 3], turn_riders);
     }
     pub fn teleport_to_in_level(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         pos: [f64; 3],
         rotation: Option<[f32; 2]>,
@@ -419,7 +463,8 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
     ) {
         let from = self.place_teleport_filed(lp, t, pos, rotation, relative, turn_riders);
-        if let (Some(entity), Some(to)) = (self.network_entity_id(lp, t), self.target_position(lp, t))
+        if let (Some(entity), Some(to)) =
+            (self.network_entity_id(lp, t), self.target_position(lp, t))
             && let (true, Some(from)) = (self.common.options.dedicated.is_some(), from)
         {
             self.native_entity_teleport(lp, lp.common.lv.dim.id(), entity as u32, from, to);
@@ -430,7 +475,8 @@ impl crate::game::ServerGame<'_> {
     /// player's body and send the teleport at the end of the guest turn. Returns its old feet
     /// position, without adding command-only chunk holds or notifications.
     pub(in crate::game) fn place_player_teleport_in_level(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         at: Vec3,
         rotation: Option<[f32; 2]>,
         relative: [bool; 3],
@@ -460,7 +506,8 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.teleportSameDimension`: shared entity/passenger placement.
     /// Returns its old position for the command caller's completion notification.
     pub(in crate::game) fn place_teleport_in_level(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         pos: [f64; 3],
         rotation: Option<[f32; 2]>,
@@ -474,7 +521,8 @@ impl crate::game::ServerGame<'_> {
         // adds their offset to the transition's, each rider's own setXRot clamps).
         let requested = rotation;
         // Entity.teleportSameDimension teleports the riders before their vehicle.
-        let riding = self.teleport_riders_first(lp, t, v, relative, requested.filter(|_| turn_riders));
+        let riding =
+            self.teleport_riders_first(lp, t, v, relative, requested.filter(|_| turn_riders));
         // PositionMoveRotation.calculateAbsolute clamps pitch before setXRot.
         let rotation = if matches!(t, Target::Player | Target::Guest(_)) {
             requested // Player placement applies the clamp itself.
@@ -546,7 +594,9 @@ impl crate::game::ServerGame<'_> {
                 // transition is never asPassenger). A rider moved without this
                 // is seated again by the next sync, so nothing moves.
                 self.dismount_mob(lp, id);
-                if let Some(m) = lp.common.lv
+                if let Some(m) = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -577,7 +627,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Item(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .dropped
                     .iter_mut()
@@ -591,7 +643,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Orb(id) => {
-                if let Some(o) = lp.common.lv
+                if let Some(o) = lp
+                    .common
+                    .lv
                     .entities
                     .orbs
                     .iter_mut()
@@ -605,7 +659,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Projectile(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -621,7 +677,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Stand(id) => {
-                if let Some(a) = lp.common.lv
+                if let Some(a) = lp
+                    .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -639,7 +697,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Boat(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -655,7 +715,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Cart(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -671,7 +733,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Fangs(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .fangs
                     .list
@@ -702,7 +766,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Crystal(id) => {
-                if let Some(c) = lp.common.lv
+                if let Some(c) = lp
+                    .common
+                    .lv
                     .entities
                     .crystals
                     .iter_mut()
@@ -713,18 +779,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Dragon(id) => {
-                if let Some(d) = lp.common.lv
-                    .entities
-                    .dragon
-                    .as_mut()
-                    .filter(|d| d.id == id)
-                {
+                if let Some(d) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id) {
                     d.position = v;
                     d.previous = v;
                 }
             }
             Target::Tnt(id) => {
-                if let Some(t) = lp.common.lv
+                if let Some(t) = lp
+                    .common
+                    .lv
                     .entities
                     .tnts
                     .iter_mut()
@@ -741,7 +804,9 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Cushion(id) => {
                 // BlockAttachedEntity.setPos: the block it rests on follows the position.
-                if let Some(c) = lp.common.lv
+                if let Some(c) = lp
+                    .common
+                    .lv
                     .entities
                     .cushions
                     .iter_mut()
@@ -755,7 +820,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Falling(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -771,7 +838,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Rocket(id) => {
-                if let Some(r) = lp.common.lv
+                if let Some(r) = lp
+                    .common
+                    .lv
                     .entities
                     .rockets
                     .iter_mut()
@@ -785,7 +854,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Trident(id) => {
-                if let Some(t) = lp.common.lv
+                if let Some(t) = lp
+                    .common
+                    .lv
                     .entities
                     .tridents
                     .iter_mut()
@@ -799,7 +870,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Spawner(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .ominous_spawners
                     .iter()
@@ -811,7 +884,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Cloud(id) => {
-                if let Some(i) = lp.common.lv
+                if let Some(i) = lp
+                    .common
+                    .lv
                     .entities
                     .breath_clouds
                     .iter()
@@ -823,12 +898,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Bolt(id) => {
-                if let Some(i) = lp.common.lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .position(|e| e.id == id)
-                {
+                if let Some(i) = lp.common.lv.entities.bolts.iter().position(|e| e.id == id) {
                     lp.common.lv.entities.bolts.update(i, |b| {
                         b.at = pos;
                         if let Some([yaw, pitch]) = rotation {
@@ -853,7 +923,9 @@ impl crate::game::ServerGame<'_> {
                 *velocity = teleport_velocity(*velocity, relative, false);
             });
             if let Target::Dragon(id) = t
-                && let Some(dragon) = lp.common.lv
+                && let Some(dragon) = lp
+                    .common
+                    .lv
                     .entities
                     .dragon
                     .as_mut()
@@ -871,12 +943,14 @@ impl crate::game::ServerGame<'_> {
     /// A target that is not a number keeps the command's. Only a server's
     /// entities with a network id are asked.
     pub(in crate::game::server_side) fn teleport_command_target(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         level: super::Dim,
         pos: [f64; 3],
     ) -> Option<[f64; 3]> {
-        let (Some(entity), Some(from)) = (self.network_entity_id(lp, t), self.target_position(lp, t))
+        let (Some(entity), Some(from)) =
+            (self.network_entity_id(lp, t), self.target_position(lp, t))
         else {
             return Some(pos);
         };
@@ -897,7 +971,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `TimeCommand.getDefaultClock`: explicit registered clocks and dimension defaults are
     /// separate; built-in timelines and markers belong only to Overworld.
-    pub(in crate::game::server_side) fn cmd_time(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_time(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         if id == "time.query.gametime" {
             let t = lp.common.lv.world.game_time;
             self.feedback_unbroadcast(lp, Text::tr("commands.time.query.gametime", &[&t]));
@@ -926,7 +1005,8 @@ impl crate::game::ServerGame<'_> {
                 let mut cancel = false;
                 self.native_time_skip(lp, lp.common.lv.dim.id(), total, t, "command", &mut cancel);
                 if !cancel {
-                    self.common.set_command_clock_time(&mut lp.common, &clock, t);
+                    self.common
+                        .set_command_clock_time(&mut lp.common, &clock, t);
                     self.common.command_clock_state(&clock).partial = 0.0;
                 }
                 self.feedback(lp, Text::tr("commands.time.set.absolute", &[&clock, &t]));
@@ -955,7 +1035,8 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 let mut cancel = false;
-                self.native_time_skip(lp,
+                self.native_time_skip(
+                    lp,
                     lp.common.lv.dim.id(),
                     total,
                     target,
@@ -963,20 +1044,25 @@ impl crate::game::ServerGame<'_> {
                     &mut cancel,
                 );
                 if !cancel {
-                    self.common.set_command_clock_time(&mut lp.common, &clock, target);
+                    self.common
+                        .set_command_clock_time(&mut lp.common, &clock, target);
                     self.common.command_clock_state(&clock).partial = 0.0;
                 }
-                self.feedback(lp, Text::tr(
-                    "commands.time.set.time_marker",
-                    &[&clock, &marker],
-                ));
-                Ok((self.common.command_clock_time(&lp.common, &clock) % i64::from(i32::MAX)) as i32)
+                self.feedback(
+                    lp,
+                    Text::tr("commands.time.set.time_marker", &[&clock, &marker]),
+                );
+                Ok(
+                    (self.common.command_clock_time(&lp.common, &clock) % i64::from(i32::MAX))
+                        as i32,
+                )
             }
             "time.add" => {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
                 let target = (total + t).max(0);
                 let mut cancel = false;
-                self.native_time_skip(lp,
+                self.native_time_skip(
+                    lp,
                     lp.common.lv.dim.id(),
                     total,
                     target,
@@ -984,7 +1070,8 @@ impl crate::game::ServerGame<'_> {
                     &mut cancel,
                 );
                 if !cancel {
-                    self.common.set_command_clock_time(&mut lp.common, &clock, target);
+                    self.common
+                        .set_command_clock_time(&mut lp.common, &clock, target);
                 }
                 let now = self.common.command_clock_time(&lp.common, &clock);
                 self.feedback(lp, Text::tr("commands.time.set.absolute", &[&clock, &now]));
@@ -1003,14 +1090,17 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 self.common.command_clock_state(&clock).paused = pause;
-                self.feedback(lp, Text::tr(
-                    if pause {
-                        "commands.time.pause"
-                    } else {
-                        "commands.time.resume"
-                    },
-                    &[&clock],
-                ));
+                self.feedback(
+                    lp,
+                    Text::tr(
+                        if pause {
+                            "commands.time.pause"
+                        } else {
+                            "commands.time.resume"
+                        },
+                        &[&clock],
+                    ),
+                );
                 Ok(1)
             }
             "time.rate" => {
@@ -1025,17 +1115,17 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 self.common.command_clock_state(&clock).rate = rate;
-                self.feedback(lp, Text::tr(
-                    "commands.time.rate",
-                    &[&clock, &float_to_string(rate)],
-                ));
+                self.feedback(
+                    lp,
+                    Text::tr("commands.time.rate", &[&clock, &float_to_string(rate)]),
+                );
                 Ok(1)
             }
             "time.query.time" => {
-                self.feedback_unbroadcast(lp, Text::tr(
-                    "commands.time.query.absolute",
-                    &[&clock, &total],
-                ));
+                self.feedback_unbroadcast(
+                    lp,
+                    Text::tr("commands.time.query.absolute", &[&clock, &total]),
+                );
                 Ok((total % i64::from(i32::MAX)) as i32)
             }
             "time.query.timeline" | "time.query.repetition" => {
@@ -1056,24 +1146,31 @@ impl crate::game::ServerGame<'_> {
                 };
                 if id == "time.query.timeline" {
                     let ticks = period.map_or(total, |p| total.rem_euclid(p));
-                    self.feedback_unbroadcast(lp, Text::tr(
-                        "commands.time.query.timeline",
-                        &[&timeline, &ticks],
-                    ));
+                    self.feedback_unbroadcast(
+                        lp,
+                        Text::tr("commands.time.query.timeline", &[&timeline, &ticks]),
+                    );
                     Ok(ticks as i32)
                 } else {
                     let reps = period.map_or(0, |p| total / p);
-                    self.feedback_unbroadcast(lp, Text::tr(
-                        "commands.time.query.timeline.repetitions",
-                        &[&timeline, &reps],
-                    ));
+                    self.feedback_unbroadcast(
+                        lp,
+                        Text::tr(
+                            "commands.time.query.timeline.repetitions",
+                            &[&timeline, &reps],
+                        ),
+                    );
                     Ok(reps as i32)
                 }
             }
             _ => Ok(0),
         }
     }
-    pub(in crate::game::server_side) fn cmd_weather(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_weather(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let duration = Self::int(ctx, "duration");
         let sample = |min: i32, max: i32, r: &mut sunrise_core::random::LegacyRandom| {
             min + r.next_int_bound(max - min + 1).unwrap_or(0)
@@ -1081,8 +1178,7 @@ impl crate::game::ServerGame<'_> {
         let (key, clear, time, raining, thundering) = if ctx.has("clear") {
             (
                 "commands.weather.set.clear",
-                duration
-                    .unwrap_or_else(|| sample(12_000, 180_000, &mut lp.common.lv.world.random)),
+                duration.unwrap_or_else(|| sample(12_000, 180_000, &mut lp.common.lv.world.random)),
                 0,
                 false,
                 false,
@@ -1091,8 +1187,7 @@ impl crate::game::ServerGame<'_> {
             (
                 "commands.weather.set.rain",
                 0,
-                duration
-                    .unwrap_or_else(|| sample(12_000, 24_000, &mut lp.common.lv.world.random)),
+                duration.unwrap_or_else(|| sample(12_000, 24_000, &mut lp.common.lv.world.random)),
                 true,
                 false,
             )
@@ -1105,18 +1200,27 @@ impl crate::game::ServerGame<'_> {
                 true,
             )
         };
-        if !self.set_weather_parameters(lp, lp.common.lv.dim.id(), clear, time, raining, thundering) {
+        if !self.set_weather_parameters(lp, lp.common.lv.dim.id(), clear, time, raining, thundering)
+        {
             return Err(err("command.failed", &[]));
         }
         self.feedback(lp, Text::translate(key, &[]));
         Ok(duration.unwrap_or(-1))
     }
-    pub fn kill_target(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target) -> bool {
+    pub fn kill_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> bool {
         // An entity in another level is killed in the level that holds it.
         self.in_target_level(lp, t, |g, lp| g.kill_target_in_level(lp, t))
             .unwrap_or(false)
     }
-    pub(in crate::game::server_side) fn cmd_kill(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_kill(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
             without_knots(self.entities(lp, ctx, "targets", false)?)?
         } else {
@@ -1170,7 +1274,12 @@ impl crate::game::ServerGame<'_> {
     /// BlockPredicateArgument test of the block at `p`: its state, then any
     /// `{...}` against the block entity's `saveWithFullMetadata`
     /// (`NbtUtils.compareNbt(…, true)`); no block entity fails.
-    pub(in crate::game::server_side) fn block_matches(&self, lp: &crate::game::server_side::ServerTurn, b: &BlockInput, p: [i32; 3]) -> bool {
+    pub(in crate::game::server_side) fn block_matches(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        b: &BlockInput,
+        p: [i32; 3],
+    ) -> bool {
         let state = lp.common.lv.world.block(p[0], p[1], p[2]);
         if !self.command_block_state_matches(b, state) {
             return false;
@@ -1203,7 +1312,8 @@ impl crate::game::ServerGame<'_> {
     /// `BlockInput.overwriteWithDefinedProperties`: restore explicit command
     /// properties after normalizing the state against neighbouring blocks.
     pub(in crate::game::server_side) fn block_input_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         input: &BlockInput,
         state: BlockStateId,
@@ -1237,7 +1347,8 @@ impl crate::game::ServerGame<'_> {
     /// and send that notice themselves once the shape updates are done (`update_neighbours_on_block_set`):
     /// a block those shape updates pop off is gone before its neighbours are told of it.
     pub(in crate::game::server_side) fn place_state(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         state: BlockStateId,
         strict: bool,
@@ -1275,7 +1386,8 @@ impl crate::game::ServerGame<'_> {
             self.server_process_level_events(lp)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         } else if command {
-            self.level_set_with_flags(lp,
+            self.level_set_with_flags(
+                lp,
                 pos,
                 state,
                 sunrise_world::level::flags::UPDATE_CLIENTS
@@ -1289,11 +1401,8 @@ impl crate::game::ServerGame<'_> {
         // LevelChunk.setBlockState creates it when the block, not the state, is still
         // there after onPlace: a powered hopper turns itself `enabled=false`.
         let landed = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let needs_entity = !lp.common.lv
-            .world
-            .block_entities
-            .stateful_entity(landed.0)
-            && old != new;
+        let needs_entity =
+            !lp.common.lv.world.block_entities.stateful_entity(landed.0) && old != new;
         if needs_entity
             && self.common.res.facts().get(landed).name == new
             && !self.sculk_place_entity(lp, landed)
@@ -1306,7 +1415,8 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.updateNeighboursOnBlockSet` (`Behaviours::update_neighbours_on_block_set`) for the
     /// block now at `pos`, which replaced `old`.
     pub(in crate::game) fn update_neighbours_on_block_set(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         old: BlockStateId,
     ) -> R<()> {
@@ -1324,13 +1434,18 @@ impl crate::game::ServerGame<'_> {
     /// `Level.destroyBlock(pos, true)` through the behaviour library: the
     /// destroy event, the block's drops without a tool or breaker, then its
     /// fluid's block, the block entity spilling its contents on the way.
-    pub fn destroy_block_dropping(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) -> R<()> {
+    pub fn destroy_block_dropping(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> R<()> {
         self.destroy_block_by(lp, pos, None)
     }
     /// `Level.destroyBlock(pos, true, entity)`: [`Self::destroy_block_dropping`]
     /// with `entity` as the loot's `LootContextParams.THIS_ENTITY`.
     pub(in crate::game) fn destroy_block_by(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         entity: Option<u32>,
     ) -> R<()> {
@@ -1346,7 +1461,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// The block entity part of `BlockInput.place`: load the block entity
     /// from the argument's tag; true when its saved data changed.
-    pub fn load_block_entity_nbt(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], nbt: &str) -> bool {
+    pub fn load_block_entity_nbt(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        nbt: &str,
+    ) -> bool {
         let Ok((tag, _)) = sunrise_core::nbt::parse_snbt(nbt) else {
             return false;
         };
@@ -1357,14 +1477,21 @@ impl crate::game::ServerGame<'_> {
     /// container: a roll the container still holds fires
     /// `player_generates_container_loot` for its table, and from then on the
     /// container saves its items, not the table.
-    pub(in crate::game) fn unpack_opened_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), _name: &str) {
+    pub(in crate::game) fn unpack_opened_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: (i32, i32, i32),
+        _name: &str,
+    ) {
         let player = self.native_acting_player(lp);
-        self.unpack_loot(lp,
+        self.unpack_loot(
+            lp,
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(key),
             player,
         );
         if let Some((other, _)) = self.common.chest_partner(&lp.common, key) {
-            self.unpack_loot(lp,
+            self.unpack_loot(
+                lp,
                 sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(other),
                 player,
             );
@@ -1372,7 +1499,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Install a command's table without rolling. Raw NBT reads keep it pending.
     pub(in crate::game) fn take_loot_table(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
         tag: &sunrise_core::nbt::Tag,
         entity: &mut sunrise_level::containers::BlockEntity,
@@ -1433,7 +1561,11 @@ impl crate::game::ServerGame<'_> {
     /// before an unknown target. The blocks are read in the source level and
     /// placed in the target level. The command's own level is back in place,
     /// whatever happened, before the command reports.
-    pub(in crate::game::server_side) fn cmd_clone(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_clone(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let here = lp.common.lv.dim;
         let result = self.clone_levels(lp, ctx);
         if lp.common.lv.dim != here {
@@ -1450,7 +1582,8 @@ impl crate::game::ServerGame<'_> {
     /// `BlockPosArgument.getLoadedBlockPos` (`Level.isInWorldBounds`) in the
     /// level a dimension argument names, or, without one, the command's own.
     pub(in crate::game::server_side) fn clone_loaded(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dim: Option<Dim>,
         here: Dim,
         source_level: Dim,
@@ -1465,7 +1598,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        if !lp.common.lv
+        if !lp
+            .common
+            .lv
             .world
             .chunks
             .contains_key(&(p[0] >> 4, p[2] >> 4))
@@ -1496,7 +1631,11 @@ impl crate::game::ServerGame<'_> {
         Ok(Some(Dim::from_id(id)))
     }
     /// Put `dim`'s level in place for the clone, or fail it when it cannot be.
-    pub(in crate::game) fn clone_enter(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) -> R<()> {
+    pub(in crate::game) fn clone_enter(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> R<()> {
         if lp.common.lv.dim != dim {
             self.enter_command_level(lp, dim);
         }
@@ -1506,7 +1645,11 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     /// AdvancementCommands.perform / performCriterion.
-    pub(in crate::game::server_side) fn cmd_advancement(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_advancement(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let targets = self.entities(lp, ctx, "targets", true)?;
         self.load_advancements(lp);
         let tree = self.common.adv.tree.clone();
@@ -1545,10 +1688,13 @@ impl crate::game::ServerGame<'_> {
                     &args,
                 )));
             }
-            self.feedback(lp, Text::translate(
-                &format!("commands.advancement.{key}.criterion.to.{to}.success"),
-                &args,
-            ));
+            self.feedback(
+                lp,
+                Text::translate(
+                    &format!("commands.advancement.{key}.criterion.to.{to}.success"),
+                    &args,
+                ),
+            );
             return Ok(results.iter().map(|r| r.1).sum());
         }
         // getAdvancements: parents first (nearest up), the target, then
@@ -1609,16 +1755,20 @@ impl crate::game::ServerGame<'_> {
                 &args,
             )));
         }
-        self.feedback(lp, Text::translate(
-            &format!("commands.advancement.{key}.{what}.to.{to}.success"),
-            &args,
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                &format!("commands.advancement.{key}.{what}.to.{to}.success"),
+                &args,
+            ),
+        );
         Ok(total)
     }
     /// Run `f` as each selected player's own turn and collect what it changed;
     /// a target without a turn counts as unchanged, like in `cmd_clear`.
     pub(in crate::game) fn advancement_turns(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         targets: &[Target],
         f: impl Fn(&mut Self, &mut crate::game::server_side::ServerTurn) -> i32,
     ) -> Vec<(Target, i32)> {
@@ -1630,7 +1780,11 @@ impl crate::game::ServerGame<'_> {
     /// The player argument of the advancement feedback: with the tracker's
     /// NON_ZERO elements on success and every element on failure, the one
     /// player's name, else the count (CommandResponseTracker.dispatch).
-    pub(in crate::game) fn advancement_subject(&self, lp: &crate::game::server_side::ServerTurn, results: &[(Target, i32)]) -> (Text, bool) {
+    pub(in crate::game) fn advancement_subject(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        results: &[(Target, i32)],
+    ) -> (Text, bool) {
         let changed: Vec<Target> = results.iter().filter(|r| r.1 != 0).map(|r| r.0).collect();
         let picked: Vec<Target> = if changed.is_empty() {
             results.iter().map(|r| r.0).collect()
@@ -1642,7 +1796,11 @@ impl crate::game::ServerGame<'_> {
             _ => (Text::literal(picked.len().to_string()), true),
         }
     }
-    pub(in crate::game::server_side) fn cmd_experience(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_experience(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let levels = ctx.has("levels");
         let unit = if levels { "levels" } else { "points" };
         if ctx.has("query") {
@@ -1659,10 +1817,16 @@ impl crate::game::ServerGame<'_> {
                     }
                 })
                 .unwrap_or(0);
-            self.feedback_unbroadcast(lp, Text::translate(
-                &format!("commands.experience.query.{unit}"),
-                &[self.target_name(lp, target), Text::literal(value.to_string())],
-            ));
+            self.feedback_unbroadcast(
+                lp,
+                Text::translate(
+                    &format!("commands.experience.query.{unit}"),
+                    &[
+                        self.target_name(lp, target),
+                        Text::literal(value.to_string()),
+                    ],
+                ),
+            );
             return Ok(value);
         }
         let targets = self.entities(lp, ctx, "target", true)?;
@@ -1674,7 +1838,8 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .copied()
             .filter(|&t| {
-                self.for_player(lp, t, |g, lp| g.change_experience(lp, add, levels, amount)) == Some(true)
+                self.for_player(lp, t, |g, lp| g.change_experience(lp, add, levels, amount))
+                    == Some(true)
             })
             .collect();
         if changed.is_empty() {
@@ -1684,16 +1849,20 @@ impl crate::game::ServerGame<'_> {
             [only] => ("single", self.target_name(lp, only)),
             _ => ("multiple", Text::literal(changed.len().to_string())),
         };
-        self.feedback(lp, Text::translate(
-            &format!("commands.experience.{op}.{unit}.success.{key}"),
-            &[Text::literal(amount.to_string()), who],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                &format!("commands.experience.{op}.{unit}.success.{key}"),
+                &[Text::literal(amount.to_string()), who],
+            ),
+        );
         Ok(changed.len() as i32)
     }
     /// ExperienceCommand's add and set on the player in place: false when
     /// the points to set do not fit the level.
     pub(in crate::game) fn change_experience(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         add: bool,
         levels: bool,
         amount: i32,
@@ -1721,7 +1890,11 @@ impl crate::game::ServerGame<'_> {
         true
     }
     /// `ServerPlayer.setExperienceLevels` writes an absolute level without granting experience.
-    pub(in crate::game::server_side) fn set_experience_levels(&mut self, lp: &mut crate::game::server_side::ServerTurn, level: i32) {
+    pub(in crate::game::server_side) fn set_experience_levels(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: i32,
+    ) {
         let old_level = lp.common.pl.experience.level;
         lp.common.pl.experience.level = level;
         self.native_player_level_changed(lp, old_level);
@@ -1731,7 +1904,8 @@ impl crate::game::ServerGame<'_> {
     /// world follows it, and a dedicated server tells the event stream (`MinecraftServer.onGameRuleChanged`
     /// tells the management protocol's clients).
     pub fn set_game_rule(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         rule: &gamerules::Rule,
         value: Value,
         actor: Option<mod_api::PlayerRef>,
@@ -1755,7 +1929,11 @@ impl crate::game::ServerGame<'_> {
             );
         }
     }
-    pub(in crate::game::server_side) fn cmd_spawnpoint(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_spawnpoint(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
             self.entities(lp, ctx, "targets", true)?
         } else {
@@ -1781,9 +1959,12 @@ impl crate::game::ServerGame<'_> {
         let level = lp.common.lv.dim;
         for &t in &targets {
             self.for_player(lp, t, |g, lp| {
-                g.set_respawn_point(lp, Some(super::respawn_anchor::RespawnConfig::forced(
-                    level, pos, yaw, pitch,
-                )));
+                g.set_respawn_point(
+                    lp,
+                    Some(super::respawn_anchor::RespawnConfig::forced(
+                        level, pos, yaw, pitch,
+                    )),
+                );
             });
         }
         let dim = Text::literal(lp.common.lv.dim.id());
@@ -1809,7 +1990,8 @@ impl crate::game::ServerGame<'_> {
     /// `LevelData.setRespawnData(RespawnData.of(..))`: the world's spawn (level.dat `spawn`)
     /// moves to `pos`, its yaw wrapped and its pitch clamped, and `spawn_change` fires.
     pub(in crate::game::server_side) fn set_world_spawn(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         dimension: Dim,
         pos: [i32; 3],
         [yaw, pitch]: [f32; 2],
@@ -1992,7 +2174,11 @@ impl crate::game::ServerGame<'_> {
             .get(&stack.item)
             .is_some_and(|item| item.components.iter().any(|key| key == id))
     }
-    pub(in crate::game::server_side) fn cmd_clear(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_clear(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
             self.entities(lp, ctx, "targets", true)?
         } else {
@@ -2036,16 +2222,24 @@ impl crate::game::ServerGame<'_> {
             [only] => ("single", self.target_name(lp, only)),
             _ => ("multiple", Text::literal(found.len().to_string())),
         };
-        self.feedback(lp, Text::translate(
-            &format!("commands.clear.{kind}.{key}"),
-            &[Text::literal(removed.to_string()), who],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                &format!("commands.clear.{kind}.{key}"),
+                &[Text::literal(removed.to_string()), who],
+            ),
+        );
         Ok(removed)
     }
     /// Inventory.clearOrCountMatchingItems for the player in place: `max`
     /// of the matching items go (all when negative, none and only counted
     /// when 0). Returns how many matched.
-    pub(in crate::game) fn clear_matching(&mut self, lp: &mut crate::game::server_side::ServerTurn, predicate: &ItemInput, max: i32) -> i32 {
+    pub(in crate::game) fn clear_matching(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        predicate: &ItemInput,
+        max: i32,
+    ) -> i32 {
         let counting = max == 0;
         // Inventory slots 0..40: main, armor feet to head, off hand;
         // then clearOrCountMatchingItems visits the crafting grid and carried stack.
@@ -2095,7 +2289,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LocateCommand.locatePoi`: `PoiManager.findClosestWithType` within
     /// 256 blocks of the source, over the loaded chunks.
-    pub(in crate::game::server_side) fn cmd_locate_poi(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_locate_poi(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let Some(Arg::Resource(poi)) = ctx.get("poi").cloned() else {
             return Ok(0);
         };
@@ -2164,17 +2362,25 @@ impl crate::game::ServerGame<'_> {
         } else {
             poi
         };
-        self.feedback(lp, Text::translate(
-            "commands.locate.poi.success",
-            &[
-                Text::literal(shown),
-                link,
-                Text::literal(distance.to_string()),
-            ],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.locate.poi.success",
+                &[
+                    Text::literal(shown),
+                    link,
+                    Text::literal(distance.to_string()),
+                ],
+            ),
+        );
         Ok(distance)
     }
-    pub(in crate::game::server_side) fn cmd_locate(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_locate(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: &str,
+        ctx: &Context,
+    ) -> R<i32> {
         let origin = self.source_position(lp);
         if id == "locate.biome" {
             let Some(Arg::Resource(biome)) = ctx.get("biome").cloned() else {
@@ -2193,7 +2399,9 @@ impl crate::game::ServerGame<'_> {
                 min_y: lp.common.lv.world.bottom_y(),
                 max_y: lp.common.lv.world.top_y() - 1,
             };
-            let found = lp.common.lv
+            let found = lp
+                .common
+                .lv
                 .end
                 .locator()
                 .and_then(|t| t.find_closest_biome(&search));
@@ -2214,14 +2422,17 @@ impl crate::game::ServerGame<'_> {
             };
             let link = Text::teleport_link(p[0], Some(p[1]), p[2]);
             let distance = (d2 as f32).sqrt().floor() as i32;
-            self.feedback(lp, Text::translate(
-                "commands.locate.biome.success",
-                &[
-                    Text::literal(shown),
-                    link,
-                    Text::literal(distance.to_string()),
-                ],
-            ));
+            self.feedback(
+                lp,
+                Text::translate(
+                    "commands.locate.biome.success",
+                    &[
+                        Text::literal(shown),
+                        link,
+                        Text::literal(distance.to_string()),
+                    ],
+                ),
+            );
             return Ok(distance);
         }
         let Some(Arg::Resource(s)) = ctx.get("structure").cloned() else {
@@ -2229,7 +2440,9 @@ impl crate::game::ServerGame<'_> {
         };
         let names = self.structure_names(&s);
         let from = origin.map(|v| v.floor() as i32);
-        let found = lp.common.lv
+        let found = lp
+            .common
+            .lv
             .end
             .locator()
             .and_then(|t| t.locate(&names, from, 100));
@@ -2247,14 +2460,17 @@ impl crate::game::ServerGame<'_> {
         } else {
             name
         };
-        self.feedback(lp, Text::translate(
-            "commands.locate.structure.success",
-            &[
-                Text::literal(shown),
-                link,
-                Text::literal(distance.to_string()),
-            ],
-        ));
+        self.feedback(
+            lp,
+            Text::translate(
+                "commands.locate.structure.success",
+                &[
+                    Text::literal(shown),
+                    link,
+                    Text::literal(distance.to_string()),
+                ],
+            ),
+        );
         Ok(distance)
     }
     /// The structures `LocateCommand.locateStructure` searches for: an id, or
@@ -2271,7 +2487,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// ListPlayersCommand: every online player in join order (a single-player
     /// owner is one of them), with the count and the max.
-    pub(in crate::game::server_side) fn cmd_list(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
+    pub(in crate::game::server_side) fn cmd_list(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> R<i32> {
         let players: Vec<(u128, String)> = self
             .server
             .lan
@@ -2306,18 +2526,25 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let count = players.len();
-        self.feedback_unbroadcast(lp, Text::translate(
-            "commands.list.players",
-            &[
-                Text::literal(count.to_string()),
-                Text::literal(max.to_string()),
-                names,
-            ],
-        ));
+        self.feedback_unbroadcast(
+            lp,
+            Text::translate(
+                "commands.list.players",
+                &[
+                    Text::literal(count.to_string()),
+                    Text::literal(max.to_string()),
+                    names,
+                ],
+            ),
+        );
         Ok(count as i32)
     }
     /// MessageArgument: `@p`-style selectors in a message become names.
-    pub(in crate::game) fn expand_selectors(&mut self, lp: &mut crate::game::server_side::ServerTurn, raw: &str) -> Text {
+    pub(in crate::game) fn expand_selectors(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        raw: &str,
+    ) -> Text {
         // MessageArgument uses the literal before the first selector as the component root.
         let mut out: Option<Text> = None;
         let mut pending = String::new();
@@ -2498,76 +2725,78 @@ pub(in crate::game) mod forced_respawn_tests {
         use sunrise_level::chunk::Chunk;
 
         mod_platform::testing::with_mods(Vec::new().into(), || {
-            with_guests(|game| game.with_turn(|game, lp| {
-                use sunrise_gameplay_common::game::{
-                    chat_common::ChatCommonGameExt1 as _,
-                    commands_common::CommandsCommonGameExt2 as _,
-                };
-                game.build_registries();
-                for x in -2..=2 {
-                    for z in -2..=2 {
-                        lp.lv
-                            .streaming
-                            .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));
-                    }
-                }
-                game.level.world_spawn = Some([0, 80, 0]);
-                game.level.world_spawn_angle = [-30.0, -5.0];
-                let registry = game.pack.assets.registry;
-                let air = registry.default_state("minecraft:air").unwrap();
-                // Liquid is a block property: aquatic plants such as kelp still permit
-                // a forced point, while a bubble column does not, at feet or head.
-                for (block, allowed) in [
-                    ("air", true),
-                    ("water", false),
-                    ("lava", false),
-                    ("bubble_column", false),
-                    ("kelp", true),
-                    ("stone", false),
-                ] {
-                    let state = registry
-                        .default_state(&format!("minecraft:{block}"))
-                        .unwrap();
-                    for height in [0, 1] {
-                        lp.common.lv.world.set(5, 64, 5, air).unwrap();
-                        lp.common.lv.world.set(5, 65, 5, air).unwrap();
-                        lp.common.lv.world.set(5, 64 + height, 5, state).unwrap();
-                        assert!(game.as_console(lp, |g, lp| {
-                            g.run_command(lp, "spawnpoint guest12 5 64 5 45 10")
-                        }));
-                        let config = game
-                            .command_guest(12)
-                            .unwrap()
-                            .respawn_elsewhere
-                            .as_ref()
-                            .and_then(RespawnConfig::from_saved)
-                            .unwrap();
-                        assert!(config.forced);
-                        assert_eq!(config.pos, [5, 64, 5]);
-                        game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                            g.dead = true;
-                            g.health = 0.0;
-                        });
-                        game.guest_respawn(lp, 12);
-                        let guest = game.command_guest(12).unwrap();
-                        assert!(!guest.dead, "{block} at height {height}");
-                        assert_eq!(
-                            guest.respawn_elsewhere.is_some(),
-                            allowed,
-                            "{block} at height {height}"
-                        );
-                        assert_eq!(game.level.world_spawn, Some([0, 80, 0]));
-                        if allowed {
-                            assert_eq!(guest.position, [5.5, 64.1, 5.5]);
-                            assert_eq!([guest.yaw, guest.pitch], [45.0, 10.0]);
-                        } else {
-                            // The missing point must not supply the fallback's facing.
-                            assert_eq!([guest.yaw, guest.pitch], [-30.0, -5.0]);
-                            assert_eq!(game.level.world_spawn_angle, [-30.0, -5.0]);
+            with_guests(|game| {
+                game.with_turn(|game, lp| {
+                    use sunrise_gameplay_common::game::{
+                        chat_common::ChatCommonGameExt1 as _,
+                        commands_common::CommandsCommonGameExt2 as _,
+                    };
+                    game.build_registries();
+                    for x in -2..=2 {
+                        for z in -2..=2 {
+                            lp.lv
+                                .streaming
+                                .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));
                         }
                     }
-                }
-            }));
+                    game.level.world_spawn = Some([0, 80, 0]);
+                    game.level.world_spawn_angle = [-30.0, -5.0];
+                    let registry = game.pack.assets.registry;
+                    let air = registry.default_state("minecraft:air").unwrap();
+                    // Liquid is a block property: aquatic plants such as kelp still permit
+                    // a forced point, while a bubble column does not, at feet or head.
+                    for (block, allowed) in [
+                        ("air", true),
+                        ("water", false),
+                        ("lava", false),
+                        ("bubble_column", false),
+                        ("kelp", true),
+                        ("stone", false),
+                    ] {
+                        let state = registry
+                            .default_state(&format!("minecraft:{block}"))
+                            .unwrap();
+                        for height in [0, 1] {
+                            lp.common.lv.world.set(5, 64, 5, air).unwrap();
+                            lp.common.lv.world.set(5, 65, 5, air).unwrap();
+                            lp.common.lv.world.set(5, 64 + height, 5, state).unwrap();
+                            assert!(game.as_console(lp, |g, lp| {
+                                g.run_command(lp, "spawnpoint guest12 5 64 5 45 10")
+                            }));
+                            let config = game
+                                .command_guest(12)
+                                .unwrap()
+                                .respawn_elsewhere
+                                .as_ref()
+                                .and_then(RespawnConfig::from_saved)
+                                .unwrap();
+                            assert!(config.forced);
+                            assert_eq!(config.pos, [5, 64, 5]);
+                            game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
+                                g.dead = true;
+                                g.health = 0.0;
+                            });
+                            game.guest_respawn(lp, 12);
+                            let guest = game.command_guest(12).unwrap();
+                            assert!(!guest.dead, "{block} at height {height}");
+                            assert_eq!(
+                                guest.respawn_elsewhere.is_some(),
+                                allowed,
+                                "{block} at height {height}"
+                            );
+                            assert_eq!(game.level.world_spawn, Some([0, 80, 0]));
+                            if allowed {
+                                assert_eq!(guest.position, [5.5, 64.1, 5.5]);
+                                assert_eq!([guest.yaw, guest.pitch], [45.0, 10.0]);
+                            } else {
+                                // The missing point must not supply the fallback's facing.
+                                assert_eq!([guest.yaw, guest.pitch], [-30.0, -5.0]);
+                                assert_eq!(game.level.world_spawn_angle, [-30.0, -5.0]);
+                            }
+                        }
+                    }
+                })
+            });
         });
     }
 }

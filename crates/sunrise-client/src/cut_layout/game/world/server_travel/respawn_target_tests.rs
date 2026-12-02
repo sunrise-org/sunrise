@@ -49,7 +49,7 @@ fn a_charged_anchor_gives_its_position_and_keeps_the_charge() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         let mut resources = None;
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.enter_level(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
@@ -79,7 +79,7 @@ fn a_broken_bed_gives_the_world_spawn_with_missing_respawn_block() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         let mut resources = None;
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.level.world_spawn_angle = [45.0, 10.0];
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -105,7 +105,7 @@ fn no_respawn_point_gives_the_world_spawn() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         let mut resources = None;
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.level.world_spawn_angle = [45.0, 10.0];
             game.server
@@ -139,7 +139,7 @@ fn a_point_in_another_level_is_refused_while_a_player_is_swapped_in() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         let mut resources = None;
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
-        let mut game = fixture.game_mut();
+        let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let answer = game
                 .with_cloning_player(lp, 2, CloneScope::LendBody, |game, lp| {

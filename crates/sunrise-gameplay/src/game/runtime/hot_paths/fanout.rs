@@ -58,7 +58,8 @@ impl HotPathsMods {
 
 impl crate::game::ServerGame<'_> {
     pub(super) fn hot_hook_fanout(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         recorder: &mut Recorder,
         listeners: NonZeroU16,
     ) -> Result<()> {
@@ -71,7 +72,9 @@ impl crate::game::ServerGame<'_> {
             self.hot_level(lp, 5, 2)?;
             self.hot_mobs(lp, 128, 2)?;
             let dimension = lp.common.lv.dim.id().to_owned();
-            let entities: Vec<_> = lp.common.lv
+            let entities: Vec<_> = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -81,7 +84,13 @@ impl crate::game::ServerGame<'_> {
                 for call in 0..CALLS as usize {
                     let (entity, kind) = &entities[call % entities.len()];
                     let mut canceled = false;
-                    self.native_entity_tick_pre(lp, &dimension, *entity, kind.as_str(), &mut canceled);
+                    self.native_entity_tick_pre(
+                        lp,
+                        &dimension,
+                        *entity,
+                        kind.as_str(),
+                        &mut canceled,
+                    );
                 }
             })?;
         }

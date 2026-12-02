@@ -2491,7 +2491,8 @@ impl sunrise_gameplay_common::game::Side for ClientState {
     fn shulkers<'a>(
         &'a self,
         _lp: &'a crate::game::ClientTurn,
-    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
+    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker>
+    {
         &self.be_anims.shulkers
     }
 
@@ -2626,7 +2627,11 @@ impl ClientGame<'_> {
         self.apply_pointer_grab_request(lp);
     }
 
-    pub fn test_grabbed_pointer_motion(&mut self, lp: &mut crate::game::ClientTurn, delta: [f64; 2]) {
+    pub fn test_grabbed_pointer_motion(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        delta: [f64; 2],
+    ) {
         self.grabbed_pointer_motion(lp, delta);
     }
 

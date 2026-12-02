@@ -6,7 +6,8 @@ impl crate::game::ServerGame<'_> {
     /// same live stream the predicate used, lent only for the call. `Default` keeps the
     /// predicate result; `Succeed` and `Fail` override it without undoing draws. Server-side.
     pub(in crate::game) fn native_mob_spawn_placement_check(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         call: mod_api::__private::MobSpawnPlacementCheckCall<'_>,
     ) {
         self.fire_mob_spawn_placement_check(lp, call);
@@ -18,7 +19,8 @@ impl crate::game::ServerGame<'_> {
     /// mob itself. `result` starts as `Default`: vanilla's two checks decide;
     /// `Succeed` or `Fail` skips them. Server-side.
     pub(in crate::game) fn native_mob_spawn_position_check(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         call: mod_api::__private::MobSpawnPositionCheckCall<'_>,
     ) {
         self.fire_mob_spawn_position_check(lp, call);
