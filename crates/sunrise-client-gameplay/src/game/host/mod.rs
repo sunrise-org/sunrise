@@ -9,6 +9,11 @@ impl Host for crate::game::client_side::ClientAt<'_, '_> {
         Some(BackendRef::of(self))
     }
 }
+impl Host for crate::game::client_side::ClientAtRef<'_, '_> {
+    fn backend(&self) -> Option<BackendRef<'_>> {
+        Some(BackendRef::of(self))
+    }
+}
 
 #[cfg(feature = "client")]
 impl ClientHost for crate::game::client_side::ClientAt<'_, '_> {
@@ -18,6 +23,7 @@ impl ClientHost for crate::game::client_side::ClientAt<'_, '_> {
 }
 #[cfg(feature = "client")]
 impl Backend for crate::game::client_side::ClientAt<'_, '_> {}
+impl Backend for crate::game::client_side::ClientAtRef<'_, '_> {}
 #[cfg(feature = "client")]
 impl ClientBackendMut for crate::game::client_side::ClientAt<'_, '_> {}
 #[cfg(feature = "client")]

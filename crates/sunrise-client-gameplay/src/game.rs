@@ -1363,6 +1363,20 @@ use sunrise_gameplay_common::game::SideGame;
 impl<'g> SideGame<'g> for ClientGame<'g> {
     type TurnSide = ClientSide;
     type State = client_side::ClientState;
+    type At<'a>
+        = client_side::ClientAt<'a, 'g>
+    where
+        Self: 'a;
+    type AtRef<'a>
+        = client_side::ClientAtRef<'a, 'g>
+    where
+        Self: 'a;
+    fn at<'a>(&'a mut self, lp: &'a mut ClientTurn) -> Self::At<'a> {
+        client_side::ClientAt { g: self, lp }
+    }
+    fn at_ref<'a>(&'a self, lp: &'a ClientTurn) -> Self::AtRef<'a> {
+        client_side::ClientAtRef { g: self, lp }
+    }
     fn side_state(&self) -> &Self::State {
         &self.client
     }
@@ -1441,18 +1455,26 @@ impl ClientGame<'_> {
     const MOTION_OWN_PLAYER_FIRE: u64 = sunrise_gameplay_common::game::MOTION_OWN_PLAYER | 1;
 }
 
-impl sunrise_sim::crafting::CraftingRemainder for ClientGame<'_> {
+impl sunrise_sim::crafting::CraftingRemainder for crate::game::client_side::ClientAt<'_, '_> {
     fn crafting_remainder(
         &self,
         stack: &sunrise_items::items::ItemStack,
     ) -> Option<sunrise_items::items::ItemStack> {
-        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(self, stack)
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(&*self.g, &*self.lp, stack)
+    }
+}
+impl sunrise_sim::crafting::CraftingRemainder for crate::game::client_side::ClientAtRef<'_, '_> {
+    fn crafting_remainder(
+        &self,
+        stack: &sunrise_items::items::ItemStack,
+    ) -> Option<sunrise_items::items::ItemStack> {
+        sunrise_gameplay_common::game::native_block_states::NativeBlockStatesGameExt1::crafting_remainder(&*self.g, &*self.lp, stack)
     }
 }
 
-impl sunrise_sim::menu::SlotRules for ClientGame<'_> {
+impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAt<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, &*self.lp, menu)
     }
 
     fn rule(
@@ -1465,13 +1487,12 @@ impl sunrise_sim::menu::SlotRules for ClientGame<'_> {
         may_pickup: &mut bool,
         max_stack: &mut u32,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(
-            self, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(&*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
         );
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(self, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, &*self.lp, menu)
     }
 
     fn pick_all(
@@ -1483,19 +1504,53 @@ impl sunrise_sim::menu::SlotRules for ClientGame<'_> {
         context: sunrise_sim::menu::SlotContext<'_>,
         allowed: &mut bool,
     ) {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(
-            self, menu, slot, carried, stack, context, allowed,
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(&*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
+        );
+    }
+}
+impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAtRef<'_, '_> {
+    fn listens(&self, menu: &str) -> bool {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, &*self.lp, menu)
+    }
+
+    fn rule(
+        &self,
+        menu: &str,
+        slot: usize,
+        stack: &sunrise_items::items::ItemStack,
+        context: sunrise_sim::menu::SlotContext<'_>,
+        may_place: &mut bool,
+        may_pickup: &mut bool,
+        max_stack: &mut u32,
+    ) {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::rule(&*self.g, &*self.lp, menu, slot, stack, context, may_place, may_pickup, max_stack,
+        );
+    }
+
+    fn pick_all_listens(&self, menu: &str) -> bool {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, &*self.lp, menu)
+    }
+
+    fn pick_all(
+        &self,
+        menu: &str,
+        slot: usize,
+        carried: &sunrise_items::items::ItemStack,
+        stack: &sunrise_items::items::ItemStack,
+        context: sunrise_sim::menu::SlotContext<'_>,
+        allowed: &mut bool,
+    ) {
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all(&*self.g, &*self.lp, menu, slot, carried, stack, context, allowed,
         );
     }
 }
 
-impl mod_api::AttachmentHost for ClientGame<'_> {
+impl mod_api::AttachmentHost for crate::game::client_side::ClientAt<'_, '_> {
     fn validate_attachment_key(
         &self,
         write: &mod_api::AttachmentStoreKey<'_>,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment_key(
-            self, write,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment_key(&*self.g, &*self.lp, write,
         )
     }
 
@@ -1505,8 +1560,7 @@ impl mod_api::AttachmentHost for ClientGame<'_> {
         name: &str,
         sync: bool,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(
-            self, namespace, name, sync,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(&*self.g, &*self.lp, namespace, name, sync,
         )
     }
 
@@ -1515,14 +1569,12 @@ impl mod_api::AttachmentHost for ClientGame<'_> {
         holder: mod_api::Holder,
         access: mod_api::AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(
-            self, holder, access,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(&*self.g, &*self.lp, holder, access,
         )
     }
 
     fn attachment_decode_context(&self) -> sunrise_mod_runtime::attachments::SharedCodecContext {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachment_decode_context(
-            self,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachment_decode_context(&*self.g, &*self.lp,
         )
     }
 }

@@ -1191,6 +1191,79 @@ pub(in crate::game) enum ParentScreen {
 }
 
 #[cfg(feature = "client")]
+/// The game and its turn together, mutably: what a mod's host and the slot rules ask of the client's game.
+#[cfg(feature = "client")]
+pub struct ClientAt<'a, 'g> {
+    pub g: &'a mut crate::game::ClientGame<'g>,
+    pub lp: &'a mut crate::game::ClientTurn,
+}
+
+/// The same, shared.
+#[cfg(feature = "client")]
+pub struct ClientAtRef<'a, 'g> {
+    pub g: &'a crate::game::ClientGame<'g>,
+    pub lp: &'a crate::game::ClientTurn,
+}
+
+#[cfg(feature = "client")]
+impl sunrise_gameplay_common::game::SideAtRef for ClientAtRef<'_, '_> {
+    fn as_host(&self) -> &dyn mod_api::Host {
+        self
+    }
+    fn as_block_states_backend(&self) -> &dyn mod_api::prelude::BlockStatesBackend {
+        self
+    }
+    fn as_config_context(&self) -> &dyn mod_api::ConfigContext {
+        self
+    }
+    fn as_reload_context(&self) -> &dyn mod_api::ReloadContext {
+        self
+    }
+    fn as_client_text_host(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {
+        Some(self)
+    }
+}
+
+#[cfg(feature = "client")]
+impl sunrise_gameplay_common::game::SideAtRef for ClientAt<'_, '_> {
+    fn as_host(&self) -> &dyn mod_api::Host {
+        self
+    }
+    fn as_block_states_backend(&self) -> &dyn mod_api::prelude::BlockStatesBackend {
+        self
+    }
+    fn as_config_context(&self) -> &dyn mod_api::ConfigContext {
+        self
+    }
+    fn as_reload_context(&self) -> &dyn mod_api::ReloadContext {
+        self
+    }
+    fn as_client_text_host(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {
+        Some(self)
+    }
+}
+
+#[cfg(feature = "client")]
+impl<'g> sunrise_gameplay_common::game::SideAt for ClientAt<'_, 'g> {
+    type Game = crate::game::ClientGame<'g>;
+    type Turn = crate::game::ClientTurn;
+    fn parts(&mut self) -> (&mut Self::Game, &mut Self::Turn) {
+        (&mut *self.g, &mut *self.lp)
+    }
+    fn host_side(&mut self) -> mod_api::HostSide<'_> {
+        mod_api::HostSide::Client(self)
+    }
+    fn as_pack_discovery_context_mut(&mut self) -> &mut dyn mod_api::PackDiscoveryContext {
+        self
+    }
+    fn as_client_host_mut(&mut self) -> Option<&mut dyn mod_api::ClientHost> {
+        Some(self)
+    }
+    fn attachment_store(&mut self) -> &mut dyn mod_api::AttachmentStore {
+        self
+    }
+}
+
 pub struct ClientState {
     /// Single player's server while it loads its world (`Minecraft.doWorldLoad`).
     pub integrated_starting: Option<integrated_client::Starting>,
@@ -2444,47 +2517,6 @@ impl sunrise_gameplay_common::game::Side for ClientState {
     }
 
     const IS_SERVER: bool = false;
-    fn host_side<'a, 'g>(game: &'g mut crate::game::ClientGame<'a>) -> mod_api::HostSide<'g> {
-        mod_api::HostSide::Client(game)
-    }
-    fn as_host<'a, 'g>(game: &'g crate::game::ClientGame<'a>) -> &'g dyn mod_api::Host {
-        game
-    }
-    fn as_block_states_backend<'a, 'g>(
-        game: &'g crate::game::ClientGame<'a>,
-    ) -> &'g dyn mod_api::prelude::BlockStatesBackend {
-        game
-    }
-    fn as_config_context<'a, 'g>(
-        game: &'g crate::game::ClientGame<'a>,
-    ) -> &'g dyn mod_api::ConfigContext {
-        game
-    }
-    fn as_reload_context<'a, 'g>(
-        game: &'g crate::game::ClientGame<'a>,
-    ) -> &'g dyn mod_api::ReloadContext {
-        game
-    }
-    fn as_pack_discovery_context_mut<'a, 'g>(
-        game: &'g mut crate::game::ClientGame<'a>,
-    ) -> &'g mut dyn mod_api::PackDiscoveryContext {
-        game
-    }
-    fn as_client_host_mut<'a, 'g>(
-        game: &'g mut crate::game::ClientGame<'a>,
-    ) -> Option<&'g mut dyn mod_api::ClientHost> {
-        Some(game)
-    }
-    fn as_client_text_host<'a, 'g>(
-        game: &'g crate::game::ClientGame<'a>,
-    ) -> Option<&'g dyn mod_api::prelude::ClientTextClientHost> {
-        Some(game)
-    }
-    fn attachment_store<'a, 'g>(
-        game: &'g mut crate::game::ClientGame<'a>,
-    ) -> &'g mut dyn mod_api::AttachmentStore {
-        game
-    }
 }
 
 #[cfg(feature = "client")]

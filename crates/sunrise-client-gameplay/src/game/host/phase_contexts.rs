@@ -6,7 +6,8 @@ use mod_api::{
     Text, *,
 };
 #[cfg(feature = "client")]
-impl_shared_phase_contexts!(ClientGame<'_>);
+impl_shared_phase_contexts!(crate::game::client_side::ClientAt<'_, '_>);
+impl_shared_phase_contexts!(crate::game::client_side::ClientAtRef<'_, '_>);
 
 #[cfg(feature = "client")]
 impl ClientReloadHost for crate::game::client_side::ClientAt<'_, '_> {
