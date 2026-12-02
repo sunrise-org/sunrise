@@ -4,7 +4,7 @@ use mod_api::*;
 use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEnginePreservingCount};
 use sunrise_gameplay_common::game::item_snapshot::ItemSnapshotGameExt1 as _;
 
-sunrise_gameplay_common::impl_shared_phase_contexts!(ServerGame<'_>);
+sunrise_gameplay_common::impl_shared_phase_contexts!(crate::game::server_side::ServerAt<'_, '_>);
 
 impl Host for crate::game::server_side::ServerAt<'_, '_> {
     fn backend(&self) -> Option<BackendRef<'_>> {
