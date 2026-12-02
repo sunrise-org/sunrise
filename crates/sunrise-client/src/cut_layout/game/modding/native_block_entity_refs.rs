@@ -1138,7 +1138,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_level_hook_set_block_replaces_whole_states_and_their_block_entities() {
-        use super::super::native_entity_refs::tests::{with_client_game, with_game};
+        use super::super::native_entity_refs::tests::with_game;
         use mod_api::{BlockUpdateFlags, LevelWriteHost};
         use sunrise_gameplay_common::game::{
             GameGameExt1 as _, SideGame, mod_api_host::LevelTicks,
@@ -1235,8 +1235,8 @@ pub(crate) mod tests {
             });
         });
 
-        with_client_game(|game| {
-            game.with_here(|game, lp| {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
                 lp.common
                     .lv
                     .world

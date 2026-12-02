@@ -85,40 +85,58 @@ fn player(yaw: f32) -> Rider {
 /// `Entity.getDismountLocationForPassenger`: a zombie has no rule of its own,
 /// so the rider comes out on top of its box, not beside it.
 #[test]
+#[ignore = "daily"]
 fn getting_off_a_zombie_lands_on_its_top() {
-    let zombie = mount(Species::Zombie, 0.6, 1.95, [0.5, 64.0, 0.5], 0.0);
-    let (at, pose) = dismount_location(&zombie, &player(0.0), &Ground::with(&[]));
-    assert_eq!(at, Vec3::new(0.5, 64.0 + 1.95, 0.5));
-    assert_eq!(pose, None);
+    let mut resources = None;
+    let mut game =
+        crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
+    game.with_turn(|_, lp| {
+        let zombie = mount(Species::Zombie, 0.6, 1.95, [0.5, 64.0, 0.5], 0.0);
+        let (at, pose) = dismount_location(lp, &zombie, &player(0.0), &Ground::with(&[]));
+        assert_eq!(at, Vec3::new(0.5, 64.0 + 1.95, 0.5));
+        assert_eq!(pose, None);
+    });
 }
 
 /// `AbstractHorse.getDismountLocationForPassenger`: a block in the main hand's
 /// column sends the rider up onto it, not round to the other side.
 #[test]
+#[ignore = "daily"]
 fn getting_off_a_horse_steps_up_on_its_main_hand_side() {
-    let width = 1.4f32;
-    let horse = mount(Species::Horse, width, 1.6, [0.5, 64.0, 0.5], 0.0);
-    let ground = Ground::with(&[[-1, 64, 0]]);
-    let (at, pose) = dismount_location(&horse, &player(0.0), &ground);
-    // Right hand of a south-facing horse: one block west, at the edge of the
-    // square its box spans.
-    let step = escape_vector(f64::from(width), f64::from(0.6f32), 90.0);
-    assert!((step.x + 1.000_005).abs() < 1.0e-6, "{step:?}");
-    assert!(step.z.abs() < 1.0e-6, "{step:?}");
-    assert_eq!(at, Vec3::new(0.5 + step.x, 65.0, 0.5 + step.z));
-    assert_eq!(pose, Some(Pose::Standing));
+    let mut resources = None;
+    let mut game =
+        crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
+    game.with_turn(|_, lp| {
+        let width = 1.4f32;
+        let horse = mount(Species::Horse, width, 1.6, [0.5, 64.0, 0.5], 0.0);
+        let ground = Ground::with(&[[-1, 64, 0]]);
+        let (at, pose) = dismount_location(lp, &horse, &player(0.0), &ground);
+        // Right hand of a south-facing horse: one block west, at the edge of the
+        // square its box spans.
+        let step = escape_vector(f64::from(width), f64::from(0.6f32), 90.0);
+        assert!((step.x + 1.000_005).abs() < 1.0e-6, "{step:?}");
+        assert!(step.z.abs() < 1.0e-6, "{step:?}");
+        assert_eq!(at, Vec3::new(0.5 + step.x, 65.0, 0.5 + step.z));
+        assert_eq!(pose, Some(Pose::Standing));
+    });
 }
 
 /// `Animal.getDismountLocationForPassenger`: the blocks round the pig in its
 /// own facing's order, at its own height.
 #[test]
+#[ignore = "daily"]
 fn getting_off_a_pig_steps_to_the_block_beside_its_facing() {
-    let pig = mount(Species::Pig, 0.9, 0.9, [0.5, 64.0, 0.5], 0.0);
-    let ground = Ground::with(&[[-1, 64, 0]]);
-    let (at, pose) = dismount_location(&pig, &player(0.0), &ground);
-    // Facing south: the right-hand block is west and taken, so the left one.
-    assert_eq!(at, Vec3::new(1.5, 64.0, 0.5));
-    assert_eq!(pose, Some(Pose::Standing));
+    let mut resources = None;
+    let mut game =
+        crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
+    game.with_turn(|_, lp| {
+        let pig = mount(Species::Pig, 0.9, 0.9, [0.5, 64.0, 0.5], 0.0);
+        let ground = Ground::with(&[[-1, 64, 0]]);
+        let (at, pose) = dismount_location(lp, &pig, &player(0.0), &ground);
+        // Facing south: the right-hand block is west and taken, so the left one.
+        assert_eq!(at, Vec3::new(1.5, 64.0, 0.5));
+        assert_eq!(pose, Some(Pose::Standing));
+    });
 }
 
 /// The local player standing at 8.5 64 8.5, able to run commands.

@@ -12,6 +12,7 @@ use mod_api::{
     ClientHost, ServerHost, ToClient,
     prelude::{PayloadsClientHost as _, ServicesServerHost as _},
 };
+use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use super::integrated_pair::with_integrated_pair;
@@ -112,21 +113,21 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                             .clone()
                             .expect("third token registered");
 
-                        pair.call(move |server| server.with_turn(|server, lp| {
+                        pair.call(move |server, lp| {
                             let players = server.native_server_players();
                             assert_eq!(players.len(), 1);
                             let player = players[0];
                             assert_eq!(
-                                player.connection_type(server),
+                                player.connection_type(&ServerAtRef { g: &*server, lp: &*lp }),
                                 Some(ConnectionType::Sunrise)
                             );
 
                             // Aborted root transaction must publish nothing.
                             let mut rolled_back = PayloadBundle::new();
                             rolled_back.push(&first, &999).unwrap();
-                            server.storage_scope(lp, |server, _, _| {
+                            server.storage_scope(lp, |server, lp, _| {
                                 assert_eq!(
-                                    rolled_back.send(server, player),
+                                    rolled_back.send(&mut ServerAt { g: server, lp }, player),
                                     Ok(PayloadAccepted::Queued)
                                 );
                                 ((), false)
@@ -144,23 +145,24 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                                 )
                                 .push(&third, &33)
                                 .unwrap();
-                            let accepted = server.storage_scope(lp, |server, _, _| {
-                                let host: &mut dyn ServerHost = server;
+                            let accepted = server.storage_scope(lp, |server, lp, _| {
+                                let mut at = ServerAt { g: server, lp };
+                                let host: &mut dyn ServerHost = &mut at;
                                 (host.send_bundled_payloads(&[player], &bundle), true)
                             });
                             assert_eq!(accepted, Ok(1));
-                        }));
+                        });
 
-                        pair.client.with_here(|client, clp| {
+                        {
                             let host = sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: &*client,
-                                lp: &*clp,
+                                g: &*pair.client,
+                                lp: &*pair.client_turn,
                             };
                             assert_eq!(
                                 (&host as &dyn ClientHost).server_connection_type(),
                                 Some(ConnectionType::Sunrise)
                             );
-                        });
+                        }
                         pair.client.wait_for_test_remote_event(|event| {
                             matches!(event, crate::net::Event::Bundle(_))
                         });
@@ -169,7 +171,8 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                             "receiving Event::Bundle alone must not run main-thread handlers yet"
                         );
                         pair.client
-                            .with_here(|client, clp| client.poll_remote_events(clp, true).unwrap());
+                            .poll_remote_events(pair.client_turn, true)
+                            .unwrap();
                         assert_eq!(
                             *received.lock().unwrap(),
                             vec![

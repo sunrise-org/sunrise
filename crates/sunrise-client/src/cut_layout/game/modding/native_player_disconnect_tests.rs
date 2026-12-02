@@ -34,7 +34,8 @@ fn disconnects(rx: &Receiver<Out>) -> Vec<Tag> {
 #[ignore = "daily"]
 fn disconnect_sends_the_reason_to_that_guest_only() {
     with_guests(|game| {
-        let players = game.players().server_players();
+        game.with_turn(|game, lp| {
+        let players = game.at(lp).players().server_players();
         let (a, b) = (players[0], players[1]);
         let (to_a, to_b) = (listen(game, 12), listen(game, 13));
         assert!(
@@ -63,6 +64,7 @@ fn disconnect_sends_the_reason_to_that_guest_only() {
         );
         assert_eq!(left_reason(game, 12), "Server restarting");
         assert!(disconnects(&to_a).is_empty());
+        });
     });
 }
 
@@ -71,13 +73,13 @@ fn disconnect_sends_the_reason_to_that_guest_only() {
 fn disconnect_reaches_acting_and_displaced_players() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let players = game.players().server_players();
+            let players = game.at(lp).players().server_players();
             let (a, b) = (players[0], players[1]);
             let (to_a, to_b) = (listen(game, 12), listen(game, 13));
             // In guest12's turn, guest13 is displaced: their record is reached, not their body.
             let kicked = game
                 .as_guest(lp, 12, |game, lp| {
-                    assert_eq!(game.players().acting_player(), Some(a));
+                    assert_eq!(game.at(lp).players().acting_player(), Some(a));
                     b.disconnect(game, Text::literal("Displaced by guest12"))
                         .unwrap()
                 })
@@ -107,7 +109,7 @@ fn disconnect_reaches_acting_and_displaced_players() {
 fn a_second_disconnect_while_pending_is_refused() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let a = game.players().server_players()[0];
+            let a = game.at(lp).players().server_players()[0];
             let to_a = listen(game, 12);
             assert!(a.disconnect(game, Text::literal("First reason")).unwrap());
             assert!(!a.disconnect(game, Text::literal("Second reason")).unwrap());
@@ -136,7 +138,7 @@ fn a_second_disconnect_while_pending_is_refused() {
 fn disconnect_refuses_the_owner_stale_and_offline_players() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let players = game.players().server_players();
+            let players = game.at(lp).players().server_players();
             let (a, b) = (players[0], players[1]);
             game.server.lan.as_mut().unwrap().hub.singleplayer_owner = Some(12);
             assert!(!a.disconnect(game, Text::literal("owner")).unwrap());

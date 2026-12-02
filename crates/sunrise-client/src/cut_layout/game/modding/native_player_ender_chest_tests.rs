@@ -27,7 +27,11 @@ const BOOK: &str = r#"{id:"minecraft:written_book",count:1,components:{"minecraf
 fn ender_chest_slots_are_read_and_written() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let players = game.players().server_players();
+            let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            let players = host.players().server_players();
             let (a, b) = (players[0], players[1]);
             let book = api_item(game, lp, BOOK).unwrap();
             let pearls = api_item(game, lp, r#"{id:"minecraft:ender_pearl",count:16}"#).unwrap();
@@ -77,7 +81,11 @@ fn ender_chest_slots_are_read_and_written() {
 fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let b = game.players().server_players()[1];
+            let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            let b = host.players().server_players()[1];
             let book = api_item(game, lp, BOOK).unwrap();
             assert_eq!(
                 b.set_ender_chest_slot(game, 27, Some(book.clone())),
@@ -145,7 +153,11 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
     use sunrise_sim::lan::menu::Slots;
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let b = game.players().server_players()[1];
+            let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            let b = host.players().server_players()[1];
             let old = api_item(game, lp, r#"{id:"minecraft:ender_pearl",count:5}"#).unwrap();
             let new = api_item(game, lp, BOOK).unwrap();
             lp.common.lv.world.block_entities.insert(

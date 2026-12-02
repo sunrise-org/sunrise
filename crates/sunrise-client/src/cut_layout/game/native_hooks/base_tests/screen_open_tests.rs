@@ -1,3 +1,4 @@
+use sunrise_gameplay_common::game::SideGame as _;
 #[allow(unused_imports)]
 use crate::game::native_hooks::base::*;
 use mod_api::Hand;
@@ -1385,7 +1386,8 @@ fn child_screen_lifecycle_parent_stack_veto_hdr_chain_and_first_click() {
                 game.client.chat_ui.options.page().screen_id(),
                 "video_settings"
             );
-            let widgets = game.screen_widgets(lp).expect("options widgets");
+            let mut host = game.at(lp);
+            let widgets = host.screen_widgets().expect("options widgets");
             assert!(
                 !widgets.children().iter().any(|c| c
                     .message
@@ -1525,7 +1527,8 @@ fn child_screen_lifecycle_parent_stack_veto_hdr_chain_and_first_click() {
 
             // Keyboard activation of the mounted Video+... button (focus + Enter opens video_plus).
             let vp_id = game
-                .screen_widgets(lp)
+                .at(lp)
+                .screen_widgets()
                 .expect("video_settings widgets")
                 .children()
                 .iter()
@@ -1536,7 +1539,7 @@ fn child_screen_lifecycle_parent_stack_veto_hdr_chain_and_first_click() {
                 })
                 .expect("Video+ button mounted")
                 .id;
-            assert!(game.screen_widgets(lp).unwrap().set_initial_focus(vp_id));
+            assert!(game.at(lp).screen_widgets().unwrap().set_initial_focus(vp_id));
             crate::game::native_hooks::base::screen_widgets_tests::send_key_control(
                 game,
                 lp, "key enter tap",

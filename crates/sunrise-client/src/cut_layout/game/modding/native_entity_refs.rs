@@ -1470,12 +1470,25 @@ pub(crate) mod tests {
                     } else {
                         LoopSide::Server
                     });
+                    let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, lp2);
+                    let side = game_side!(lp2.common;
+                        game.common,
+                        meta,
+                        sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(
+                            &game.server,
+                            game.common.level.enabled_features.as_arc(),
+                        ),
+                        sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(
+                            &game.server,
+                            &game.common.res,
+                        )
+                    );
                     bounce_restitution(
                         sunrise_sim::motion::FrictionLevel {
                             world: &lp2.common.lv.world,
                             registry,
                             context: &context,
-                            side: &game_side!(lp2.common; game),
+                            side: &side,
                             coefficient: &|id| {
                                 game.res
                                     .facts()
@@ -1534,7 +1547,7 @@ pub(crate) mod tests {
                     "side"
                 );
                 lp.common.lv.world.set(6, 64, 5, stone).unwrap();
-                let vanilla = game.with_level(|b, level, ticks| {
+                let vanilla = game.with_level(lp, |b, level, ticks| {
                     b.update_shape(level, ticks, wire, pos, Direction::East, neighbour, stone)
                 });
                 assert_eq!(registry.state(vanilla).unwrap().properties["east"], "none");
@@ -1588,8 +1601,8 @@ pub(crate) mod tests {
                 ] {
                     let block_state = state(&format!("minecraft:{block}"));
                     let (sturdy, not) = if with_part { (no, yes) } else { (yes, no) };
-                    assert_eq!(side(game, block_state, stone), sturdy, "{block} by stone");
-                    assert_eq!(side(game, block_state, torch), not, "{block} by a torch");
+                    assert_eq!(side(game, lp, block_state, stone), sturdy, "{block} by stone");
+                    assert_eq!(side(game, lp, block_state, torch), not, "{block} by a torch");
                 }
             })
         });
@@ -3623,17 +3636,30 @@ pub(crate) mod tests {
                                 states.is_correct_tool_for_drops(&pickaxe(), dirt),
                             ]
                         };
-                        let views = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
+                        let views = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                     lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                             let level = game.with_level(lp, |_, level, _| {
                                 read(mod_api::LevelHost::block_states(&*level))
                             });
-                            let side = game_side!(lp.common; game);
+                            let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, lp);
+                            let side = game_side!(lp.common;
+                                game.common,
+                                meta,
+                                sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(
+                                    &game.server,
+                                    game.common.level.enabled_features.as_arc(),
+                                ),
+                                sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(
+                                    &game.server,
+                                    &game.common.res,
+                                )
+                            );
                             let side =
                                 read(sunrise_sim::motion::SideLevel::block_states(&side).unwrap());
                             [level, side]
                         };
                         let own = [Some(true), Some(true), Some(true), Some(false)];
-                        assert_eq!(views(game), [own, own]);
+                        assert_eq!(views(game, &mut *lp3), [own, own]);
                         game.server.world_root = root.join("world");
                         let pack = game.server.world_root.join("datapacks/side_tables");
                         let tags = pack.join("data/minecraft/tags/block");

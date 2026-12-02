@@ -1,3 +1,4 @@
+use sunrise_gameplay_common::game::SideGame as _;
 use crate::game::native_hooks::base::screen_widgets_tests::DropCounter;
 use crate::game::native_hooks::base::screen_widgets_tests::NoLoop;
 use crate::game::native_hooks::base::screen_widgets_tests::move_mouse;
@@ -704,7 +705,8 @@ fn init_post_edits_ordered_children_and_discards_a_failed_stage() {
                 let resume_label = ApiText::translate("menu.returnToGame", vec![]);
                 let options_label = ApiText::translate("menu.options", vec![]);
                 {
-                    let live = game.screen_widgets(lp).expect("pause screen is open");
+                    let mut host = game.at(lp);
+                    let live = host.screen_widgets().expect("pause screen is open");
                     assert!(
                         live.children()
                             .iter()
@@ -3005,7 +3007,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                  screen_name: &str|
                  -> Vec<ScreenWidgetId> {
                     let ids_before: Vec<ScreenWidgetId> = game
-                        .screen_widgets(lp)
+                        .at(lp)
+                        .screen_widgets()
                         .unwrap_or_else(|| panic!("{screen_name} should expose widgets"))
                         .children()
                         .iter()
@@ -3017,7 +3020,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                     let _ = game.hud_layers(lp, [640, 480]);
                     sunrise_client::widgets::end_frame(serial + 1);
                     let ids_after: Vec<ScreenWidgetId> = game
-                        .screen_widgets(lp)
+                        .at(lp)
+                        .screen_widgets()
                         .unwrap()
                         .children()
                         .iter()
@@ -3042,7 +3046,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             check_two_frames_stable(game, lp, 50_010, "options");
             let done_key = ApiText::translate("gui.done", vec![]);
             let (done_id, done_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let done = widgets
                     .children()
                     .iter()
@@ -3051,7 +3056,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                 (done.id, done.rect)
             };
             {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 assert!(widgets.set_message(done_id, ApiText::literal("Apply Now")));
                 assert!(widgets.set_alpha(done_id, 0.75));
                 assert!(widgets.set_label_text_color(done_id, Some(0xFFAA_BBCC)));
@@ -3082,7 +3088,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             // Moving Done blocks the old rect and redirects clicks from the new rect.
             let moved_rect = [12.0, 12.0, 120.0, 20.0];
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(done_id, moved_rect)
             );
@@ -3103,7 +3109,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             );
 
             // Hiding Done prevents both drawing and clicking at its moved rect.
-            assert!(game.screen_widgets(lp).unwrap().set_visible(done_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(done_id, false));
             let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_022);
             let hidden_labels: Vec<String> = sunrise_client::widgets::last_labelled()
@@ -3126,8 +3132,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             );
 
             // Restoring visibility and disabling blocks clicks; re-enabling lets moved click close Options.
-            assert!(game.screen_widgets(lp).unwrap().set_visible(done_id, true));
-            assert!(game.screen_widgets(lp).unwrap().set_active(done_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(done_id, true));
+            assert!(game.at(lp).screen_widgets().unwrap().set_active(done_id, false));
             let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_023);
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
@@ -3138,7 +3144,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                 "inactive button must not accept clicks"
             );
 
-            assert!(game.screen_widgets(lp).unwrap().set_active(done_id, true));
+            assert!(game.at(lp).screen_widgets().unwrap().set_active(done_id, true));
             let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_024);
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
@@ -3151,7 +3157,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
 
             // Stale ID after rebuild/switch returns false on setters, remove, and press.
             {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 assert!(!widgets.set_message(done_id, ApiText::literal("Stale")));
                 assert!(!widgets.set_bounds(done_id, [0.0, 0.0, 20.0, 20.0]));
                 assert!(!widgets.set_active(done_id, false));
@@ -3194,7 +3201,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                 "in-place Title Mode::Main -> Mode::Create must give up old page IDs"
             );
             {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 for &old_id in &title_ids {
                     assert!(
                         !widgets.set_visible(old_id, false),
@@ -3424,26 +3432,27 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // press(id) activates mounted buttons and respects visible/active.
             let custom_pressed = Arc::new(AtomicUsize::new(0));
             let counter = custom_pressed.clone();
-            let custom_id = game.screen_widgets(lp).unwrap().add_button(Button::new(
+            let custom_id = game.at(lp).screen_widgets().unwrap().add_button(Button::new(
                 [10.0, 10.0, 80.0, 20.0],
                 ApiText::literal("Trigger"),
                 move |_, _| {
                     counter.fetch_add(1, Ordering::SeqCst);
                 },
             ));
-            assert!(game.screen_widgets(lp).unwrap().press(custom_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(custom_id));
             assert_eq!(custom_pressed.load(Ordering::SeqCst), 1);
 
-            assert!(game.screen_widgets(lp).unwrap().set_visible(custom_id, false));
-            assert!(!game.screen_widgets(lp).unwrap().press(custom_id));
-            assert!(game.screen_widgets(lp).unwrap().set_visible(custom_id, true));
-            assert!(game.screen_widgets(lp).unwrap().set_active(custom_id, false));
-            assert!(!game.screen_widgets(lp).unwrap().press(custom_id));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(custom_id, false));
+            assert!(!game.at(lp).screen_widgets().unwrap().press(custom_id));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(custom_id, true));
+            assert!(game.at(lp).screen_widgets().unwrap().set_active(custom_id, false));
+            assert!(!game.at(lp).screen_widgets().unwrap().press(custom_id));
             assert_eq!(custom_pressed.load(Ordering::SeqCst), 1);
 
             // Moving a PauseScreen button still allows press(id) to activate Pause -> Options.
             let options_id = game
-                .screen_widgets(lp)
+                .at(lp)
+                .screen_widgets()
                 .unwrap()
                 .children()
                 .iter()
@@ -3451,16 +3460,16 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 .unwrap()
                 .id;
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(options_id, [18.0, 18.0, 96.0, 20.0])
             );
             let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_001);
-            assert!(game.screen_widgets(lp).unwrap().press(options_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(options_id));
             assert_eq!(game.client.screen, Screen::Options);
             // Old id is now stale.
-            assert!(!game.screen_widgets(lp).unwrap().press(options_id));
+            assert!(!game.at(lp).screen_widgets().unwrap().press(options_id));
 
             // Clicking a moved PauseScreen button directly at its new bounds also activates it.
             game.client.pause_menu = true;
@@ -3469,7 +3478,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let options_key = ApiText::translate("menu.options", vec![]);
             let moved_pause_opt = [18.0, 18.0, 96.0, 20.0];
             let pause_opt_id = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let id = widgets
                     .children()
                     .iter()
@@ -3499,7 +3509,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.observe_screen(lp);
             let search_msg = ApiText::translate("itemGroup.search", vec![]);
             let (toggle_id, orig_toggle_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let toggle = widgets
                     .children()
                     .iter()
@@ -3515,7 +3526,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // clicking its moved rect opens RecipeBookComponent.
             let moved_toggle = [18.0, 18.0, 20.0, 18.0];
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(toggle_id, moved_toggle)
             );
@@ -3531,7 +3542,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(
                 !game
-                    .screen_widgets(lp)
+                    .at(lp)
+                    .screen_widgets()
                     .unwrap()
                     .children()
                     .iter()
@@ -3556,7 +3568,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 ],
             );
             let (search_id, tab_id, filter_id) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let toggle_after = children
                     .iter()
@@ -3586,13 +3599,14 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             };
             // Unlabelled RecipeBookTabButton can also be moved and hidden with a stable ID.
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(tab_id, [18.0, 50.0, 35.0, 27.0])
             );
-            assert!(game.screen_widgets(lp).unwrap().set_visible(tab_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(tab_id, false));
             {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let tab = widgets
                     .children()
                     .iter()
@@ -3604,9 +3618,10 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             }
             // Pressing the craftable filter toggles its vanilla optionNameValue message while
             // keeping the same stable id.
-            assert!(game.screen_widgets(lp).unwrap().press(filter_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(filter_id));
             {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let filter_after = widgets
                     .children()
                     .iter()
@@ -3623,7 +3638,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 assert!(
                     widgets
                         .children()
@@ -3640,7 +3656,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // (not unconditional true from AbstractContainerScreen's press fallback).
             game.common.level.recipe_book.open = [false; 4];
             assert!(
-                !game.screen_widgets(lp).unwrap().press(filter_id),
+                !game.at(lp).screen_widgets().unwrap().press(filter_id),
                 "press(id) must return false when the click does not reach the Inventory widget"
             );
 
@@ -3654,7 +3670,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let default_msg = ApiText::translate("debug.options.profile.default", vec![]);
             let done_msg = ApiText::translate("gui.done", vec![]);
             let (perf_id, default_id, done_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let perf = children
                     .iter()
@@ -3674,7 +3691,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 (perf, default_btn, done)
             };
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(perf_id, done_rect)
             );
@@ -3725,7 +3742,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 "Left release must release Left's captured target"
             );
             // Restore Default profile via press(default_id) before moving on to BlockEditor/Stats/Dialog/Options.
-            assert!(game.screen_widgets(lp).unwrap().press(default_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(default_id));
             game.close_debug_options(lp);
             game.observe_screen(lp);
 
@@ -3739,7 +3756,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let gain_msg = ApiText::literal("Gain");
             let mix_msg = ApiText::literal("Mix");
             let (alpha_id, beta_id, gain_id, mix_id, shared_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let alpha = children
                     .iter()
@@ -3764,14 +3782,14 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 (alpha.id, beta.id, gain.id, mix.id, alpha.rect)
             };
             // Pressing Alpha by id activates ONLY button 1, never coincident button 2.
-            assert!(game.screen_widgets(lp).unwrap().press(alpha_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(alpha_id));
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["button:1".to_owned()],
                 "selected-child dispatch must invoke only Alpha even when Beta has identical bounds"
             );
             // Pressing Beta by id activates ONLY button 2.
-            assert!(game.screen_widgets(lp).unwrap().press(beta_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(beta_id));
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["button:2".to_owned()],
@@ -3779,7 +3797,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             // Move the Gain slider onto the coincident buttons' exact rect.
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(gain_id, shared_rect)
             );
@@ -3854,7 +3872,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 vec!["slider:3".to_owned()],
                 "plain Left drag must move the captured slider"
             );
-            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(gain_id, false));
             move_mouse(
                 game,
                 lp, win_id,
@@ -3873,7 +3891,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Hide-then-release with no move in between must cancel without dispatching release.
-            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, true));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(gain_id, true));
             move_mouse(
                 game,
                 lp, win_id,
@@ -3890,7 +3908,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 Some(0)
             );
-            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(gain_id, false));
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
@@ -3904,7 +3922,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
 
             // Two-receiver BlockEditor drag: programmatic press(mix_id) while a live physical
             // drag owns Gain must not retarget subsequent drag motion to Mix.
-            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, true));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(gain_id, true));
             move_mouse(
                 game,
                 lp, win_id,
@@ -3917,7 +3935,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 vec!["slider:3".to_owned()],
                 "physical Left press captures Gain slider"
             );
-            assert!(game.screen_widgets(lp).unwrap().press(mix_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(mix_id));
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["slider:4".to_owned()],
@@ -3947,7 +3965,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.observe_screen(lp);
             assert_eq!(game.client.screen, Screen::Stats);
             let stats_done_id = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 widgets
                     .children()
                     .iter()
@@ -3959,7 +3978,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let bar_x = ((gw - 280.0) / 2.0).floor() + 280.0 + 6.0;
             let bar_rect = [bar_x, 28.0, 6.0, 40.0];
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(stats_done_id, bar_rect)
             );
@@ -3991,7 +4010,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.observe_screen(lp);
             let dismiss_msg = ApiText::literal("Dismiss");
             let dismiss_id = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 widgets
                     .children()
                     .iter()
@@ -4013,7 +4033,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 .expect("Dialog exposes clickable text line");
             let link_rect = [line_x, line_y, 60.0, 12.0];
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(dismiss_id, link_rect)
             );
@@ -4047,7 +4067,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.observe_screen(lp);
             let close_sliders_msg = ApiText::literal("CloseSliders");
             let (first_rect, second_id, close_sliders_id) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let first = children
                     .iter()
@@ -4078,11 +4099,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 f64::from(first_rect[1] + first_rect[3] * 0.5),
             );
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
-            assert!(game.screen_widgets(lp).unwrap().press(second_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(second_id));
             let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_011);
             let (first_before_drag, second_after_press) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let first = children
                     .iter()
@@ -4112,7 +4134,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_012);
             let (first_after_drag, second_after_drag) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let first = children
                     .iter()
@@ -4140,7 +4163,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 second_after_drag, second_after_press,
                 "ID-directed press(second_id) must not retarget the live physical drag to Second"
             );
-            assert!(game.screen_widgets(lp).unwrap().press(close_sliders_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(close_sliders_id));
             assert!(!game.dialog_open());
 
             // Station declined-press + bound Merchant trade press:
@@ -4154,7 +4177,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.set_screen(lp, Screen::Inventory);
             game.observe_screen(lp);
             let beacon_done_id = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 widgets
                     .children()
                     .iter()
@@ -4163,12 +4187,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .id
             };
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_active(beacon_done_id, true)
             );
             assert!(
-                !game.screen_widgets(lp).unwrap().press(beacon_done_id),
+                !game.at(lp).screen_widgets().unwrap().press(beacon_done_id),
                 "unpaid Beacon confirm press must decline via bound native identity"
             );
             assert_eq!(
@@ -4216,7 +4240,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             game.observe_screen(lp);
             let (trade0_id, trade1_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 assert!(
                     children.len() >= 2,
@@ -4232,7 +4257,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 m.session.selection_hint = 1;
             }
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(trade0_id, trade1_rect)
             );
@@ -4326,7 +4351,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.set_screen(lp, Screen::Inventory);
             game.observe_screen(lp);
             let inv_toggle_id = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 widgets
                     .children()
                     .iter()
@@ -4338,9 +4364,10 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .expect("Inventory exposes recipe book toggle button")
                     .id
             };
-            assert!(game.screen_widgets(lp).unwrap().press(inv_toggle_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(inv_toggle_id));
             let (inv_filter_id, inv_filter_rect, planks_slot_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let filter = children
                     .iter()
@@ -4363,7 +4390,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // Vanilla RecipeBookPage.mouseClicked: while the alternatives overlay is open under
             // active widget overrides, a physical click on an underlying book widget (filter)
             // dismisses the overlay without toggling the underlying widget.
-            assert!(game.screen_widgets(lp).unwrap().set_alpha(inv_filter_id, 0.9));
+            assert!(game.at(lp).screen_widgets().unwrap().set_alpha(inv_filter_id, 0.9));
             let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_014);
             move_mouse(
@@ -4397,7 +4424,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.common.level.recipe_book.filtering[0], filtering_before_overlay_click,
                 "physical click while alternatives overlay is open must not toggle the underlying filter button"
             );
-            assert!(game.screen_widgets(lp).unwrap().set_alpha(inv_filter_id, 1.0));
+            assert!(game.at(lp).screen_widgets().unwrap().set_alpha(inv_filter_id, 1.0));
             let inv_batch = sunrise_client::hud::HudBatch::new(
                 [640, 480],
                 game.client.settings.gui_scale_inputs(),
@@ -4436,7 +4463,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             assert_eq!(game.inventory_target(lp), (Some(1), false));
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
-            assert!(game.screen_widgets(lp).unwrap().press(inv_filter_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(inv_filter_id));
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 lp.common.pl.carried, None,
@@ -4518,7 +4545,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let next_page_msg = ApiText::literal(">");
             let prev_page_msg = ApiText::literal("<");
             let (next_page_id, next_page_rect, prev_page_id) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let next = children
                     .iter()
@@ -4531,7 +4559,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .id;
                 (next.id, next.rect, prev)
             };
-            assert!(game.screen_widgets(lp).unwrap().press(next_page_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(next_page_id));
             assert_eq!(game.client.creative_screen.0.page, 1);
             let creative_batch = sunrise_client::hud::HudBatch::new(
                 [640, 480],
@@ -4572,7 +4600,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             assert_eq!(game.inventory_target(lp), (Some(1), false));
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
-            assert!(game.screen_widgets(lp).unwrap().press(prev_page_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(prev_page_id));
             assert_eq!(game.client.creative_screen.0.page, 0);
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
@@ -4588,7 +4616,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             // Declined physical right-click on a Creative page button under active widget
             // overrides must arm skip_release so releasing over the arrow never throws from cursor.
-            assert!(game.screen_widgets(lp).unwrap().set_alpha(next_page_id, 0.9));
+            assert!(game.at(lp).screen_widgets().unwrap().set_alpha(next_page_id, 0.9));
             let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_016);
             lp.common.pl.inventory[1] = None;
@@ -4657,7 +4685,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 .show(sunrise_client::options_ui::Page::Sound);
             game.observe_screen(lp);
             let (master_id, master_rect, music_id) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let master = children
                     .iter()
@@ -4677,7 +4706,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .expect("Options Sound exposes Music Volume slider");
                 (master.id, master.rect, music.id)
             };
-            assert!(game.screen_widgets(lp).unwrap().set_alpha(master_id, 0.9));
+            assert!(game.at(lp).screen_widgets().unwrap().set_alpha(master_id, 0.9));
             let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_017);
             game.client.settings.master_volume = 0.2;
@@ -4690,7 +4719,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             let master_after_press = game.client.settings.master_volume;
-            assert!(game.screen_widgets(lp).unwrap().press(music_id));
+            assert!(game.at(lp).screen_widgets().unwrap().press(music_id));
             let music_after_press = game.client.settings.volumes[1];
             assert!(
                 (music_after_press - 0.2).abs() > 0.05,
@@ -4718,7 +4747,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             game.observe_screen(lp);
             let online_msg = ApiText::translate("options.online", vec![]);
             let (fov_id, online_rect) = {
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let children = widgets.children();
                 let fov = children
                     .iter()
@@ -4737,7 +4767,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 (fov, online)
             };
             assert!(
-                game.screen_widgets(lp)
+                game.at(lp).screen_widgets()
                     .unwrap()
                     .set_bounds(fov_id, online_rect)
             );
@@ -4784,7 +4814,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.settings.fov, fov_after_drag,
                 "Left motion after Right press and release must leave FOV unchanged (vanilla MouseHandler)"
             );
-            assert!(game.screen_widgets(lp).unwrap().set_visible(fov_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(fov_id, false));
             last_release_handled.store(true, Ordering::SeqCst);
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(
@@ -4793,7 +4823,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
 
             // Plain Left drag + hide mid-drag cancels further drag motion.
-            assert!(game.screen_widgets(lp).unwrap().set_visible(fov_id, true));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(fov_id, true));
             game.client.settings.fov = 70.0;
             move_mouse(
                 game,
@@ -4814,7 +4844,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 fov_after_plain_drag > fov_after_plain_press,
                 "re-shown moved slider must receive plain Left press and drag"
             );
-            assert!(game.screen_widgets(lp).unwrap().set_visible(fov_id, false));
+            assert!(game.at(lp).screen_widgets().unwrap().set_visible(fov_id, false));
             move_mouse(
                 game,
                 lp, win_id,
@@ -4892,7 +4922,8 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                 assert_eq!(post_count.load(Ordering::SeqCst), 1);
                 let options_key = ApiText::translate("menu.options", vec![]);
                 let pause_opt_id = game
-                    .screen_widgets(lp)
+                    .at(lp)
+                    .screen_widgets()
                     .unwrap()
                     .children()
                     .iter()
@@ -4900,7 +4931,7 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                     .unwrap()
                     .id;
                 assert!(
-                    game.screen_widgets(lp)
+                    game.at(lp).screen_widgets()
                         .unwrap()
                         .set_message(pause_opt_id, ApiText::literal("Renamed"))
                 );
@@ -4915,7 +4946,8 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                 assert_eq!(post_count.load(Ordering::SeqCst), 2);
                 // Old id is stale and message reverted to vanilla translation key.
                 let rebuilt_opt = game
-                    .screen_widgets(lp)
+                    .at(lp)
+                    .screen_widgets()
                     .unwrap()
                     .children()
                     .iter()
@@ -4930,7 +4962,8 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                 let post_before = post_count.load(Ordering::SeqCst);
                 let done_key = ApiText::translate("gui.done", vec![]);
                 let done_id = game
-                    .screen_widgets(lp)
+                    .at(lp)
+                    .screen_widgets()
                     .unwrap()
                     .children()
                     .iter()
@@ -4940,7 +4973,8 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                 let custom_bounds = [10.0, 10.0, 90.0, 20.0];
                 let mounted_bounds = [15.0, 15.0, 60.0, 20.0];
                 let mounted_id = {
-                    let widgets = game.screen_widgets(lp).unwrap();
+                    let mut host = game.at(lp);
+                    let widgets = host.screen_widgets().unwrap();
                     assert!(widgets.set_bounds(done_id, custom_bounds));
                     assert!(widgets.set_message(done_id, ApiText::literal("Finish")));
                     assert!(widgets.set_active(done_id, false));
@@ -4960,7 +4994,8 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                 );
                 assert_eq!(pre_count.load(Ordering::SeqCst), pre_before);
                 assert_eq!(post_count.load(Ordering::SeqCst), post_before);
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let done_after = widgets
                     .children()
                     .iter()
@@ -5040,7 +5075,8 @@ fn custom_widget_mouse_moved_and_should_take_focus_after_interaction() {
                 let moved = Arc::new(Mutex::new(Vec::new()));
                 let clicked = Arc::new(AtomicBool::new(false));
                 let field_id = {
-                    let widgets = game.screen_widgets(lp).unwrap();
+                    let mut host = game.at(lp);
+                    let widgets = host.screen_widgets().unwrap();
                     let field_id =
                         widgets.add_text_field(TextField::new([20.0, 20.0, 120.0, 20.0], 32));
                     widgets.add_widget(Box::new(HoverNoFocusWidget {
@@ -5117,7 +5153,8 @@ fn discovery_replay_has_no_callback_or_live_state_side_effects() {
                 // 1. Inventory discovery must not dispatch `screen_transparent_background`.
                 game.set_screen(lp, Screen::Inventory);
                 game.observe_screen(lp);
-                let _ = game.screen_widgets(lp).expect("inventory screen widgets");
+                let mut host = game.at(lp);
+                let _ = host.screen_widgets().expect("inventory screen widgets");
                 assert_eq!(
                     bg_calls.load(Ordering::SeqCst),
                     0,
@@ -5140,7 +5177,8 @@ fn discovery_replay_has_no_callback_or_live_state_side_effects() {
                 game.client.creative_screen.0.search.text_color = 0xFF11_2233;
                 game.client.creative_screen.0.search.max_length = 12;
                 game.observe_screen(lp);
-                let _ = game.screen_widgets(lp).expect("creative screen widgets");
+                let mut host = game.at(lp);
+                let _ = host.screen_widgets().expect("creative screen widgets");
                 assert_eq!(game.client.creative_screen.0.search.x, 7.0);
                 assert_eq!(game.client.creative_screen.0.search.y, 9.0);
                 assert!(!game.client.creative_screen.0.search.focused);
@@ -5164,7 +5202,8 @@ fn discovery_replay_has_no_callback_or_live_state_side_effects() {
                     &mut batch,
                     &game.client.gui.atlas,
                 );
-                let _ = game.screen_widgets(lp).expect("options screen widgets");
+                let mut host = game.at(lp);
+                let _ = host.screen_widgets().expect("options screen widgets");
                 // Completing the in-flight live Options draw must still succeed without panicking.
                 game.client.chat_ui.options.draw_contents(
                     &game.client.settings,
@@ -5209,7 +5248,7 @@ fn callback_clear_and_replace_does_not_overwrite_replacement_slot() {
                 let rep_presses = replacement_presses.clone();
                 let rep_id_slot = replacement_id.clone();
 
-                let first_id = game.screen_widgets(lp).unwrap().add_button(Button::new(
+                let first_id = game.at(lp).screen_widgets().unwrap().add_button(Button::new(
                     [16.0, 16.0, 120.0, 20.0],
                     ApiText::literal("ReplaceMe"),
                     move |_state, host| {
@@ -5244,7 +5283,8 @@ fn callback_clear_and_replace_does_not_overwrite_replacement_slot() {
                     "removed callback owner must be disposed, not restored over slot 0"
                 );
                 {
-                    let widgets = game.screen_widgets(lp).unwrap();
+                    let mut host = game.at(lp);
+                    let widgets = host.screen_widgets().unwrap();
                     let children = widgets.children();
                     assert_eq!(children.len(), 1);
                     assert_eq!(children[0].id, new_id);
@@ -5302,7 +5342,8 @@ fn render_pre_veto_preserves_widget_ids_and_overrides() {
                 game.observe_screen(lp);
 
                 let ids_before: Vec<ScreenWidgetId> = game
-                    .screen_widgets(lp)
+                    .at(lp)
+                    .screen_widgets()
                     .unwrap()
                     .children()
                     .iter()
@@ -5317,7 +5358,8 @@ fn render_pre_veto_preserves_widget_ids_and_overrides() {
                 sunrise_client::widgets::end_frame(60_001);
 
                 // Live membership and existing IDs must remain intact after the vetoed frame.
-                let widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let widgets = host.screen_widgets().unwrap();
                 let ids_after: Vec<ScreenWidgetId> =
                     widgets.children().iter().map(|c| c.id).collect();
                 assert_eq!(ids_before, ids_after);
@@ -5388,7 +5430,8 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
             game.observe_screen(lp);
             assert_eq!(chat_inits.load(Ordering::SeqCst), 1);
             let chat_btn_id = game
-                .screen_widgets(lp)
+                .at(lp)
+                .screen_widgets()
                 .unwrap()
                 .children()
                 .iter()
@@ -5406,7 +5449,8 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
                 "underlying chat widgets must stay alive while overlay is open"
             );
             let overlay_btn_id = {
-                let overlay_widgets = game.screen_widgets(lp).unwrap();
+                let mut host = game.at(lp);
+                let overlay_widgets = host.screen_widgets().unwrap();
                 assert!(
                     !overlay_widgets
                         .children()
@@ -5447,7 +5491,8 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
                 "closing an overlay must not re-run Init on the revealed screen"
             );
             assert_eq!(chat_drops.load(Ordering::SeqCst), 0);
-            let revealed = game.screen_widgets(lp).unwrap();
+            let mut host = game.at(lp);
+            let revealed = host.screen_widgets().unwrap();
             assert!(
                 revealed.children().iter().any(|c| c.id == chat_btn_id),
                 "revealed chat screen must keep its existing mounted widget ID"

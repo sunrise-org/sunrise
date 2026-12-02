@@ -202,21 +202,23 @@ fn server_use_item_packet_fires_once_after_use_item_on_with_block_crosshair() {
 #[ignore = "daily"]
 fn targeted_item_fallthrough_keeps_hand_and_fail_vetoes_item_action() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let side = S::LOGICAL_SIDE;
-        game.set_test_forced_hit(Some(hit()));
-        for hand in [Hand::Main, Hand::Off] {
-            *observer.0.lock().unwrap() = Controls {
-                air_answer: Some(Answer::Fail),
-                ..Controls::default()
-            };
-            let selected = game.pl.selected;
-            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
-            game.pl.offhand = Some(ItemStack::new("minecraft:apple", 1));
-            assert!(!S::interaction_use_air_hand(game, hand));
-            assert_eq!(observer.0.lock().unwrap().steps, [Step::Air(side, hand)]);
-            assert!(game.pl.using.is_none());
-            assert!(!observer.0.lock().unwrap().steps.contains(&Step::ItemPart));
-        }
+        game.with_side_turn(|game, lp| {
+            let side = S::LOGICAL_SIDE;
+            game.set_test_forced_hit(Some(hit()));
+            for hand in [Hand::Main, Hand::Off] {
+                *observer.0.lock().unwrap() = Controls {
+                    air_answer: Some(Answer::Fail),
+                    ..Controls::default()
+                };
+                let selected = lp.common.pl.selected;
+                lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:apple", 1));
+                assert!(!S::interaction_use_air_hand(game, lp, hand));
+                assert_eq!(observer.0.lock().unwrap().steps, [Step::Air(side, hand)]);
+                assert!(lp.common.pl.using.is_none());
+                assert!(!observer.0.lock().unwrap().steps.contains(&Step::ItemPart));
+            }
+        })
     }
 
     let observer = Observer::default();

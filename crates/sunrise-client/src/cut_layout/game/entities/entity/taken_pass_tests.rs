@@ -8,8 +8,15 @@ pub use sunrise_gameplay::game::server_side::entity_server::taken_pass_tests::{
 /// Storage adapters for the same production lifecycle walk across entity kinds.
 #[cfg(feature = "client")]
 pub(crate) struct LifecycleFixture {
-    pub seed: fn(&mut sunrise_gameplay::game::ServerGame<'_>, &[(u32, [f64; 3])]),
-    pub ids: fn(&sunrise_gameplay::game::ServerGame<'_>) -> Vec<u32>,
+    pub seed: fn(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+        &[(u32, [f64; 3])],
+    ),
+    pub ids: fn(
+        &sunrise_gameplay::game::ServerGame<'_>,
+        &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> Vec<u32>,
     pub target: fn(u32) -> sunrise_gameplay_common::game::commands_common::Target,
     pub unloads_with_chunk: bool,
     pub remote: Option<RemoteLifecycle>,
@@ -26,12 +33,18 @@ impl LifecycleFixture {
     /// Adapters seed owners and read ordered identities; all exchanges and
     /// removals run through production entry points, never a substitute model.
     pub fn run(self) {
-        self.run_with(|_| {});
+        self.run_with(|_, _| {});
     }
 
     /// Observe each seeded or transformed storage before checking its order.
     /// Slot-bearing adapters bind new owners and compare remembered registrations here.
-    pub fn run_with(self, observe: impl FnMut(&mut sunrise_gameplay::game::ServerGame<'_>)) {
+    pub fn run_with(
+        self,
+        observe: impl FnMut(
+            &mut sunrise_gameplay::game::ServerGame<'_>,
+            &mut sunrise_gameplay::game::server_side::ServerTurn,
+        ),
+    ) {
         self.walk(false, observe);
     }
 
@@ -39,20 +52,23 @@ impl LifecycleFixture {
     /// Remote singleton behavior is checked by its storage-specific fixture.
     pub(crate) fn run_singleton(self) {
         assert!(self.remote.is_none());
-        self.walk(true, |_| {});
+        self.walk(true, |_, _| {});
     }
 
     fn walk(
         self,
         singleton: bool,
-        mut observe: impl FnMut(&mut sunrise_gameplay::game::ServerGame<'_>),
+        mut observe: impl FnMut(
+            &mut sunrise_gameplay::game::ServerGame<'_>,
+            &mut sunrise_gameplay::game::server_side::ServerTurn,
+        ),
     ) {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let mut ids =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                        observe(game);
+                        observe(game, lp);
                         use sunrise_sim::join_seq::Joined;
                         let mut unique = std::collections::HashSet::new();
                         macro_rules! lookup {
@@ -76,7 +92,7 @@ impl LifecycleFixture {
                             assert!(unique.insert(dragon.join));
                             assert_eq!(lp.common.lv.entities.dragon.locate(dragon.join), Some(0));
                         }
-                        (self.ids)(game)
+                        (self.ids)(game, lp)
                     };
                 let root = ScratchDirectory(std::env::temp_dir().join(format!(
                     "sunrise-lifecycle-{}-{:?}",
@@ -90,13 +106,13 @@ impl LifecycleFixture {
                     vec![101, 103, 104]
                 };
                 if singleton {
-                    (self.seed)(game, &[(101, [1.0, 80.0, 1.0])]);
+                    (self.seed)(game, lp, &[(101, [1.0, 80.0, 1.0])]);
                     game.kill_target(lp, (self.target)(101));
                     assert!(ids(game, lp).is_empty(), "singleton command removal");
-                    (self.seed)(game, &[(103, [33.0, 80.0, 1.0])]);
+                    (self.seed)(game, lp, &[(103, [33.0, 80.0, 1.0])]);
                     game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
                     assert_eq!(ids(game, lp), [103], "unselected singleton chunk");
-                    (self.seed)(game, &[(101, [1.0, 80.0, 1.0])]);
+                    (self.seed)(game, lp, &[(101, [1.0, 80.0, 1.0])]);
                     game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
                     assert_eq!(
                         ids(game, lp),
@@ -107,10 +123,11 @@ impl LifecycleFixture {
                         },
                         "selected singleton chunk"
                     );
-                    (self.seed)(game, &[(103, [33.0, 80.0, 1.0])]);
+                    (self.seed)(game, lp, &[(103, [33.0, 80.0, 1.0])]);
                 } else {
                     (self.seed)(
                         game,
+                        lp,
                         &[
                             (101, [1.0, 80.0, 1.0]),
                             (102, [17.0, 80.0, 1.0]),
@@ -137,7 +154,7 @@ impl LifecycleFixture {
                 let parked = &[(201, [1.0, 80.0, 1.0]), (202, [33.0, 80.0, 1.0])]
                     [..if singleton { 1 } else { 2 }];
                 let parked_ids = if singleton { vec![201] } else { vec![201, 202] };
-                (self.seed)(game, parked);
+                (self.seed)(game, lp, parked);
                 assert_eq!(ids(game, lp), parked_ids);
                 game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
@@ -160,7 +177,7 @@ impl LifecycleFixture {
 #[cfg(feature = "client")]
 pub(crate) fn run_remote_lifecycle(
     seed: fn(&mut sunrise_client_gameplay::game::ClientGame<'_>, &[(u32, [f64; 3])]),
-    ids: fn(&sunrise_client_gameplay::game::ClientGame<'_>) -> Vec<u32>,
+    ids: fn(&mut sunrise_client_gameplay::game::ClientGame<'_>) -> Vec<u32>,
     remote: RemoteLifecycle,
 ) {
     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
@@ -200,13 +217,22 @@ fn lifecycle_scratch_is_removed_when_an_assertion_unwinds() {
 #[ignore = "daily"]
 fn lifecycle_fixture_walks_fangs_owners() {
     LifecycleFixture {
-        seed: |game, entries| {
-            game.lv.entities.fangs.list.clear();
+        seed: |game, lp, entries| {
+            lp.common.lv.entities.fangs.list.clear();
             for &(id, at) in entries {
-                game.insert_fangs(id, at, 0.0, 0, 0);
+                game.insert_fangs(&mut lp.common, id, at, 0.0, 0, 0);
             }
         },
-        ids: |game| game.lv.entities.fangs.list.iter().map(|f| f.id).collect(),
+        ids: |_, lp| {
+            lp.common
+                .lv
+                .entities
+                .fangs
+                .list
+                .iter()
+                .map(|f| f.id)
+                .collect()
+        },
         target: sunrise_gameplay_common::game::commands_common::Target::Fangs,
         unloads_with_chunk: true,
         remote: None,
@@ -219,10 +245,10 @@ fn lifecycle_fixture_walks_fangs_owners() {
 #[ignore = "daily"]
 fn lifecycle_fixture_walks_other_owners() {
     LifecycleFixture {
-        seed: |game, entries| {
-            game.server.lv.others.0.clear();
+        seed: |_, lp, entries| {
+            lp.lv.others.0.clear();
             for &(id, at) in entries {
-                game.server.lv.others.0.push(
+                lp.lv.others.0.push(
                     sunrise_gameplay_common::game::commands_common::OtherEntity {
                         size_answer: None,
                         attachment_lifetime: Default::default(),
@@ -240,15 +266,7 @@ fn lifecycle_fixture_walks_other_owners() {
                 );
             }
         },
-        ids: |game| {
-            game.server
-                .lv
-                .others
-                .0
-                .iter()
-                .map(|entity| entity.id)
-                .collect()
-        },
+        ids: |_, lp| lp.lv.others.0.iter().map(|entity| entity.id).collect(),
         target: sunrise_gameplay_common::game::commands_common::Target::Other,
         unloads_with_chunk: true,
         remote: None,
@@ -349,7 +367,7 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
             // Synthetic additions at the actual lift, then the complete production
             // tick (not a reconstructed restore or a helper replacing that tick).
             with_spawn(
-                |g| seed(g, 81..=82, 9.5),
+                |g, lp| seed(g, lp, 81..=82, 9.5),
                 || game.tick_creature_entities(lp).unwrap(),
             );
             assert_eq!(

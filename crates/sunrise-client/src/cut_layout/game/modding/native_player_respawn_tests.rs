@@ -1,6 +1,6 @@
 //! `PlayerRef::respawn` through the public handle: the Respawn button for a dead player, and
 //! each refusal by name.
-use mod_api::{Hooks, PlayerRespawnedEvent, RespawnRefusal, ServerHost, prelude::*};
+use mod_api::{Host, Hooks, PlayerRespawnedEvent, RespawnRefusal, ServerHost, prelude::*};
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
@@ -56,12 +56,11 @@ fn a_dead_player_is_respawned_once() {
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                let b = ServerAtRef {
+                let host: &dyn Host = &ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .players()
-                .server_players()[1];
+                };
+                let b = host.players().server_players()[1];
                 set_dead(game, 13, true);
                 assert_eq!(b.respawn(&mut ServerAt { g: game, lp }), Ok(()));
                 assert!(!is_dead(game, 13));
@@ -90,12 +89,11 @@ fn a_player_who_won_the_game_is_respawned_alive_as_the_button_does() {
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                let b = ServerAtRef {
+                let host: &dyn Host = &ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .players()
-                .server_players()[1];
+                };
+                let b = host.players().server_players()[1];
                 game.server.lan.as_mut().unwrap().hub.update_guest(13, |g| {
                     g.spawn = Some([3.5, 64.0, 5.5]);
                 });
@@ -128,12 +126,11 @@ fn each_respawn_refusal_has_its_own_name_and_changes_nothing() {
     use sunrise_sim::motion::PlayerMotion;
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let b = ServerAtRef {
+            let host: &dyn Host = &ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .players()
-            .server_players()[1];
+            };
+            let b = host.players().server_players()[1];
             // Alive.
             assert_eq!(
                 b.respawn(&mut ServerAt { g: game, lp }),

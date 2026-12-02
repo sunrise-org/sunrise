@@ -504,11 +504,11 @@ mod owner {
                     })
                     .unwrap();
                 let player = {
-                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
+                    let mut at = sunrise_gameplay::game::server_side::ServerAt {
+                        g: &mut *game,
+                        lp: &mut *lp,
                     };
-                    let host: &dyn mod_api::Host = &at;
+                    let host: &mut dyn ServerHost = &mut at;
                     host.players().server_players()[1]
                 };
                 assert_eq!(player.uuid(), 13);

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::SideGame;
 use sunrise_gameplay_common::game::boats_common::Boat;
 use sunrise_mod_runtime::attachments::{
     AttachmentType, Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,

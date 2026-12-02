@@ -205,24 +205,20 @@ fn lifecycle_spawner_commands_unload_park_and_remote_metadata() {
         item::Stack,
     };
     LifecycleFixture {
-        seed: |game, entries| {
-            game.with_turn(|game, lp| {
-                lp.common.lv.entities.ominous_spawners.clear();
-                for &(id, at) in entries {
-                    game.add_remote_ominous_item_spawner(&mut lp.common, id, at);
-                }
-            });
+        seed: |game, lp, entries| {
+            lp.common.lv.entities.ominous_spawners.clear();
+            for &(id, at) in entries {
+                game.add_remote_ominous_item_spawner(&mut lp.common, id, at);
+            }
         },
-        ids: |game| {
-            game.with_turn(|_, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .ominous_spawners
-                    .iter()
-                    .map(|s| s.id)
-                    .collect()
-            })
+        ids: |_, lp| {
+            lp.common
+                .lv
+                .entities
+                .ominous_spawners
+                .iter()
+                .map(|s| s.id)
+                .collect()
         },
         target: Target::Spawner,
         unloads_with_chunk: true,

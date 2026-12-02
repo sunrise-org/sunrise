@@ -2,6 +2,7 @@
 
 use mod_api::{Compound, JavaString, PlayerPersistentDataError, PlayerRef, Players, Tag, prelude::*};
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
+use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
 
 fn saved_data<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
@@ -18,7 +19,7 @@ fn server_players(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<PlayerRef> {
-    Players::server_players(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
+    Players::server_players(&ServerAtRef { g: game, lp })
 }
 
 /// A chain of `levels` compounds, each holding the next under `k`.
@@ -39,27 +40,36 @@ fn persistent_data_is_kept_in_the_players_record() {
             let (a, b) = (players[0], players[1]);
             let key = JavaString::from("husksync:key");
             let other = JavaString::from("husksync:other");
-            assert_eq!(b.persistent_data(game), None);
-            b.set_persistent_data_key(game, &key, None).unwrap();
+            assert_eq!(b.persistent_data(&ServerAtRef { g: game, lp: &*lp }), None);
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, None)
+                .unwrap();
             assert_eq!(saved_data(game, 13), None);
 
-            b.set_persistent_data_key(game, &key, Some(&Tag::Int(7)))
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&Tag::Int(7)))
                 .unwrap();
-            b.set_persistent_data_key(game, &other, Some(&Tag::Int(9)))
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &other, Some(&Tag::Int(9)))
                 .unwrap();
-            let data = b.persistent_data(game).unwrap();
+            let at = ServerAtRef { g: game, lp: &*lp };
+            let data = b.persistent_data(&at).unwrap();
             assert_eq!(data.get(&key), Some(&Tag::Int(7)));
             assert!(std::ptr::eq(data, saved_data(game, 13).unwrap()));
             assert_eq!(saved_data(game, 12), None);
 
             game.as_guest(lp, 12, |game, lp| {
                 assert_eq!(
-                    b.persistent_data(game).unwrap().get(&other),
+                    b.persistent_data(&ServerAtRef { g: game, lp: &*lp })
+                        .unwrap()
+                        .get(&other),
                     Some(&Tag::Int(9))
                 );
-                a.set_persistent_data_key(game, &key, Some(&Tag::Int(3)))
+                a.set_persistent_data_key(
+                    &mut ServerAt { g: game, lp },
+                    &key,
+                    Some(&Tag::Int(3)),
+                )
+                .unwrap();
+                b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, None)
                     .unwrap();
-                b.set_persistent_data_key(game, &key, None).unwrap();
                 let Some(Tag::Compound(resident)) = game
                     .level
                     .player_extra
@@ -69,7 +79,11 @@ fn persistent_data_is_kept_in_the_players_record() {
                 else {
                     panic!("acting player's compound did not reach the save record");
                 };
-                assert!(std::ptr::eq(a.persistent_data(game).unwrap(), resident));
+                assert!(std::ptr::eq(
+                    a.persistent_data(&ServerAtRef { g: game, lp: &*lp })
+                        .unwrap(),
+                    resident
+                ));
             })
             .unwrap();
             assert_eq!(saved_data(game, 12).unwrap().get(&key), Some(&Tag::Int(3)));
@@ -77,9 +91,13 @@ fn persistent_data_is_kept_in_the_players_record() {
                 saved_data(game, 13),
                 Some(&Compound::from([(other.clone(), Tag::Int(9))]))
             );
-            b.set_persistent_data_key(game, &other, None).unwrap();
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &other, None)
+                .unwrap();
             assert_eq!(saved_data(game, 13), Some(&Compound::new()));
-            assert_eq!(b.persistent_data(game), Some(&Compound::new()));
+            assert_eq!(
+                b.persistent_data(&ServerAtRef { g: game, lp: &*lp }),
+                Some(&Compound::new())
+            );
         });
     });
 }
@@ -96,30 +114,43 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
             use PlayerPersistentDataError::{InvalidNbt, Stale, TooDeep};
             let b = server_players(game, lp)[1];
             let key = JavaString::from("kept");
-            b.set_persistent_data_key(game, &key, Some(&nested(510)))
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&nested(510)))
                 .unwrap();
             assert_eq!(
-                b.persistent_data(game).unwrap().get(&key),
+                b.persistent_data(&ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .get(&key),
                 Some(&nested(510))
             );
-            b.set_persistent_data_key(game, &key, Some(&Tag::Byte(1)))
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&Tag::Byte(1)))
                 .unwrap();
             assert_eq!(
-                b.set_persistent_data_key(game, &key, Some(&nested(511))),
+                b.set_persistent_data_key(
+                    &mut ServerAt { g: game, lp },
+                    &key,
+                    Some(&nested(511))
+                ),
                 Err(TooDeep)
             );
             // NUL costs two modified UTF-8 bytes per UTF-16 unit: 65,536 bytes do not fit.
             let too_long = JavaString(vec![0; 32_768]);
             assert_eq!(
-                b.set_persistent_data_key(game, &too_long, Some(&Tag::Byte(2))),
+                b.set_persistent_data_key(
+                    &mut ServerAt { g: game, lp },
+                    &too_long,
+                    Some(&Tag::Byte(2))
+                ),
                 Err(InvalidNbt)
             );
             assert_eq!(
-                b.set_persistent_data_key(game, &key, Some(&Tag::End)),
+                b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, Some(&Tag::End)),
                 Err(InvalidNbt)
             );
             let kept = Compound::from([(key.clone(), Tag::Byte(1))]);
-            assert_eq!(b.persistent_data(game), Some(&kept));
+            assert_eq!(
+                b.persistent_data(&ServerAtRef { g: game, lp: &*lp }),
+                Some(&kept)
+            );
 
             game.server
                 .lan
@@ -130,30 +161,49 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
                 .update_connection(13, |g| g.dead = true);
             let persisted = JavaString::from("PlayerPersisted");
             let persisted_value = Tag::compound([("dead_edit", Tag::Int(42))]);
-            let _: Result<(), ()> = game.storage_transaction(|host, _| {
-                b.set_persistent_data_key(host, &key, None).unwrap();
-                b.set_persistent_data_key(host, &persisted, Some(&persisted_value))
+            let _: Result<(), ()> = game.storage_transaction(lp, |host, lp, _| {
+                b.set_persistent_data_key(&mut ServerAt { g: host, lp }, &key, None)
                     .unwrap();
+                b.set_persistent_data_key(
+                    &mut ServerAt { g: host, lp },
+                    &persisted,
+                    Some(&persisted_value),
+                )
+                .unwrap();
                 assert_eq!(
-                    b.persistent_data(host).unwrap().get(&persisted),
+                    b.persistent_data(&ServerAtRef { g: host, lp: &*lp })
+                        .unwrap()
+                        .get(&persisted),
                     Some(&persisted_value)
                 );
-                assert_eq!(b.persistent_data(host).unwrap().get(&key), None);
+                assert_eq!(
+                    b.persistent_data(&ServerAtRef { g: host, lp: &*lp })
+                        .unwrap()
+                        .get(&key),
+                    None
+                );
                 Err(())
             });
             assert_eq!(
-                b.persistent_data(game),
+                b.persistent_data(&ServerAtRef { g: game, lp: &*lp }),
                 Some(&kept),
                 "aborting a transaction restores a dead player's prior persistent data"
             );
-            b.set_persistent_data_key(game, &persisted, Some(&persisted_value))
-                .unwrap();
+            b.set_persistent_data_key(
+                &mut ServerAt { g: game, lp },
+                &persisted,
+                Some(&persisted_value),
+            )
+            .unwrap();
             assert_eq!(
-                b.persistent_data(game).unwrap().get(&persisted),
+                b.persistent_data(&ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .get(&persisted),
                 Some(&persisted_value)
             );
             game.guest_respawn(lp, 13);
-            let after_respawn = b.persistent_data(game).unwrap();
+            let at = ServerAtRef { g: game, lp: &*lp };
+            let after_respawn = b.persistent_data(&at).unwrap();
             assert_eq!(after_respawn.get(&persisted), Some(&persisted_value));
             assert_eq!(after_respawn.get(&key), None);
 
@@ -167,8 +217,11 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
                 .connection_index(13)
                 .unwrap();
             game.server.lan.as_mut().unwrap().hub.guests.remove(index);
-            assert_eq!(b.set_persistent_data_key(game, &key, None), Err(Stale));
-            assert_eq!(b.persistent_data(game), None);
+            assert_eq!(
+                b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, None),
+                Err(Stale)
+            );
+            assert_eq!(b.persistent_data(&ServerAtRef { g: game, lp: &*lp }), None);
             // Client refusal is enforced at compile time (`ClientGame` lacks server player persistent-data ops).
         });
     });
@@ -183,9 +236,9 @@ fn a_respawn_keeps_only_player_persisted() {
             let outside = JavaString::from("outside");
             let persisted = JavaString::from("PlayerPersisted");
             let inside = Tag::compound([("inside", Tag::Int(2))]);
-            b.set_persistent_data_key(game, &outside, Some(&Tag::Int(1)))
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &outside, Some(&Tag::Int(1)))
                 .unwrap();
-            b.set_persistent_data_key(game, &persisted, Some(&inside))
+            b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &persisted, Some(&inside))
                 .unwrap();
             game.server
                 .lan
@@ -195,7 +248,8 @@ fn a_respawn_keeps_only_player_persisted() {
                 .guests
                 .update_connection(13, |g| g.dead = true);
             game.guest_respawn(lp, 13);
-            let after = b.persistent_data(game).unwrap();
+            let at = ServerAtRef { g: game, lp: &*lp };
+            let after = b.persistent_data(&at).unwrap();
             assert_eq!(after.get(&persisted), Some(&inside));
             assert_eq!(after.get(&outside), None);
         });

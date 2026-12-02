@@ -81,7 +81,12 @@ impl BlockEntityTickSlot for After {
 /// Once, when the loop is about to tick the block entity at `at`, does `act` to the game.
 struct Before {
     at: Pos,
-    act: Option<fn(&mut sunrise_gameplay::game::ServerGame<'_>)>,
+    act: Option<
+        fn(
+            &mut sunrise_gameplay::game::ServerGame<'_>,
+            &mut sunrise_gameplay::game::server_side::ServerTurn,
+        ),
+    >,
 }
 
 impl BlockEntityTickSlot for Before {
@@ -89,7 +94,7 @@ impl BlockEntityTickSlot for Before {
         if tick.pos == self.at
             && let Some(act) = self.act.take()
         {
-            act(tick.game);
+            act(tick.game, tick.lp);
         }
         LoopFlow::Continue
     }
@@ -202,7 +207,7 @@ fn a_removed_or_replaced_mod_block_entity_ticks_no_more_as_the_old_one() {
             // Removed by a slot while the pass visits A: B, later in the list, is passed over.
             let mut remove_b = Before {
                 at: A,
-                act: Some(|game| {
+                act: Some(|_, lp| {
                     lp.common.lv.world.block_entities.remove(&B);
                 }),
             };
@@ -220,7 +225,7 @@ fn a_removed_or_replaced_mod_block_entity_ticks_no_more_as_the_old_one() {
             // tick reads the generation afresh.
             let mut replace_a = Before {
                 at: A,
-                act: Some(|game| {
+                act: Some(|_, lp| {
                     lp.common.lv.world.block_entities.replace(A, row(20));
                 }),
             };
@@ -303,7 +308,7 @@ fn a_mod_disabled_by_the_visiting_slot_does_not_tick_that_entry() {
             let mut slots = (
                 Before {
                     at: A,
-                    act: Some(|_| {
+                    act: Some(|_, _| {
                         assert!(mod_api::__private::set_mod_enabled("bound_tick", false));
                     }),
                 },

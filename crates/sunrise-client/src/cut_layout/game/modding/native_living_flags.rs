@@ -910,12 +910,13 @@ pub(crate) mod tests {
                 }
                 bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
                 crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                game,
-                balance,
-                |game| {
-                    assert!(game.living_start_sleeping(living, [5, 64, 5]));
-                },
-            );
+                    game,
+                    lp,
+                    balance,
+                    |game, lp| {
+                        assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
+                    },
+                );
                 assert_eq!(game.living_sleeping_pos(lp, living), Some([5, 64, 5]));
                 assert_eq!(
                     lp.common.lv.entities.mobs[0].core.position,
@@ -933,12 +934,13 @@ pub(crate) mod tests {
                     Some("true")
                 );
                 crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                game,
-                balance,
-                |game| {
-                    assert!(game.living_stop_sleeping(living));
-                },
-            );
+                    game,
+                    lp,
+                    balance,
+                    |game, lp| {
+                        assert!(game.living_stop_sleeping(lp, living));
+                    },
+                );
                 assert_eq!(game.living_sleeping_pos(lp, living), None);
                 assert_eq!(
                     game.pack

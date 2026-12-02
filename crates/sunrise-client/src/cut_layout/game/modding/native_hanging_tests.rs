@@ -17,7 +17,9 @@ fn with_hanging(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) 
     });
 }
 
-fn with_hanging_entities<S>(lp: &mut sunrise_gameplay_common::game::Turn<S>) {
+fn with_hanging_entities<S: sunrise_gameplay_common::game::TurnSide>(
+    lp: &mut sunrise_gameplay_common::game::Turn<S>,
+) {
     lp.common.lv.entities.item_frames.push(ItemFrame {
         attachment_lifetime: Default::default(),
         join: Default::default(),
@@ -170,7 +172,7 @@ fn a_hanging_entity_turned_back_to_south_is_sent_south() {
     super::native_guest_turn_tests::with_resident_guests(|game| {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            with_hanging_in(game);
+            with_hanging_in(game, lp);
             let frame = game.entity(lp, FRAME).expect("the frame's handle");
             let painting = game.entity(lp, PAINTING).expect("the painting's handle");
             for (entity, id, away) in [(frame, FRAME, 4), (painting, PAINTING, 4)] {
@@ -219,7 +221,7 @@ fn a_frame_is_hidden_and_shown_through_its_handle() {
     sunrise_gameplay::game::native_guest_turn_tests::with_resident_guests(|game| {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            with_hanging_in(game);
+            with_hanging_in(game, lp);
             let frame = game.entity(lp, FRAME).expect("the frame's handle");
             let painting = game.entity(lp, PAINTING).expect("the painting's handle");
             let tracked_flags =

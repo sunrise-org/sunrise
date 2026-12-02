@@ -754,7 +754,7 @@ pub mod tests {
     ) {
         use super::super::native_entity_refs::tests::with_resident_game;
         use sunrise_core::geometry::Vec3;
-        with_resident_game(|game| game.with_turn(|game, lp| {
+        with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
@@ -762,7 +762,7 @@ pub mod tests {
                 let player = game.entity(lp, 20).unwrap();
                 test(game, lp, player);
             })
-        }));
+        });
     }
 
     #[cfg(test)]

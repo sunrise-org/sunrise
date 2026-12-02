@@ -2,9 +2,10 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, sync_channel};
 use std::time::{Duration, Instant};
 
-use sunrise_client_gameplay::game::ClientGame;
 use sunrise_client_gameplay::game::client_side::integrated_client::Integrated;
+use sunrise_client_gameplay::game::{ClientGame, ClientTurn};
 use sunrise_gameplay::game::ServerGame;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay::game::native_guest_turn_tests::open_fixture_hub;
 use sunrise_gameplay::game::server_side::integrated::{
     ClientHandoff, Serving, run_test_owner_tasks, test_owner_request,
@@ -22,8 +23,8 @@ const PLAYER: &str = "IntegratedPair";
 pub(super) struct IntegratedPair<'test, 'server, 'client> {
     pub client: &'test mut ClientGame<'client>,
     server: &'test mut ServerGame<'server>,
-    pub client_turn: &'test mut sunrise_client_gameplay::game::ClientTurn,
-    pub server_turn: &'test mut sunrise_gameplay::game::server_side::ServerTurn,
+    pub client_turn: &'test mut ClientTurn,
+    pub server_turn: &'test mut ServerTurn,
 }
 
 pub(super) fn with_integrated_pair(test: impl FnOnce(&mut IntegratedPair<'_, '_, '_>)) {
@@ -113,29 +114,31 @@ pub(super) fn with_integrated_pair_at(
 impl IntegratedPair<'_, '_, '_> {
     pub fn call<T: Send + 'static>(
         &mut self,
-        f: impl FnOnce(&mut ServerGame<'_>) -> T + Send + 'static,
+        f: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn) -> T + Send + 'static,
     ) -> T {
         let tasks = self.client_sender();
         run(
             self.server,
             self.server_turn,
-            &mut |_| panic!("owner callback requires a client handoff"),
-            move |server, _| f(server),
+            &mut |_, _| panic!("owner callback requires a client handoff"),
+            move |server, lp, _| f(server, lp),
             tasks,
         )
     }
 
     pub fn call_with_client<T: Send + 'static>(
         &mut self,
-        f: impl FnOnce(&mut ServerGame<'_>, &mut ClientHandoff<'_>) -> T + Send + 'static,
-        mut observe: impl FnMut(&mut ClientGame<'_>),
+        f: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &mut ClientHandoff<'_>) -> T
+        + Send
+        + 'static,
+        mut observe: impl FnMut(&mut ClientGame<'_>, &mut ClientTurn),
     ) -> T {
         let tasks = self.client_sender();
         let client = &mut *self.client;
         let client_turn = &mut *self.client_turn;
-        let mut handoff = |server: &mut ServerGame<'_>| {
+        let mut handoff = |server: &mut ServerGame<'_>, _: &mut ServerTurn| {
             observe_published_packets(client, client_turn, server);
-            observe(client);
+            observe(client, client_turn);
         };
         run(self.server, self.server_turn, &mut handoff, f, tasks)
     }
@@ -156,7 +159,7 @@ impl IntegratedPair<'_, '_, '_> {
         run_test_owner_tasks(
             self.server,
             self.server_turn,
-            &mut |_| panic!("unexpected client handoff"),
+            &mut |_, _| panic!("unexpected client handoff"),
         );
         self.server.tick_server(self.server_turn, paused).unwrap();
     }
@@ -168,14 +171,14 @@ impl IntegratedPair<'_, '_, '_> {
 
 fn run<T: Send + 'static>(
     server: &mut ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &mut ServerTurn,
     handoff: &mut ClientHandoff<'_>,
-    f: impl FnOnce(&mut ServerGame<'_>, &mut ClientHandoff<'_>) -> T + Send + 'static,
+    f: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &mut ClientHandoff<'_>) -> T + Send + 'static,
     tasks: mpsc::Sender<sunrise_gameplay_common::game::owner_link::OwnerRequest>,
 ) -> T {
     let (answer, result) = sync_channel(1);
-    let sent = tasks.send(test_owner_request(move |server, handoff| {
-        assert!(answer.send(f(server, handoff)).is_ok());
+    let sent = tasks.send(test_owner_request(move |server, lp, handoff| {
+        assert!(answer.send(f(server, lp, handoff)).is_ok());
     }));
     assert!(sent.is_ok(), "send owner test task");
     run_test_owner_tasks(server, lp, handoff);

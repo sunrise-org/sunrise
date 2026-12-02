@@ -10,9 +10,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use sunrise_core::position::BlockPos;
-use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::{GameGameExt1, GameLevel};
 use sunrise_items::items::TagRegistry;
 use sunrise_level::chunk::Chunk;
+use sunrise_world::level::{Behaviours, Ticks};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game_at,
@@ -98,7 +99,7 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
                 lp.common.lv.world.set(4, 64, z, liquid).unwrap();
                 lp.common.lv.world.set(5, 64, z, beside).unwrap();
                 let at = BlockPos::new(5, 64, z);
-                game.with_level(|b, level, ticks| {
+                game.with_level(|b: &Behaviours, level: &mut GameLevel<'_>, ticks: &mut Ticks| {
                     b.update_neighbours_on_block_set(level, ticks, at, air)
                 });
                 lp.common.lv.world.block(4, 64, z)
@@ -334,7 +335,7 @@ fn a_native_handler_tests_and_acts_in_its_place_and_a_panicking_one_does_not_app
                 lp.common.lv.world.set(4, 64, z, lava).unwrap();
                 lp.common.lv.world.set(5, 64, z, beside).unwrap();
                 let at = BlockPos::new(5, 64, z);
-                game.with_level(|b, level, ticks| {
+                game.with_level(|b: &Behaviours, level: &mut GameLevel<'_>, ticks: &mut Ticks| {
                     b.update_neighbours_on_block_set(level, ticks, at, air)
                 });
                 lp.common.lv.world.block(4, 64, z)

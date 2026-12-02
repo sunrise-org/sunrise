@@ -127,7 +127,7 @@ fn powder_snow_placement_uses_the_bucket_event_and_contextual_levels() {
                     lp.common.pl.inventory[selected] =
                         Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
                     game.start_audio_capture();
-                    assert!(use_block(game));
+                    assert!(use_block(game, lp));
                     assert_eq!(lp.common.lv.world.block(0, 65, 0), powder);
                     let [sound] = game.server.pending_sounds.as_slice() else {
                         panic!("expected one placement sound, client=false")
@@ -178,7 +178,7 @@ fn powder_snow_placement_uses_the_bucket_event_and_contextual_levels() {
                     lp.common.pl.inventory[selected] =
                         Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
                     game.client.audio.0.capture = Some(Vec::new());
-                    assert!(use_block(game));
+                    assert!(use_block(game, lp));
                     assert_eq!(lp.common.lv.world.block(0, 65, 0), powder);
                     let captured = game.client.audio.0.capture.as_ref().unwrap();
                     let [sound] = captured.as_slice() else {
@@ -209,44 +209,46 @@ fn a_successful_block_part_runs_once_per_click_on_both_sides() {
     fn run<'g, S: InteractionSide<'g>>(
         observer: &Observer,
         game: &mut S,
-        click: impl FnOnce(&mut S),
+        click: impl FnOnce(&mut S, &mut SideTurn<'g, S>),
     ) {
-        let client = S::IS_CLIENT;
-        let side = S::LOGICAL_SIDE;
-        let lever = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:lever")
-            .unwrap();
-        game.lv.world.set(0, 64, 0, lever).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
-        *observer.0.lock().unwrap() = Controls {
-            hands: Some(Vec::new()),
-            block_part_answer: Some(Answer::Success),
-            ..Controls::default()
-        };
-        let before = game.pl.swings_started;
-        click(game);
-        let state = observer.0.lock().unwrap();
-        assert_eq!(
-            state.steps,
-            [Step::Phase(UsePhase::Block, side), Step::BlockPart]
-        );
-        assert_eq!(state.click_hands, [Hand::Main]);
-        assert!(
-            state
-                .hands
-                .as_ref()
-                .unwrap()
-                .iter()
-                .all(|hand| *hand == Hand::Main)
-        );
-        assert_eq!(state.use_item_on_packets, usize::from(client));
-        assert_eq!(state.use_item_packets, 0);
-        assert_eq!(game.pl.swings_started - before, 1);
-        assert_eq!(game.lv.world.block(0, 64, 0), lever);
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            let side = S::LOGICAL_SIDE;
+            let lever = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:lever")
+                .unwrap();
+            lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+            *observer.0.lock().unwrap() = Controls {
+                hands: Some(Vec::new()),
+                block_part_answer: Some(Answer::Success),
+                ..Controls::default()
+            };
+            let before = lp.common.pl.swings_started;
+            click(game, lp);
+            let state = observer.0.lock().unwrap();
+            assert_eq!(
+                state.steps,
+                [Step::Phase(UsePhase::Block, side), Step::BlockPart]
+            );
+            assert_eq!(state.click_hands, [Hand::Main]);
+            assert!(
+                state
+                    .hands
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .all(|hand| *hand == Hand::Main)
+            );
+            assert_eq!(state.use_item_on_packets, usize::from(client));
+            assert_eq!(state.use_item_packets, 0);
+            assert_eq!(lp.common.pl.swings_started - before, 1);
+            assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+        })
     }
 
     let observer = Observer::default();
@@ -257,12 +259,12 @@ fn a_successful_block_part_runs_once_per_click_on_both_sides() {
     .into();
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
-        with_interaction_server_game(|game| run(&observer, game, |g| assert!(use_block(g))));
+        with_interaction_server_game(|game| {
+            run(&observer, game, |g, lp| assert!(use_block(g, lp)))
+        });
         with_interaction_client_game(|game| {
-            run(&observer, game, |g| {
-                g.with_here(|g, lp| {
-                    g.remote_use(lp, mod_api::InteractionAttempt::Press);
-                });
+            run(&observer, game, |g, lp| {
+                g.remote_use(lp, mod_api::InteractionAttempt::Press);
             });
         });
     });
@@ -276,27 +278,28 @@ fn a_successful_block_part_runs_once_per_click_on_both_sides() {
 #[ignore = "daily"]
 fn a_placed_powder_snow_bucket_leaves_a_bucket_in_hand_on_both_sides() {
     fn run<'g, S: InteractionSide<'g>>(game: &mut S) {
-        let client = S::IS_CLIENT;
-        S::set_interaction_mode(game, sunrise_command::args::GameMode::Survival);
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        game.lv.world.set(0, 64, 0, stone).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        let common = game.common_mut();
-        common.pl.inventory[common.pl.selected] =
-            Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
-        use_block(game);
-        assert_eq!(
-            game.pl.inventory[game.pl.selected]
-                .as_ref()
-                .map(|s| &*s.item),
-            Some("minecraft:bucket"),
-            "client={client}"
-        );
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            S::set_interaction_mode(game, lp, sunrise_command::args::GameMode::Survival);
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            lp.common.pl.inventory[lp.common.pl.selected] =
+                Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
+            use_block(game, lp);
+            assert_eq!(
+                lp.common.pl.inventory[lp.common.pl.selected]
+                    .as_ref()
+                    .map(|s| &*s.item),
+                Some("minecraft:bucket"),
+                "client={client}"
+            );
+        })
     }
 
     mod_platform::testing::with_mods(Vec::new().into(), || {
@@ -721,70 +724,72 @@ fn an_item_used_from_the_off_hand_reaches_the_use_hooks_on_the_server() {
 #[ignore = "daily"]
 fn before_block_cancellation_pass_continues_but_fail_and_consuming_results_stop() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let client = S::IS_CLIENT;
-        let side = S::LOGICAL_SIDE;
-        let registry = game.pack.assets.registry;
-        let stone = registry.default_state("minecraft:stone").unwrap();
-        let lever = game
-            .with_props(
-                registry.default_state("minecraft:lever").unwrap(),
-                &[("face", "floor")],
-            )
-            .unwrap();
-        game.lv.world.set(0, 63, 0, stone).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        // Reference rules: PASS reaches the block; FAIL and each
-        // consuming result stop before it. Expected values are literal,
-        // independent of InteractionResult::consumes_action.
-        for (answer, reaches_block, swings) in [
-            (Answer::Pass, true, 1),
-            (Answer::Fail, false, 0),
-            (Answer::TryWithEmptyHand, false, 0),
-            (Answer::Success, false, 1),
-            (Answer::SuccessServer, false, u32::from(!client)),
-            (Answer::Consume, false, 0),
-        ] {
-            game.lv.world.set(0, 64, 0, lever).unwrap();
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            let side = S::LOGICAL_SIDE;
+            let registry = game.pack.assets.registry;
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            let lever = game
+                .with_props(
+                    registry.default_state("minecraft:lever").unwrap(),
+                    &[("face", "floor")],
+                )
+                .unwrap();
+            lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            // Reference rules: PASS reaches the block; FAIL and each
+            // consuming result stop before it. Expected values are literal,
+            // independent of InteractionResult::consumes_action.
+            for (answer, reaches_block, swings) in [
+                (Answer::Pass, true, 1),
+                (Answer::Fail, false, 0),
+                (Answer::TryWithEmptyHand, false, 0),
+                (Answer::Success, false, 1),
+                (Answer::SuccessServer, false, u32::from(!client)),
+                (Answer::Consume, false, 0),
+            ] {
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                *observer.0.lock().unwrap() = Controls {
+                    record_first: true,
+                    first_answer: Some(answer),
+                    // Cancellation must skip this Part even for PASS.
+                    first_part_answer: Some(Answer::Fail),
+                    ..Controls::default()
+                };
+                let before = lp.common.pl.swings_started;
+                assert_eq!(
+                    use_block(game, lp),
+                    answer != Answer::TryWithEmptyHand,
+                    "{side:?}: {answer:?}"
+                );
+                assert_eq!(lp.common.pl.swings_started - before, swings);
+                assert_eq!(lp.common.lv.world.block(0, 64, 0) != lever, reaches_block);
+                let mut expected = vec![Step::Phase(UsePhase::ItemBeforeBlock, side)];
+                if reaches_block {
+                    expected.push(Step::Phase(UsePhase::Block, side));
+                    expected.push(Step::BlockPart);
+                }
+                assert_eq!(observer.0.lock().unwrap().steps, expected);
+            }
+            // A block that passes also reaches the after-block item phase.
+            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
             *observer.0.lock().unwrap() = Controls {
                 record_first: true,
-                first_answer: Some(answer),
-                // Cancellation must skip this Part even for PASS.
+                first_answer: Some(Answer::Pass),
                 first_part_answer: Some(Answer::Fail),
+                item_on_answer: Some(Answer::Consume),
                 ..Controls::default()
             };
-            let before = game.pl.swings_started;
-            assert_eq!(
-                use_block(game),
-                answer != Answer::TryWithEmptyHand,
-                "{side:?}: {answer:?}"
-            );
-            assert_eq!(game.pl.swings_started - before, swings);
-            assert_eq!(game.lv.world.block(0, 64, 0) != lever, reaches_block);
-            let mut expected = vec![Step::Phase(UsePhase::ItemBeforeBlock, side)];
-            if reaches_block {
-                expected.push(Step::Phase(UsePhase::Block, side));
-                expected.push(Step::BlockPart);
-            }
+            assert!(use_block(game, lp));
+            assert_eq!(lp.common.lv.world.block(0, 64, 0), stone);
+            let expected = vec![
+                Step::Phase(UsePhase::ItemBeforeBlock, side),
+                Step::Phase(UsePhase::Block, side),
+                Step::BlockPart,
+                Step::Phase(UsePhase::ItemAfterBlock, side),
+            ];
             assert_eq!(observer.0.lock().unwrap().steps, expected);
-        }
-        // A block that passes also reaches the after-block item phase.
-        game.lv.world.set(0, 64, 0, stone).unwrap();
-        *observer.0.lock().unwrap() = Controls {
-            record_first: true,
-            first_answer: Some(Answer::Pass),
-            first_part_answer: Some(Answer::Fail),
-            item_on_answer: Some(Answer::Consume),
-            ..Controls::default()
-        };
-        assert!(use_block(game));
-        assert_eq!(game.lv.world.block(0, 64, 0), stone);
-        let expected = vec![
-            Step::Phase(UsePhase::ItemBeforeBlock, side),
-            Step::Phase(UsePhase::Block, side),
-            Step::BlockPart,
-            Step::Phase(UsePhase::ItemAfterBlock, side),
-        ];
-        assert_eq!(observer.0.lock().unwrap().steps, expected);
+        })
     }
 
     let observer = Observer::default();
@@ -809,79 +814,79 @@ fn canceled_item_results_keep_the_stack_wrappers_side_effects() {
         cooling_stack: &impl Fn(&str) -> ItemStack,
         game: &mut S,
     ) {
-        let client = S::IS_CLIENT;
-        S::set_interaction_mode(game, sunrise_command::args::GameMode::Survival);
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        game.lv.world.set(0, 64, 0, stone).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        for answer in [
-            Answer::Success,
-            Answer::SuccessServer,
-            Answer::Consume,
-            Answer::Pass,
-            Answer::Fail,
-            Answer::TryWithEmptyHand,
-        ] {
-            game.pl.cooldowns.remove("test:item_events");
-            let common = game.common_mut();
-            common.pl.inventory[common.pl.selected] = Some(cooling_stack("minecraft:milk_bucket"));
-            *observer.0.lock().unwrap() = Controls {
-                use_block: TriState::False,
-                item_on_answer: Some(answer),
-                consume_item: answer.consumes_action(),
-                ..Controls::default()
-            };
-            let used = game.pl.stats.get("used", "minecraft:milk_bucket");
-            let _ = use_block(game);
-            assert_eq!(
-                game.pl.stats.get("used", "minecraft:milk_bucket"),
-                used + if !client && answer.consumes_action() {
-                    1
-                } else {
-                    0
-                }
-            );
-            assert_eq!(
-                game.pl.cooldowns.is_on_cooldown("test:item_events"),
-                answer.consumes_action()
-            );
-            assert_eq!(
-                game.held().unwrap().item.as_ref(),
-                if !client && answer.consumes_action() {
-                    "minecraft:bucket"
-                } else {
-                    "minecraft:milk_bucket"
-                }
-            );
-        }
-        game.set_test_forced_hit(None);
-        S::interaction_clear_guest_use(game);
-        for item in ["minecraft:stick", "minecraft:shield"] {
-            for answer in [Answer::Success, Answer::SuccessServer, Answer::Consume] {
-                game.pl.cooldowns.remove("test:item_events");
-                let common = game.common_mut();
-                common.pl.inventory[common.pl.selected] = Some(cooling_stack(item));
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            S::set_interaction_mode(game, lp, sunrise_command::args::GameMode::Survival);
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            for answer in [
+                Answer::Success,
+                Answer::SuccessServer,
+                Answer::Consume,
+                Answer::Pass,
+                Answer::Fail,
+                Answer::TryWithEmptyHand,
+            ] {
+                lp.common.pl.cooldowns.remove("test:item_events");
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(cooling_stack("minecraft:milk_bucket"));
                 *observer.0.lock().unwrap() = Controls {
-                    air_answer: Some(answer),
+                    use_block: TriState::False,
+                    item_on_answer: Some(answer),
+                    consume_item: answer.consumes_action(),
                     ..Controls::default()
                 };
-                let used = game.pl.stats.get("used", item);
-                let _ = S::interaction_use_air_hand(game, Hand::Main);
-                // ItemStack.use applies components only to instant use,
-                // and unlike useOn does not award the used statistic.
-                assert_eq!(game.pl.stats.get("used", item), used);
+                let used = lp.common.pl.stats.get("used", "minecraft:milk_bucket");
+                let _ = use_block(game, lp);
                 assert_eq!(
-                    game.pl.cooldowns.is_on_cooldown("test:item_events"),
-                    item == "minecraft:stick"
+                    lp.common.pl.stats.get("used", "minecraft:milk_bucket"),
+                    used + if !client && answer.consumes_action() {
+                        1
+                    } else {
+                        0
+                    }
                 );
-                assert!(game.pl.using.is_none());
+                assert_eq!(
+                    lp.common.pl.cooldowns.is_on_cooldown("test:item_events"),
+                    answer.consumes_action()
+                );
+                assert_eq!(
+                    game.held(&lp.common).unwrap().item.as_ref(),
+                    if !client && answer.consumes_action() {
+                        "minecraft:bucket"
+                    } else {
+                        "minecraft:milk_bucket"
+                    }
+                );
             }
-        }
+            game.set_test_forced_hit(None);
+            S::interaction_clear_guest_use(game);
+            for item in ["minecraft:stick", "minecraft:shield"] {
+                for answer in [Answer::Success, Answer::SuccessServer, Answer::Consume] {
+                    lp.common.pl.cooldowns.remove("test:item_events");
+                    lp.common.pl.inventory[lp.common.pl.selected] = Some(cooling_stack(item));
+                    *observer.0.lock().unwrap() = Controls {
+                        air_answer: Some(answer),
+                        ..Controls::default()
+                    };
+                    let used = lp.common.pl.stats.get("used", item);
+                    let _ = S::interaction_use_air_hand(game, lp, Hand::Main);
+                    // ItemStack.use applies components only to instant use,
+                    // and unlike useOn does not award the used statistic.
+                    assert_eq!(lp.common.pl.stats.get("used", item), used);
+                    assert_eq!(
+                        lp.common.pl.cooldowns.is_on_cooldown("test:item_events"),
+                        item == "minecraft:stick"
+                    );
+                    assert!(lp.common.pl.using.is_none());
+                }
+            }
+        })
     }
 
     let observer = Observer::default();
@@ -987,7 +992,7 @@ fn item_use_overlap_matrix_on_the_server() {
                                     lp.common.pl.adv_progress = Default::default();
                                     let swings = lp.common.pl.swings_started;
                                     let used =
-                                        game.with_hand(lp, hand, |g, lp| g.use_hand(Some(&hit())).unwrap());
+                                        game.with_hand(lp, hand, |g, lp| g.use_hand(lp, Some(&hit())).unwrap());
                                     assert_eq!(
                                         used, expected,
                                         "{hand:?} held={held} sneak={sneak} {gate:?} {first:?} {after:?}"
@@ -1032,73 +1037,75 @@ fn item_use_overlap_matrix_on_the_server() {
 #[ignore = "daily"]
 fn on_item_use_first_runs_before_the_block_and_ends_the_click() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let client = S::IS_CLIENT;
-        let side = S::LOGICAL_SIDE;
-        let registry = game.pack.assets.registry;
-        let stone = registry.default_state("minecraft:stone").unwrap();
-        let lever = game
-            .with_props(
-                registry.default_state("minecraft:lever").unwrap(),
-                &[("face", "floor")],
-            )
-            .unwrap();
-        game.lv.world.set(0, 63, 0, stone).unwrap();
-        game.lv.world.set(0, 64, 0, lever).unwrap();
-        game.set_test_forced_hit(Some(hit()));
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            let side = S::LOGICAL_SIDE;
+            let registry = game.pack.assets.registry;
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            let lever = game
+                .with_props(
+                    registry.default_state("minecraft:lever").unwrap(),
+                    &[("face", "floor")],
+                )
+                .unwrap();
+            lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+            lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+            game.set_test_forced_hit(Some(hit()));
 
-        // Every non-PASS Part answer stops before the block, including TRY.
-        for (answer, used, swings) in [
-            (Answer::Success, true, 1),
-            (Answer::SuccessServer, true, u32::from(!client)),
-            (Answer::Consume, true, 0),
-            (Answer::Fail, true, 0),
-            (Answer::TryWithEmptyHand, false, 0),
-        ] {
+            // Every non-PASS Part answer stops before the block, including TRY.
+            for (answer, used, swings) in [
+                (Answer::Success, true, 1),
+                (Answer::SuccessServer, true, u32::from(!client)),
+                (Answer::Consume, true, 0),
+                (Answer::Fail, true, 0),
+                (Answer::TryWithEmptyHand, false, 0),
+            ] {
+                *observer.0.lock().unwrap() = Controls {
+                    record_first: true,
+                    first_part_answer: Some(answer),
+                    ..Controls::default()
+                };
+                let before = lp.common.pl.swings_started;
+                assert_eq!(use_block(game, lp), used);
+                assert_eq!(lp.common.pl.swings_started - before, swings);
+                assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+                let first = Step::Phase(UsePhase::ItemBeforeBlock, side);
+                let seen = observer.0.lock().unwrap();
+                assert_eq!(seen.steps, [first, Step::FirstPart]);
+                assert_eq!(seen.use_item_on_packets, usize::from(client));
+            }
+
+            // The broadcast event goes first: its cancel stops the Part.
             *observer.0.lock().unwrap() = Controls {
                 record_first: true,
-                first_part_answer: Some(answer),
+                first_answer: Some(Answer::Success),
+                first_part_answer: Some(Answer::Success),
                 ..Controls::default()
             };
-            let before = game.pl.swings_started;
-            assert_eq!(use_block(game), used);
-            assert_eq!(game.pl.swings_started - before, swings);
-            assert_eq!(game.lv.world.block(0, 64, 0), lever);
-            let first = Step::Phase(UsePhase::ItemBeforeBlock, side);
-            let seen = observer.0.lock().unwrap();
-            assert_eq!(seen.steps, [first, Step::FirstPart]);
-            assert_eq!(seen.use_item_on_packets, usize::from(client));
-        }
+            assert!(use_block(game, lp));
+            assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+            assert_eq!(
+                observer.0.lock().unwrap().steps,
+                [Step::Phase(UsePhase::ItemBeforeBlock, side)]
+            );
 
-        // The broadcast event goes first: its cancel stops the Part.
-        *observer.0.lock().unwrap() = Controls {
-            record_first: true,
-            first_answer: Some(Answer::Success),
-            first_part_answer: Some(Answer::Success),
-            ..Controls::default()
-        };
-        assert!(use_block(game));
-        assert_eq!(game.lv.world.block(0, 64, 0), lever);
-        assert_eq!(
-            observer.0.lock().unwrap().steps,
-            [Step::Phase(UsePhase::ItemBeforeBlock, side)]
-        );
-
-        // A pass goes on: the block's phase and the lever flip.
-        *observer.0.lock().unwrap() = Controls {
-            record_first: true,
-            first_part_answer: Some(Answer::Pass),
-            ..Controls::default()
-        };
-        assert!(use_block(game));
-        assert_ne!(game.lv.world.block(0, 64, 0), lever);
-        assert_eq!(
-            observer.0.lock().unwrap().steps[..3],
-            [
-                Step::Phase(UsePhase::ItemBeforeBlock, side),
-                Step::FirstPart,
-                Step::Phase(UsePhase::Block, side),
-            ]
-        );
+            // A pass goes on: the block's phase and the lever flip.
+            *observer.0.lock().unwrap() = Controls {
+                record_first: true,
+                first_part_answer: Some(Answer::Pass),
+                ..Controls::default()
+            };
+            assert!(use_block(game, lp));
+            assert_ne!(lp.common.lv.world.block(0, 64, 0), lever);
+            assert_eq!(
+                observer.0.lock().unwrap().steps[..3],
+                [
+                    Step::Phase(UsePhase::ItemBeforeBlock, side),
+                    Step::FirstPart,
+                    Step::Phase(UsePhase::Block, side),
+                ]
+            );
+        })
     }
 
     let observer = Observer::default();
@@ -1119,196 +1126,197 @@ fn on_item_use_first_runs_before_the_block_and_ends_the_click() {
 #[ignore = "daily"]
 fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let client = S::IS_CLIENT;
-        let side = S::LOGICAL_SIDE;
-        let registry = game.pack.assets.registry;
-        let stone = registry.default_state("minecraft:stone").unwrap();
-        let lever = game
-            .with_props(
-                registry.default_state("minecraft:lever").unwrap(),
-                &[("face", "floor")],
-            )
-            .unwrap();
-        game.lv.world.set(0, 63, 0, stone).unwrap();
-        game.lv.world.set(0, 64, 0, lever).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        *observer.0.lock().unwrap() = Controls::default();
-        assert!(use_block(game));
-        assert_ne!(game.lv.world.block(0, 64, 0), lever);
-        let expected = vec![Step::Phase(UsePhase::Block, side), Step::BlockPart];
-        assert_eq!(observer.0.lock().unwrap().steps, expected);
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            let side = S::LOGICAL_SIDE;
+            let registry = game.pack.assets.registry;
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            let lever = game
+                .with_props(
+                    registry.default_state("minecraft:lever").unwrap(),
+                    &[("face", "floor")],
+                )
+                .unwrap();
+            lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+            lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            *observer.0.lock().unwrap() = Controls::default();
+            assert!(use_block(game, lp));
+            assert_ne!(lp.common.lv.world.block(0, 64, 0), lever);
+            let expected = vec![Step::Phase(UsePhase::Block, side), Step::BlockPart];
+            assert_eq!(observer.0.lock().unwrap().steps, expected);
 
-        for answer in [Answer::Success, Answer::SuccessServer, Answer::Consume] {
-            game.lv.world.set(0, 64, 0, lever).unwrap();
+            for answer in [Answer::Success, Answer::SuccessServer, Answer::Consume] {
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                *observer.0.lock().unwrap() = Controls {
+                    block_answer: Some(answer),
+                    ..Controls::default()
+                };
+                let swings = lp.common.pl.swings_started;
+                assert!(use_block(game, lp));
+                assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Phase(UsePhase::Block, side)]
+                );
+                let swings = lp.common.pl.swings_started - swings;
+                assert_eq!(
+                    swings,
+                    u32::from(
+                        answer == Answer::Success || (!client && answer == Answer::SuccessServer)
+                    )
+                );
+            }
+
+            // TRY skips the item method/Part, but still delegates the
+            // block's empty method on the main hand, on both sides.
             *observer.0.lock().unwrap() = Controls {
-                block_answer: Some(answer),
+                block_answer: Some(Answer::TryWithEmptyHand),
                 ..Controls::default()
             };
-            let swings = game.pl.swings_started;
-            assert!(use_block(game));
-            assert_eq!(game.lv.world.block(0, 64, 0), lever);
+            assert!(use_block(game, lp));
+            assert_ne!(lp.common.lv.world.block(0, 64, 0), lever);
             assert_eq!(
                 observer.0.lock().unwrap().steps,
                 [Step::Phase(UsePhase::Block, side)]
             );
-            let swings = game.pl.swings_started - swings;
-            assert_eq!(
-                swings,
-                u32::from(
-                    answer == Answer::Success || (!client && answer == Answer::SuccessServer)
-                )
-            );
-        }
 
-        // TRY skips the item method/Part, but still delegates the
-        // block's empty method on the main hand, on both sides.
-        *observer.0.lock().unwrap() = Controls {
-            block_answer: Some(Answer::TryWithEmptyHand),
-            ..Controls::default()
-        };
-        assert!(use_block(game));
-        assert_ne!(game.lv.world.block(0, 64, 0), lever);
-        assert_eq!(
-            observer.0.lock().unwrap().steps,
-            [Step::Phase(UsePhase::Block, side)]
-        );
+            for answer in [Answer::Pass, Answer::Fail] {
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                *observer.0.lock().unwrap() = Controls {
+                    block_answer: Some(answer),
+                    item_on_answer: Some(Answer::Consume),
+                    ..Controls::default()
+                };
+                assert!(use_block(game, lp));
+                assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [
+                        Step::Phase(UsePhase::Block, side),
+                        Step::Phase(UsePhase::ItemAfterBlock, side),
+                    ]
+                );
+            }
 
-        for answer in [Answer::Pass, Answer::Fail] {
-            game.lv.world.set(0, 64, 0, lever).unwrap();
-            *observer.0.lock().unwrap() = Controls {
-                block_answer: Some(answer),
-                item_on_answer: Some(Answer::Consume),
-                ..Controls::default()
-            };
-            assert!(use_block(game));
-            assert_eq!(game.lv.world.block(0, 64, 0), lever);
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [
-                    Step::Phase(UsePhase::Block, side),
-                    Step::Phase(UsePhase::ItemAfterBlock, side),
-                ]
-            );
-        }
-
-        // A passing block gets the item phase, before the item Part.
-        game.lv.world.set(0, 64, 0, stone).unwrap();
-        *observer.0.lock().unwrap() = Controls::default();
-        let _ = use_block(game);
-        let mut expected = vec![
-            Step::Phase(UsePhase::Block, side),
-            Step::BlockPart,
-            Step::Phase(UsePhase::ItemAfterBlock, side),
-        ];
-        if !client {
-            expected.push(Step::UseOnPart(LogicalSide::Server));
-        }
-        assert_eq!(observer.0.lock().unwrap().steps, expected);
-
-        for answer in [
-            Answer::Success,
-            Answer::SuccessServer,
-            Answer::Consume,
-            Answer::Pass,
-            Answer::Fail,
-            Answer::TryWithEmptyHand,
-        ] {
-            *observer.0.lock().unwrap() = Controls {
-                item_on_answer: Some(answer),
-                ..Controls::default()
-            };
-            let swings = game.pl.swings_started;
-            assert_eq!(
-                use_block(game),
-                answer.consumes_action() || answer == Answer::Fail
-            );
-            let expected = vec![
+            // A passing block gets the item phase, before the item Part.
+            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+            *observer.0.lock().unwrap() = Controls::default();
+            let _ = use_block(game, lp);
+            let mut expected = vec![
                 Step::Phase(UsePhase::Block, side),
                 Step::BlockPart,
                 Step::Phase(UsePhase::ItemAfterBlock, side),
             ];
+            if !client {
+                expected.push(Step::UseOnPart(LogicalSide::Server));
+            }
             assert_eq!(observer.0.lock().unwrap().steps, expected);
+
+            for answer in [
+                Answer::Success,
+                Answer::SuccessServer,
+                Answer::Consume,
+                Answer::Pass,
+                Answer::Fail,
+                Answer::TryWithEmptyHand,
+            ] {
+                *observer.0.lock().unwrap() = Controls {
+                    item_on_answer: Some(answer),
+                    ..Controls::default()
+                };
+                let swings = lp.common.pl.swings_started;
+                assert_eq!(
+                    use_block(game, lp),
+                    answer.consumes_action() || answer == Answer::Fail
+                );
+                let expected = vec![
+                    Step::Phase(UsePhase::Block, side),
+                    Step::BlockPart,
+                    Step::Phase(UsePhase::ItemAfterBlock, side),
+                ];
+                assert_eq!(observer.0.lock().unwrap().steps, expected);
+                assert_eq!(
+                    lp.common.pl.swings_started - swings,
+                    u32::from(
+                        answer == Answer::Success || (!client && answer == Answer::SuccessServer)
+                    )
+                );
+            }
+
+            // The phase event is later than RightClickBlock's choices.
+            *observer.0.lock().unwrap() = Controls {
+                use_block: TriState::False,
+                use_item: TriState::False,
+                ..Controls::default()
+            };
+            assert!(!use_block(game, lp));
+            assert!(observer.0.lock().unwrap().steps.is_empty());
+
+            // ItemStack.useOn passes before Item.useOn in adventure mode.
+            S::set_interaction_mode(game, lp, sunrise_command::args::GameMode::Adventure);
+            *observer.0.lock().unwrap() = Controls {
+                use_block: TriState::False,
+                ..Controls::default()
+            };
+            assert!(!use_block(game, lp));
+            assert!(observer.0.lock().unwrap().steps.is_empty());
+            let selected = lp.common.pl.selected;
+            lp.common.pl.inventory[selected]
+                .as_mut()
+                .unwrap()
+                .data_mut()
+                .set_other(
+                    "minecraft:can_place_on",
+                    Some(Tag::Compound(
+                        [("blocks".into(), Tag::String("minecraft:stone".into()))].into(),
+                    )),
+                );
+            *observer.0.lock().unwrap() = Controls {
+                use_block: TriState::False,
+                item_on_answer: Some(Answer::Success),
+                ..Controls::default()
+            };
+            assert!(use_block(game, lp));
             assert_eq!(
-                game.pl.swings_started - swings,
-                u32::from(
-                    answer == Answer::Success || (!client && answer == Answer::SuccessServer)
-                )
+                observer.0.lock().unwrap().steps,
+                [Step::Phase(UsePhase::ItemAfterBlock, side)]
             );
-        }
+            S::set_interaction_mode(game, lp, sunrise_command::args::GameMode::Creative);
 
-        // The phase event is later than RightClickBlock's choices.
-        *observer.0.lock().unwrap() = Controls {
-            use_block: TriState::False,
-            use_item: TriState::False,
-            ..Controls::default()
-        };
-        assert!(!use_block(game));
-        assert!(observer.0.lock().unwrap().steps.is_empty());
-
-        // ItemStack.useOn passes before Item.useOn in adventure mode.
-        S::set_interaction_mode(game, sunrise_command::args::GameMode::Adventure);
-        *observer.0.lock().unwrap() = Controls {
-            use_block: TriState::False,
-            ..Controls::default()
-        };
-        assert!(!use_block(game));
-        assert!(observer.0.lock().unwrap().steps.is_empty());
-        let selected = game.pl.selected;
-        game.pl.inventory[selected]
-            .as_mut()
-            .unwrap()
-            .data_mut()
-            .set_other(
-                "minecraft:can_place_on",
-                Some(Tag::Compound(
-                    [("blocks".into(), Tag::String("minecraft:stone".into()))].into(),
-                )),
+            // In 26.3 dousing is CampfireBlock.useItemOn, not Item.useOn:
+            // a canceled BLOCK cannot predict it or reach ITEM_AFTER_BLOCK.
+            let campfire = registry.default_state("minecraft:campfire").unwrap();
+            lp.common.lv.world.set(0, 64, 0, campfire).unwrap();
+            lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new("minecraft:iron_shovel", 1));
+            *observer.0.lock().unwrap() = Controls {
+                block_answer: Some(Answer::Success),
+                ..Controls::default()
+            };
+            assert!(use_block(game, lp));
+            assert_eq!(lp.common.lv.world.block(0, 64, 0), campfire);
+            assert_eq!(
+                observer.0.lock().unwrap().steps,
+                [Step::Phase(UsePhase::Block, side)]
             );
-        *observer.0.lock().unwrap() = Controls {
-            use_block: TriState::False,
-            item_on_answer: Some(Answer::Success),
-            ..Controls::default()
-        };
-        assert!(use_block(game));
-        assert_eq!(
-            observer.0.lock().unwrap().steps,
-            [Step::Phase(UsePhase::ItemAfterBlock, side)]
-        );
-        S::set_interaction_mode(game, sunrise_command::args::GameMode::Creative);
+            *observer.0.lock().unwrap() = Controls::default();
+            assert!(use_block(game, lp));
+            assert_ne!(lp.common.lv.world.block(0, 64, 0), campfire);
+            let expected = vec![Step::Phase(UsePhase::Block, side), Step::BlockPart];
+            assert_eq!(observer.0.lock().unwrap().steps, expected);
 
-        // In 26.3 dousing is CampfireBlock.useItemOn, not Item.useOn:
-        // a canceled BLOCK cannot predict it or reach ITEM_AFTER_BLOCK.
-        let campfire = registry.default_state("minecraft:campfire").unwrap();
-        game.lv.world.set(0, 64, 0, campfire).unwrap();
-        let common = game.common_mut();
-        common.pl.inventory[common.pl.selected] = Some(ItemStack::new("minecraft:iron_shovel", 1));
-        *observer.0.lock().unwrap() = Controls {
-            block_answer: Some(Answer::Success),
-            ..Controls::default()
-        };
-        assert!(use_block(game));
-        assert_eq!(game.lv.world.block(0, 64, 0), campfire);
-        assert_eq!(
-            observer.0.lock().unwrap().steps,
-            [Step::Phase(UsePhase::Block, side)]
-        );
-        *observer.0.lock().unwrap() = Controls::default();
-        assert!(use_block(game));
-        assert_ne!(game.lv.world.block(0, 64, 0), campfire);
-        let expected = vec![Step::Phase(UsePhase::Block, side), Step::BlockPart];
-        assert_eq!(observer.0.lock().unwrap().steps, expected);
-
-        game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
-        *observer.0.lock().unwrap() = Controls {
-            block_answer: Some(Answer::Success),
-            expected_hand: Some(Hand::Off),
-            ..Controls::default()
-        };
-        assert!(S::interaction_use_block_hand(game, Hand::Off));
-        assert_eq!(
-            observer.0.lock().unwrap().steps,
-            [Step::Phase(UsePhase::Block, side)]
-        );
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+            *observer.0.lock().unwrap() = Controls {
+                block_answer: Some(Answer::Success),
+                expected_hand: Some(Hand::Off),
+                ..Controls::default()
+            };
+            assert!(S::interaction_use_block_hand(game, lp, Hand::Off));
+            assert_eq!(
+                observer.0.lock().unwrap().steps,
+                [Step::Phase(UsePhase::Block, side)]
+            );
+        })
     }
 
     let observer = Observer::default();
@@ -1332,56 +1340,57 @@ fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
 #[ignore = "daily"]
 fn resource_gated_unknown_held_item_forced_use_predicts_pass_without_a_swing() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let client = S::IS_CLIENT;
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        game.lv.world.set(0, 64, 0, stone).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        // Keep the API key resolvable so RightClickBlock really runs,
-        // but remove its gameplay data to exercise the unknown-item
-        // fallback. The suffix also catches premature spawn-egg prediction.
-        let stack = ItemStack::new("minecraft:pig_spawn_egg", 2);
-        assert!(mod_api::__private::item_key(&stack.item).is_some());
-        let mut items = game.items().clone();
-        assert!(
-            Arc::make_mut(&mut items.items)
-                .remove(&stack.item)
-                .is_some()
-        );
-        game.server_items = Some(Arc::new(items));
-        assert!(game.items().get(&stack.item).is_none());
-        let common = game.common_mut();
-        common.pl.inventory[common.pl.selected] = Some(stack.clone());
-        game.pl.offhand = None;
-        *observer.0.lock().unwrap() = Controls {
-            use_block: TriState::False,
-            use_item: TriState::True,
-            first_answer: Some(Answer::Pass),
-            item_on_answer: Some(Answer::Success),
-            ..Controls::default()
-        };
-        let swings = game.pl.swings_started;
-        // Literal vanilla fallback expectations, independently applied
-        // to client prediction and authoritative server use (not one
-        // result compared with the other).
-        assert!(!use_block(game), "client={client}: PASS");
-        assert_eq!(game.pl.swings_started - swings, 0, "client={client}");
-        assert_eq!(game.held(), Some(&stack));
-        assert_eq!(game.lv.world.block(0, 64, 0), stone);
-        assert!(game.pl.using.is_none());
-        let state = observer.0.lock().unwrap();
-        assert_eq!(state.clicks, 1, "the forcing listener must have run");
-        assert!(
-            !state
-                .steps
-                .iter()
-                .any(|step| matches!(step, Step::Phase(UsePhase::ItemAfterBlock, _))),
-            "unknown items cannot reach the forced item's success listener"
-        );
+        game.with_side_turn(|game, lp| {
+            let client = S::IS_CLIENT;
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            // Keep the API key resolvable so RightClickBlock really runs,
+            // but remove its gameplay data to exercise the unknown-item
+            // fallback. The suffix also catches premature spawn-egg prediction.
+            let stack = ItemStack::new("minecraft:pig_spawn_egg", 2);
+            assert!(mod_api::__private::item_key(&stack.item).is_some());
+            let mut items = game.items().clone();
+            assert!(
+                Arc::make_mut(&mut items.items)
+                    .remove(&stack.item)
+                    .is_some()
+            );
+            game.server_items = Some(Arc::new(items));
+            assert!(game.items().get(&stack.item).is_none());
+            lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone());
+            lp.common.pl.offhand = None;
+            *observer.0.lock().unwrap() = Controls {
+                use_block: TriState::False,
+                use_item: TriState::True,
+                first_answer: Some(Answer::Pass),
+                item_on_answer: Some(Answer::Success),
+                ..Controls::default()
+            };
+            let swings = lp.common.pl.swings_started;
+            // Literal vanilla fallback expectations, independently applied
+            // to client prediction and authoritative server use (not one
+            // result compared with the other).
+            assert!(!use_block(game, lp), "client={client}: PASS");
+            assert_eq!(lp.common.pl.swings_started - swings, 0, "client={client}");
+            assert_eq!(game.held(&lp.common), Some(&stack));
+            assert_eq!(lp.common.lv.world.block(0, 64, 0), stone);
+            assert!(lp.common.pl.using.is_none());
+            let state = observer.0.lock().unwrap();
+            assert_eq!(state.clicks, 1, "the forcing listener must have run");
+            assert!(
+                !state
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step, Step::Phase(UsePhase::ItemAfterBlock, _))),
+                "unknown items cannot reach the forced item's success listener"
+            );
+        })
     }
 
     let observer = Observer::default();
@@ -1402,46 +1411,47 @@ fn resource_gated_unknown_held_item_forced_use_predicts_pass_without_a_swing() {
 #[ignore = "daily"]
 fn right_click_block_explicit_allow_overrides_sneak_skip_on_both_sides() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let side = S::LOGICAL_SIDE;
-        let registry = game.pack.assets.registry;
-        let stone = registry.default_state("minecraft:stone").unwrap();
-        let lever = game
-            .with_props(
-                registry.default_state("minecraft:lever").unwrap(),
-                &[("face", "floor")],
-            )
-            .unwrap();
-        game.lv.world.set(0, 63, 0, stone).unwrap();
-        game.set_test_forced_hit(Some(hit()));
-        S::interaction_set_sneak(game, true);
-        // Either hand being full activates the vanilla secondary-use
-        // skip. TRUE overrides it; Default and FALSE skip the lever.
-        for item_in_main in [true, false] {
-            let common = game.common_mut();
-            common.pl.inventory[common.pl.selected] =
-                item_in_main.then(|| ItemStack::new("minecraft:stick", 1));
-            game.pl.offhand = (!item_in_main).then(|| ItemStack::new("minecraft:stick", 1));
-            for (switch, used) in [
-                (TriState::True, true),
-                (TriState::Default, false),
-                (TriState::False, false),
-            ] {
-                game.lv.world.set(0, 64, 0, lever).unwrap();
-                *observer.0.lock().unwrap() = Controls {
-                    use_block: switch,
-                    use_item: TriState::False,
-                    ..Controls::default()
-                };
-                assert_eq!(use_block(game), used);
-                assert_eq!(game.lv.world.block(0, 64, 0) != lever, used);
-                let expected = if used {
-                    vec![Step::Phase(UsePhase::Block, side), Step::BlockPart]
-                } else {
-                    vec![]
-                };
-                assert_eq!(observer.0.lock().unwrap().steps, expected);
+        game.with_side_turn(|game, lp| {
+            let side = S::LOGICAL_SIDE;
+            let registry = game.pack.assets.registry;
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            let lever = game
+                .with_props(
+                    registry.default_state("minecraft:lever").unwrap(),
+                    &[("face", "floor")],
+                )
+                .unwrap();
+            lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+            game.set_test_forced_hit(Some(hit()));
+            S::interaction_set_sneak(game, lp, true);
+            // Either hand being full activates the vanilla secondary-use
+            // skip. TRUE overrides it; Default and FALSE skip the lever.
+            for item_in_main in [true, false] {
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    item_in_main.then(|| ItemStack::new("minecraft:stick", 1));
+                lp.common.pl.offhand = (!item_in_main).then(|| ItemStack::new("minecraft:stick", 1));
+                for (switch, used) in [
+                    (TriState::True, true),
+                    (TriState::Default, false),
+                    (TriState::False, false),
+                ] {
+                    lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                    *observer.0.lock().unwrap() = Controls {
+                        use_block: switch,
+                        use_item: TriState::False,
+                        ..Controls::default()
+                    };
+                    assert_eq!(use_block(game, lp), used);
+                    assert_eq!(lp.common.lv.world.block(0, 64, 0) != lever, used);
+                    let expected = if used {
+                        vec![Step::Phase(UsePhase::Block, side), Step::BlockPart]
+                    } else {
+                        vec![]
+                    };
+                    assert_eq!(observer.0.lock().unwrap().steps, expected);
+                }
             }
-        }
+        })
     }
 
     let observer = Observer::default();
@@ -1462,57 +1472,58 @@ fn right_click_block_explicit_allow_overrides_sneak_skip_on_both_sides() {
 #[ignore = "daily"]
 fn right_click_block_forced_item_use_reaches_empty_hand_on_both_sides() {
     fn run<'g, S: InteractionSide<'g>>(observer: &Observer, game: &mut S) {
-        let side = S::LOGICAL_SIDE;
-        let common = game.common_mut();
-        common.pl.inventory[common.pl.selected] = None;
-        game.set_test_forced_hit(Some(hit()));
-        // RightClickBlock's TRUE enters useOn even for an empty stack;
-        // Default and FALSE do not. A phase listener supplies the use.
-        for (use_item, used) in [
-            (TriState::True, true),
-            (TriState::Default, false),
-            (TriState::False, false),
-        ] {
+        game.with_side_turn(|game, lp| {
+            let side = S::LOGICAL_SIDE;
+            lp.common.pl.inventory[lp.common.pl.selected] = None;
+            game.set_test_forced_hit(Some(hit()));
+            // RightClickBlock's TRUE enters useOn even for an empty stack;
+            // Default and FALSE do not. A phase listener supplies the use.
+            for (use_item, used) in [
+                (TriState::True, true),
+                (TriState::Default, false),
+                (TriState::False, false),
+            ] {
+                *observer.0.lock().unwrap() = Controls {
+                    use_block: TriState::False,
+                    use_item,
+                    item_on_answer: Some(Answer::Consume),
+                    expect_empty_item_phase: true,
+                    ..Controls::default()
+                };
+                assert_eq!(use_block(game, lp), used);
+                let expected = if used {
+                    vec![Step::Phase(UsePhase::ItemAfterBlock, side)]
+                } else {
+                    vec![]
+                };
+                assert_eq!(observer.0.lock().unwrap().steps, expected);
+                assert!(lp.common.pl.inventory[lp.common.pl.selected].is_none());
+            }
+            // Forcing an empty use without a phase answer still passes:
+            // there is no stack-specific Part or vanilla item to invoke.
             *observer.0.lock().unwrap() = Controls {
                 use_block: TriState::False,
-                use_item,
-                item_on_answer: Some(Answer::Consume),
+                use_item: TriState::True,
                 expect_empty_item_phase: true,
                 ..Controls::default()
             };
-            assert_eq!(use_block(game), used);
-            let expected = if used {
-                vec![Step::Phase(UsePhase::ItemAfterBlock, side)]
-            } else {
-                vec![]
+            assert!(!use_block(game, lp));
+            assert_eq!(
+                observer.0.lock().unwrap().steps,
+                [Step::Phase(UsePhase::ItemAfterBlock, side)]
+            );
+            // TRUE bypasses the stack/cooldown gate, not adventure's
+            // placement predicate (which an empty hand cannot satisfy).
+            S::set_interaction_mode(game, lp, sunrise_command::args::GameMode::Adventure);
+            *observer.0.lock().unwrap() = Controls {
+                use_block: TriState::False,
+                use_item: TriState::True,
+                item_on_answer: Some(Answer::Consume),
+                ..Controls::default()
             };
-            assert_eq!(observer.0.lock().unwrap().steps, expected);
-            assert!(game.pl.inventory[game.pl.selected].is_none());
-        }
-        // Forcing an empty use without a phase answer still passes:
-        // there is no stack-specific Part or vanilla item to invoke.
-        *observer.0.lock().unwrap() = Controls {
-            use_block: TriState::False,
-            use_item: TriState::True,
-            expect_empty_item_phase: true,
-            ..Controls::default()
-        };
-        assert!(!use_block(game));
-        assert_eq!(
-            observer.0.lock().unwrap().steps,
-            [Step::Phase(UsePhase::ItemAfterBlock, side)]
-        );
-        // TRUE bypasses the stack/cooldown gate, not adventure's
-        // placement predicate (which an empty hand cannot satisfy).
-        S::set_interaction_mode(game, sunrise_command::args::GameMode::Adventure);
-        *observer.0.lock().unwrap() = Controls {
-            use_block: TriState::False,
-            use_item: TriState::True,
-            item_on_answer: Some(Answer::Consume),
-            ..Controls::default()
-        };
-        assert!(!use_block(game));
-        assert!(observer.0.lock().unwrap().steps.is_empty());
+            assert!(!use_block(game, lp));
+            assert!(observer.0.lock().unwrap().steps.is_empty());
+        })
     }
 
     let observer = Observer::default();
@@ -1591,7 +1602,15 @@ impl<'g> InteractionSide<'g> for sunrise_gameplay::game::ServerGame<'g> {
     #[cfg(feature = "client")]
     const LOGICAL_SIDE: LogicalSide = LogicalSide::Server;
     #[cfg(feature = "client")]
-    fn set_interaction_mode(game: &mut Self, mode: sunrise_command::args::GameMode) {
+    fn with_side_turn<R>(&mut self, f: impl FnOnce(&mut Self, &mut SideTurn<'g, Self>) -> R) -> R {
+        self.with_turn(f)
+    }
+    #[cfg(feature = "client")]
+    fn set_interaction_mode(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        mode: sunrise_command::args::GameMode,
+    ) {
         use sunrise_command::args::GameMode;
         let id = match mode {
             GameMode::Survival => 0,
@@ -1599,23 +1618,33 @@ impl<'g> InteractionSide<'g> for sunrise_gameplay::game::ServerGame<'g> {
             GameMode::Adventure => 2,
             GameMode::Spectator => 3,
         };
-        game.set_mode_id(id);
+        game.set_mode_id(lp, id);
     }
-    fn interaction_use_block_hand(game: &mut Self, hand: Hand) -> bool {
+    fn interaction_use_block_hand(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        hand: Hand,
+    ) -> bool {
         game.server.guest_use = Some(sunrise_gameplay_common::game::GuestUse::on_block(hand));
-        game.with_hand(hand, |g| g.use_hand(Some(&hit()))).unwrap()
+        game.with_hand(lp, hand, |g, lp| g.use_hand(lp, Some(&hit())))
+            .unwrap()
     }
     #[cfg(feature = "client")]
-    fn interaction_use_air_hand(game: &mut Self, hand: Hand) -> bool {
-        game.with_hand(hand, |g| g.use_hand(None)).unwrap()
+    fn interaction_use_air_hand(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        hand: Hand,
+    ) -> bool {
+        game.with_hand(lp, hand, |g, lp| g.use_hand(lp, None))
+            .unwrap()
     }
     #[cfg(feature = "client")]
-    fn interaction_use_item_as_player(game: &mut Self) -> bool {
-        game.use_item_as_player().unwrap().is_some()
+    fn interaction_use_item_as_player(game: &mut Self, lp: &mut SideTurn<'g, Self>) -> bool {
+        game.use_item_as_player(lp).unwrap().is_some()
     }
     #[cfg(feature = "client")]
-    fn interaction_set_sneak(game: &mut Self, sneak: bool) {
-        game.server_set_acting_sneak(sneak);
+    fn interaction_set_sneak(game: &mut Self, lp: &mut SideTurn<'g, Self>, sneak: bool) {
+        game.server_set_acting_sneak(lp, sneak);
     }
     #[cfg(feature = "client")]
     fn interaction_clear_guest_use(game: &mut Self) {

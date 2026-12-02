@@ -100,6 +100,7 @@ impl TickedKind {
 pub struct BlockEntityTick<'g, 'a> {
     /// The game the loop runs on: the level being ticked, `hoppers`, everything the loop has.
     pub game: &'g mut crate::game::ServerGame<'a>,
+    pub lp: &'g mut crate::game::server_side::ServerTurn,
     /// The block entity's position.
     pub pos: Pos,
     /// What it is, from the block entity the dispatch is about to tick.
@@ -114,8 +115,8 @@ pub struct BlockEntityTick<'g, 'a> {
 )]
 impl BlockEntityTick<'_, '_> {
     /// The visited block entity.
-    pub(crate) fn block_entity<'a>(&mut self, lp: &'a mut crate::game::server_side::ServerTurn) -> Option<&'a mut BlockEntity> {
-        lp.common.lv.world.block_entities.get_mut(&self.pos)
+    pub(crate) fn block_entity(&mut self) -> Option<&mut BlockEntity> {
+        self.lp.common.lv.world.block_entities.get_mut(&self.pos)
     }
 }
 
@@ -391,6 +392,7 @@ impl ServerGame<'_> {
             };
             match slot.before(&mut BlockEntityTick {
                 game: this,
+                lp,
                 pos,
                 kind,
                 mod_type,
@@ -445,6 +447,7 @@ impl ServerGame<'_> {
             }
             slot.after(&mut BlockEntityTick {
                 game: this,
+                lp,
                 pos,
                 kind,
                 mod_type,

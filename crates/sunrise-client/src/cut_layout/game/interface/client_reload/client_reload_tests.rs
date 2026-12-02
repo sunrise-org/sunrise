@@ -1401,7 +1401,9 @@ fn client_completion_reads_published_resources_without_world_access() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             mod_platform::testing::with_mods(mods, || {
-                let version = game.block_sprites_version();
+                let version = mod_api::prelude::ClientRenderClientHost::block_sprites_version(
+                    &game.at_ref(lp),
+                );
                 let _ = game.register_client_reload_listeners(
                     lp,
                     &game

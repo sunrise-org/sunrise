@@ -14,6 +14,7 @@ pub(crate) mod tests {
     use std::{sync::Arc, time::Instant};
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_hooks::ModGameExt1;
     use sunrise_gameplay_common::game::native_menu_refs_common::NativeMenuRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1;
@@ -619,7 +620,7 @@ pub(crate) mod tests {
                     items[0] = Some(ItemStack::new("minecraft:stick", 2));
                 }
                 let sticks = |count| ItemStack::new("minecraft:stick", count);
-                let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match lp
+                let slots = |lp: &sunrise_gameplay::game::server_side::ServerTurn, pos| match lp
                     .common
                     .lv
                     .world
@@ -663,7 +664,7 @@ pub(crate) mod tests {
                 .unwrap();
                 game.test_clear_hopper(lp, (0, 64, 4));
                 game.hopper_try_move_items(lp, (0, 64, 4));
-                assert_eq!(slots(game, (1, 64, 4)), 270);
+                assert_eq!(slots(lp, (1, 64, 4)), 270);
                 let _ = game.storage_transaction(lp, |host, lp, tx| {
                     assert_eq!(
                         target.set_max_stack_size(
@@ -677,8 +678,8 @@ pub(crate) mod tests {
                 });
                 game.test_clear_hopper(lp, (0, 64, 4));
                 game.hopper_try_move_items(lp, (0, 64, 4));
-                assert_eq!(slots(game, (1, 64, 4)), 270);
-                assert_eq!(slots(game, (0, 64, 4)), 1);
+                assert_eq!(slots(lp, (1, 64, 4)), 270);
+                assert_eq!(slots(lp, (0, 64, 4)), 1);
                 // Dropper uses add_item, dispenser ejects into the world instead.
                 let dropper = sunrise_world::chunk::BlockState {
                     name: "minecraft:dropper".into(),
@@ -694,8 +695,8 @@ pub(crate) mod tests {
                 }
                 game.dispense_from(lp, sunrise_core::position::BlockPos::new(0, 64, 4), dropper)
                     .unwrap();
-                assert_eq!(slots(game, (1, 64, 4)), 270);
-                assert_eq!(slots(game, (0, 64, 4)), 2);
+                assert_eq!(slots(lp, (1, 64, 4)), 270);
+                assert_eq!(slots(lp, (0, 64, 4)), 2);
             });
         });
     }
@@ -1274,8 +1275,8 @@ pub(crate) mod tests {
             let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
             let entity = mod_api::ItemPlace::ItemEntity { id };
             let count =
-                |game: &sunrise_gameplay::game::ServerGame<'_>| lp.common.lv.entities.dropped.len();
-            let items = count(game);
+                |lp: &sunrise_gameplay::game::server_side::ServerTurn| lp.common.lv.entities.dropped.len();
+            let items = count(lp);
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             let _ = host.transaction(|host, tx| {
@@ -1296,7 +1297,7 @@ pub(crate) mod tests {
                 entity.with_stack(host, |stack| stack.project()).flatten(),
                 Some(sticks(3).try_into_api().unwrap())
             );
-            assert_eq!(count(game), items + 1);
+            assert_eq!(count(lp), items + 1);
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             let _ = host.transaction(|host, tx| entity.extract(host, tx, &stick, 3));
@@ -1308,7 +1309,7 @@ pub(crate) mod tests {
                     .iter()
                     .all(|e| e.core.id != id)
             );
-            assert_eq!(count(game), items);
+            assert_eq!(count(lp), items);
 
             // A hopper moving into a mod's part: a truthful part (a pipe into the chest east of
             // it) takes the item; a part answering more than it was offered has its move undone,
@@ -1334,7 +1335,7 @@ pub(crate) mod tests {
                 game.level_set_block(lp, level, [2, 64, 4], chest, flags),
                 Ok(true)
             );
-            let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match lp
+            let slots = |lp: &sunrise_gameplay::game::server_side::ServerTurn, pos| match lp
                 .common
                 .lv
                 .world
@@ -1370,8 +1371,8 @@ pub(crate) mod tests {
                 }
                 game.test_clear_hopper(lp, (0, 64, 4));
                 game.hopper_try_move_items(lp, (0, 64, 4));
-                assert_eq!(slots(game, (0, 64, 4)), 2 - moved, "{id}");
-                assert_eq!(slots(game, (2, 64, 4)), moved, "{id}");
+                assert_eq!(slots(lp, (0, 64, 4)), 2 - moved, "{id}");
+                assert_eq!(slots(lp, (2, 64, 4)), moved, "{id}");
                 assert!(game.transactions.is_empty());
             }
         })
@@ -1388,6 +1389,7 @@ pub(crate) mod mod_capability_tests {
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt;
+    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_level::chunk::Chunk;
     use sunrise_level::containers::{BlockEntity, ModBlockEntity, ModBlockEntityFields};
 
@@ -1610,10 +1612,10 @@ pub(crate) mod mod_capability_tests {
                     );
                     assert_eq!(energy(host, fresh), None);
 
-                    game.storage_scope(lp, |game, _, _| {
-                        game.server.pl.lan_acting_uuid = Some(guest);
+                    game.storage_scope(lp, |game, lp, _| {
+                        lp.pl.lan_acting_uuid = Some(guest);
                         std::mem::swap(
-                            &mut game.common.pl.player_attachments,
+                            &mut lp.common.pl.player_attachments,
                             game.server
                                 .lan
                                 .as_mut()
@@ -1623,10 +1625,10 @@ pub(crate) mod mod_capability_tests {
                                 .attachments_mut(conn)
                                 .unwrap(),
                         );
-                        let host: &mut dyn ServerHost = game;
+                        let host: &mut dyn ServerHost = &mut ServerAt { g: game, lp };
                         energy_key.set(host, player, 70).unwrap();
                         std::mem::swap(
-                            &mut game.common.pl.player_attachments,
+                            &mut lp.common.pl.player_attachments,
                             game.server
                                 .lan
                                 .as_mut()
@@ -1636,7 +1638,7 @@ pub(crate) mod mod_capability_tests {
                                 .attachments_mut(conn)
                                 .unwrap(),
                         );
-                        game.server.pl.lan_acting_uuid = None;
+                        lp.pl.lan_acting_uuid = None;
                         ((), false)
                     });
                     let host: &mut dyn ServerHost =

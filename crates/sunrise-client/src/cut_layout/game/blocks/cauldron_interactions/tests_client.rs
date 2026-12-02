@@ -33,7 +33,7 @@ fn cauldron_client_skips_custom_prediction() {
             sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
                 game, lp,
             );
-            setup_common(game, "minecraft:cauldron", None, "test:syrup_bottle", 2);
+            setup_common(game, lp, "minecraft:cauldron", None, "test:syrup_bottle", 2);
             game.client.audio.0.capture = Some(Vec::new());
             let held = lp.common.pl.inventory[0].clone();
             let (outcome, proposed) = game.client_cauldron_prediction(lp, POS, held.as_ref());
@@ -55,11 +55,12 @@ fn cauldron_client_skips_custom_prediction() {
             );
             assert_eq!(seen.calls.load(Ordering::SeqCst), 0);
             assert_eq!(seen.actor.load(Ordering::SeqCst), 0);
-            unchanged(game, &seen);
+            unchanged(game, lp, &seen);
             assert_eq!(game.client.audio.0.capture.as_ref().unwrap().len(), 0);
             assert_eq!(events(), 0);
             setup_common(
                 game,
+                lp,
                 "minecraft:cauldron",
                 None,
                 "minecraft:water_bucket",

@@ -112,11 +112,11 @@ fn the_frame_reads_the_eye_light_in_first_and_third_person() {
             )
             .unwrap();
             game.client.settings.sunrise.shader_pack = pack.to_string_lossy().into_owned();
-            framed(game);
-            framed(game);
+            framed(game, lp);
+            framed(game, lp);
             for camera_type in [CameraType::FirstPerson, CameraType::ThirdPersonBack] {
                 game.apply_camera_type(lp, camera_type);
-                let (camera, eye, _) = framed(game);
+                let (camera, eye, _) = framed(game, lp);
                 let (at_eye, at_camera) = (eye.floor().as_ivec3(), camera.floor().as_ivec3());
                 assert_eq!(
                     at_eye == at_camera,
@@ -128,7 +128,7 @@ fn the_frame_reads_the_eye_light_in_first_and_third_person() {
                     set_light(game, lp, at_camera, 0x30);
                 }
                 set_light(game, lp, at_eye, 0x5c);
-                assert_eq!(framed(game).2, [12, 5], "{camera_type:?}");
+                assert_eq!(framed(game, lp).2, [12, 5], "{camera_type:?}");
                 set_light(game, lp, at_eye, 0);
             }
         })

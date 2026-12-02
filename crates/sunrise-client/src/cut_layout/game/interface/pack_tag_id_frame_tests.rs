@@ -156,7 +156,7 @@ fn tag_id_frames(name: &str, draws: TerrainDraws) {
                 ));
                 return;
             };
-            let native = slabs_drawn(game);
+            let native = slabs_drawn(game, lp);
             for pixel in native {
                 assert!(pixel != RED && pixel != GREEN, "{native:?}");
             }
@@ -236,7 +236,7 @@ fn tag_id_frames(name: &str, draws: TerrainDraws) {
 
             // Dropped, loaded again with oak logs in the tag, and the tags replaced while it builds.
             game.client.settings.sunrise.shader_pack = String::new();
-            drawn_frame(game);
+            drawn_frame(game, lp);
             settle(game, lp);
             retag(
                 game,
@@ -246,7 +246,7 @@ fn tag_id_frames(name: &str, draws: TerrainDraws) {
                 &["minecraft:skeleton"],
             );
             game.client.settings.sunrise.shader_pack = pack.to_str().unwrap().to_owned();
-            drawn_frame(game);
+            drawn_frame(game, lp);
             assert!(game.client.pack_ids.is_some(), "the pack loads");
             assert!(
                 game.client

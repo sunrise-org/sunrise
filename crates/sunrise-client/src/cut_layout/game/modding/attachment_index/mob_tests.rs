@@ -1,6 +1,7 @@
 #[cfg(test)]
 use super::*;
 use mod_api::AttachmentHolder;
+use mod_api::prelude::ModStateHost as _;
 use mod_api::{AttachmentDescriptor, AttachmentKey, AttachmentQueries, AttachmentQueriesMut};
 use std::sync::{Arc, Mutex};
 use sunrise_core::nbt::Tag;

@@ -111,7 +111,10 @@ fn item_part_results_control_real_server_and_client_use() {
                 lp.common.pl.swing = Default::default();
             });
             before_use(game);
-            let actual = S::interaction_use_item_as_player(game);
+            let mut actual = false;
+            enter(game, &mut |game, lp| {
+                actual = S::interaction_use_item_as_player(game, lp);
+            });
             let mut state = (false, false);
             enter(game, &mut |_, lp| {
                 state = (lp.common.pl.using.is_some(), lp.common.pl.swing.swinging());

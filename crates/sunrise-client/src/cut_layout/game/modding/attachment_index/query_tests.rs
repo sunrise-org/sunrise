@@ -1,6 +1,7 @@
 //! Observable host query semantics through real holder writes and transaction journals.
 #[cfg(test)]
 use super::*;
+use mod_api::prelude::ModStateHost as _;
 use mod_api::{AttachmentDescriptor, AttachmentKey, AttachmentQueries, AttachmentQueriesMut};
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;

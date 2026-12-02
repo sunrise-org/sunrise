@@ -97,7 +97,7 @@ fn click_sign(
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
         // The player caused it (`GameEvent.Context.of(player, state)`).
-        game.with_player_actor(|game| game.use_hand(Some(&hit)))
+        game.with_player_actor(lp, |game, lp| game.use_hand(lp, Some(&hit)))
             .unwrap();
         let events = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| events.borrow_mut().take().unwrap_or_default());

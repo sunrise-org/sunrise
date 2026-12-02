@@ -9,6 +9,7 @@ use std::{ops::ControlFlow, sync::Arc};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::api_values::{StackReadError, TryIntoApi};
 #[cfg(test)]
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::{BlockEntity, ModBlockEntity, ModContainer};
@@ -540,10 +541,10 @@ fn a_container_move_keeps_one_slot_not_the_entity() {
                     .unwrap();
                 let before = holder_state(game, lp);
                 // Moves as `move_once` makes them: each in its own transaction, nested in a root.
-                game.storage_scope(lp, |game, _, _| {
+                game.storage_scope(lp, |game, lp, _| {
                     for _ in 0..50 {
                         for put in [true, false] {
-                            (game as &mut dyn ServerHost)
+                            (&mut game.at(lp) as &mut dyn ServerHost)
                                 .transaction(|host, tx| {
                                     let moved = if put {
                                         items.insert_at(host, tx, 0, &dirt(), 1)

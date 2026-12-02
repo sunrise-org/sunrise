@@ -761,8 +761,8 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
             assert_eq!(indexed(game, Dim::Overworld), [(cow.id(), 7)]);
 
             // A nested removal committed into its parent still waits; the root commit retires it.
-            game.storage_scope(|game, _| {
-                game.storage_scope(|game, _| {
+            game.storage_scope(lp, |game, lp, _| {
+                game.storage_scope(lp, |game, _, _| {
                     assert!(game.entity_discard(cow));
                     ((), true)
                 });
@@ -1173,6 +1173,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     Ok(())
                 );
                 let state = game.take_transferred_entity_state(lp, late.id());
+                lp.common.lv.entities.mobs.retain(|m| m.core.id != late.id());
                 game.detach_entity(lp, late.id());
                 (state, false)
             });
@@ -1220,6 +1221,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     Ok(())
                 );
                 let state = game.take_transferred_entity_state(lp, first.id());
+                lp.common.lv.entities.mobs.retain(|m| m.core.id != first.id());
                 game.detach_entity(lp, first.id());
                 enter_nether(game, lp);
                 let second = game
@@ -1228,6 +1230,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                 let second = game.entity(lp, second).unwrap();
                 assert_eq!(stored(charge, game, lp, second), Some(9));
                 let state = game.take_transferred_entity_state(lp, second.id());
+                lp.common.lv.entities.mobs.retain(|m| m.core.id != second.id());
                 game.detach_entity(lp, second.id());
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 ((state, second), false)

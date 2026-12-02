@@ -183,8 +183,54 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                 .unwrap()
                 .play
                 .insert(12, Default::default());
-            game.storage_scope(|game, _| {
-                game.storage_scope(|game, _| {
+            game.with_turn(|game, lp| {
+                game.storage_scope(lp, |game, lp, _| {
+                    game.storage_scope(lp, |game, _, _| {
+                        game.defer_effect(DeferredEffect::CustomStat {
+                            player: 12,
+                            key: "jump",
+                            amount: 1,
+                        });
+                        ((), true)
+                    });
+                    assert_eq!(
+                        game.server.lan.as_ref().unwrap().play[&12]
+                            .common
+                            .stats
+                            .get("custom", "minecraft:jump"),
+                        0
+                    );
+                    // The listener's decision is taken at root commit, not at queue time.
+                    mode.store(5, Ordering::Relaxed);
+                    ((), true)
+                });
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().play[&12]
+                        .common
+                        .stats
+                        .get("custom", "minecraft:jump"),
+                    0
+                );
+                mode.store(0, Ordering::Relaxed);
+                game.storage_scope(lp, |game, lp, _| {
+                    game.storage_scope(lp, |game, _, _| {
+                        game.defer_effect(DeferredEffect::CustomStat {
+                            player: 12,
+                            key: "jump",
+                            amount: 1,
+                        });
+                        ((), true)
+                    });
+                    ((), false)
+                });
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().play[&12]
+                        .common
+                        .stats
+                        .get("custom", "minecraft:jump"),
+                    0
+                );
+                game.storage_scope(lp, |game, _, _| {
                     game.defer_effect(DeferredEffect::CustomStat {
                         player: 12,
                         key: "jump",
@@ -197,53 +243,9 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                         .common
                         .stats
                         .get("custom", "minecraft:jump"),
-                    0
+                    2
                 );
-                // The listener's decision is taken at root commit, not at queue time.
-                mode.store(5, Ordering::Relaxed);
-                ((), true)
             });
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&12]
-                    .common
-                    .stats
-                    .get("custom", "minecraft:jump"),
-                0
-            );
-            mode.store(0, Ordering::Relaxed);
-            game.storage_scope(|game, _| {
-                game.storage_scope(|game, _| {
-                    game.defer_effect(DeferredEffect::CustomStat {
-                        player: 12,
-                        key: "jump",
-                        amount: 1,
-                    });
-                    ((), true)
-                });
-                ((), false)
-            });
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&12]
-                    .common
-                    .stats
-                    .get("custom", "minecraft:jump"),
-                0
-            );
-            game.storage_scope(|game, _| {
-                game.defer_effect(DeferredEffect::CustomStat {
-                    player: 12,
-                    key: "jump",
-                    amount: 1,
-                });
-                ((), true)
-            });
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&12]
-                    .common
-                    .stats
-                    .get("custom", "minecraft:jump"),
-                2
-            );
         });
     });
 }
@@ -333,10 +335,9 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     Side as _, SideGame as _, side_ops::tables::SideOps as _,
                 };
                 let (common, state) = game.common_and_state_mut();
-                let player = common.pl.player.as_mut().unwrap();
-                player.ground.on_ground = true;
+                lp2.common.pl.player.as_mut().unwrap().ground.on_ground = true;
                 let level = common.native_lifecycle.epoch().and_then(|epoch| {
-                    let key = common.lv.dim.key();
+                    let key = lp2.common.lv.dim.key();
                     let id = mod_api::__private::dimension_id(key)?;
                     Some(mod_api::LevelRef::with_generation(
                         epoch,
@@ -353,8 +354,8 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                 let mut world = sunrise_sim::motion::MotionWorld {
                     side: &side,
                     entities: &[],
-                    player,
-                    scene: &mut common.lv.world,
+                    player: lp2.common.pl.player.as_mut().unwrap(),
+                    scene: &mut lp2.common.lv.world,
                     assets: &common.pack.assets,
                     collision_binding: common.collision,
                     resources: common.motion,

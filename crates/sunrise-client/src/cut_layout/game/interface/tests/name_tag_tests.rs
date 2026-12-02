@@ -192,15 +192,14 @@ fn client_game<'a>(
 }
 
 fn spawn(
-    game: &sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    res: &sunrise_gameplay_common::game::Resources,
+    lp: &mut sunrise_gameplay_common::game::CommonTurn,
     kind: &str,
     id: u32,
     at: [f64; 3],
 ) -> usize {
-    let kind = game.res.mob_types().get(kind).unwrap().clone();
-    lp.common
-        .lv
+    let kind = res.mob_types().get(kind).unwrap().clone();
+    lp.lv
         .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
@@ -243,7 +242,7 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     // from the player who used the tag.
     game.with_turn(|game, lp| {
         lp.common.pl.inventory[0] = Some(named_tag("Bessie"));
-        let cow = spawn(game, lp, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
+        let cow = spawn(&game.res, &mut lp.common, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
         assert!(
             game.interact_mob(lp, target(7)).unwrap(),
             "the tag names the cow"
@@ -320,7 +319,7 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
                 .add_to_team(&uuid_text(stand_uuid), "hidden")
         );
         // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
-        let cow = spawn(game, lp, "minecraft:cow", 9, [1.0, 64.0, 4.0]);
+        let cow = spawn(&game.common.res, &mut lp.common, "minecraft:cow", 9, [1.0, 64.0, 4.0]);
         lp.common.lv.entities.mobs[cow].custom_name = Some("Moo".into());
         lp.common.lv.entities.mobs[cow].name_visible = true;
         let cow_uuid = [0, 0, 0, 9];

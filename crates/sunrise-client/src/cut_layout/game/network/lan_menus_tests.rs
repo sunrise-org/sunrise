@@ -127,8 +127,8 @@ fn a_lifted_host_comes_back_after_a_panic_and_is_never_lifted_twice() {
             let guests = game.server.lan.as_ref().unwrap().hub.guests.len();
             // The game and the host are separate while lifted, and a second lift finds none.
             let seen = game
-                .with_lan_lifted(|game: &mut sunrise_gameplay::game::ServerGame<'_>, host| {
-                    let nested = game.with_lan_lifted(|_, _| ());
+                .with_lan_lifted(lp, |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp, host| {
+                    let nested = game.with_lan_lifted(lp, |_, _, _| ());
                     (
                         game.server.lan.is_none(),
                         nested.is_none(),
@@ -140,7 +140,7 @@ fn a_lifted_host_comes_back_after_a_panic_and_is_never_lifted_twice() {
             assert!(game.server.lan.is_some());
 
             let panicked = catch_unwind(AssertUnwindSafe(|| {
-                game.with_lan_lifted(|_, host| {
+                game.with_lan_lifted(lp, |_, _, host| {
                     host.menus.remove(&12);
                     panic!("a hook panicked in a lifted click");
                 })

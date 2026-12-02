@@ -16,6 +16,8 @@ pub(crate) mod tests {
     #[cfg(feature = "client")]
     use sunrise_gameplay_common::game::GameGameExt1;
     #[cfg(feature = "client")]
+    use sunrise_gameplay_common::game::SideGame;
+    #[cfg(feature = "client")]
     use sunrise_gameplay_common::game::native_block_sounds::NativeBlockSoundsGameExt1 as _;
     #[cfg(feature = "client")]
     use sunrise_sim::mobs::{Mob, MobEvent, equine};

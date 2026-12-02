@@ -86,8 +86,8 @@ fn place(
         .unwrap();
 }
 
-fn block(game: &sunrise_gameplay_common::game::CommonGame<'_>, pos: [i32; 3]) -> String {
-    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
+fn block(game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, pos: [i32; 3]) -> String {
+    let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
     game.res.facts().get(state).name.to_string()
 }
 
@@ -155,7 +155,7 @@ fn a_players_completed_break_is_heard_once_with_the_removed_state() {
                 let stone = [6, 64, 4];
                 place(game, lp, stone, "minecraft:stone");
                 assert!(game.player_destroy_block(lp, player, stone, false));
-                assert_eq!(block(game, stone), "minecraft:air");
+                assert_eq!(block(game, lp,stone), "minecraft:air");
                 assert_eq!(take(), [(stone, "minecraft:stone".to_owned(), None)]);
                 // Heard before `playerDestroy` counts the block mined; the count comes after.
                 assert_eq!(
@@ -175,7 +175,7 @@ fn a_players_completed_break_is_heard_once_with_the_removed_state() {
                     sunrise_level::containers::BlockEntity::Chest(contents),
                 );
                 assert!(game.player_destroy_block(lp, player, chest, false));
-                assert_eq!(block(game, chest), "minecraft:air");
+                assert_eq!(block(game, lp,chest), "minecraft:air");
                 let heard_now = take();
                 assert_eq!(heard_now.len(), 1);
                 assert_eq!(
@@ -210,7 +210,7 @@ fn a_players_completed_break_is_heard_once_with_the_removed_state() {
                 let kept = [8, 64, 4];
                 place(game, lp, kept, "minecraft:stone");
                 assert!(!game.player_destroy_block(lp, player, kept, false));
-                assert_eq!(block(game, kept), "minecraft:stone");
+                assert_eq!(block(game, lp,kept), "minecraft:stone");
                 assert!(take().is_empty());
                 cancel_break.store(false, Ordering::Relaxed);
 
@@ -222,12 +222,12 @@ fn a_players_completed_break_is_heard_once_with_the_removed_state() {
                 let power = registry.default_state("minecraft:redstone_block").unwrap();
                 lp.common.lv.world.set(10, 70, 4, piston).unwrap();
                 lp.common.lv.world.set(11, 70, 4, torch).unwrap();
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     b.set_block(level, ticks, BlockPos::new(9, 70, 4), power, 3);
                     b.run_block_events(level, ticks);
                 });
                 assert_ne!(
-                    block(game, [11, 70, 4]),
+                    block(game, lp,[11, 70, 4]),
                     "minecraft:torch",
                     "the torch was pushed away"
                 );
@@ -380,7 +380,7 @@ fn a_fakes_break_action_is_heard_before_the_drops_and_the_experience() {
                 game.player_perform_action(lp, player, PlayerAction::BreakBlock { pos: stone }),
                 Ok(mod_api::ActionOutcome::Consumed)
             );
-            assert_eq!(block(game, stone), "minecraft:air");
+            assert_eq!(block(game, lp,stone), "minecraft:air");
             after = Some((
                 items(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
                 orb_points(
@@ -432,7 +432,7 @@ fn a_listener_writes_the_level_where_the_block_stood() {
                         stone,
                     ),
                 ));
-                assert_eq!(block(game, stone), "minecraft:glass");
+                assert_eq!(block(game, lp,stone), "minecraft:glass");
             });
         },
     );
@@ -453,7 +453,7 @@ fn shears_disarm_a_tripwire_and_the_hook_is_told_the_disarmed_string() {
                 game.player_perform_action(lp, player, PlayerAction::BreakBlock { pos: wire }),
                 Ok(mod_api::ActionOutcome::Consumed)
             );
-            assert_eq!(block(game, wire), "minecraft:air");
+            assert_eq!(block(game, lp,wire), "minecraft:air");
         });
     });
     // TripWireBlock.playerWillDestroy sets the disarmed string in the level (flags 260)
@@ -486,7 +486,7 @@ fn a_target_break_block_replaced_is_told_with_its_own_block_entity() {
                     ),
                     Ok(mod_api::ActionOutcome::Consumed)
                 );
-                assert_eq!(block(game, target), "minecraft:air");
+                assert_eq!(block(game, lp,target), "minecraft:air");
             });
         },
     );
@@ -696,7 +696,7 @@ fn block_drops_lends_the_saved_only_pot_payload() {
                         }
                     },
                 );
-                assert_eq!(block(game, pot), "minecraft:air");
+                assert_eq!(block(game, lp,pot), "minecraft:air");
                 assert!(spill::saved_entity(&lp.common.lv.world, pot).is_none());
                 let payload = Compound::from([("item".into(), item.clone())]);
                 assert_eq!(*seen.lock().unwrap(), [(false, Some(payload))]);
@@ -825,7 +825,7 @@ fn block_drops_lends_the_removed_chests_data_without_a_temporary_handle() {
                 );
                 lp.common.lv.entities.dropped.clear();
                 assert!(game.player_destroy_block(lp, player, chest, false));
-                assert_eq!(block(game, chest), "minecraft:air");
+                assert_eq!(block(game, lp,chest), "minecraft:air");
                 // The listener read the name the removal clears from the level and put it on the
                 // chest item the break dropped.
                 let named = lp
@@ -895,7 +895,7 @@ fn block_drops_lends_the_removed_chests_data_without_a_temporary_handle() {
                     .lv
                     .world
                     .block(resident[0], resident[1], resident[2]);
-                game.with_level(|_, level, _| {
+                game.with_level(lp, |_, level, _| {
                     level.drop_resources_now(
                         BlockPos::new(resident[0], resident[1], resident[2]),
                         chest_state,
@@ -1092,7 +1092,7 @@ fn block_drops_ignores_a_replacement_block_entity_placed_after_removal() {
                     mod_api::Tag::String("Original Chest".into()),
                 );
                 assert!(game.player_destroy_block(lp, player, chest, false));
-                assert_eq!(block(game, chest), "minecraft:chest");
+                assert_eq!(block(game, lp,chest), "minecraft:chest");
                 assert!(
                     lp.common
                         .lv
@@ -1126,7 +1126,7 @@ fn block_drops_ignores_a_replacement_block_entity_placed_after_removal() {
                 let stone = [8, 64, 4];
                 place(game, lp, stone, "minecraft:stone");
                 assert!(game.player_destroy_block(lp, player, stone, false));
-                assert_eq!(block(game, stone), "minecraft:chest");
+                assert_eq!(block(game, lp,stone), "minecraft:chest");
                 assert!(
                     lp.common
                         .lv
@@ -1244,14 +1244,14 @@ fn the_breaking_client_hears_its_predicted_break_with_a_client_host() {
                     .set(torch_pos[0], torch_pos[1], torch_pos[2], torch)
                     .unwrap();
                 game.remote_start_attack(lp);
-                assert_eq!(block(game, torch_pos), "minecraft:torch");
+                assert_eq!(block(game, lp,torch_pos), "minecraft:torch");
                 assert!(heard.lock().unwrap().is_empty());
 
                 // Survival: the predicted removal succeeds and is heard once, by the client's host,
                 // with the state that was there and no block entity.
                 game.set_local_mode(lp, GameMode::Survival);
                 game.remote_start_attack(lp);
-                assert_eq!(block(game, torch_pos), "minecraft:air");
+                assert_eq!(block(game, lp,torch_pos), "minecraft:air");
                 assert_eq!(
                     *heard.lock().unwrap(),
                     [(true, torch_pos, "minecraft:torch".to_owned(), false)],

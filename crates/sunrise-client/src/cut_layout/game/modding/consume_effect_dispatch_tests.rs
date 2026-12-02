@@ -4,6 +4,7 @@ use mod_api::{
     __private::{HookPanicReport, game::CallbackOwner, take_hook_panics},
     ConsumeEffectEvent, Hooks, HostTransaction, ModEntry, ObjectiveRenderType, ServerHost, Text,
 };
+use mod_api::prelude::ScoreboardServerHost as _;
 use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
 use sunrise_items::items::{ConsumeEffect, ConsumeSound, ItemStack, parse_consumable};
@@ -1060,7 +1061,14 @@ fn catching_a_delegated_fault_aborts_the_journal_even_if_the_callback_returns_ok
                         );
                         assert_eq!(closed.load(Ordering::Relaxed), attempt + 1);
                         assert!(game.transactions.is_empty());
-                        assert!(sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }.objective("staged").is_none());
+                        assert!(
+                            sunrise_gameplay::game::server_side::ServerAt {
+                                g: &mut *game,
+                                lp: &mut *lp,
+                            }
+                            .objective("staged")
+                            .is_none()
+                        );
                         assert!(take_hook_panics().is_empty());
                     }
                 })

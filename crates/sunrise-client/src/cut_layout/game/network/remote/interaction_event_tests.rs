@@ -393,28 +393,49 @@ pub(crate) fn with_interaction_server_game_at(
     });
 }
 
+pub(crate) type SideTurn<'g, S> = sunrise_gameplay_common::game::Turn<
+    <S as sunrise_gameplay_common::game::SideGame<'g>>::TurnSide,
+>;
+
 pub(crate) trait InteractionSide<'g>: sunrise_gameplay_common::game::SideGame<'g> {
     #[cfg(feature = "client")]
     const IS_CLIENT: bool;
     #[cfg(feature = "client")]
     const LOGICAL_SIDE: LogicalSide;
     #[cfg(feature = "client")]
-    fn set_interaction_mode(game: &mut Self, mode: sunrise_command::args::GameMode);
-    fn interaction_use_block_hand(game: &mut Self, hand: Hand) -> bool;
+    fn with_side_turn<R>(&mut self, f: impl FnOnce(&mut Self, &mut SideTurn<'g, Self>) -> R) -> R;
     #[cfg(feature = "client")]
-    fn interaction_use_air_hand(game: &mut Self, hand: Hand) -> bool;
+    fn set_interaction_mode(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        mode: sunrise_command::args::GameMode,
+    );
+    fn interaction_use_block_hand(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        hand: Hand,
+    ) -> bool;
     #[cfg(feature = "client")]
-    fn interaction_use_item_as_player(game: &mut Self) -> bool;
+    fn interaction_use_air_hand(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        hand: Hand,
+    ) -> bool;
     #[cfg(feature = "client")]
-    fn interaction_set_sneak(game: &mut Self, sneak: bool);
+    fn interaction_use_item_as_player(game: &mut Self, lp: &mut SideTurn<'g, Self>) -> bool;
+    #[cfg(feature = "client")]
+    fn interaction_set_sneak(game: &mut Self, lp: &mut SideTurn<'g, Self>, sneak: bool);
     #[cfg(feature = "client")]
     fn interaction_clear_guest_use(game: &mut Self);
     #[cfg(feature = "client")]
     fn interaction_reset_use_failed(game: &mut Self);
 }
 
-pub(crate) fn use_block<'g, S: InteractionSide<'g>>(game: &mut S) -> bool {
-    S::interaction_use_block_hand(game, Hand::Main)
+pub(crate) fn use_block<'g, S: InteractionSide<'g>>(
+    game: &mut S,
+    lp: &mut SideTurn<'g, S>,
+) -> bool {
+    S::interaction_use_block_hand(game, lp, Hand::Main)
 }
 
 pub(crate) fn hit() -> Hit {

@@ -765,10 +765,10 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                 let old_support = lp.common.lv.world.block(support.x, support.y, support.z);
                 let dirt = registry.default_state("minecraft:dirt").unwrap();
                 let dirt = dirt.try_into_api().unwrap();
-                let writes = game.storage_scope(|game, _| {
+                let writes = game.storage_scope(lp, |game, lp, _| {
                     assert_eq!(
                         level.set_block(
-                            game,
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             [support.x, support.y, support.z],
                             dirt,
                             mod_api::BlockUpdateFlags::NONE,
@@ -777,19 +777,26 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                     );
                     let (writes, tick_count, random) = (
                         game.transactions.writes(),
-                        game.lv.block_ticks.blocks.count(),
-                        game.lv.world.random.state(),
+                        lp.lv.block_ticks.blocks.count(),
+                        lp.common.lv.world.random.state(),
                     );
-                    let candidate_before = game.lv.world.block(POS.x, POS.y, POS.z);
+                    let candidate_before = lp.common.lv.world.block(POS.x, POS.y, POS.z);
                     assert_eq!(
-                        level.can_survive(game, [POS.x, POS.y, POS.z], sapling),
+                        level.can_survive(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            [POS.x, POS.y, POS.z],
+                            sapling
+                        ),
                         Ok(true),
                         "the query sees the caller's tentative support block"
                     );
                     assert_eq!(game.transactions.writes(), writes);
-                    assert_eq!(game.lv.block_ticks.blocks.count(), tick_count);
-                    assert_eq!(game.lv.world.random.state(), random);
-                    assert_eq!(game.lv.world.block(POS.x, POS.y, POS.z), candidate_before);
+                    assert_eq!(lp.lv.block_ticks.blocks.count(), tick_count);
+                    assert_eq!(lp.common.lv.world.random.state(), random);
+                    assert_eq!(
+                        lp.common.lv.world.block(POS.x, POS.y, POS.z),
+                        candidate_before
+                    );
                     (writes, false)
                 });
                 assert_eq!(

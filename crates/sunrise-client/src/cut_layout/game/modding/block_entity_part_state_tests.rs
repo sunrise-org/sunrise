@@ -862,7 +862,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                     Ok(true)
                 );
                 assert!(
-                    game.lv.world.modified.contains(&chunk),
+                    lp.common.lv.world.modified.contains(&chunk),
                     "committed in the Nether"
                 );
                 game.enter_level(lp, Dim::Overworld).unwrap();
@@ -953,7 +953,7 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
             let tentative = game.storage_scope(lp, |game, lp, _| {
                 game.journal_remove_block_entity(lp, pos);
                 assert_eq!(
-                    press_part.state(game, a, Clone::clone),
+                    press_part.state(&sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }, a, Clone::clone),
                     Err(PartStateError::Stale)
                 );
                 assert_eq!(
@@ -963,7 +963,7 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
                 );
                 let tentative = press(game, lp, pos);
                 assert_eq!(
-                    press_part.edit_state(game, tentative, |_, _tx, n| *n = 5),
+                    press_part.edit_state(&mut sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, tentative, |_, _tx, n| *n = 5),
                     Ok(())
                 );
                 (tentative, false)
@@ -1135,7 +1135,7 @@ fn one_position_replaced_twice_in_an_aborted_transaction_gets_its_original_back(
                     game.journal_remove_block_entity(lp, pos);
                     let replacement = press(game, lp, pos);
                     assert_eq!(
-                        press_part.edit_state(game, replacement, |_, _tx, n| *n = value),
+                        press_part.edit_state(&mut sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, replacement, |_, _tx, n| *n = value),
                         Ok(())
                     );
                     tentative.push(replacement);

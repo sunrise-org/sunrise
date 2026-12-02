@@ -237,9 +237,13 @@ mod console_source_tests {
     use sunrise_sim::motion::PlayerMotion;
 
     /// Runs `command` as the console does and returns whether it worked and every message it printed.
-    fn console(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> (bool, String) {
+    fn console(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        command: &str,
+    ) -> (bool, String) {
         game.server.chat_capture = Some(Vec::new());
-        let ok = game.as_console_in_spawn_level(|g| g.run_command(command));
+        let ok = game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command));
         let said = game.server.chat_capture.take().unwrap_or_default();
         let said = said
             .iter()
@@ -272,7 +276,7 @@ mod console_source_tests {
 
                 for (rcon, name) in [(false, "Server"), (true, "Rcon")] {
                     game.server.rcon_source = rcon;
-                    assert!(game.as_console_in_spawn_level(|g| g.run_command("me waves")));
+                    assert!(game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, "me waves")));
                     let message = rx
                         .try_iter()
                         .flat_map(|out| match out {
@@ -302,7 +306,7 @@ mod console_source_tests {
                 }
 
                 game.server.rcon_source = false;
-                let (ok, said) = console(game, "teammsg hi");
+                let (ok, said) = console(game, lp, "teammsg hi");
                 assert!(
                     !ok && said.contains("permissions.requires.entity"),
                     "{said}"

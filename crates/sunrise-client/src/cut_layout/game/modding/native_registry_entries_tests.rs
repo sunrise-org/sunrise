@@ -712,10 +712,11 @@ fn generic_client_entries_use_only_builtin_synced_and_negotiated_tables() {
                             "test:a".into(),
                         ]),
                     );
-                    let h = host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                    let mut at = sunrise_client_gameplay::game::client_side::ClientAt {
                         g: game,
                         lp,
-                    });
+                    };
+                    let h = host(&mut at);
                     assert_eq!(
                         h.visit_registry_entries("test:empty", &mut |_| panic!(
                             "empty registry visited"

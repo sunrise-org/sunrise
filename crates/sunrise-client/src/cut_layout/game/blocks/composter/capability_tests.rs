@@ -960,7 +960,16 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                             .world
                             .set(bulk_pos[0], bulk_pos[1], bulk_pos[2], empty)
                             .unwrap();
-                        assert_eq!(bulk.insert_at(game, tx, 0, &seeds, 1), Ok(1));
+                        assert_eq!(
+                            bulk.insert_at(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                tx,
+                                0,
+                                &seeds,
+                                1
+                            ),
+                            Ok(1)
+                        );
                         game.native_chunk_unload(lp, "minecraft:overworld", [0, 0]);
                         Err::<(), ()>(())
                     });

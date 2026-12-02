@@ -153,7 +153,7 @@ fn actual_owner_replacement_is_stale_and_same_owner_reentry_is_busy() {
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host, _| {
+                    run(lp, &mut host, &target, placement, |host, lp| {
                         assert_eq!(
                             run(
                                 lp,

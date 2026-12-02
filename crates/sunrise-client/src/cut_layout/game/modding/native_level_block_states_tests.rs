@@ -90,8 +90,8 @@ fn a_random_tick_part_reads_a_neighbours_weathering_facts_through_the_level() {
                     use sunrise_gameplay_common::game::api_values::TryIntoApi;
                     exposed.try_into_api().unwrap()
                 };
-                let host =
-                    sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.block_states();
+                let at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let host = at.block_states();
                 let host_facts = (
                     host.weathering_age(exposed_api),
                     host.next_weathering_stage(exposed_api),

@@ -83,7 +83,7 @@ fn click(
     *game.held_mut(&mut lp.common) = Some(stack);
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
-    game.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
+    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit))).unwrap();
 }
 
 /// The same click as a LAN guest's `UseItemOn` packet: the server acts for one
@@ -100,7 +100,7 @@ fn click_as_guest(
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
-    game.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
+    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit))).unwrap();
     game.server.guest_use = None;
 }
 

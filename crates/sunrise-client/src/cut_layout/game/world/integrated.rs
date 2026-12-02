@@ -314,8 +314,9 @@ pub(crate) mod tests {
                 let mut options = window.options.clone();
                 options.dedicated = Some(Vec::new());
                 options.execution_role = ExecutionRole::IntegratedServer;
+                let res = window.res.clone();
                 let mut server = server_game(
-                    &window.res,
+                    &res,
                     window.pack.clone(),
                     options,
                     window.client.settings.sim_settings(),
@@ -1138,9 +1139,13 @@ pub(crate) mod tests {
                 game.entity_section_step(lp, victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
             let victim_entity = EntitiesHost::entity(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap();
-            let living = game.living(victim_entity).unwrap();
+            let living = game.living(lp, victim_entity).unwrap();
+            let attacker_level = {
+                let at = game.at_ref(lp);
+                living.last_attacker(&at).unwrap().level(&at)
+            };
             assert_eq!(
-                living.last_attacker(game).unwrap().level(game),
+                attacker_level,
                 EntitiesHost::level(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Dim::Nether.id())
             );
 

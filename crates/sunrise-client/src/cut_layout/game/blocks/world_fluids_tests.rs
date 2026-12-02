@@ -174,12 +174,12 @@ fn an_aborted_placement_over_a_skull_leaves_it_and_drops_nothing() {
             let water = key("minecraft:water");
             let _ = game.storage_transaction(lp, |game, lp, tx| {
                 assert_eq!(
-                    game.level_place_fluid(level, AT, water, None, true, tx),
+                    game.level_place_fluid(lp, level, AT, water, None, true, tx),
                     Ok(true)
                 );
                 // Inside the transaction the skull is gone and the water is there.
                 assert_eq!(block(game, lp), state(game, "minecraft:water"));
-                assert!(game.lv.world.block_entities.get(&pos).is_none());
+                assert!(lp.common.lv.world.block_entities.get(&pos).is_none());
                 Err::<(), ()>(())
             });
             assert_eq!(block(game, lp), skull);
@@ -264,10 +264,10 @@ fn the_call_time_answer_stands_when_the_block_changes_before_the_commit() {
             let placed = game
                 .storage_transaction(lp, |game, lp, tx| {
                     let placed = game
-                        .level_place_fluid(level, AT, water, None, false, tx)
+                        .level_place_fluid(lp, level, AT, water, None, false, tx)
                         .map_err(|_| ())?;
                     // A later write in the same transaction: the commit doesn't decide again.
-                    game.journal_set_block(AT, stone);
+                    game.journal_set_block(lp, AT, stone);
                     Ok::<_, ()>(placed)
                 })
                 .unwrap();
@@ -348,7 +348,7 @@ fn a_drop_listener_sees_the_old_block_and_an_abort_undoes_the_loot_it_unpacked()
                 let water = key("minecraft:water");
                 let _ = game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
-                        game.level_place_fluid(level, AT, water, None, false, tx),
+                        game.level_place_fluid(lp, level, AT, water, None, false, tx),
                         Ok(true)
                     );
                     Err::<(), ()>(())
@@ -399,7 +399,7 @@ fn a_cancelled_drop_keeps_the_replacement() {
                 let water = key("minecraft:water");
                 game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
-                        game.level_place_fluid(level, AT, water, None, false, tx),
+                        game.level_place_fluid(lp, level, AT, water, None, false, tx),
                         Ok(true)
                     );
                     Ok::<_, ()>(())
@@ -430,11 +430,11 @@ fn a_later_write_that_puts_the_block_back_keeps_its_block_entity_at_the_commit()
             let water = key("minecraft:water");
             game.storage_transaction(lp, |game, lp, tx| {
                 assert_eq!(
-                    game.level_place_fluid(level, AT, water, None, false, tx),
+                    game.level_place_fluid(lp, level, AT, water, None, false, tx),
                     Ok(true)
                 );
-                assert!(game.lv.world.block_entities.get(&pos).is_none());
-                game.journal_set_block(AT, skull);
+                assert!(lp.common.lv.world.block_entities.get(&pos).is_none());
+                game.journal_set_block(lp, AT, skull);
                 Ok::<_, ()>(())
             })
             .unwrap();
@@ -875,7 +875,7 @@ fn validated_fluid_utility_keeps_a_refusing_parts_writes_in_its_outer_transactio
             let _ = game.storage_transaction(lp, |game, lp, tx| {
                 calls.refuse_place.store(true, Relaxed);
                 assert_eq!(
-                    game.level_place_fluid(level, AT, lava, None, true, tx),
+                    game.level_place_fluid(lp, level, AT, lava, None, true, tx),
                     Ok(false)
                 );
                 // LiquidBlockContainer.placeLiquid's writes stand whatever it answers.
@@ -957,7 +957,15 @@ fn a_declining_liquid_parts_writes_stay_for_the_next_part_and_commit() {
                     .unwrap();
                 game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
-                        game.level_place_fluid(level, AT, key("minecraft:water"), None, true, tx),
+                        game.level_place_fluid(
+                            lp,
+                            level,
+                            AT,
+                            key("minecraft:water"),
+                            None,
+                            true,
+                            tx
+                        ),
                         Ok(true)
                     );
                     Ok::<_, ()>(())
@@ -1037,11 +1045,12 @@ fn liquid_hosts_read_the_same_comparator_signal_without_unpacking_loot() {
                 .unwrap();
             let _ = game.storage_transaction(lp, |game, lp, tx| {
                 assert_eq!(
-                    game.level_place_fluid(level, AT, key("minecraft:water"), None, true, tx),
+                    game.level_place_fluid(lp, level, AT, key("minecraft:water"), None, true, tx),
                     Ok(true)
                 );
                 assert_eq!(
-                    game.lv
+                    lp.common
+                        .lv
                         .world
                         .block_entity_extras(loot_pos)
                         .pending_loot
@@ -1374,7 +1383,9 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
             // A fluid tick in a transaction is a journal write: the commit replays it into the fluid
             // queue at its priority, its delay counted from there, and an abort leaves that queue
             // empty at its position.
-            let fluid_ticks = |game: &Game<'_>, place: [i32; 3]| -> Vec<(i64, Engine)> {
+            let fluid_ticks = |lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                               place: [i32; 3]|
+             -> Vec<(i64, Engine)> {
                 lp.common
                     .lv
                     .block_ticks
@@ -1396,7 +1407,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                         ),
                         Ok(true)
                     );
-                    assert!(fluid_ticks(game, other).is_empty());
+                    assert!(fluid_ticks(lp, other).is_empty());
                     ((), commit)
                 });
                 let expected = if commit {
@@ -1404,7 +1415,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 } else {
                     Vec::new()
                 };
-                assert_eq!(fluid_ticks(game, other), expected);
+                assert_eq!(fluid_ticks(lp, other), expected);
             }
             // The tick a transaction committed keeps its deadline and priority against a later
             // repeat with others.

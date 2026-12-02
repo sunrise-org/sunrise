@@ -316,7 +316,8 @@ fn scoped_despawn_view_tracks_peer_turns_and_defers_mid_pass_spawns() {
                         // Only the scoped view must keep it outside this pass.
                         let entity = game.entity(lp, 74).expect("spawn has a resident handle");
                         assert!(game.mob(lp, entity).is_some());
-                        assert_eq!(entity.position(game), Some([10.0, 80.0, 0.5]));
+                        let at = game.at_ref(lp);
+                        assert_eq!(entity.position(&at), Some([10.0, 80.0, 0.5]));
                     },
                     || game.tick_creature_entities(lp).unwrap(),
                 );

@@ -73,8 +73,8 @@ fn campfire_game<'a>(
                 f64::from(pos[2]) + 0.5,
             ],
         });
-        fixture
-    })
+    });
+    fixture
 }
 
 /// The campfire's four cooking slots.

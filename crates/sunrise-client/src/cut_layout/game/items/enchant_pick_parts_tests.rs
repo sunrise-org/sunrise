@@ -516,7 +516,7 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
                     ] {
                         lp.common.pl.inventory[0] = Some(ItemStack::new(item, 1));
                         assert_eq!(
-                            game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")),
+                            game.as_console(lp, |g, lp| g.run_command(lp, "enchant @s minecraft:sharpness 1")),
                             allowed,
                             "/enchant: {item}"
                         );

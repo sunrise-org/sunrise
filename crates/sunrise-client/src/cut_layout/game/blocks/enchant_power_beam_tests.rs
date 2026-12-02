@@ -164,7 +164,7 @@ fn enchant_power_query_uses_the_supplied_states_tag_default() {
         false,
         |game, calls| {
             game.with_turn(|game, lp| {
-                place(game, [4, 0, 0], "minecraft:gold_block");
+                place(game, lp, [4, 0, 0], "minecraft:gold_block");
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -190,8 +190,8 @@ fn enchant_power_query_reads_the_named_server_level_and_refuses_cycles() {
         true,
         |game, calls| {
             game.with_turn(|game, lp| {
-                place(game, [4, 0, 0], "minecraft:stone");
-                place(game, [2, 0, 0], "minecraft:stone");
+                place(game, lp, [4, 0, 0], "minecraft:stone");
+                place(game, lp, [2, 0, 0], "minecraft:stone");
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 assert_eq!(
                     game.enter_command_level(lp, Dim::Nether),
@@ -202,7 +202,7 @@ fn enchant_power_query_reads_the_named_server_level_and_refuses_cycles() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                place(game, [4, 0, 0], "minecraft:gold_block");
+                place(game, lp, [4, 0, 0], "minecraft:gold_block");
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -232,7 +232,7 @@ fn enchant_power_query_reads_the_named_server_level_and_refuses_cycles() {
                     nether.get_enchant_power_bonus(host, PROVIDER, bookshelf, TABLE),
                     Ok(f32::INFINITY)
                 );
-                place(game, [2, 0, 0], "minecraft:bookshelf");
+                place(game, lp, [2, 0, 0], "minecraft:bookshelf");
                 assert_eq!(
                     game.count_bookshelves(lp, TABLE),
                     1,
@@ -270,7 +270,7 @@ fn enchant_power_query_reads_the_logged_in_client_level() {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            place(game, [4, 0, 0], "minecraft:stone");
+            place(game, lp, [4, 0, 0], "minecraft:stone");
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let host: &dyn Host = &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
             let glass = host.block_state_id("minecraft:glass").unwrap();
@@ -482,18 +482,18 @@ fn enchant_particles_share_native_power_and_rebuild_only_on_parts_reload() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                place(game, [0, 0, 0], "minecraft:enchanting_table");
-                place(game, [-2, 0, -1], "minecraft:bookshelf");
+                place(game, lp, [0, 0, 0], "minecraft:enchanting_table");
+                place(game, lp, [-2, 0, -1], "minecraft:bookshelf");
                 let shelves = enchant_particles(game, lp);
                 assert_eq!(shelves > 0, !parts, "bookshelf default or explicit zero");
                 assert_eq!(game.count_bookshelves(lp, TABLE), i32::from(!parts));
                 if !parts {
-                    place(game, [-1, 0, 0], "minecraft:stone");
+                    place(game, lp, [-1, 0, 0], "minecraft:stone");
                     assert_eq!(enchant_particles(game, lp), 0);
                     assert_eq!(game.count_bookshelves(lp, TABLE), 0);
                     return;
                 }
-                place(game, [-2, 0, -1], CUSTOM);
+                place(game, lp, [-2, 0, -1], CUSTOM);
                 assert_eq!(game.count_bookshelves(lp, TABLE), 2);
                 let calls = CALLS.load(Ordering::Relaxed);
                 assert!(
@@ -505,10 +505,10 @@ fn enchant_particles_share_native_power_and_rebuild_only_on_parts_reload() {
                     calls,
                     "no per-frame dispatch"
                 );
-                place(game, [-1, 0, 0], "minecraft:stone");
+                place(game, lp, [-1, 0, 0], "minecraft:stone");
                 assert_eq!(enchant_particles(game, lp), 0);
                 assert_eq!(game.count_bookshelves(lp, TABLE), 0);
-                place(game, [-1, 0, 0], "minecraft:air");
+                place(game, lp, [-1, 0, 0], "minecraft:air");
                 POWER.store(0.0f32.to_bits(), Ordering::Relaxed);
                 assert!(
                     enchant_particles(game, lp) > 0,
@@ -576,15 +576,15 @@ fn mods_add_scanned_offsets_and_decide_which_shelves_count() {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 // Beyond vanilla's ring; the block halfway, (1, 0, 0), is air.
-                place(game, [3, 0, 0], "minecraft:bookshelf");
+                place(game, lp, [3, 0, 0], "minecraft:bookshelf");
                 assert_eq!(game.count_bookshelves(lp, TABLE), 1);
-                place(game, [-2, 0, -2], "minecraft:bookshelf");
+                place(game, lp, [-2, 0, -2], "minecraft:bookshelf");
                 assert_eq!(game.count_bookshelves(lp, TABLE), 2);
-                place(game, [2, 0, 0], "minecraft:bookshelf");
+                place(game, lp, [2, 0, 0], "minecraft:bookshelf");
                 assert_eq!(game.count_bookshelves(lp, TABLE), 2);
                 // Vanilla refuses a shelf whose midpoint doesn't transmit; the listener accepts it.
-                place(game, [0, 0, -1], "minecraft:stone");
-                place(game, [0, 0, -2], "minecraft:bookshelf");
+                place(game, lp, [0, 0, -1], "minecraft:stone");
+                place(game, lp, [0, 0, -2], "minecraft:bookshelf");
                 assert_eq!(game.count_bookshelves(lp, TABLE), 3);
             });
         });

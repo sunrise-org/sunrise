@@ -265,7 +265,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
                 // wrote, and a question vanilla throws on refuses the placement.
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let slab = registry.default_state("minecraft:oak_slab").unwrap();
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     level.native_authoritative = true;
                     level.client_side = false;
                     let at = BlockPos::new(4, 64, 4);
@@ -336,7 +336,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
                 // Its horizontal walk reaches distance seven, where only vanilla's
                 // skipped survival check lets the item place.
                 lp.common.lv.world.set(4, 64, 4, scaffolding).unwrap();
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     let context = PlaceContext {
                         clicked_pos: BlockPos::new(4, 64, 4),
                         face: Direction::Up,

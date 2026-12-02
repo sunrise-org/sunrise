@@ -316,7 +316,8 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 );
                 assert_eq!(tag.get("LootTableSeed"), Some(&Tag::Long(37)));
                 game.build_registries();
-                assert!(game.as_console(|g| g.run_command(
+                assert!(game.as_console(lp, |g, lp| g.run_command(
+                    lp,
                     "execute if items block 4 64 2 container.* minecraft:diamond run say mixed"
                 )));
                 assert!(lp.common.lv.world.block_entity_extras(to).pending_loot.is_none());

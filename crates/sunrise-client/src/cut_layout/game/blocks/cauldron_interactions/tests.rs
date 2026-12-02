@@ -357,23 +357,25 @@ pub(crate) fn fixture(
 }
 pub(crate) fn setup_common<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
     block: &str,
     level: Option<&str>,
     item: &str,
     count: u32,
 ) {
-    setup_common_with(game, block, level, item, count, |_| {});
+    setup_common_with(game, lp, block, level, item, count, |_| {});
 }
 
 fn setup_common_with<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
     block: &str,
     level: Option<&str>,
     item: &str,
     count: u32,
     before_event_reset: impl FnOnce(&mut G),
 ) {
-    game.lv.world.chunks.insert(
+    lp.common.lv.world.chunks.insert(
         (0, 0),
         Arc::new({
             let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -389,16 +391,16 @@ fn setup_common_with<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
             .collect(),
     };
     let id = game.pack.assets.registry.resolve(&state).unwrap();
-    game.lv.world.set(0, 64, 0, id).unwrap();
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+    lp.common.lv.world.set(0, 64, 0, id).unwrap();
+    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::ZERO,
     )));
-    game.pl.creative = false;
-    game.pl.selected = 0;
+    lp.common.pl.creative = false;
+    lp.common.pl.selected = 0;
     game.hand = Hand::Main;
-    game.pl.inventory.fill(None);
-    game.pl.inventory[0] = Some(ItemStack::new(item, count));
+    lp.common.pl.inventory.fill(None);
+    lp.common.pl.inventory[0] = Some(ItemStack::new(item, count));
     before_event_reset(game);
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| *events.borrow_mut() = Some(Vec::new()));
@@ -411,7 +413,7 @@ pub(crate) fn setup(
     item: &str,
     count: u32,
 ) {
-    setup_common(game, block, level, item, count);
+    setup_common(game, lp, block, level, item, count);
     bind_local_player(game, lp, 7, 123);
     game.server.pending_native_sounds.clear();
     game.server.audio_capture_active = true;
@@ -419,12 +421,13 @@ pub(crate) fn setup(
 }
 pub(crate) fn state<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     game: &G,
+    lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
 ) -> (String, Option<String>) {
     let state = game
         .pack
         .assets
         .registry
-        .state(game.lv.world.block(0, 64, 0))
+        .state(lp.common.lv.world.block(0, 64, 0))
         .unwrap();
     (state.name.clone(), state.properties.get("level").cloned())
 }
@@ -433,14 +436,19 @@ pub(crate) fn events() -> usize {
         .with(|events| events.borrow().as_ref().unwrap().len())
 }
 #[cfg(feature = "client")]
-pub(crate) fn unchanged<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game: &G, seen: &Seen) {
-    assert_eq!(state(game), ("minecraft:cauldron".into(), None));
-    let held = game.pl.inventory[0].as_ref().unwrap();
+pub(crate) fn unchanged<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
+    game: &G,
+    lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
+    seen: &Seen,
+) {
+    assert_eq!(state(game, lp), ("minecraft:cauldron".into(), None));
+    let held = lp.common.pl.inventory[0].as_ref().unwrap();
     assert_eq!((&*held.item, held.count), ("test:syrup_bottle", 2));
     assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
-    assert_eq!(game.lv.entities.dropped.len(), 0);
+    assert_eq!(lp.common.lv.entities.dropped.len(), 0);
     assert_eq!(
-        game.pl
+        lp.common
+            .pl
             .inventory
             .iter()
             .flatten()
@@ -480,7 +488,7 @@ fn cauldron_syrup_applies_once() {
             assert_eq!(seen.actor.load(Ordering::SeqCst), 7);
             assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 1);
             assert_eq!(
-                state(game),
+                state(game, lp),
                 ("test:syrup_cauldron".into(), Some("1".into()))
             );
             assert_eq!(bottles(game, lp), 1);
@@ -512,7 +520,7 @@ fn cauldron_syrup_applies_once() {
             assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
             assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
             assert_eq!(
-                state(game),
+                state(game, lp),
                 ("test:syrup_cauldron".into(), Some("1".into()))
             );
             assert_eq!(bottles(game, lp), 1);
@@ -568,7 +576,7 @@ fn cauldron_dye_tag_shadows_exact_handler_even_on_pass() {
                 .dyed_color = Some(0x123456);
             assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
             assert_eq!(
-                state(game),
+                state(game, lp),
                 ("minecraft:water_cauldron".into(), Some("1".into()))
             );
             assert_eq!(
@@ -602,7 +610,7 @@ fn cauldron_transfer_awards_two_statistics_once() {
             assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
             assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 1);
             assert_eq!(
-                state(game),
+                state(game, lp),
                 ("test:syrup_cauldron".into(), Some("1".into()))
             );
             assert_eq!(seen.drops.load(Ordering::SeqCst), 1);
@@ -788,7 +796,7 @@ fn cauldron_world_close_discards_callbacks_before_failed_preparation() {
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
             assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
             assert_eq!(
-                state(game),
+                state(game, lp),
                 ("minecraft:water_cauldron".into(), Some("3".into()))
             );
             assert_eq!(
@@ -1140,7 +1148,7 @@ fn cauldron_overwrites_vanilla_and_mod_entries_and_prefers_tags_over_items() {
                 1,
             );
             assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Consume);
-            assert_eq!(state(game), ("minecraft:cauldron".into(), None));
+            assert_eq!(state(game, lp), ("minecraft:cauldron".into(), None));
             assert_eq!(
                 &*lp.common.pl.inventory[0].as_ref().unwrap().item,
                 "minecraft:water_bucket"
@@ -1251,7 +1259,7 @@ fn cauldron_panicking_handler_disables_callback_and_reports_toast() {
                 1,
             );
             assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
-            assert_eq!(state(game), ("minecraft:lava_cauldron".into(), None));
+            assert_eq!(state(game, lp), ("minecraft:lava_cauldron".into(), None));
             assert_eq!(
                 &*lp.common.pl.inventory[0].as_ref().unwrap().item,
                 "minecraft:bucket"
@@ -1744,8 +1752,9 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
     .into();
     fixture_mods_pair(mods, |server, client| {
         server.with_turn(|server, lp| {
+        client.with_here(|client, clp| {
         let server_table = snapshot();
-        let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(client);
+        let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(client, clp);
         let mut read_uses = |client: &sunrise_client_gameplay::game::ClientGame<'_>| {
             // Use the same writer, outside the actor hold, to fence each burst.
             client
@@ -1771,12 +1780,12 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         };
         assert!(read_uses(client).is_empty());
         client.client.remote.as_mut().unwrap().joined = true;
-        client.set_local_mode(sunrise_command::args::GameMode::Survival);
-        setup_common_with(client, "minecraft:cauldron", None, item, 1, |client| {
+        client.set_local_mode(clp, sunrise_command::args::GameMode::Survival);
+        setup_common_with(client, clp, "minecraft:cauldron", None, item, 1, |client| {
             client.client.audio.0.capture = Some(Vec::new());
         });
         let aim = (35.0, -12.0);
-        (client.pl.yaw, client.pl.pitch) = aim;
+        (clp.common.pl.yaw, clp.common.pl.pitch) = aim;
         if sneaking {
             client.client.remote.as_mut().unwrap().last_input |=
                 sunrise_gameplay_common::game::remote::SHIFT_INPUT;
@@ -1785,9 +1794,9 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         clear();
         if !already_sent {
             client
-                .apply_packet(registration_packet(&server_table))
+                .apply_packet(clp, registration_packet(&server_table))
                 .unwrap();
-            client.pl.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
+            clp.common.pl.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
         }
         let hit = Hit {
             pos: POS,
@@ -1796,7 +1805,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             inside: false,
         };
         client.set_test_forced_hit(Some(hit));
-        let client_swings = client.pl.swings_started;
+        let client_swings = clp.common.pl.swings_started;
         let hold_call = || {
             mod_platform::content::crash::enter_native_mod(mod_api::content::crash::ModCall {
                 id: "packet_cauldron",
@@ -1808,7 +1817,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             let _owner = hold_call();
             client.hold_packets().unwrap()
         });
-        client.remote_use(mod_api::InteractionAttempt::Press);
+        client.remote_use(clp, mod_api::InteractionAttempt::Press);
         // In the vanilla transport control, paper's air use passes, so the
         // off hand still gets its ordinary block turn even though it's empty.
         assert_eq!(
@@ -1821,12 +1830,12 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             "the item phase must wait for receipt on a registered click",
         );
         assert_eq!(
-            client.pl.swings_started - client_swings,
+            clp.common.pl.swings_started - client_swings,
             u32::from(block_terminal)
         );
-        assert!(client.pl.using.is_none(), "no speculative item use");
+        assert!(clp.common.pl.using.is_none(), "no speculative item use");
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        assert_eq!(state(client).0, "minecraft:cauldron");
+        assert_eq!(state(client, clp).0, "minecraft:cauldron");
         if let Some(hold) = hold {
             assert!(
                 read_uses(client).is_empty(),
@@ -1845,7 +1854,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             // Neither a dropped request nor a canceled action may leave a
             // continuation waiting for the first receipt of this connection.
             client
-                .apply_packet(use_result(
+                .apply_packet(clp, use_result(
                     1,
                     UseOnOutcome {
                         block_fell_through: true,
@@ -1897,7 +1906,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         );
         if brushing {
             assert_eq!(
-                server.as_guest(lp, 1, |guest, lp| guest.pl.using),
+                server.as_guest(lp, 1, |_, lp| lp.common.pl.using),
                 Some(Some((0, 0))),
                 "the server's BrushItem.useOn started using the brush"
             );
@@ -1950,28 +1959,28 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         // The off hand must use the captured block hit even if picking has
         // changed meanwhile. A changed slot or ray must not start another use.
         client.set_test_forced_hit(None);
-        (client.pl.yaw, client.pl.pitch) = aim;
+        (clp.common.pl.yaw, clp.common.pl.pitch) = aim;
         if case == "slot-changed" {
-            client.pl.inventory[1] = Some(ItemStack::new("minecraft:ender_pearl", 1));
-            client.pl.selected = 1;
+            clp.common.pl.inventory[1] = Some(ItemStack::new("minecraft:ender_pearl", 1));
+            clp.common.pl.selected = 1;
         }
         if case == "aim-changed" {
-            (client.pl.yaw, client.pl.pitch) = (90.0, 25.0);
+            (clp.common.pl.yaw, clp.common.pl.pitch) = (90.0, 25.0);
         }
         if case == "origin-changed" {
-            client.pl.player.as_mut().unwrap().position.x += 1.0;
-            assert_eq!((client.pl.yaw, client.pl.pitch), aim);
+            clp.common.pl.player.as_mut().unwrap().position.x += 1.0;
+            assert_eq!((clp.common.pl.yaw, clp.common.pl.pitch), aim);
             assert_eq!(
-                client.pl.inventory[0],
+                clp.common.pl.inventory[0],
                 Some(ItemStack::new("minecraft:bucket", 1))
             );
             assert_eq!(
-                client.pl.offhand,
+                clp.common.pl.offhand,
                 Some(ItemStack::new("minecraft:water_bucket", 1))
             );
         }
-        client.apply_packet(response.clone()).unwrap();
-        client.apply_packet(response).unwrap();
+        client.apply_packet(clp, response.clone()).unwrap();
+        client.apply_packet(clp, response).unwrap();
         let followup = read_uses(client);
         let pass_to_offhand = matches!(case.as_str(), "pass" | "hold-release");
         if pass_to_offhand {
@@ -1984,7 +1993,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             assert!(matches!(followup.as_slice(), [S::UseItem(p)]
                 if p.hand == 0 && (p.yaw, p.pitch) == aim));
             assert_eq!(
-                client.pl.swings_started, client_swings,
+                clp.common.pl.swings_started, client_swings,
                 "keep the original input swing policy"
             );
         } else {
@@ -2004,7 +2013,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             "run the local item phase only once and only after block fallthrough",
         );
         assert_eq!(
-            client.pl.using,
+            clp.common.pl.using,
             brushing.then_some((0, 0)),
             "brush use begins locally even when the server's item phase consumed",
         );
@@ -2014,9 +2023,9 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             // This case used up the guest's pearl; there is no second item to use.
             Vec::new()
         } else {
-            client.pl.selected = 0;
-            client.pl.inventory[0] = Some(ItemStack::new("minecraft:paper", 1));
-            assert!(!client.remote_use_item(Hand::Main));
+            clp.common.pl.selected = 0;
+            clp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:paper", 1));
+            assert!(!client.remote_use_item(clp, Hand::Main));
             let independent = read_uses(client);
             assert!(matches!(independent.as_slice(), [S::UseItem(p)] if p.hand == 0));
             independent
@@ -2029,13 +2038,14 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             usize::from(case != "dead") + usize::from(pass_to_offhand)
         );
         assert_eq!(
-            state(server).0,
+            state(server, lp).0,
             if pass_to_offhand {
                 "minecraft:water_cauldron"
             } else {
                 "minecraft:cauldron"
             }
         );
+    });
     });
     });
 }

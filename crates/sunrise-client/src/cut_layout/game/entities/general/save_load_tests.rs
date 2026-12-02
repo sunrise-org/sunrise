@@ -1221,12 +1221,12 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
             );
             let velocity = Vec3::new(0.25, -0.5, 0.75);
             fn rider<'a>(
-                game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+                lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
                 id: u32,
             ) -> &'a mut GeneralRow {
                 lp.common.lv.entities.general.row_mut(id).unwrap()
             }
-            rider(game, ids[1]).core.velocity = velocity;
+            rider(lp, ids[1]).core.velocity = velocity;
             // An absolute /tp is a transition with no motion and no delta flags.
             game.teleport_to_in_level(
                 lp,
@@ -1236,9 +1236,9 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 [false; 3],
                 true,
             );
-            assert_eq!(rider(game, ids[1]).core.velocity, Vec3::ZERO);
+            assert_eq!(rider(lp, ids[1]).core.velocity, Vec3::ZERO);
             // `tp ~ 70 ~`: only the axes the command made relative keep their motion.
-            rider(game, ids[1]).core.velocity = velocity;
+            rider(lp, ids[1]).core.velocity = velocity;
             game.teleport_to_in_level(
                 lp,
                 Target::General(ids[0]),
@@ -1248,7 +1248,7 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 true,
             );
             assert_eq!(
-                rider(game, ids[1]).core.velocity,
+                rider(lp, ids[1]).core.velocity,
                 Vec3::new(0.25, 0.0, 0.75)
             );
         });
@@ -1686,7 +1686,7 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                     }
                     "cart kill" => {
                         assert!(
-                            game.as_console(|g| g.run_command("kill @e[type=minecraft:minecart]"))
+                            game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=minecraft:minecart]"))
                         )
                     }
                     "boat damage" => assert!(game.hurt_boat(lp, 0, 5.0, false)),
@@ -1875,7 +1875,7 @@ fn a_general_row_has_its_declared_kind_and_is_selectable_by_type() {
                     .as_deref(),
                 Some("mymod:ghost")
             );
-            assert!(game.as_console(|game| game.run_command("kill @e[type=mymod:robot]")));
+            assert!(game.as_console(lp, |game, lp| game.run_command(lp, "kill @e[type=mymod:robot]")));
             assert_eq!(
                 robot.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1911,8 +1911,8 @@ fn a_volume_selector_finds_a_general_rows_box_without_its_origin() {
             game.build_registries();
             // The 0.8-wide row is centered at x=0.5. The selector starts at x=0.75,
             // so the edge of the box enters its volume but the position does not.
-            assert!(game.as_console(|game| {
-                game.run_command("kill @e[type=mymod:robot,x=0.75,y=64,z=0,dx=0,dy=0,dz=0]")
+            assert!(game.as_console(lp, |game, lp| {
+                game.run_command(lp, "kill @e[type=mymod:robot,x=0.75,y=64,z=0,dx=0,dy=0,dz=0]")
             }));
             assert!(lp.common.lv.entities.general.row(id).is_none());
         });
@@ -2632,7 +2632,7 @@ fn a_general_rows_custom_name_is_read_selected_and_saved() {
             assert_eq!(saved.get("CustomName"), None);
             assert_eq!(saved.get("CustomNameVisible"), None);
 
-            assert!(game.as_console(|game| game.run_command("kill @e[name=Grumbles]")));
+            assert!(game.as_console(lp, |game, lp| game.run_command(lp, "kill @e[name=Grumbles]")));
             assert!(lp.common.lv.entities.general.row(named_id).is_none());
             assert!(lp.common.lv.entities.general.row(plain_id).is_some());
         });
@@ -2672,23 +2672,24 @@ fn a_general_row_answers_distance_nearest_and_uuid_selectors() {
             let (near, far, last) = (rows[0].core.id, rows[1].core.id, rows[2].core.id);
             game.build_registries();
             // `distance=..5` from the origin reaches only the near row.
-            assert!(game.as_console(|game| {
+            assert!(game.as_console(lp, |game, lp| {
                 game.run_command(
+                    lp,
                     "execute positioned 0.5 64 0.5 run kill @e[type=mymod:robot,distance=..5]",
                 )
             }));
             assert!(lp.common.lv.entities.general.row(near).is_none());
             assert!(lp.common.lv.entities.general.row(far).is_some());
             // `@n` from beside the far row picks it.
-            assert!(game.as_console(|game| {
-                game.run_command("execute positioned 41 64 0.5 run kill @n[type=mymod:robot]")
+            assert!(game.as_console(lp, |game, lp| {
+                game.run_command(lp, "execute positioned 41 64 0.5 run kill @n[type=mymod:robot]")
             }));
             assert!(lp.common.lv.entities.general.row(far).is_none());
             // A UUID names one row.
             assert!(
-                game.as_console(
-                    |game| game.run_command("kill 00000009-0000-000a-0000-000b0000000c")
-                )
+                game.as_console(lp, |game, lp| {
+                    game.run_command(lp, "kill 00000009-0000-000a-0000-000b0000000c")
+                })
             );
             assert!(lp.common.lv.entities.general.row(last).is_none());
         });

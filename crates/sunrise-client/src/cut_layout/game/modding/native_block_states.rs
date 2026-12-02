@@ -551,15 +551,7 @@ mod tests {
         use mod_api::{Host, HostFluidStates};
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                let host: &dyn Host =
-                    &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
-                let water = host.fluid_key("minecraft:water").unwrap();
-                let flowing = host.fluid_key("minecraft:flowing_water").unwrap();
-                let setup: &dyn mod_api::ClientSetupContext =
-                    &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
-                let reload: &dyn mod_api::ReloadContext =
-                    &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
-                for context in [setup as &dyn mod_api::ReloadContext, reload] {
+                let check = |context: &dyn mod_api::ReloadContext| {
                     let water = context.fluid_key("minecraft:water").unwrap();
                     let fluids = context.fluid_states();
                     assert!(matches!(
@@ -581,7 +573,19 @@ mod tests {
                     assert!(!sword.foil(context));
                     assert!(sword.repairable(context, &item("minecraft:iron_ingot")));
                     assert!(!sword.repairable(context, &item("minecraft:stick")));
-                }
+                };
+                check(&sunrise_client_gameplay::game::client_side::ClientAt {
+                    g: &mut *game,
+                    lp: &mut *lp,
+                });
+                check(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                });
+                let host: &dyn Host =
+                    &sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
+                let water = host.fluid_key("minecraft:water").unwrap();
+                let flowing = host.fluid_key("minecraft:flowing_water").unwrap();
                 let service = host.fluid_states();
                 let tank = host.fluid_key("sunrise:definition_test").unwrap();
                 assert_eq!(service.definition(tank), Some(FluidDefinition::TankOnly));
@@ -879,7 +883,7 @@ mod facts_tests {
                     state("minecraft:chest"),
                 );
                 let stairs = state("minecraft:oak_stairs");
-                let at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
                 let facts = at.block_states();
                 // destroyTime: stone 1.5, obsidian 50, bedrock -1 (unbreakable).
                 assert_eq!(facts.destroy_speed(stone), Some(1.5));

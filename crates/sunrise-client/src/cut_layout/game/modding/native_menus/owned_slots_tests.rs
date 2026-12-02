@@ -602,8 +602,8 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
         let cursor = menu.cursor();
         let stick = ItemStack::new("minecraft:stick", 1).try_into_api().unwrap();
         let resource = ItemResource::of(&stick);
-        game.storage_transaction(lp, |host, tx| {
-            assert_eq!(cursor.insert(host, tx, &resource, 3), Ok(3));
+        game.storage_transaction(lp, |game, lp, tx| {
+            assert_eq!(cursor.insert(&mut game.at(lp), tx, &resource, 3), Ok(3));
             Ok::<_, ()>(())
         })
         .unwrap();
@@ -621,8 +621,8 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             "the full sync already sent the cursor"
         );
 
-        game.storage_transaction(lp, |host, tx| {
-            assert_eq!(cursor.extract(host, tx, &resource, 3), Ok(3));
+        game.storage_transaction(lp, |game, lp, tx| {
+            assert_eq!(cursor.extract(&mut game.at(lp), tx, &resource, 3), Ok(3));
             Ok::<_, ()>(())
         })
         .unwrap();
@@ -810,7 +810,7 @@ fn owned_click_prediction_applies_caps_and_the_server_corrects_an_override() {
         // Run the real client click path and apply those authoritative packets. Both sides
         // know the declared caps; only the server executes the part's override.
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            game.with_turn(|game, lp| {
+            game.with_here(|game, lp| {
             let _peer = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
             game.client.remote.as_mut().unwrap().builtin = std::sync::Arc::new(builtin);
             for packet in opening {
@@ -1517,7 +1517,7 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
             assert_eq!(g.native_menu, [None, None]);
             assert_eq!(g.carried, stack(6));
             // An enclosing abort must discard this step and its publications as well.
-            game.storage_scope(lp, |game, lp| {
+            game.storage_scope(lp, |game, lp, _| {
                 send_scoped_click(game, lp,Flow::Continue, window, slot, step, QUICK_CRAFT);
                 assert!(sent(&rx).is_empty());
                 ((), false)

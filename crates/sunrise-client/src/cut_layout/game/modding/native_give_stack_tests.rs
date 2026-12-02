@@ -204,7 +204,6 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
                 g: &*game,
                 lp: &*lp,
             }
-            .players()
             .server_players()[1];
             let rock =
                 r#"{id:"minecraft:stone",count:10,components:{"minecraft:custom_name":"Rock"}}"#;
@@ -279,7 +278,6 @@ fn a_dead_player_is_given_nothing() {
                 g: &*game,
                 lp: &*lp,
             }
-            .players()
             .server_players()[1];
             let rock = api_item(game, lp, r#"{id:"minecraft:stone",count:3}"#).unwrap();
             game.server

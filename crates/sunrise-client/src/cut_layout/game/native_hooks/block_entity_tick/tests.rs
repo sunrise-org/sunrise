@@ -1380,7 +1380,8 @@ fn an_invalid_resident_block_entity_is_not_dispatched() {
             assert_eq!(tick.pos, POS);
             self.visited = true;
             // This before-slot's raw write keeps the row and its ticker live.
-            tick.game
+            tick.lp
+                .common
                 .lv
                 .world
                 .set(POS.0, POS.1, POS.2, self.glass)

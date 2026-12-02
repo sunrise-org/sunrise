@@ -16,43 +16,45 @@ fn cauldron_game<'a>(
     held: ItemStack,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        lp.common.pl.creative = false;
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
-        )));
-        let block = game
-            .pack
-            .assets
-            .registry
-            .resolve(&sunrise_world::chunk::BlockState {
-                name: state.to_owned(),
-                properties: level
-                    .map(|level| ("level".to_owned(), level.to_string()))
-                    .into_iter()
-                    .collect(),
-            })
-            .unwrap();
-        lp.common
-            .lv
-            .world
-            .set(POS[0], POS[1], POS[2], block)
-            .unwrap();
-        *game.held_mut(&mut lp.common) = Some(held);
-        game.server.forced_hit = Some(Hit {
-            pos: POS,
-            inside: false,
-            face: [0, 1, 0],
-            point: [
-                f64::from(POS[0]) + 0.5,
-                f64::from(POS[1]) + 1.0,
-                f64::from(POS[2]) + 0.5,
-            ],
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            lp.common.pl.creative = false;
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
+            )));
+            let block = game
+                .pack
+                .assets
+                .registry
+                .resolve(&sunrise_world::chunk::BlockState {
+                    name: state.to_owned(),
+                    properties: level
+                        .map(|level| ("level".to_owned(), level.to_string()))
+                        .into_iter()
+                        .collect(),
+                })
+                .unwrap();
+            lp.common
+                .lv
+                .world
+                .set(POS[0], POS[1], POS[2], block)
+                .unwrap();
+            *game.held_mut(&mut lp.common) = Some(held);
+            game.server.forced_hit = Some(Hit {
+                pos: POS,
+                inside: false,
+                face: [0, 1, 0],
+                point: [
+                    f64::from(POS[0]) + 0.5,
+                    f64::from(POS[1]) + 1.0,
+                    f64::from(POS[2]) + 0.5,
+                ],
+            });
         });
-        fixture
-    })
+    }
+    fixture
 }
 
 /// The held item's id.

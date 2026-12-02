@@ -39,11 +39,11 @@ pub(crate) mod tests {
                             .unwrap();
                         game.reload_datapacks(lp, false, &[]).unwrap();
                         let walkable = "minecraft:powder_snow_walkable_mobs";
-                        let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                        let at = sunrise_gameplay::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,
-                        }
-                        .mob_world_base(&[]);
+                        };
+                        let world = at.mob_world_base(&[]);
                         assert!(world.entity_has(walkable, "minecraft:cow"));
                         assert!(!world.entity_has(walkable, "minecraft:fox"));
 
@@ -51,11 +51,11 @@ pub(crate) mod tests {
                             .unwrap();
                         // This unopened-world fixture has no operator player. Run at console authority.
                         assert!(game.as_console(lp, |game, lp| game.run_command(lp, "reload")));
-                        let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                        let at = sunrise_gameplay::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,
-                        }
-                        .mob_world_base(&[]);
+                        };
+                        let world = at.mob_world_base(&[]);
                         assert!(!world.entity_has(walkable, "minecraft:cow"));
                         assert!(world.entity_has(walkable, "minecraft:fox"));
                     });

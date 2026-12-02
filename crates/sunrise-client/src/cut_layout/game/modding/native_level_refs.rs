@@ -15,6 +15,7 @@ mod tests {
     use sunrise_gameplay_common::game::Dim;
     #[cfg(feature = "client")]
     use sunrise_gameplay_common::game::GameGameExt1;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     #[cfg(feature = "client")]
@@ -1764,7 +1765,7 @@ mod tests {
                         (parked, &mut expected_parked),
                     ] {
                         assert_eq!(
-                            level.with_random(game, draw),
+                            level.with_random(&mut game.at(lp), draw),
                             Some((expected.next_gaussian().to_bits(), expected.next_long()))
                         );
                     }

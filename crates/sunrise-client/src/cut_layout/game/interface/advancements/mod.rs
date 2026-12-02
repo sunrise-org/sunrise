@@ -378,6 +378,7 @@ pub(crate) mod structure_tag_tests {
             assert!(!holds(game, lp,"#mypack:village", "minecraft:shipwreck"));
             assert!(holds(
                 game,
+                lp,
                 "#minecraft:shipwreck",
                 "minecraft:ocean_ruin_cold"
             ));

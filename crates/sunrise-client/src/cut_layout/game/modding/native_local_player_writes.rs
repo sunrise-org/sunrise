@@ -930,11 +930,13 @@ mod tests {
         use sunrise_world::entity_move::MoverType;
         use {
             crate::game::server_side::native_entity_refs::tests::with_client_game,
+            sunrise_client_gameplay::game::client_side::ClientAtRef,
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
+            sunrise_gameplay::game::server_side::ServerAtRef,
         };
 
         macro_rules! check {
-            ($game:expr, $lp:expr, $at_ref:path) => {{
+            ($game:expr, $lp:expr, $at_ref:ident) => {{
                 let game = &mut *$game;
                 let lp = &mut *$lp;
                 let player =
@@ -982,11 +984,7 @@ mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 loaded_client(game, lp);
-                check!(
-                    game,
-                    lp,
-                    sunrise_client_gameplay::game::client_side::ClientAtRef
-                );
+                check!(game, lp, ClientAtRef);
             });
         });
         with_game(|game| {
@@ -999,7 +997,7 @@ mod tests {
                 lp.lv
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-                check!(game, lp, sunrise_gameplay::game::server_side::ServerAtRef);
+                check!(game, lp, ServerAtRef);
             });
         });
     }

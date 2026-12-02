@@ -154,10 +154,13 @@ macro_rules! game_side {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
                 player_effects: &$lp.pl.potion_effects,
-                player_uuid: $crate::game::Side::lan_acting_uuid({
-                    use $crate::game::SideGame as _;
-                    ($s).side_state()
-                }),
+                player_uuid: $crate::game::Side::lan_acting_uuid(
+                    {
+                        use $crate::game::SideGame as _;
+                        ($s).side_state()
+                    },
+                    $lp,
+                ),
                 player_attachments: &$lp.pl.player_attachments,
                 entity_attachments: &*$s.entity_attachments,
             },

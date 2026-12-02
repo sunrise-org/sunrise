@@ -27,12 +27,15 @@ static VALUE: AttachmentType<i32> = AttachmentType {
 // registration authority. Moving the actual owner out and back must retain it.
 macro_rules! check_list {
     (core: $game:ident, $lp:ident, $($field:tt).+) => {
-        check_list!(@id $lp.common$(.$field)+[0].core.id, $game, $lp, $($field).+)
+        check_list!(@id $lp.common.$($field).+[0].core.id, $game, $lp, common, $($field).+)
+    };
+    (server: $game:ident, $lp:ident, $($field:tt).+) => {
+        check_list!(@id $lp.lv.$($field).+[0].id, $game, $lp, lv, $($field).+)
     };
     ($game:ident, $lp:ident, $($field:tt).+) => {
-        check_list!(@id $lp.common$(.$field)+[0].id, $game, $lp, $($field).+)
+        check_list!(@id $lp.common.$($field).+[0].id, $game, $lp, common, $($field).+)
     };
-    (@id $owner_id:expr, $game:ident, $lp:ident, $($field:tt).+) => {{
+    (@id $owner_id:expr, $game:ident, $lp:ident, $base:ident, $($field:tt).+) => {{
         let id = $owner_id;
         let holder = $game.entity($lp, id).expect(stringify!($($field).+));
         let id = NonZeroU32::new(id).unwrap();
@@ -45,15 +48,15 @@ macro_rules! check_list {
             slot.registration().unwrap()
         });
         let SlotAccess::Done(registration) = result else { panic!("{} unavailable", stringify!($($field).+)) };
-        $lp.common$(.$field)+.update(0, |owner| assert!(registration.same_registration(&owner.attachment_lifetime().registration().unwrap())));
+        $lp.$base.$($field).+.update(0, |owner| assert!(registration.same_registration(&owner.attachment_lifetime().registration().unwrap())));
         let before = index.lock().unwrap().snapshot(&key);
         assert_eq!(before.len(), 1, "{} did not publish", stringify!($($field).+));
-        let lifted = $lp.common$(.$field)+.lift();
+        let lifted = $lp.$base.$($field).+.lift();
         assert_eq!($game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |_| ()), SlotAccess::Taken);
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        $lp.common$(.$field)+.restore(lifted, RestoreOrder::SurvivorsFirst);
+        $lp.$base.$($field).+.restore(lifted, RestoreOrder::SurvivorsFirst);
         assert_eq!($game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |slot| registration.same_registration(&slot.registration().unwrap())), SlotAccess::Done(true));
-        $lp.common$(.$field)+.clear();
+        $lp.$base.$($field).+.clear();
         assert!(index.lock().unwrap().snapshot(&key).is_empty(), "{} registration survived actual owner drop", stringify!($($field).+));
         assert_eq!(before.len(), 1);
         assert_eq!($game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |_| ()), SlotAccess::Missing);
@@ -75,7 +78,7 @@ fn resident_new_family_lifetimes_bind_move_and_retire() {
             game.summon_with_nbt(lp, "minecraft:marker", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(game, lp, lv.others.0);
+            check_list!(server: game, lp, others.0);
 
             game.add_fangs(lp, [0.5, 70.0, 0.5], 0.0, 0, 0);
             check_list!(game, lp, lv.entities.fangs.list);

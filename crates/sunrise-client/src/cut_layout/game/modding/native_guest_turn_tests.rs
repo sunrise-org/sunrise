@@ -724,9 +724,22 @@ fn another_guests_menu_and_push_work_during_a_turn() {
                         sunrise_gameplay_common::game::api_values::test_snapshot(&stone)
                     ))
                 );
-                assert!(game.entity_set_rotation(b.entity(), 90.0, 10.0));
+                assert!(
+                    mod_api::prelude::EntityPositionBackendMut::entity_set_rotation(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        b.entity(),
+                        90.0,
+                        10.0
+                    )
+                );
                 assert!(game.entity_set_head_yaw(lp, b.entity(), 45.0));
-                assert_eq!(game.entity_head_yaw(b.entity()), Some(45.0));
+                assert_eq!(
+                    mod_api::prelude::EntityPositionBackend::entity_head_yaw(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        b.entity()
+                    ),
+                    Some(45.0)
+                );
                 assert_eq!(game.entity_push(lp, b.entity(), [0.25, 0.5, -0.25]), Ok(()));
                 assert_eq!(game.entity_push(lp, a.entity(), [0.5, 0.0, 0.0]), Ok(()));
                 game.as_guest(lp, 13, |game, lp| {
@@ -1516,7 +1529,8 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
 fn server_services_preserve_identity_and_message_delivery() {
     // Local test binaries live outside `deps`, where the initializer does not run.
     mod_platform::__private::test_platform::install();
-    use mod_api::{ServerHost, Text};
+    use mod_api::Text;
+    use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
     use sunrise_protocol::packets::play::Clientbound as C;
     use sunrise_sim::lan::announced_channels::REGISTER;
     with_guests(|game| {
@@ -1538,27 +1552,46 @@ fn server_services_preserve_identity_and_message_delivery() {
                 g.permission = 1;
                 g.set_address("[2001:db8::13]:25566".parse().unwrap());
             });
-            let players = game.players().server_players();
+            let players = mod_api::Players::server_players(&ServerAtRef { g: game, lp: &*lp });
             assert_eq!(
                 players.iter().map(|p| p.uuid()).collect::<Vec<_>>(),
                 [12, 13]
             );
             let a = players[0];
             let b = players[1];
-            let host: &dyn ServerHost =
-                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
-            assert_eq!(host.players().player_by_name("GUEST12"), Some(a));
-            assert_eq!(host.players().player_by_name("missing"), None);
-            assert!(game.players().acting_player().is_none());
-            assert_eq!(a.name(game), Some("guest12"));
-            assert_eq!(a.permission_level(game), Some(3));
-            assert_eq!(b.permission_level(game), Some(1));
-            assert_eq!(a.can_use_game_master_blocks(game), Some(true));
-            assert_eq!(a.address(game), Some("192.0.2.12"));
-            assert_eq!(b.address(game), Some("2001:db8::13"));
-            assert_eq!(a.client_brand(game), Some("test client"));
-            assert_eq!(b.client_brand(game), Some(""));
-            let channels = a.announced_channels(game).unwrap();
+            let at = ServerAtRef { g: game, lp: &*lp };
+            assert_eq!(mod_api::Players::player_by_name(&at, "GUEST12"), Some(a));
+            assert_eq!(mod_api::Players::player_by_name(&at, "missing"), None);
+            assert!(mod_api::Players::acting_player(&at).is_none());
+            assert_eq!(a.name(&ServerAtRef { g: game, lp: &*lp }), Some("guest12"));
+            assert_eq!(
+                a.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                Some(3)
+            );
+            assert_eq!(
+                b.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                Some(1)
+            );
+            assert_eq!(
+                a.can_use_game_master_blocks(&ServerAtRef { g: game, lp: &*lp }),
+                Some(true)
+            );
+            assert_eq!(
+                a.address(&ServerAtRef { g: game, lp: &*lp }),
+                Some("192.0.2.12")
+            );
+            assert_eq!(
+                b.address(&ServerAtRef { g: game, lp: &*lp }),
+                Some("2001:db8::13")
+            );
+            assert_eq!(
+                a.client_brand(&ServerAtRef { g: game, lp: &*lp }),
+                Some("test client")
+            );
+            assert_eq!(b.client_brand(&ServerAtRef { g: game, lp: &*lp }), Some(""));
+            let channels = a
+                .announced_channels(&ServerAtRef { g: game, lp: &*lp })
+                .unwrap();
             assert_eq!(channels.as_ref(), ["test:first", "test:second"]);
             let stale = mod_api::__private::game::player_ref(
                 mod_api::EntityRef::new(
@@ -1570,38 +1603,56 @@ fn server_services_preserve_identity_and_message_delivery() {
             let wrong_entity = mod_api::__private::game::player_ref(b.entity(), a.uuid());
             let wrong_uuid = mod_api::__private::game::player_ref(a.entity(), 99);
             for invalid in [stale, wrong_entity, wrong_uuid] {
+                assert_eq!(invalid.address(&ServerAtRef { g: game, lp: &*lp }), None);
                 assert_eq!(
-                    invalid.address(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
-                    None
-                );
-                assert_eq!(
-                    invalid.permission_level(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
+                    invalid.permission_level(&ServerAtRef { g: game, lp: &*lp }),
                     None
                 );
             }
-            assert!(game.commands().run_command("list"));
+            assert!(mod_api::Commands::run_command(
+                &mut ServerAt { g: game, lp },
+                "list"
+            ));
             game.server.chat_capture = Some(Vec::new());
-            game.commands()
-                .feedback(Text::literal("command answer"), false)
-                .unwrap();
+            mod_api::Commands::feedback(
+                &mut ServerAt { g: game, lp },
+                Text::literal("command answer"),
+                false,
+            )
+            .unwrap();
             assert_eq!(
                 game.server.chat_capture.take().unwrap()[0].plain(),
                 "command answer"
             );
             game.as_guest(lp, 12, |game, lp| {
-                assert_eq!(game.players().acting_player(), Some(a));
-                assert_eq!(game.players().server_players(), players);
-                assert_eq!(a.address(game), Some("192.0.2.12"));
-                assert_eq!(b.address(game), Some("2001:db8::13"));
-                assert_eq!(a.permission_level(game), Some(3));
-                assert_eq!(b.permission_level(game), Some(1));
-                assert_eq!(a.can_use_game_master_blocks(game), Some(true));
+                assert_eq!(
+                    mod_api::Players::acting_player(&ServerAtRef { g: game, lp: &*lp }),
+                    Some(a)
+                );
+                assert_eq!(
+                    mod_api::Players::server_players(&ServerAtRef { g: game, lp: &*lp }),
+                    players
+                );
+                assert_eq!(
+                    a.address(&ServerAtRef { g: game, lp: &*lp }),
+                    Some("192.0.2.12")
+                );
+                assert_eq!(
+                    b.address(&ServerAtRef { g: game, lp: &*lp }),
+                    Some("2001:db8::13")
+                );
+                assert_eq!(
+                    a.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                    Some(3)
+                );
+                assert_eq!(
+                    b.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                    Some(1)
+                );
+                assert_eq!(
+                    a.can_use_game_master_blocks(&ServerAtRef { g: game, lp: &*lp }),
+                    Some(true)
+                );
                 // The command source keeps its snapshot while the live permission changes.
                 for (permission, can_use) in [(1, false), (3, true)] {
                     game.server
@@ -1611,55 +1662,98 @@ fn server_services_preserve_identity_and_message_delivery() {
                         .hub
                         .update_guest(12, |guest| guest.permission = permission)
                         .unwrap();
-                    assert_eq!(a.permission_level(game), Some(permission));
-                    assert_eq!(a.can_use_game_master_blocks(game), Some(can_use));
+                    assert_eq!(
+                        a.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                        Some(permission)
+                    );
+                    assert_eq!(
+                        a.can_use_game_master_blocks(&ServerAtRef { g: game, lp: &*lp }),
+                        Some(can_use)
+                    );
                 }
-                assert!(a.tell(game, Text::literal("chat")).unwrap());
-                assert!(a.action_bar(game, Text::literal("overlay")).unwrap());
                 assert!(
-                    a.tab_list(game, &Text::literal("header"), &Text::literal("footer"))
+                    a.tell(&mut ServerAt { g: game, lp }, Text::literal("chat"))
                         .unwrap()
+                );
+                assert!(
+                    a.action_bar(&mut ServerAt { g: game, lp }, Text::literal("overlay"))
+                        .unwrap()
+                );
+                assert!(
+                    a.tab_list(
+                        &mut ServerAt { g: game, lp },
+                        &Text::literal("header"),
+                        &Text::literal("footer")
+                    )
+                    .unwrap()
                 );
                 let packets = &lp.pl.guest_packets;
                 assert!(matches!(&packets[packets.len() - 3], C::SystemChat(p) if !p.overlay));
                 assert!(matches!(&packets[packets.len() - 2], C::SystemChat(p) if p.overlay));
                 assert!(matches!(&packets[packets.len() - 1], C::TabList(_)));
-                assert!(b.tell(game, Text::literal("other player")).unwrap());
-                assert!(b.set_nickname(game, Some("B")));
-                assert!(b.set_sleep_ignored(game, true));
+                assert!(
+                    b.tell(&mut ServerAt { g: game, lp }, Text::literal("other player"))
+                        .unwrap()
+                );
+                assert!(b.set_nickname(&mut ServerAt { g: game, lp }, Some("B")));
+                assert!(b.set_sleep_ignored(&mut ServerAt { g: game, lp }, true));
                 game.as_guest(lp, 13, |game, lp| {
-                    assert_eq!(game.players().acting_player(), Some(b));
-                    assert_eq!(game.players().server_players(), players);
-                    assert_eq!(a.name(game), Some("guest12"));
-                    assert_eq!(a.permission_level(game), Some(3));
-                    assert_eq!(b.permission_level(game), Some(1));
-                    assert_eq!(a.address(game), Some("192.0.2.12"));
-                    assert_eq!(b.address(game), Some("2001:db8::13"));
-                    assert_eq!(a.client_brand(game), Some("test client"));
-                    assert!(Arc::ptr_eq(&channels, &a.announced_channels(game).unwrap()));
-                    assert_eq!(a.game_mode(game), None, "body remains displaced");
-                    assert_eq!(a.can_use_game_master_blocks(game), None);
+                    assert_eq!(
+                        mod_api::Players::acting_player(&ServerAtRef { g: game, lp: &*lp }),
+                        Some(b)
+                    );
+                    assert_eq!(
+                        mod_api::Players::server_players(&ServerAtRef { g: game, lp: &*lp }),
+                        players
+                    );
+                    assert_eq!(a.name(&ServerAtRef { g: game, lp: &*lp }), Some("guest12"));
+                    assert_eq!(
+                        a.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                        Some(3)
+                    );
+                    assert_eq!(
+                        b.permission_level(&ServerAtRef { g: game, lp: &*lp }),
+                        Some(1)
+                    );
+                    assert_eq!(
+                        a.address(&ServerAtRef { g: game, lp: &*lp }),
+                        Some("192.0.2.12")
+                    );
+                    assert_eq!(
+                        b.address(&ServerAtRef { g: game, lp: &*lp }),
+                        Some("2001:db8::13")
+                    );
+                    assert_eq!(
+                        a.client_brand(&ServerAtRef { g: game, lp: &*lp }),
+                        Some("test client")
+                    );
+                    assert!(Arc::ptr_eq(
+                        &channels,
+                        &a.announced_channels(&ServerAtRef { g: game, lp: &*lp })
+                            .unwrap()
+                    ));
+                    assert_eq!(
+                        a.game_mode(&ServerAtRef { g: game, lp: &*lp }),
+                        None,
+                        "body remains displaced"
+                    );
+                    assert_eq!(
+                        a.can_use_game_master_blocks(&ServerAtRef { g: game, lp: &*lp }),
+                        None
+                    );
                     for invalid in [stale, wrong_entity, wrong_uuid] {
+                        assert_eq!(invalid.address(&ServerAtRef { g: game, lp: &*lp }), None);
                         assert_eq!(
-                            invalid.address(&sunrise_gameplay::game::server_side::ServerAtRef {
-                                g: game,
-                                lp: &*lp
-                            }),
-                            None
-                        );
-                        assert_eq!(
-                            invalid.permission_level(
-                                &sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                }
-                            ),
+                            invalid.permission_level(&ServerAtRef { g: game, lp: &*lp }),
                             None
                         );
                     }
                     assert!(
-                        a.tell(game, Text::literal("displaced but connected"))
-                            .unwrap()
+                        a.tell(
+                            &mut ServerAt { g: game, lp },
+                            Text::literal("displaced but connected")
+                        )
+                        .unwrap()
                     );
                 })
                 .unwrap();
@@ -1667,27 +1761,27 @@ fn server_services_preserve_identity_and_message_delivery() {
             .unwrap();
             // Vanish is UUID-persistent, not a live-body operation.
             game.server.lan.as_mut().unwrap().hub.guests.clear();
-            assert!(a.hide(game, Some(2)));
+            assert!(a.hide(&mut ServerAt { g: game, lp }, Some(2)));
             assert_eq!(
                 game.server.lan.as_ref().unwrap().hub.hidden.get(&12),
                 Some(&2)
             );
-            assert!(!a.tell(game, Text::literal("offline")).unwrap());
-            assert!(!a.set_nickname(game, Some("offline")));
-            assert!(!a.set_sleep_ignored(game, true));
-            assert_eq!(a.address(game), None);
-            assert_eq!(a.client_brand(game), None);
-            assert!(a.announced_channels(game).is_none());
-            assert_eq!(channels.as_ref(), ["test:first", "test:second"]);
-            assert_eq!(a.permission_level(game), None);
-            assert!(!stale.hide(
-                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                None
-            ));
-            assert_eq!(
-                stale.name(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
-                None
+            assert!(
+                !a.tell(&mut ServerAt { g: game, lp }, Text::literal("offline"))
+                    .unwrap()
             );
+            assert!(!a.set_nickname(&mut ServerAt { g: game, lp }, Some("offline")));
+            assert!(!a.set_sleep_ignored(&mut ServerAt { g: game, lp }, true));
+            assert_eq!(a.address(&ServerAtRef { g: game, lp: &*lp }), None);
+            assert_eq!(a.client_brand(&ServerAtRef { g: game, lp: &*lp }), None);
+            assert!(
+                a.announced_channels(&ServerAtRef { g: game, lp: &*lp })
+                    .is_none()
+            );
+            assert_eq!(channels.as_ref(), ["test:first", "test:second"]);
+            assert_eq!(a.permission_level(&ServerAtRef { g: game, lp: &*lp }), None);
+            assert!(!stale.hide(&mut ServerAt { g: game, lp }, None));
+            assert_eq!(stale.name(&ServerAtRef { g: game, lp: &*lp }), None);
         });
     });
 }
@@ -1746,8 +1840,9 @@ fn canonical_permissions_preserve_owner_and_fake_player_reads() {
             let level =
                 NativeEntityRefsCommonGameExt1::level(game, lp, lp.common.lv.dim.id()).unwrap();
             let fake = game.fake_player(lp, level, 1234, "machine").unwrap();
-            assert!(!game.players().server_players().contains(&fake));
-            assert_eq!(game.players().player_by_name("machine"), None);
+            let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+            assert!(!mod_api::Players::server_players(&at).contains(&fake));
+            assert_eq!(mod_api::Players::player_by_name(&at, "machine"), None);
             assert_eq!(
                 fake.permission_level(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -2007,7 +2102,9 @@ fn tick_advancement_notice_precedes_recipe_reward() {
                 guest.advancements_loaded = reload;
             });
             host.hub.mods_loaded = reload;
-            game.with_advancement_hub(lp, |hub, owners| hub.reload_resources(Arc::new(sync), owners));
+            game.with_advancement_hub(lp, |hub, owners| {
+                hub.reload_resources(Arc::new(sync), owners)
+            });
             if reload {
                 game.run_native_advancement_grants(lp);
             } else {
@@ -2373,7 +2470,8 @@ fn a_panic_in_a_turn_end_callback_still_restores_the_guest() {
                 let before = food(game);
                 let outer = lp.pl.lan_acting;
                 assert_eq!(
-                    game.as_guest(lp, 13, |g, lp| g
+                    game.as_guest(lp, 13, |g, lp| lp
+                        .common
                         .pl
                         .player
                         .as_mut()

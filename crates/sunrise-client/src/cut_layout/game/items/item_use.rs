@@ -37,6 +37,7 @@ pub(crate) mod tests {
                 }
                 fn check<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
                     game: &G,
+                    lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
                     host: &dyn Host,
                     side: &str,
                 ) {
@@ -54,10 +55,10 @@ pub(crate) mod tests {
                         "{side}"
                     );
                     assert_eq!(
-                        game.item_use_animation(&sunrise_items::items::ItemStack::new(
-                            "minecraft:stick",
-                            1
-                        )),
+                        game.item_use_animation(
+                            lp,
+                            &sunrise_items::items::ItemStack::new("minecraft:stick", 1)
+                        ),
                         UseAnimation::Drink,
                         "{side}"
                     );
@@ -71,6 +72,7 @@ pub(crate) mod tests {
                             game.with_here(|game, lp| {
                                 check(
                                     game,
+                                    &*lp,
                                     &sunrise_client_gameplay::game::client_side::ClientAtRef {
                                         g: game,
                                         lp: &*lp,
@@ -84,6 +86,7 @@ pub(crate) mod tests {
                         game.with_turn(|game, lp| {
                             check(
                                 game,
+                                &*lp,
                                 &sunrise_gameplay::game::server_side::ServerAtRef {
                                     g: game,
                                     lp: &*lp,
@@ -493,7 +496,7 @@ pub(crate) mod interact_vibration_tests {
                                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                      name: &str| {
                         let player = game.use_context(lp);
-                        game.with_block_use_level(|b, level, ticks| {
+                        game.with_block_use_level(lp, |b, level, ticks| {
                             let state = b.table.default_state(b.table.block_by_name(name).unwrap());
                             b.use_without_item(
                                 level,

@@ -7,14 +7,28 @@ use sunrise_gameplay_common::game::{
 };
 
 #[cfg(feature = "test-support")]
-pub type ClientHandoff<'a> = dyn FnMut(&mut crate::game::ServerGame<'_>) + 'a;
+pub type ClientHandoff<'a> = dyn FnMut(
+        &mut crate::game::ServerGame<'_>,
+        &mut crate::game::server_side::ServerTurn,
+    ) + 'a;
 
 #[cfg(feature = "test-support")]
-type TestTask = Box<dyn FnOnce(&mut crate::game::ServerGame<'_>, &mut ClientHandoff<'_>) + Send>;
+type TestTask = Box<
+    dyn FnOnce(
+            &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
+            &mut ClientHandoff<'_>,
+        ) + Send,
+>;
 
 #[cfg(feature = "test-support")]
 pub fn test_owner_request(
-    task: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut ClientHandoff<'_>) + Send + 'static,
+    task: impl FnOnce(
+            &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
+            &mut ClientHandoff<'_>,
+        ) + Send
+        + 'static,
 ) -> OwnerRequest {
     let task: TestTask = Box::new(task);
     OwnerRequest::TestTask(Box::new(task))
@@ -26,7 +40,7 @@ impl crate::game::ServerGame<'_> {
         self.dispatch_owner_request(lp, 
             request,
             #[cfg(feature = "test-support")]
-            &mut |_| panic!("no client handoff on the server thread"),
+            &mut |_, _| panic!("no client handoff on the server thread"),
         );
     }
 
@@ -82,7 +96,7 @@ impl crate::game::ServerGame<'_> {
             #[cfg(feature = "test-support")]
             OwnerRequest::TestTask(task) => {
                 let task = task.downcast::<TestTask>().expect("owner test task type");
-                task(self, handoff);
+                task(self, lp, handoff);
             }
         }
     }

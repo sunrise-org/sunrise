@@ -1631,13 +1631,21 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
                     });
                 });
             let player = game.player(lp, 12).unwrap();
-            let menu = player.container_menu(game).unwrap();
-            let result = menu.slot(game, RESULT).unwrap().unwrap();
+            let menu = player
+                .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                .unwrap();
+            let result = menu
+                .slot(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, RESULT)
+                .unwrap()
+                .unwrap();
             assert_eq!(
                 mod_api::__private::item_key_id(result.item()),
                 Some("minecraft:diamond")
             );
-            assert_eq!(menu.slot_gives(game, 0), Some(false));
+            assert_eq!(
+                menu.slot_gives(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, 0),
+                Some(false)
+            );
             MOVED.with(|moved| moved.borrow_mut().clear());
             click(game, lp, rx, (0, 0, Input::QuickMove), vec![], None);
             assert!(MOVED.with(|moved| moved.borrow().is_empty()));
@@ -1651,7 +1659,10 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
                 .get_mut(&POS)
                 .unwrap()
                 .slots_mut()[5] = Some(ItemStack::new("minecraft:oak_log", 1));
-            assert_eq!(menu.slot_gives(game, 0), Some(true));
+            assert_eq!(
+                menu.slot_gives(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, 0),
+                Some(true)
+            );
             click(game, lp, rx, (0, 0, Input::QuickMove), vec![], None);
             assert!(MOVED.with(|moved| moved.borrow().as_slice() == [0]));
             assert_eq!(served(game, lp)[0], None);

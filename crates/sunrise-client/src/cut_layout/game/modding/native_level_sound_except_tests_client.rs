@@ -306,18 +306,16 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
 
             crate::game::integrated_pair::with_integrated_pair(|pair| {
                 let at = [3.0, 64.0, 5.0];
-                pair.client.with_here(|client, lp| {
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        client.motion,
-                        sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-                    )));
-                    client
-                        .test_audio_mut()
-                        .set_listener(at, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
-                });
+                pair.client_turn.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    pair.client.motion,
+                    sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
+                )));
+                pair.client
+                    .test_audio_mut()
+                    .set_listener(at, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
                 let heard = Arc::new(AtomicU32::new(0));
                 let observed = heard.clone();
-                pair.call_with_client(move |game, fence| { game.with_turn(|game, lp| {
+                pair.call_with_client(move |game, lp, fence| {
                 add_fixture_guests(game);
                 game.options.dedicated = Some(Vec::new());
                 game.start_audio_capture();
@@ -341,8 +339,8 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                         sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
                     )),
                 );
-                let mut portal_plays = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                    fence(game);
+                let mut portal_plays = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                    fence(game, lp);
                     heard.load(Ordering::Relaxed)
                 };
                 let burp = "minecraft:entity.player.burp";
@@ -397,7 +395,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let mut expected_sound_seeds = LegacyRandom::new(0x5A17_CAFE);
                 let mut expected_level_random = lp.common.lv.world.random.clone();
 
-                let portal_before_abort = portal_plays(game);
+                let portal_before_abort = portal_plays(game, lp);
                 assert!(game.ui.rules.set("global_sound_events", Value::Bool(true)));
                 let rolled = game.storage_transaction(lp, |game, lp, _| {
                     assert!(game.entity_play_sound(lp, entity13, burp, 1.0, 1.0));
@@ -429,7 +427,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     assert!(lp.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
                     assert!(lp.lv.lan_queues.entity_events.is_empty());
-                    assert_eq!(portal_plays(game), portal_before_abort);
+                    assert_eq!(portal_plays(game, lp), portal_before_abort);
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
                     Err::<(), ()>(())
@@ -441,7 +439,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(game.server.lan_global_events.is_empty());
                 assert!(lp.lv.lan_queues.entity_events.is_empty());
                 assert_eq!(
-                    portal_plays(game),
+                    portal_plays(game, lp),
                     portal_before_abort,
                     "rolled-back global_level_event must not increase local End-portal playback count"
                 );
@@ -453,7 +451,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     "rolled-back transaction must not advance world.random"
                 );
 
-                let portal_before_commit = portal_plays(game);
+                let portal_before_commit = portal_plays(game, lp);
                 let committed = game.storage_transaction(lp, |game, lp, _| {
                     let aborted_child = game.storage_transaction(lp, |game, lp, _| {
                         assert!(game.entity_play_sound(lp, entity13, anvil, 1.0, 1.0));
@@ -523,7 +521,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     assert!(lp.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
                     assert!(lp.lv.lan_queues.entity_events.is_empty());
-                    assert_eq!(portal_plays(game), portal_before_commit);
+                    assert_eq!(portal_plays(game, lp), portal_before_commit);
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
                     Ok::<(), ()>(())
@@ -536,7 +534,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(lp.lv.lan_queues.entity_events.is_empty());
 
                 assert_eq!(
-                    portal_plays(game),
+                    portal_plays(game, lp),
                     portal_before_commit + 1,
                     "global_level_event plays its local global sound once on root commit"
                 );
@@ -705,7 +703,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let direct13 = decode_packets(&rx13);
                 assert!(direct13.iter().any(|p| matches!(p, C::Sound(_))));
                 assert!(direct13.iter().any(|p| matches!(p, C::StopSound(_))));
-                });}, |client| {
+                }, |client, _| {
                     observed.store(
                         client.test_audio_mut().heard.get("minecraft:block.end_portal.spawn").copied().unwrap_or(0),
                         Ordering::Relaxed,

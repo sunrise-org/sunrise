@@ -81,33 +81,27 @@ fn until(
 }
 
 fn current(pair: &mut IntegratedPair<'_, '_, '_>) -> MenuRef {
-    pair.client.with_here(|client, lp| {
-        client
-            .local_player()
-            .unwrap()
-            .container_menu(&sunrise_client_gameplay::game::client_side::ClientAtRef {
-                g: &*client,
-                lp: &*lp,
-            })
-            .unwrap()
-    })
+    pair.client
+        .local_player()
+        .unwrap()
+        .container_menu(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+            g: &*pair.client,
+            lp: &*pair.client_turn,
+        })
+        .unwrap()
 }
 
 fn opening_of(pair: &mut IntegratedPair<'_, '_, '_>, menu: MenuRef) -> Option<MenuOpening> {
-    pair.client.with_here(|client, lp| {
-        menu.opening(&sunrise_client_gameplay::game::client_side::ClientAtRef {
-            g: &*client,
-            lp: &*lp,
-        })
+    menu.opening(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+        g: &*pair.client,
+        lp: &*pair.client_turn,
     })
 }
 
 fn open(pair: &mut IntegratedPair<'_, '_, '_>, conn: u32) -> MenuRef {
     let previous = current(pair);
-    pair.call(move |server| {
-        server.with_turn(|server, lp| {
-            assert_eq!(server.open_block_menu(lp, conn, POS), MenuOpen::Opened)
-        })
+    pair.call(move |server, lp| {
+        assert_eq!(server.open_block_menu(lp, conn, POS), MenuOpen::Opened)
     });
     until(pair, |pair| {
         let menu = current(pair);
@@ -139,9 +133,7 @@ fn wait_for_edit(
         "{case}: unexpected edit resolution",
     );
     assert_eq!(
-        pair.call(|server| {
-            server.with_turn(|_, lp| lp.common.lv.world.block_names.get(&POS).cloned())
-        }),
+        pair.call(|_, lp| lp.common.lv.world.block_names.get(&POS).cloned()),
         Some(Tag::String(name.into())),
         "{case}: unexpected block entity name",
     );
@@ -163,8 +155,8 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             });
             let player = pair.client.local_player().unwrap();
             let uuid = player.uuid();
-            let conn = pair.call(move |server| {
-                server.with_turn(|server, lp| {
+            let conn = pair.call(move |server, lp| {
+                {
                     let level = server.level(lp, "minecraft:overworld").unwrap();
                     let chest = BlockStatesHost::block_state_id(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp },
@@ -188,7 +180,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     let guest = host.hub.online_players().find(|g| g.uuid == uuid).unwrap();
                     assert_eq!(guest.sender.menu_extra_rev, OPENING_REVISION);
                     guest.conn
-                })
+                }
             });
             let inventory = current(pair);
             assert_eq!(opening_of(pair, inventory), None);
@@ -199,7 +191,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                 Arc::make_mut(&mut remote.registries).menu_extra_revision = rev;
             };
             let server_revision = |pair: &mut IntegratedPair<'_, '_, '_>, rev| {
-                pair.call(move |server| {
+                pair.call(move |server, _| {
                     server
                         .server
                         .lan
@@ -231,8 +223,8 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             let menu = open(pair, conn);
             let opening = opening_of(pair, menu).unwrap();
             assert_eq!(opening_of(pair, legacy), None);
-            let window = pair.call(move |server| {
-                server.with_turn(|server, lp| {
+            let window = pair.call(move |server, lp| {
+                {
                     let player = server.player(lp, uuid).unwrap();
                     let menu = player
                         .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -252,7 +244,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                         lp: &*lp,
                     })
                     .unwrap()
-                })
+                }
             });
             let token = witness.sender.lock().unwrap().clone().unwrap();
             let send = |host: &mut dyn mod_api::ClientHost, opening, name: &str| {
@@ -268,37 +260,36 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                 );
             };
             let send_from = |pair: &mut IntegratedPair<'_, '_, '_>, opening, name: &str| {
-                pair.client.with_here(|client, lp| {
-                    send(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: client, lp },
-                        opening,
-                        name,
-                    )
-                })
+                send(
+                    &mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: &mut *pair.client,
+                        lp: &mut *pair.client_turn,
+                    },
+                    opening,
+                    name,
+                )
             };
             send_from(pair, opening, "current");
             wait_for_edit(pair, &witness, "current", true, "current");
 
             // Both operations are journaled in one client transaction, payload first.
-            pair.client.with_here(|client, lp| {
-                client.storage_scope(lp, |game, lp| {
-                    send(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
-                        opening,
-                        "before close",
-                    );
-                    assert!(menu.close(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
-                    ));
-                    ((), true)
-                })
+            pair.client.storage_scope(pair.client_turn, |game, lp, _| {
+                send(
+                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    opening,
+                    "before close",
+                );
+                assert!(menu.close(
+                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                ));
+                ((), true)
             });
             wait_for_edit(pair, &witness, "before close", true, "before close");
             // Same transport, after closing: the host must now see the inventory only.
             send_from(pair, opening, "after close");
             wait_for_edit(pair, &witness, "after close", false, "before close");
             assert_eq!(opening_of(pair, menu), None);
-            pair.call(move |server| {
+            pair.call(move |server, _| {
                 let hub = &mut server.server.lan.as_mut().unwrap().hub;
                 hub.update_guest(conn, |g| {
                     assert!(g.menu.is_none());
@@ -311,8 +302,8 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             let reopened_menu = open(pair, conn);
             let reopened = opening_of(pair, reopened_menu).unwrap();
             assert_ne!(reopened, opening);
-            pair.call(move |server| {
-                server.with_turn(|server, lp| {
+            pair.call(move |server, lp| {
+                {
                     let player = server.player(lp, uuid).unwrap();
                     let menu = player
                         .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -334,13 +325,13 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                         }),
                         Some(window)
                     );
-                });
+                }
             });
             send_from(pair, opening, "reused window");
             wait_for_edit(pair, &witness, "reused window", false, "before close");
 
             // A spectator is refused even with the current opening.
-            let mode = pair.call(move |server| {
+            let mode = pair.call(move |server, _| {
                 server
                     .server
                     .lan
@@ -355,8 +346,8 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
 
             // Replace the backing in the same server turn as the validity assertion,
             // so a periodic invalid-menu close cannot make the assertion pass by itself.
-            pair.call(move |server| {
-                server.with_turn(|server, lp| {
+            pair.call(move |server, lp| {
+                {
                     server
                         .server
                         .lan
@@ -413,7 +404,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                         }),
                         Some(menu)
                     );
-                });
+                }
             });
             send_from(pair, reopened, "replaced block");
             wait_for_edit(pair, &witness, "replaced block", false, "before close");

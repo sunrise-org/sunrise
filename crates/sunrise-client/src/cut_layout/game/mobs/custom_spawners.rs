@@ -294,15 +294,13 @@ mod tests {
         )];
         mod_platform::testing::with_mods(mods.into(), || {
             crate::game::integrated_pair::with_integrated_pair(|pair| {
-                pair.call(|game| {
-                    game.with_turn(|game, lp| {
-                        game.common.options.execution_role =
-                            sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
-                        game.init_custom_spawners(lp, Dim::Overworld);
-                        game.tick_spawners(lp);
-                        game.tick_custom_spawners(lp);
-                        assert!(game.common.creatures.custom_spawners.is_empty());
-                    });
+                pair.call(|game, lp| {
+                    game.common.options.execution_role =
+                        sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
+                    game.init_custom_spawners(lp, Dim::Overworld);
+                    game.tick_spawners(lp);
+                    game.tick_custom_spawners(lp);
+                    assert!(game.common.creatures.custom_spawners.is_empty());
                 });
             });
         });

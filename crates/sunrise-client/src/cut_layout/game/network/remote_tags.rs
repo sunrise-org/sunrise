@@ -515,8 +515,8 @@ pub(crate) mod tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    place(game, [0, 0, 0], "minecraft:enchanting_table");
-                    place(game, [-2, 0, -1], "minecraft:bookshelf");
+                    place(game, lp, [0, 0, 0], "minecraft:enchanting_table");
+                    place(game, lp, [-2, 0, -1], "minecraft:bookshelf");
                     let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
                     let mut send = |providers: &[&str], transmitters: &[&str]| {
                         game.handle_packet(
@@ -625,8 +625,8 @@ pub(crate) mod tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    place(game, [0, 0, 0], "minecraft:enchanting_table");
-                    place(game, [-2, 0, -1], "minecraft:glass");
+                    place(game, lp, [0, 0, 0], "minecraft:enchanting_table");
+                    place(game, lp, [-2, 0, -1], "minecraft:glass");
                     let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
                     let mut send = |attached: bool, enabled: bool| {
                         let calls = CALLS.load(Ordering::Relaxed);

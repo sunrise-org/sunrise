@@ -112,7 +112,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 assert_eq!(world.selected_player().unwrap().position.x, 13.0);
                 assert_eq!(
                     sunrise_sim::mobs::part_goals::GoalHost::mob_target(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &at,
                         &other,
                         &actor,
                         &world

@@ -138,7 +138,7 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
         game.update_chunk_tickets(lp);
         assert!(game.block_ticking_area(lp)(40, 8));
         // What `/data get block` and the chunk save encode (`TheEndGatewayBlockEntity.saveAdditional`).
-        let age = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp
+        let age = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
             .common
             .lv
             .world
@@ -148,15 +148,15 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
             Some(BlockEntity::EndGateway(g)) => Some(g.age),
             _ => None,
         };
-        assert_eq!(age(&*game), Some(0));
+        assert_eq!(age(&*game, &*lp), Some(0));
         for _ in 0..5 {
             game.tick_block_entities(lp).unwrap();
         }
-        assert_eq!(age(&*game), Some(5));
+        assert_eq!(age(&*game, &*lp), Some(5));
         for _ in 0..20 {
             game.tick_block_entities(lp).unwrap();
         }
-        assert_eq!(age(&*game), Some(25));
+        assert_eq!(age(&*game, &*lp), Some(25));
     });
 }
 

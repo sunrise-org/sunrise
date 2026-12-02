@@ -926,8 +926,8 @@ pub(crate) mod tests {
         use sunrise_gameplay::game::server_side::native_menus::tests::watch_guest_in_hub;
 
         crate::game::integrated_pair::with_integrated_pair(|pair| {
-            pair.call(|game| {
-                game.with_turn(|game, lp| {
+            pair.call(|game, lp| {
+                {
                     let rx = watch_guest_in_hub(game);
                     let player = game.player(lp, 123).unwrap();
                     let api = |stack: ItemStack| stack.try_into_api().unwrap();
@@ -1001,7 +1001,7 @@ pub(crate) mod tests {
                     let host: &mut dyn ServerHost =
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     assert_eq!(menu.set_items(host, one), Err(MenuItemsRefusal::Client));
-                });
+                }
             });
         });
     }
@@ -2205,7 +2205,7 @@ pub(crate) mod tests {
                         assert_eq!(menu.set_data_slot(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 0, -80_000), Ok(false));
                         assert!(sent(&rx).is_empty());
 
-                        game.storage_scope(lp, |game, lp| {
+                        game.storage_scope(lp, |game, lp, _| {
                             game.transactions.last_mut().unwrap().packets =
                                 Some(sunrise_sim::lan::conn::transaction_packets::Scope::begin());
                             assert_eq!(menu.set_data_slot(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 0, 100_000), Ok(true));

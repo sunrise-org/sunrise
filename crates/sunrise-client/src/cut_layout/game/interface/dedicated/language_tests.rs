@@ -5,6 +5,7 @@ use std::{fs, path::Path};
 use sunrise_game_data::lang::{self, Language};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay::game::world_loading::WorldRequest;
+use sunrise_gameplay_common::game::SideGame;
 
 fn string(host: &dyn ServerHost, key: &str) -> String {
     host.text_string(&mod_api::Text::translate(key, vec![]))

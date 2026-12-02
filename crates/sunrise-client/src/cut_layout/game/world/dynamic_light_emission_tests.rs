@@ -21,7 +21,8 @@ use {
 };
 use {
     sunrise_gameplay_common::game::Dim, sunrise_gameplay_common::game::LevelDimension,
-    sunrise_gameplay_common::game::SideGame,
+    sunrise_gameplay_common::game::SideAtRef as _, sunrise_gameplay_common::game::SideGame,
+    sunrise_gameplay_common::game::Turn,
 };
 
 const LAMP: &str = "lights:lamp";
@@ -163,7 +164,7 @@ fn prepare_lights_root() -> (std::path::PathBuf, Depth, Arc<AtomicU8>) {
     (root, depth, proxy_calls)
 }
 
-fn init_lights_world<'g, G: SideGame<'g>>(game: &mut G) -> States {
+fn init_lights_world<'g, G: SideGame<'g>>(game: &mut G, lp: &mut Turn<G::TurnSide>) -> States {
     let registry = &game.pack.assets.registry;
     let states = States {
         lamp: registry.default_state(LAMP).unwrap(),
@@ -179,8 +180,8 @@ fn init_lights_world<'g, G: SideGame<'g>>(game: &mut G) -> States {
     assert_eq!(light.emission(states.lamp.0), 4);
     let mut chunk = Chunk::empty(0, 0);
     chunk.lit = true;
-    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-    game.lv.world.light_edits.clear();
+    lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    lp.common.lv.world.light_edits.clear();
     states
 }
 
@@ -194,11 +195,12 @@ fn with_lights_server(
     }
     let (root, depth, proxy_calls) = prepare_lights_root();
     with_game_role(root, ExecutionRole::IntegratedServer, |game| {
-        game.with_turn(|game, lp| {
-            let states = init_lights_world(game);
+        let (states, level) = game.with_turn(|game, lp| {
+            let states = init_lights_world(game, lp);
             let level = game.level(lp, "minecraft:overworld").unwrap();
-            test(game, level, states, depth, &proxy_calls);
+            (states, level)
         });
+        test(game, level, states, depth, &proxy_calls);
     });
 }
 
@@ -227,25 +229,27 @@ fn with_lights_sides(
     let (root, depth, proxy_calls) = prepare_lights_root();
     if client {
         with_game_role_client(root, ExecutionRole::Client, |game| {
-            game.with_here(|game, lp| {
-                let _server = logged_client(game, lp);
+            let (_server, states, level) = game.with_here(|game, lp| {
+                let server = logged_client(game, lp);
                 game.native_lifecycle.begin_open(None);
                 // The remote dimension's key, not the client's legacy Dim field, names its level.
                 let remote = game.client.remote.as_mut().unwrap();
                 remote.level = "lights:remote".into();
                 remote.level_key = mod_api::__private::dimension_key(&remote.level);
-                let states = init_lights_world(game);
+                let states = init_lights_world(game, lp);
                 let level = game.level(lp, "lights:remote").unwrap();
-                client_test(game, level, states, depth, &proxy_calls);
+                (server, states, level)
             });
+            client_test(game, level, states, depth, &proxy_calls);
         });
     } else {
         with_game_role(root, ExecutionRole::IntegratedServer, |game| {
-            game.with_turn(|game, lp| {
-                let states = init_lights_world(game);
+            let (states, level) = game.with_turn(|game, lp| {
+                let states = init_lights_world(game, lp);
                 let level = game.level(lp, "minecraft:overworld").unwrap();
-                server_test(game, level, states, depth, &proxy_calls);
+                (states, level)
             });
+            server_test(game, level, states, depth, &proxy_calls);
         });
     }
 }
@@ -298,56 +302,67 @@ fn light_query_uses_the_supplied_state_and_its_declared_default() {
     );
 }
 
-fn assert_live_answers<'g, G: SideGame<'g> + Host>(
+fn assert_live_answers<'g, G: SideGame<'g>>(
     game: &mut G,
+    lp: &mut Turn<G::TurnSide>,
     level: LevelRef,
     depth: &Depth,
     expected_dimension: &str,
-    ask_edited: impl FnOnce(&mut G),
-    before_query: impl FnOnce(&mut G),
-    after_query: impl FnOnce(&mut G),
+    ask_edited: impl FnOnce(&mut G, &mut Turn<G::TurnSide>),
+    before_query: impl FnOnce(&mut G, &mut Turn<G::TurnSide>),
+    after_query: impl FnOnce(&mut G, &mut Turn<G::TurnSide>),
 ) {
     let fixed = game.pack.assets.registry.default_state(FIXED).unwrap();
     let pos = [1, 70, 2];
-    game.lv
+    lp.common
+        .lv
         .world
         .set_with_notification(1, 70, 2, fixed, false)
         .unwrap();
-    ask_edited(game);
-    game.lv.world.light_edits.clear();
-    assert_eq!(answer(game, 70), Some(5));
-    assert_eq!(level.brightness(game, LightLayer::Block, pos), Some(0));
-    let before = game.lv.world.chunks.get(&(0, 0)).unwrap().clone();
-    before_query(game);
-    let host: &dyn Host = game;
-    let lamp = host.block_state_id(LAMP).unwrap();
-    let unloaded = [200, 70, 200];
-    for requested in [0, 200] {
-        depth.glow.store(requested, Ordering::Relaxed);
-        assert_eq!(level.get_light_emission(host, pos, lamp), Ok(requested));
-        assert_eq!(
-            level.get_light_emission(host, unloaded, lamp),
-            Ok(requested)
-        );
-        let asks = depth.take_asks();
-        assert_eq!(asks.len(), 2);
-        assert_eq!(asks[0].1, pos);
-        assert_eq!(asks[1].1, unloaded);
-        assert!(
-            asks.iter()
-                .all(|(dimension, _)| dimension.key().id() == expected_dimension)
-        );
+    ask_edited(game, lp);
+    lp.common.lv.world.light_edits.clear();
+    assert_eq!(answer(&lp.common.lv.world, 70), Some(5));
+    {
+        let at = game.at_ref(lp);
+        let host = at.as_host();
+        assert_eq!(level.brightness(host, LightLayer::Block, pos), Some(0));
     }
-    after_query(game);
-    assert_eq!(game.lv.world.chunks.len(), 1);
+    let before = lp.common.lv.world.chunks.get(&(0, 0)).unwrap().clone();
+    before_query(game, lp);
+    {
+        let at = game.at_ref(lp);
+        let host = at.as_host();
+        let lamp = host.block_state_id(LAMP).unwrap();
+        let unloaded = [200, 70, 200];
+        for requested in [0, 200] {
+            depth.glow.store(requested, Ordering::Relaxed);
+            assert_eq!(level.get_light_emission(host, pos, lamp), Ok(requested));
+            assert_eq!(
+                level.get_light_emission(host, unloaded, lamp),
+                Ok(requested)
+            );
+            let asks = depth.take_asks();
+            assert_eq!(asks.len(), 2);
+            assert_eq!(asks[0].1, pos);
+            assert_eq!(asks[1].1, unloaded);
+            assert!(
+                asks.iter()
+                    .all(|(dimension, _)| dimension.key().id() == expected_dimension)
+            );
+        }
+    }
+    after_query(game, lp);
+    assert_eq!(lp.common.lv.world.chunks.len(), 1);
     assert!(Arc::ptr_eq(
         &before,
-        game.lv.world.chunks.get(&(0, 0)).unwrap()
+        lp.common.lv.world.chunks.get(&(0, 0)).unwrap()
     ));
-    assert_eq!(answer(game, 70), Some(5));
-    assert!(game.lv.world.light_checks.is_empty());
-    assert!(game.lv.world.light_edits.is_empty());
-    assert_eq!(level.brightness(game, LightLayer::Block, pos), Some(0));
+    assert_eq!(answer(&lp.common.lv.world, 70), Some(5));
+    assert!(lp.common.lv.world.light_checks.is_empty());
+    assert!(lp.common.lv.world.light_edits.is_empty());
+    let at = game.at_ref(lp);
+    let host = at.as_host();
+    assert_eq!(level.brightness(host, LightLayer::Block, pos), Some(0));
 }
 
 #[test]
@@ -358,18 +373,19 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
         |game, level, _, depth, _| {
             game.with_turn(|game, lp| {
                 assert_live_answers(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    game,
+                    lp,
                     level,
                     &depth,
                     "minecraft:overworld",
-                    |game| game.test_ask_edited_light_emission(lp, lp.common.lv.dim),
-                    |game| {
+                    |game, lp| game.test_ask_edited_light_emission(lp, lp.common.lv.dim),
+                    |game, lp| {
                         assert_eq!(
                             game.enter_command_level(lp, Dim::Nether),
                             Some(Dim::Overworld)
                         );
                     },
-                    |game| {
+                    |game, lp| {
                         assert_eq!(
                             game.enter_command_level(lp, Dim::Overworld),
                             Some(Dim::Nether)
@@ -381,13 +397,14 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
         |game, level, _, depth, _| {
             game.with_here(|game, lp| {
                 assert_live_answers(
-                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    game,
+                    lp,
                     level,
                     &depth,
                     "lights:remote",
-                    |game| game.ask_edited_light_emission(lp),
-                    |_| {},
-                    |_| {},
+                    |game, lp| game.ask_edited_light_emission(lp),
+                    |_, _| {},
+                    |_, _| {},
                 );
             });
         },
@@ -423,7 +440,7 @@ fn light_providers_can_delegate_but_an_active_cycle_refuses() {
                     "the engine ask is also guarded"
                 );
                 assert_eq!(
-                    answer(game, 66),
+                    answer(&lp.common.lv.world, 66),
                     None,
                     "the provider declined the outer request"
                 );
@@ -442,8 +459,8 @@ fn light_providers_can_delegate_but_an_active_cycle_refuses() {
 }
 
 /// The stored answer of the cell at (1, y, 2) of chunk (0, 0).
-fn answer(game: &sunrise_gameplay_common::game::CommonGame<'_>, y: i32) -> Option<u8> {
-    let chunk = game.lv.world.chunks.get(&(0, 0)).unwrap();
+fn answer(world: &sunrise_level::world::World, y: i32) -> Option<u8> {
+    let chunk = world.chunks.get(&(0, 0)).unwrap();
     let cell = chunk.dynamic_cell(1, y, 2).unwrap();
     chunk.dynamic_emission.get(&cell).copied()
 }
@@ -476,7 +493,7 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
                 // Deeper is brighter; None keeps the state's 4 (no entry); 200 and 255 are stored
                 // as 15.
                 assert_eq!(
-                    [-10, 64, 65, 66, 67, 68].map(|y| answer(game, y)),
+                    [-10, 64, 65, 66, 67, 68].map(|y| answer(&lp.common.lv.world, y)),
                     [Some(9), Some(12), None, Some(15), Some(15), None]
                 );
 
@@ -495,7 +512,7 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
                 values[2 << 8 | 2 << 4 | 1] = air.0;
                 chunk.replace_blocks(s, &values);
                 assert_eq!(
-                    [-10, 64, 66, 67].map(|y| answer(game, y)),
+                    [-10, 64, 66, 67].map(|y| answer(&lp.common.lv.world, y)),
                     [Some(9), Some(12), None, Some(15)]
                 );
 
@@ -510,7 +527,7 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
                 asked.sort();
                 assert_eq!(asked, [[1, -10, 2], [1, 64, 2], [1, 65, 2], [1, 67, 2]]);
                 assert_eq!(
-                    [-10, 64, 65, 66, 67].map(|y| answer(game, y)),
+                    [-10, 64, 65, 66, 67].map(|y| answer(&lp.common.lv.world, y)),
                     [Some(9), Some(12), None, None, Some(15)]
                 );
                 assert!(
@@ -646,7 +663,7 @@ fn check_light_and_a_light_update_ask_the_part_again() {
                     .unwrap();
                 game.test_ask_edited_light_emission(lp, lp.common.lv.dim);
                 assert_eq!(depth.take(), [[1, 70, 2]]);
-                assert_eq!(answer(game, 70), Some(5));
+                assert_eq!(answer(&lp.common.lv.world, 70), Some(5));
                 lp.common.lv.world.light_edits.clear();
 
                 // The part's input changes without a block change: the answer stays until a check.
@@ -660,14 +677,14 @@ fn check_light_and_a_light_update_ask_the_part_again() {
                     [((1, 70, 2), lamp.0, lamp.0), ((1, 71, 2), plain.0, plain.0)],
                     "repeated checks queue one edit"
                 );
-                assert_eq!(answer(game, 70), Some(5));
+                assert_eq!(answer(&lp.common.lv.world, 70), Some(5));
                 game.test_ask_edited_light_emission(lp, lp.common.lv.dim);
                 assert_eq!(
                     depth.take(),
                     [[1, 70, 2]],
                     "asked once, the undeclared block not at all"
                 );
-                assert_eq!(answer(game, 70), Some(11));
+                assert_eq!(answer(&lp.common.lv.world, 70), Some(11));
                 lp.common.lv.world.light_edits.clear();
 
                 // After the ask a check queues again.
@@ -702,7 +719,7 @@ fn a_light_update_asks_the_part_again_on_the_client() {
                     .unwrap();
                 game.ask_edited_light_emission(lp);
                 assert_eq!(depth.take(), [[1, 70, 2]]);
-                assert_eq!(answer(game, 70), Some(11));
+                assert_eq!(answer(&lp.common.lv.world, 70), Some(11));
                 lp.common.lv.world.light_edits.clear();
 
                 // A light update for another section asks nothing; one for the lamp's asks it once.
@@ -718,10 +735,10 @@ fn a_light_update_asks_the_part_again_on_the_client() {
                     .unwrap();
                 game.ask_updated_light_emission(lp, (0, 0), &[s + 1]);
                 assert!(depth.take().is_empty());
-                assert_eq!(answer(game, 70), Some(11));
+                assert_eq!(answer(&lp.common.lv.world, 70), Some(11));
                 game.ask_updated_light_emission(lp, (0, 0), &[s]);
                 assert_eq!(depth.take(), [[1, 70, 2]]);
-                assert_eq!(answer(game, 70), Some(3));
+                assert_eq!(answer(&lp.common.lv.world, 70), Some(3));
             });
         },
     );
@@ -878,7 +895,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
                 [pos],
                 "chunk arrival asks after block entity loads"
             );
-            assert_eq!(answer(game, 64), Some(12));
+            assert_eq!(answer(&lp.common.lv.world, 64), Some(12));
             let host: &dyn Host =
                 &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
             let entity = host.block_entity(level, pos).expect("synced block entity");
@@ -898,7 +915,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
                 &emission_tag(15),
             );
             assert!(part.take().is_empty());
-            assert_eq!(answer(game, 64), Some(12));
+            assert_eq!(answer(&lp.common.lv.world, 64), Some(12));
 
             // Both &mut dyn ClientHost and &mut HostSide::Client work and deduplicate before update.
             {
@@ -932,7 +949,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
 
             game.client_update_world(lp);
             assert_eq!(part.take(), [pos]);
-            assert_eq!(answer(game, 64), Some(15));
+            assert_eq!(answer(&lp.common.lv.world, 64), Some(15));
             assert_eq!(
                 level.brightness(
                     &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
@@ -973,7 +990,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
             }
             game.client_update_world(lp);
             assert_eq!(part.take(), [pos]);
-            assert_eq!(answer(game, 64), Some(0));
+            assert_eq!(answer(&lp.common.lv.world, 64), Some(0));
             assert_eq!(
                 level.brightness(
                     &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },

@@ -166,9 +166,10 @@ fn executor_failure_respects_source_silence_and_stores_zero() {
                                 .update_guest(12, |guest| {
                                     guest.sender = PlayerSender::new(tx, Arc::default());
                                 });
-                            let (ok, outcome) = game.recording_command_outcome(|game| {
-                                game.run_guest_command(command("rejectformatted", false))
-                            });
+                            let (ok, outcome) =
+                                game.recording_command_outcome(lp, |game, lp| {
+                                    game.run_guest_command(lp, command("rejectformatted", false))
+                                });
                             assert!(!ok);
                             assert_eq!(outcome, Some((false, 0)));
                             let received: Vec<_> = rx

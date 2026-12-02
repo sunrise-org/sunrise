@@ -59,8 +59,8 @@ pub(crate) fn with_save_game(
                 Vec3::new(2.0, 64.0, 2.0),
             )));
             game.level.player_uuid = Some([0, 0, 0, 99]);
-            test(game);
         });
+        test(game);
     });
 }
 

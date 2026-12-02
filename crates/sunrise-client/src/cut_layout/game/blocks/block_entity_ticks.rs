@@ -838,19 +838,22 @@ pub(crate) mod slot_guard_tests {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
         let game = fixture.game_mut();
-        let mut tick = BlockEntityTick {
-            game,
-            pos: (8, 64, 8),
-            kind: TickedKind::Hopper,
-            mod_type: None,
-        };
-        let mut slots = <(Attributed<Row, Both>, ())>::make();
-        assert_eq!(slots.before(&mut tick), LoopFlow::Continue);
-        slots.after(&mut tick);
-        let seen = slots.0.call(|slot| std::mem::take(&mut slot.0)).unwrap();
-        assert_eq!(seen.before, [Some(Row::CALL)]);
-        assert_eq!(seen.after, [Some(Row::CALL)]);
-        assert_eq!(current_native_call(), None);
+        game.with_turn(|game, lp| {
+            let mut tick = BlockEntityTick {
+                game,
+                lp,
+                pos: (8, 64, 8),
+                kind: TickedKind::Hopper,
+                mod_type: None,
+            };
+            let mut slots = <(Attributed<Row, Both>, ())>::make();
+            assert_eq!(slots.before(&mut tick), LoopFlow::Continue);
+            slots.after(&mut tick);
+            let seen = slots.0.call(|slot| std::mem::take(&mut slot.0)).unwrap();
+            assert_eq!(seen.before, [Some(Row::CALL)]);
+            assert_eq!(seen.after, [Some(Row::CALL)]);
+            assert_eq!(current_native_call(), None);
+        });
     }
 }
 
@@ -974,7 +977,7 @@ pub(crate) mod slot_mutation_tests {
             |game| {
                 game.with_turn(|game, lp| {
                     let mut slot = Mutate::new(|tick| {
-                        tick.game.lv.world.block_entities.remove(&tick.pos);
+                        tick.lp.common.lv.world.block_entities.remove(&tick.pos);
                     });
                     game.tick_block_entities_with(lp, &mut slot).unwrap();
                     assert_eq!(slot.before, [A, B]);
@@ -996,7 +999,12 @@ pub(crate) mod slot_mutation_tests {
                     stone_above(game, lp, A);
                     let mut slot = Mutate::new(|tick| {
                         let furnace = BlockEntity::for_block("minecraft:furnace").unwrap();
-                        tick.game.lv.world.block_entities.insert(tick.pos, furnace);
+                        tick.lp
+                            .common
+                            .lv
+                            .world
+                            .block_entities
+                            .insert(tick.pos, furnace);
                     });
                     game.tick_block_entities_with(lp, &mut slot).unwrap();
                     assert_eq!(slot.before, [A, B]);
@@ -1029,7 +1037,7 @@ pub(crate) mod slot_mutation_tests {
                     |game| {
                         game.with_turn(|game, lp| {
                             let mut slot =
-                                Mutate::new(|tick| place(tick.game, C, "minecraft:hopper"));
+                                Mutate::new(|tick| place(tick.game, tick.lp, C, "minecraft:hopper"));
                             game.tick_block_entities_with(lp, &mut slot).unwrap();
                             assert_eq!(slot.before, [A, B]);
                             assert_eq!(slot.after, [A, B]);
@@ -1059,14 +1067,14 @@ pub(crate) mod slot_mutation_tests {
             |game| {
                 game.with_turn(|game, lp| {
                     let mut slot = Mutate::new(|tick| {
-                        tick.game.tick_block_entities().unwrap();
+                        tick.game.tick_block_entities(tick.lp).unwrap();
                         // The nested pass ticked the spawner; the outer one has not yet.
                         assert_eq!(tick.game.spawner_tick_positions, []);
                         assert!(
                             tick.game.server.item_columns.is_some(),
                             "the outer pass's columns"
                         );
-                        stone_above(tick.game, C);
+                        stone_above(tick.game, tick.lp, C);
                     });
                     game.tick_block_entities_with(lp, &mut slot).unwrap();
                     assert_eq!(slot.before, [A, B, C]);
@@ -1101,7 +1109,7 @@ pub(crate) mod slot_mutation_tests {
                 if tick.pos == C {
                     assert_eq!(tick.game.spawner_tick_positions, [A]);
                     let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        tick.game.tick_block_entities_with(&mut Boom)
+                        tick.game.tick_block_entities_with(tick.lp, &mut Boom)
                     }));
                     assert!(nested.is_err());
                     assert_eq!(tick.game.spawner_tick_positions, [A]);
@@ -1113,7 +1121,7 @@ pub(crate) mod slot_mutation_tests {
                         tick.game.server.pass_mobs.is_some(),
                         "the outer pass's mobs"
                     );
-                    stone_above(tick.game, C);
+                    stone_above(tick.game, tick.lp, C);
                 }
                 LoopFlow::Continue
             }

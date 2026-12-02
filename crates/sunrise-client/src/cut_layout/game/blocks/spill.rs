@@ -579,23 +579,23 @@ pub(crate) mod tests {
                     });
                     (dropped, lp.common.lv.world.random.next_int())
                 };
-                let (plain_ore, ore_after) = break_of(game, ore, "minecraft:diamond", None);
-                let (plain_dirt, dirt_after) = break_of(game, dirt, "minecraft:dirt", None);
-                let (overridden, _) = break_of(game, ore, "minecraft:diamond", Some(17));
+                let (plain_ore, ore_after) = break_of(game, lp, ore, "minecraft:diamond", None);
+                let (plain_dirt, dirt_after) = break_of(game, lp, dirt, "minecraft:dirt", None);
+                let (overridden, _) = break_of(game, lp, ore, "minecraft:diamond", Some(17));
                 assert_eq!(overridden.experience, 17);
                 assert_eq!(plain_dirt.items.len(), 1);
                 let mods: mod_api::Mods =
                     vec![mod_api::ModEntry::new("block-drops", Box::new(DropsMod))].into();
                 mod_platform::testing::with_mods(mods, || {
-                    let (heard, after) = break_of(game, ore, "minecraft:diamond", None);
+                    let (heard, after) = break_of(game, lp, ore, "minecraft:diamond", None);
                     assert_eq!(after, ore_after);
                     assert_eq!(heard.items.len(), 1);
                     assert_eq!(heard.items[0].position, plain_ore.items[0].position);
                     assert_eq!(heard.experience, plain_ore.experience + 2);
                     assert!(!heard.canceled);
-                    let (overridden, _) = break_of(game, ore, "minecraft:diamond", Some(17));
+                    let (overridden, _) = break_of(game, lp, ore, "minecraft:diamond", Some(17));
                     assert_eq!(overridden.experience, 19);
-                    let (taken, after) = break_of(game, dirt, "minecraft:dirt", None);
+                    let (taken, after) = break_of(game, lp, dirt, "minecraft:dirt", None);
                     assert_eq!(after, dirt_after);
                     assert!(taken.canceled && taken.items.is_empty() && taken.experience == 0);
                 });

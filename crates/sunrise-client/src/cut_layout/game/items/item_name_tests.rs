@@ -49,7 +49,7 @@ fn owner_connection(game: &ServerGame<'_>) -> u32 {
 
 fn with_item_name_pair(test: impl FnOnce(&mut IntegratedPair<'_, '_, '_>)) {
     with_integrated_pair_at([0.0; 3], |pair| {
-        pair.call(|game| {
+        pair.call(|game, _| {
             game.set_allow_commands(true);
             game.build_registries();
             let conn = owner_connection(game);
@@ -81,16 +81,14 @@ fn command_feedback(pair: &mut IntegratedPair<'_, '_, '_>, line: &str) -> String
     let command = line.to_owned();
     let mut feedback = String::new();
     pair.call_with_client(
-        move |game, observe| {
-            game.with_turn(|game, lp| {
-                with_command_player(game, lp, |game, lp| {
-                    game.execute_line(lp, &command, game.player_source(lp))
-                        .unwrap_or_else(|e| panic!("{command}: {}", e.message.plain()));
-                });
+        move |game, lp, observe| {
+            with_command_player(game, lp, |game, lp| {
+                game.execute_line(lp, &command, game.player_source(lp))
+                    .unwrap_or_else(|e| panic!("{command}: {}", e.message.plain()));
             });
-            observe(game);
+            observe(game, lp);
         },
-        |client| feedback = client.chat_ui_for_test().chat.recent_lines(1).concat(),
+        |client, _| feedback = client.chat_ui_for_test().chat.recent_lines(1).concat(),
     );
     feedback
 }
@@ -111,14 +109,14 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         crate::entry::install_client_hooks();
         with_item_name_pair(|pair| {
-            pair.call(|game| game.with_turn(|game, lp| game.resolve_parts(lp).unwrap()));
+            pair.call(|game, lp| game.resolve_parts(lp).unwrap());
             let plain = |t: sunrise_game_data::text::Text| t.plain();
             // An untranslated key reads as itself: the Part's name, independent of the code.
             let named = ItemStack::new("minecraft:paper", 2);
             assert_eq!(
                 plain(pair.call({
                     let named = named.clone();
-                    move |game| game.stack_hover_name_text(&named)
+                    move |game, _| game.stack_hover_name_text(&named)
                 })),
                 KEY
             );
@@ -126,7 +124,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
 
             let (labelled, single) = pair.call({
                 let named = named.clone();
-                move |game| {
+                move |game, _| {
                     // The Part replaces an explicit `item_name`; a stack it leaves keeps it.
                     let mut labelled = named.clone();
                     labelled
@@ -169,7 +167,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
 
             pair.call({
                 let named = named.clone();
-                move |game| game.with_turn(|game, lp| {
+                move |game, lp| {
                     // The anvil menu itself (`AnvilMenu.createResult`, as the server runs it): the
                     // Part's name typed back unchanged makes no result; the item's base name, an
                     // edit, renames it; a third name renames it too.
@@ -187,7 +185,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                     assert_eq!(base.custom_name().as_deref(), Some("Paper"));
                     let other = anvil("Minutes").expect("another name is a rename");
                     assert_eq!(other.custom_name().as_deref(), Some("Minutes"));
-                });
+                }
             });
 
             // ChargedProjectiles.addProjectileTooltip uses getDisplayName for a single arrow.
@@ -197,9 +195,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                 .set_other("minecraft:rarity", Some(Tag::String("epic".into())));
             let mut crossbow = ItemStack::new("minecraft:crossbow", 1);
             crossbow.data_mut().charged.push(arrow);
-            let tooltip = pair
-                .client
-                .with_here(|client, lp| client.stack_tooltip(lp, &crossbow));
+            let tooltip = pair.client.stack_tooltip(pair.client_turn, &crossbow);
             let (projectile, _) = tooltip
                 .iter()
                 .find(|(line, _)| line.plain().ends_with("[Arrow]"))
@@ -212,7 +208,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
 
             pair.call({
                 let named = named.clone();
-                move |game| { game.with_turn(|game, lp| {
+                move |game, lp| {
                     with_command_player(game, lp, |game, lp| {
                         // GiveCommand's refused count still links the one-item prototype, with its patch.
                         let refusal = game
@@ -247,7 +243,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
-                });}
+                }
             });
             let run = command_feedback;
             let summoned = run(
@@ -256,9 +252,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             );
             assert!(summoned.contains(KEY), "{summoned}");
             assert_eq!(
-                pair.call(|game| {
-                    game.with_turn(|_, lp| lp.common.lv.entities.dropped[0].stack.custom_name())
-                })
+                pair.call(|_, lp| lp.common.lv.entities.dropped[0].stack.custom_name())
                     .as_deref(),
                 Some("Diary")
             );
@@ -266,14 +260,14 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                 pair,
                 r#"summon minecraft:item 6.5 200 4.5 {Item:{id:"minecraft:paper",count:1}}"#,
             );
-            assert_eq!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.len())), 2);
+            assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped.len()), 2);
             let killed = run(pair, &format!(r#"kill @e[type=item,name="{KEY}"]"#));
             assert!(killed.contains(KEY), "{killed}");
-            assert_eq!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.len())), 1);
-            assert_eq!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped[0].stack.count)), 1);
+            assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped.len()), 1);
+            assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped[0].stack.count), 1);
             let killed = run(pair, r#"kill @e[type=item,name="Paper"]"#);
             assert!(killed.contains("Paper"), "{killed}");
-            assert!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.is_empty())));
+            assert!(pair.call(|_, lp| lp.common.lv.entities.dropped.is_empty()));
 
             // An entity's own custom name takes precedence over the item name.
             let summoned = run(
@@ -283,15 +277,15 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             assert!(summoned.contains("Loose Notes"), "{summoned}");
             let killed = run(pair, r#"kill @e[type=item,name="Loose Notes"]"#);
             assert!(killed.contains("Loose Notes"), "{killed}");
-            assert!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.is_empty())));
+            assert!(pair.call(|_, lp| lp.common.lv.entities.dropped.is_empty()));
 
             // EnchantCommand on a mob: its main-hand stack's getHoverName().getString(), the
             // Part's name for the stack of two it holds.
             run(pair, "summon minecraft:zombie 4.5 200 4.5 {NoAI:1b}");
             pair.call({
                 let named = named.clone();
-                move |game| {
-                    game.with_turn(|game, lp| {
+                move |game, lp| {
+                    {
                         with_command_player(game, lp, |game, lp| {
                             let zombie = lp
                                 .common
@@ -316,12 +310,12 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                             );
                             assert!(refusal.message.plain().contains(KEY), "{message}");
                         });
-                    });
+                    }
                 }
             });
             run(pair, "kill @e[type=zombie]");
 
-            pair.call(move |game| {
+            pair.call(move |game, _| {
                 // The screen uses the same comparison before sending the rename packet.
                 let mut station = sunrise_gameplay_common::game::stations_common::Station::new(
                     sunrise_gameplay_common::game::stations_common::Kind::Anvil,

@@ -46,7 +46,8 @@ pub(crate) mod tests {
                             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                             let mut lent = LentLevel::take(&mut lp2.common.lv.world);
                             {
-                                let view = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]);
+                                let host = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 };
+                                let view = host.mob_world_base(&[]);
                                 let mut level = DamageLevel::lent(
                                     &lp2.common.lv.world,
                                     registry,

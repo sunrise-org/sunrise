@@ -7,6 +7,7 @@ mod tests {
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::server_side::native_mob_navigation::supplied_path_accepts;
+    use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt6;
     use sunrise_level::chunk::Chunk;
@@ -53,8 +54,8 @@ mod tests {
     fn navigation_starts_a_real_path_and_refuses_stale_handles() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
             |game, lp, balance| {
-                let lp2 = &mut *lp;
-                lp2.common.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -66,7 +67,7 @@ mod tests {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        lp2.common.lv.world.set(x, 64, z, stone).unwrap();
+                        lp.common.lv.world.set(x, 64, z, stone).unwrap();
                     }
                 }
                 let kind = game
@@ -77,88 +78,103 @@ mod tests {
                     .clone();
                 let mut zombie = Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
                 zombie.ground.on_ground = true;
-                lp2.common.lv.entities.mobs.push(zombie);
-                let entity = game.entity(99).unwrap();
-                let mob = game.mob(entity).unwrap();
-                assert_eq!(mob.is_done(game), Some(true));
+                lp.common.lv.entities.mobs.push(zombie);
+                let entity = game.entity(lp, 99).unwrap();
+                let mob = game.mob(lp, entity).unwrap();
+                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(true));
                 crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                game,
-                balance,
-                |game| {
-                    assert!(mob.move_to(game, [10.5, 65.0, 3.5], 1.25));
-                },
-            );
-                assert_eq!(mob.is_done(game), Some(false));
-                assert_eq!(lp2.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
-                assert!(!mob.move_to(game, [f64::NAN, 65.0, 3.5], 1.0));
-                assert_eq!(mob.is_done(game), Some(false));
-                assert!(mob.stop(game));
-                assert_eq!(mob.is_done(game), Some(true));
-                assert!(!mob.move_to(game, [1000.0, 65.0, 0.0], 1.0));
+                    game,
+                    lp,
+                    balance,
+                    |game, lp| {
+                        assert!(mob.move_to(&mut ServerAt { g: game, lp }, [10.5, 65.0, 3.5], 1.25));
+                    },
+                );
+                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(false));
+                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert!(!mob.move_to(&mut ServerAt { g: game, lp }, [f64::NAN, 65.0, 3.5], 1.0));
+                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(false));
+                assert!(mob.stop(&mut ServerAt { g: game, lp }));
+                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(true));
+                assert!(!mob.move_to(&mut ServerAt { g: game, lp }, [1000.0, 65.0, 0.0], 1.0));
                 let compare_extreme = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                        extreme: f64,
                                        boundary: f64| {
-                    let result = mob.move_to(game, [10.5, boundary, 3.5], 1.0);
+                    let result =
+                        mob.move_to(&mut ServerAt { g: game, lp }, [10.5, boundary, 3.5], 1.0);
                     let path = lp.common.lv.entities.mobs[0].ai.nav.path.clone();
-                    mob.stop(game);
-                    assert_eq!(mob.move_to(game, [10.5, extreme, 3.5], 1.0), result);
+                    mob.stop(&mut ServerAt { g: game, lp });
+                    assert_eq!(
+                        mob.move_to(&mut ServerAt { g: game, lp }, [10.5, extreme, 3.5], 1.0),
+                        result
+                    );
                     assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.path, path);
-                    mob.stop(game);
+                    mob.stop(&mut ServerAt { g: game, lp });
                 };
-                let top = f64::from(lp2.common.lv.world.top_y() - 1);
-                let bottom = f64::from(lp2.common.lv.world.bottom_y());
-                compare_extreme(game, lp2, 2_000_000_000.0, top);
-                compare_extreme(game, lp2, -2_000_000_000.0, bottom);
-                lp2.common.lv.world.shape =
+                let top = f64::from(lp.common.lv.world.top_y() - 1);
+                let bottom = f64::from(lp.common.lv.world.bottom_y());
+                compare_extreme(game, lp, 2_000_000_000.0, top);
+                compare_extreme(game, lp, -2_000_000_000.0, bottom);
+                lp.common.lv.world.shape =
                     sunrise_level::chunk::LevelShape::new(0, 128, 128, true, false).unwrap();
-                assert_eq!(lp2.common.lv.world.shape.max_y(), 128);
-                compare_extreme(game, lp2, 2_000_000_000.0, 127.0);
-                compare_extreme(game, lp2, -2_000_000_000.0, 0.0);
-                lp2.common.lv.world.shape = sunrise_level::chunk::LevelShape::OVERWORLD;
+                assert_eq!(lp.common.lv.world.shape.max_y(), 128);
+                compare_extreme(game, lp, 2_000_000_000.0, 127.0);
+                compare_extreme(game, lp, -2_000_000_000.0, 0.0);
+                lp.common.lv.world.shape = sunrise_level::chunk::LevelShape::OVERWORLD;
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
                     99,
                 ));
-                assert!(!stale.move_to(game, [5.0, 65.0, 3.0], 1.0));
-                assert!(!stale.stop(game));
-                assert_eq!(stale.is_done(game), None);
-                let taken = lp2.common.lv.entities.mobs.lift();
-                assert_eq!(mob.is_done(game), None);
-                assert!(!mob.stop(game));
-                lp2.common.lv
+                assert!(!stale.move_to(&mut ServerAt { g: game, lp }, [5.0, 65.0, 3.0], 1.0));
+                assert!(!stale.stop(&mut ServerAt { g: game, lp }));
+                assert_eq!(stale.is_done(&ServerAtRef { g: game, lp: &*lp }), None);
+                let taken = lp.common.lv.entities.mobs.lift();
+                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), None);
+                assert!(!mob.stop(&mut ServerAt { g: game, lp }));
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                lp2.common.lv
+                lp.common
+                    .lv
                     .entities
                     .armor_stands
                     .push(sunrise_sim::entities::ArmorStand::new(102, Vec3::ZERO, 0.0));
-                let wrong = MobRef::new(game.entity(102).unwrap());
-                assert!(!wrong.move_to(game, [5.0, 65.0, 3.0], 1.0));
-                assert!(!wrong.stop(game));
-                assert_eq!(wrong.is_done(game), None);
+                let wrong = MobRef::new(game.entity(lp, 102).unwrap());
+                assert!(!wrong.move_to(&mut ServerAt { g: game, lp }, [5.0, 65.0, 3.0], 1.0));
+                assert!(!wrong.stop(&mut ServerAt { g: game, lp }));
+                assert_eq!(wrong.is_done(&ServerAtRef { g: game, lp: &*lp }), None);
                 let parrot = game
                     .res
                     .mob_types()
                     .get("minecraft:parrot")
                     .unwrap()
                     .clone();
-                lp2.common.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(100, parrot, Vec3::new(3.5, 66.0, 5.5), 0.0));
-                let flying = game.mob(game.entity(100).unwrap()).unwrap();
-                assert!(flying.move_to(game, [9.5, 66.0, 5.5], 1.0));
-                assert_eq!(flying.is_done(game), Some(false));
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    100,
+                    parrot,
+                    Vec3::new(3.5, 66.0, 5.5),
+                    0.0,
+                ));
+                let flying_entity = game.entity(lp, 100).unwrap();
+                let flying = game.mob(lp, flying_entity).unwrap();
+                assert!(flying.move_to(&mut ServerAt { g: game, lp }, [9.5, 66.0, 5.5], 1.0));
+                assert_eq!(
+                    flying.is_done(&ServerAtRef { g: game, lp: &*lp }),
+                    Some(false)
+                );
                 let cod = game.res.mob_types().get("minecraft:cod").unwrap().clone();
-                lp2.common.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .push(Mob::new(101, cod, Vec3::new(3.5, 65.0, 7.5), 0.0));
-                let fish = game.mob(game.entity(101).unwrap()).unwrap();
-                assert!(!fish.move_to(game, [9.5, 65.0, 7.5], 1.0));
-                assert_eq!(fish.is_done(game), Some(true));
+                let fish_entity = game.entity(lp, 101).unwrap();
+                let fish = game.mob(lp, fish_entity).unwrap();
+                assert!(!fish.move_to(&mut ServerAt { g: game, lp }, [9.5, 65.0, 7.5], 1.0));
+                assert_eq!(fish.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(true));
             },
         );
     }
@@ -186,44 +202,34 @@ mod tests {
                 let node = |x: f64, y: f64, z: f64| PathNode { x, y, z };
                 assert_eq!(
                     mob.move_to_path(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &mut ServerAt { g: game, lp },
                         vec![node(f64::NAN, 65.0, 3.5)],
                         1.0
                     ),
                     Err(MoveToPathError::NotFinite)
                 );
                 assert_eq!(
-                    mob.move_to_path(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                        Vec::new(),
-                        1.0
-                    ),
+                    mob.move_to_path(&mut ServerAt { g: game, lp }, Vec::new(), 1.0),
                     Err(MoveToPathError::Empty),
                     "an empty path has no node left to follow"
                 );
                 assert_eq!(
                     mob.move_to_path(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &mut ServerAt { g: game, lp },
                         vec![node(3.5, 65.0, 3.5), node(4.5, 65.0, 3.5)],
                         1.0
                     ),
                     Ok(()),
                     "a path the navigation took answers Ok"
                 );
-                assert_eq!(
-                    mob.is_done(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
-                    Some(false)
-                );
+                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(false));
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
                     99,
                 ));
                 assert_eq!(
                     stale.move_to_path(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &mut ServerAt { g: game, lp },
                         vec![node(3.5, 65.0, 3.5)],
                         1.0
                     ),
@@ -253,28 +259,16 @@ mod tests {
                 let mob = game.mob(lp, entity).unwrap();
                 // A fresh navigation has no path, so no speed was set for one.
                 assert_eq!(
-                    mob.navigation_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
+                    mob.navigation_speed(&ServerAtRef { g: game, lp: &*lp }),
                     Some(0.0)
                 );
-                assert!(mob.set_navigation_speed(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                    1.25
-                ));
+                assert!(mob.set_navigation_speed(&mut ServerAt { g: game, lp }, 1.25));
                 assert_eq!(
-                    mob.navigation_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
+                    mob.navigation_speed(&ServerAtRef { g: game, lp: &*lp }),
                     Some(1.25)
                 );
                 assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
-                assert!(!mob.set_navigation_speed(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                    f64::NAN
-                ));
+                assert!(!mob.set_navigation_speed(&mut ServerAt { g: game, lp }, f64::NAN));
                 assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
                 // Not the movement-speed attribute.
                 let attribute = lp.common.lv.entities.mobs[0].movement_speed();
@@ -284,16 +278,10 @@ mod tests {
                     99,
                 ));
                 assert_eq!(
-                    stale.navigation_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
+                    stale.navigation_speed(&ServerAtRef { g: game, lp: &*lp }),
                     None
                 );
-                assert!(!stale.set_navigation_speed(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                    1.0
-                ));
+                assert!(!stale.set_navigation_speed(&mut ServerAt { g: game, lp }, 1.0));
                 assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
             });
         });

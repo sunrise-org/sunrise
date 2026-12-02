@@ -69,7 +69,8 @@ fn click_sign(
         point: [2.5, 4.5, 3.9],
         inside: false,
     };
-    game.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
+    game.with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit)))
+        .unwrap();
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| events.borrow_mut().take().unwrap())
 }

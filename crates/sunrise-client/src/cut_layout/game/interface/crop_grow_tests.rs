@@ -93,7 +93,7 @@ fn a_mod_stops_one_cane_and_hears_the_other_grow() {
                         ),
                     ]
                 });
-                game.with_level(|behaviours, level, ticks| {
+                game.with_level(lp, |behaviours, level, ticks| {
                     for x in [0, 2, 4] {
                         behaviours.random_tick(level, ticks, BlockPos::new(x, 64, 0));
                     }

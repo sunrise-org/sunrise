@@ -2036,7 +2036,9 @@ pub(crate) mod tests {
                 let resource = place
                     .resource(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                     .unwrap();
-                game.storage_transaction(|host, _| {
+                game.storage_transaction(lp, |host, lp, _| {
+                    let host: &mut dyn ServerHost =
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp };
                     let child = host.transaction(|host, tx| {
                         assert_eq!(place.extract(host, tx, &resource, 1), Ok(1));
                         assert_eq!(gravity(host), 0.125);
@@ -5016,7 +5018,7 @@ pub(crate) mod tests {
                 // transaction (whether it commits or aborts) leaves zero live scratch slots and zero
                 // `scratch_kept` entries on the outer frame while that outer frame is still open.
                 let outer_journal = game.storage_transaction(lp, |game, lp, outer_tx| {
-                    let (escaped, published) = game
+                    let (escaped, published) = sunrise_gameplay::game::server_side::ServerAt { g: game, lp: &mut *lp }
                         .scratch_stack(bucket.clone(), |host, tx, place| {
                             host.transaction(|host, inner_tx| {
                                 assert_eq!(place.insert(host, inner_tx, &buckets, 2), Ok(2));
@@ -5033,7 +5035,8 @@ pub(crate) mod tests {
                     assert_eq!(game.live_scratch_count(), 0);
                     assert_eq!(game.current_scratch_kept_count(), 0);
 
-                    let aborted = game.scratch_stack(bucket.clone(), |host, tx, place| {
+                    let aborted = sunrise_gameplay::game::server_side::ServerAt { g: game, lp: &mut *lp }
+                        .scratch_stack(bucket.clone(), |host, tx, place| {
                         assert_eq!(place.insert(host, tx, &buckets, 2), Ok(2));
                         Err::<(), _>(place.clone())
                     });

@@ -15,19 +15,34 @@ pub(crate) mod mapping_press_tests;
 impl<'g> InteractionSide<'g> for sunrise_client_gameplay::game::ClientGame<'g> {
     const IS_CLIENT: bool = true;
     const LOGICAL_SIDE: LogicalSide = LogicalSide::Client;
-    fn set_interaction_mode(game: &mut Self, mode: sunrise_command::args::GameMode) {
-        game.set_local_mode(mode);
+    fn with_side_turn<R>(&mut self, f: impl FnOnce(&mut Self, &mut SideTurn<'g, Self>) -> R) -> R {
+        self.with_here(f)
     }
-    fn interaction_use_block_hand(game: &mut Self, hand: Hand) -> bool {
-        game.remote_use_item_on(hand, mod_api::InteractionAttempt::Press, None)
+    fn set_interaction_mode(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        mode: sunrise_command::args::GameMode,
+    ) {
+        game.set_local_mode(lp, mode);
     }
-    fn interaction_use_air_hand(game: &mut Self, hand: Hand) -> bool {
-        game.remote_use_item(hand)
+    fn interaction_use_block_hand(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        hand: Hand,
+    ) -> bool {
+        game.remote_use_item_on(lp, hand, mod_api::InteractionAttempt::Press, None)
     }
-    fn interaction_use_item_as_player(game: &mut Self) -> bool {
-        game.remote_use_item(Hand::Main)
+    fn interaction_use_air_hand(
+        game: &mut Self,
+        lp: &mut SideTurn<'g, Self>,
+        hand: Hand,
+    ) -> bool {
+        game.remote_use_item(lp, hand)
     }
-    fn interaction_set_sneak(game: &mut Self, sneak: bool) {
+    fn interaction_use_item_as_player(game: &mut Self, lp: &mut SideTurn<'g, Self>) -> bool {
+        game.remote_use_item(lp, Hand::Main)
+    }
+    fn interaction_set_sneak(game: &mut Self, _lp: &mut SideTurn<'g, Self>, sneak: bool) {
         game.set_mapping_held("key.sneak", sneak);
         if let Some(remote) = game.client.remote.as_mut() {
             if sneak {
