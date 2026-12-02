@@ -48,7 +48,7 @@ impl crate::game::ClientGame<'_> {
                 self.refresh_client_pick(lp, 1.0);
             }
             if self.client.title.0.is_none() {
-                self.tick_friends();
+                self.tick_friends(lp);
             }
             self.tick_options(lp);
             self.tick_advancements(lp);

@@ -540,7 +540,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(value) = self.lan_control(lp, &words)? {
             return Ok(Some(value));
         }
-        if let Some(value) = self.friends_control(&words)? {
+        if let Some(value) = self.friends_control(lp, &words)? {
             return Ok(Some(value));
         }
         match self.agent_command(lp, &words, line, reply, event_loop)? {

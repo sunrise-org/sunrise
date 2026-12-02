@@ -1953,7 +1953,7 @@ impl crate::game::ClientGame<'_> {
             super::Screen::WorldOptions => {
                 Ok(left && self.world_options_press_child(lp, tag, mapped_cursor))
             }
-            super::Screen::Friends => Ok(left && self.friends_screen_press_child(tag)),
+            super::Screen::Friends => Ok(left && self.friends_screen_press_child(lp, tag)),
             super::Screen::Social => Ok(left && self.social_press_child(lp, tag, mapped_cursor)),
             super::Screen::Chat => Ok(left && self.chat_press_child(lp, tag, mapped_cursor)),
             _ => Ok(false),

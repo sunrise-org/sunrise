@@ -5322,7 +5322,7 @@ impl crate::game::ClientGame<'_> {
             Screen::DemoIntro if left_press => self.demo_intro_click(lp),
             Screen::DialogWarning if left_press => self.dialog_warning_click(lp)?,
             Screen::WorldOptions if left => self.world_options_release(),
-            Screen::Friends if left_press => self.friends_screen_click(),
+            Screen::Friends if left_press => self.friends_screen_click(lp),
             Screen::Social if left_press => self.social_click(lp),
             Screen::CommandBlock if left_press => self.command_block_click(lp),
             Screen::BlockEditor if left_press => self.block_editor_click(lp),
