@@ -655,14 +655,25 @@ enum ForwarderTarget<'a> {
     Table(&'a str),
     Server,
     Client,
+    /// The shared views: the read tiers of the host are also answered from `&ServerGame` and `&ServerTurn`.
+    ServerRef,
+    ClientRef,
 }
 
 impl<'a> ForwarderTarget<'a> {
     fn type_name(self) -> &'a str {
         match self {
             Self::Table(path) => path,
-            Self::Server => "ServerGame",
-            Self::Client => "ClientGame",
+            Self::Server | Self::ServerRef => "ServerGame",
+            Self::Client | Self::ClientRef => "ClientGame",
+        }
+    }
+
+    fn base(self) -> Self {
+        match self {
+            Self::ServerRef => Self::Server,
+            Self::ClientRef => Self::Client,
+            other => other,
         }
     }
 
@@ -672,6 +683,8 @@ impl<'a> ForwarderTarget<'a> {
             Self::Table(path) => path,
             Self::Server => "server_side::ServerAt",
             Self::Client => "client_side::ClientAt",
+            Self::ServerRef => "server_side::ServerAtRef",
+            Self::ClientRef => "client_side::ClientAtRef",
         }
     }
 }
@@ -721,16 +734,26 @@ fn forwarder_plan(areas: &[Area]) -> Result<Vec<ForwarderImpl<'_>>, String> {
             let table = area.tables.get(tier).map(String::as_str);
             let tier_server_only = area.server_only_tiers.contains(tier);
             let targets: Vec<ForwarderTarget<'_>> = match (table, tier) {
-                (Some(tbl), _) => vec![
+                (Some(tbl), tier) if tier.mutable() || matches!(tier, Tier::ServerHost | Tier::ClientHost) => vec![
                     ForwarderTarget::Table(tbl),
                     ForwarderTarget::Server,
                     ForwarderTarget::Client,
                 ],
+                (Some(tbl), _) => vec![
+                    ForwarderTarget::Table(tbl),
+                    ForwarderTarget::Server,
+                    ForwarderTarget::ServerRef,
+                    ForwarderTarget::Client,
+                    ForwarderTarget::ClientRef,
+                ],
                 (None, Tier::ServerHost | Tier::BackendMut) => vec![ForwarderTarget::Server],
                 (None, Tier::ClientHost | Tier::ClientBackendMut) => vec![ForwarderTarget::Client],
-                (None, Tier::Host | Tier::Backend | Tier::ClientBackend) => {
-                    vec![ForwarderTarget::Server, ForwarderTarget::Client]
-                }
+                (None, Tier::Host | Tier::Backend | Tier::ClientBackend) => vec![
+                    ForwarderTarget::Server,
+                    ForwarderTarget::ServerRef,
+                    ForwarderTarget::Client,
+                    ForwarderTarget::ClientRef,
+                ],
             };
             for target_kind in targets {
                 let methods = entries
@@ -745,13 +768,13 @@ fn forwarder_plan(areas: &[Area]) -> Result<Vec<ForwarderImpl<'_>>, String> {
                             return Ok((entry, ForwarderCall::Published(path)));
                         }
                         let refuse_on_this_side = match (tier, target_kind) {
-                            (Tier::ClientBackend, ForwarderTarget::Server) => true,
-                            (Tier::Host | Tier::Backend, ForwarderTarget::Client) => {
+                            (Tier::ClientBackend, ForwarderTarget::Server | ForwarderTarget::ServerRef) => true,
+                            (Tier::Host | Tier::Backend, ForwarderTarget::Client | ForwarderTarget::ClientRef) => {
                                 tier_server_only
                                     || entry.server_only()
                                     || entry.doc_side() == Some(Side::Server)
                             }
-                            (Tier::Host | Tier::Backend, ForwarderTarget::Server) => {
+                            (Tier::Host | Tier::Backend, ForwarderTarget::Server | ForwarderTarget::ServerRef) => {
                                 entry.doc_side() == Some(Side::Client)
                             }
                             _ => false,
@@ -816,16 +839,16 @@ fn render_forwarders(
     } in plan
     {
         let plan_target = *target;
-        if split.is_none() && matches!(target, ForwarderTarget::Client) {
+        if split.is_none() && matches!(target, ForwarderTarget::Client | ForwarderTarget::ClientRef) {
             code.push_str("#[cfg(feature = \"client\")]\n");
         }
         let target = match (split, target) {
-            (Some(_), ForwarderTarget::Server | ForwarderTarget::Client) => {
+            (Some(_), ForwarderTarget::Server | ForwarderTarget::Client | ForwarderTarget::ServerRef | ForwarderTarget::ClientRef) => {
                 Cow::Owned(format!("crate::game::{}", target.view_name()))
             }
             _ => Cow::Borrowed(target.type_name()),
         };
-        let lifetimes = if matches!(plan_target, ForwarderTarget::Server | ForwarderTarget::Client) { "<'_, '_>" } else { "<'_>" };
+        let lifetimes = if matches!(plan_target, ForwarderTarget::Server | ForwarderTarget::Client | ForwarderTarget::ServerRef | ForwarderTarget::ClientRef) { "<'_, '_>" } else { "<'_>" };
         writeln!(code, "#[deny(unconditional_recursion)]\nimpl mod_api::prelude::{trait_name} for {target}{lifetimes} {{").unwrap();
         for (entry, route) in methods {
             let name = &entry.name;
@@ -1173,8 +1196,8 @@ fn gameplay_forwarder_plan<'a>(
     let mut plan = forwarder_plan(areas)?;
     plan.retain(|implementation| match implementation.target {
         ForwarderTarget::Table(_) => package == GameplayPackage::Common,
-        ForwarderTarget::Server => package == GameplayPackage::Server,
-        ForwarderTarget::Client => package == GameplayPackage::Client,
+        ForwarderTarget::Server | ForwarderTarget::ServerRef => package == GameplayPackage::Server,
+        ForwarderTarget::Client | ForwarderTarget::ClientRef => package == GameplayPackage::Client,
     });
     for implementation in &mut plan {
         let trait_name = &implementation.trait_name;

@@ -1083,6 +1083,25 @@ pub(super) fn emit<'a>(
             });
             let mut fire_carrier = None;
             let mut parameters = Vec::new();
+            // a hook whose host is the game takes the turn its view is made from
+            let host_takes_turn = package.is_some()
+                && matches!(
+                    host.as_ref().map(|(_, param)| &param.argument),
+                    Some(host_param::HostArgument::SharedGame | host_param::HostArgument::GameSide)
+                );
+            if host_takes_turn {
+                let mutable = matches!(
+                    host.as_ref().map(|(_, param)| &param.argument),
+                    Some(host_param::HostArgument::GameSide)
+                );
+                let turn = match (&owner, package) {
+                    (FireOwner::Shared, _) => "crate::game::Turn<Self::TurnSide>",
+                    (_, Some(crate::GameplayPackage::Server)) => "crate::game::server_side::ServerTurn",
+                    (_, Some(crate::GameplayPackage::Client)) => "crate::game::ClientTurn",
+                    _ => "crate::game::CommonTurn",
+                };
+                parameters.push(format!("lp: &{}{turn}", if mutable { "mut " } else { "" }));
+            }
             let mut forwarded = Vec::new();
             let mut parameter = |name: &str, ty: &str| {
                 parameters.push(format!("{name}: {ty}"));
