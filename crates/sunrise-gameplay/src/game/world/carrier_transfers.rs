@@ -741,7 +741,7 @@ impl ServerGame<'_> {
                 .modified
                 .insert((pos.x >> 4, pos.z >> 4));
             if let Some(Tag::Compound(map)) = cell.after.entity.clone() {
-                self.with_level(|_b, level, _ticks| {
+                self.with_level(lp, |_b, level, _ticks| {
                     level.load_block_entity(pos, map);
                 });
             }

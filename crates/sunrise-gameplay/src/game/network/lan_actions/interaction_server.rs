@@ -339,7 +339,7 @@ impl crate::game::ServerGame<'_> {
                         .as_mut()
                         .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
                     g.attack_mob(lp, index);
-                    g.swing_arm();
+                    g.swing_arm(lp);
                     let p = lp.common.pl.player.as_mut()?;
                     let sent = std::mem::replace(&mut p.health.sync_velocity, marked);
                     sent.then_some(p.velocity)
@@ -403,7 +403,7 @@ impl crate::game::ServerGame<'_> {
                     .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
                 if let Some(index) = boat {
                     g.strike_boat(lp, index);
-                    g.swing_arm();
+                    g.swing_arm(lp);
                 } else if let Some(tnt_id) = tnt {
                     g.strike_general_row(lp, tnt_id, "minecraft:tnt");
                 } else if let Some((id, kind)) = general {
@@ -772,7 +772,7 @@ impl crate::game::ServerGame<'_> {
         let actor = actor
             .zip(level)
             .map(|(player, level)| ActorInLevel { player, level });
-        let (spectator, min_y, max_y) = if let Some((level, player)) = active_views(self, level, gi)
+        let (spectator, min_y, max_y) = if let Some((level, player)) = active_views(lp, self, level, gi)
         {
             let spectator = player.guest.spectator();
             let (min, max) = level.build_limits();
@@ -818,7 +818,7 @@ impl crate::game::ServerGame<'_> {
                 let result = g.with_block_use_original(lp, hand, |g, lp| {
                     let result = g.use_item(lp);
                     if matches!(result, Ok(Some(_))) && !g.server.use_failed {
-                        g.finish_block_use(hit.pos, hand);
+                        g.finish_block_use(lp, hit.pos, hand);
                     }
                     result
                 });
@@ -890,7 +890,7 @@ impl crate::game::ServerGame<'_> {
         // The client predicted a result: correct it with what really is.
         let level = actor.map_or_else(
             || LevelView::resume(lp, self, level),
-            |actor| actor.resume_level(self),
+            |actor| actor.resume_level(lp, self),
         );
         let Some(host) = self.server.lan.as_ref() else {
             return refused.map_or(Ok(consumed), Err);

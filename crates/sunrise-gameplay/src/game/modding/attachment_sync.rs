@@ -22,7 +22,7 @@ impl ServerGame<'_> {
     /// own, and for a chunk those of its block entities. A player holder with
     /// none still gives one, to drop what the client holds.
     pub fn attachment_snapshot(&mut self, lp: &mut crate::game::server_side::ServerTurn, holder: Holder) -> Vec<Message> {
-        let codec_context = self.server_attachment_codec_context();
+        let codec_context = self.server_attachment_codec_context(lp);
         let changes = match holder {
             // Read in place: a chunk lent to a mod is copied and saved.
             Holder::Chunk([x, z]) => lp.common.lv
@@ -184,7 +184,7 @@ impl ServerGame<'_> {
         }
         let mut recipients = Vec::new();
         let mut ordered = Vec::new();
-        let codec_context = self.server_attachment_codec_context();
+        let codec_context = self.server_attachment_codec_context(lp);
         for holder in syncs {
             if !self
                 .attachment_map_read(lp, holder)

@@ -128,11 +128,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `verifyStructureExists`.
-    pub(in crate::game::server_side) fn verify_test_structure(&mut self, structure: &str) -> bool {
+    pub(in crate::game::server_side) fn verify_test_structure(&mut self, lp: &mut crate::game::server_side::ServerTurn, structure: &str) -> bool {
         if self.template_entry(structure).is_some() {
             return true;
         }
-        self.test_failure(Text::translate(
+        self.test_failure(lp, Text::translate(
             "commands.test.error.structure_not_found",
             &[Text::literal(structure.to_owned())],
         ));
@@ -189,7 +189,7 @@ impl crate::game::ServerGame<'_> {
         self.clear_game_tests();
         let tests = self.finder_positions(lp, finder);
         for &pos in &tests {
-            if let Some(area) = self.test_bounding_box(pos) {
+            if let Some(area) = self.test_bounding_box(lp, pos) {
                 self.clear_test_space(lp, &area);
             }
             self.remove_test_barriers(lp, pos);

@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
         let Some(t) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let mut tags = self.tags_of(t);
+        let mut tags = self.tags_of(lp, t);
         if tags.len() >= MAX_TAGS || tags.iter().any(|x| x == tag) {
             return false;
         }
@@ -90,7 +90,7 @@ impl crate::game::ServerGame<'_> {
         let Some(t) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let mut tags = self.tags_of(t);
+        let mut tags = self.tags_of(lp, t);
         let before = tags.len();
         tags.retain(|x| x != tag);
         tags.len() != before && self.set_entity_tags(lp, t, &tags)

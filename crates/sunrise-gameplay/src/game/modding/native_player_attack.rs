@@ -37,7 +37,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<f32> {
         Some(delay(match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => self.main_hand_attack_speed(),
+            PlayerRead::Acting { .. } => self.main_hand_attack_speed(lp),
             PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.1,
         }))
     }
@@ -100,7 +100,7 @@ impl ServerGame<'_> {
         {
             return Err(AttackRefused::Busy);
         }
-        let (Some(from), Some(to)) = (self.entity_level(me), self.entity_level(target)) else {
+        let (Some(from), Some(to)) = (self.entity_level(lp, me), self.entity_level(lp, target)) else {
             return Err(AttackRefused::Stale);
         };
         if from != to || !self.guest_in_place(gi) {

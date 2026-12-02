@@ -585,7 +585,7 @@ impl crate::game::ServerGame<'_> {
         let hold = self.release_empty_menu_open_hold(hold);
         let result = notify(self, installed);
         if let Some(hold) = hold {
-            self.resume_menu_opens(hold);
+            self.resume_menu_opens(lp, hold);
         }
         result
     }
@@ -686,7 +686,7 @@ impl crate::game::ServerGame<'_> {
         self.lan_merchant_removed(lp, conn, window, removal);
         self.lan_crafting_removed(lp, conn, window, removal);
         self.lan_station_removed(lp, conn, window, removal);
-        self.lan_mount_removed(conn, window);
+        self.lan_mount_removed(lp, conn, window);
         // `PlayerContainerEvent.Close`, after the menu's `removed` and before
         // `containerMenu = inventoryMenu`.
         if let Some(window) = window {
@@ -812,6 +812,6 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn guest_close_menus(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, removal: MenuRemoval) {
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(lp, conn, removal, true);
-        self.resume_menu_opens(hold);
+        self.resume_menu_opens(lp, hold);
     }
 }

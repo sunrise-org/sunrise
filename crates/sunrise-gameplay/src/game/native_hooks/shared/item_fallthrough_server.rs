@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(answer) = self.right_click_item(lp, self.common.hand, stack) {
             if answer == mod_api::InteractionResult::SuccessServer {
-                self.swing_arm();
+                self.swing_arm(lp);
             }
             return Some(answer.consumes_action());
         }
@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
         let result = self.with_block_use_original(lp, self.common.hand, |g, lp| {
             let result = g.use_hand(lp, Some(hit));
             if matches!(result, Ok(true)) && !g.server.use_failed {
-                g.finish_block_use(hit.pos, g.hand);
+                g.finish_block_use(lp, hit.pos, g.hand);
             }
             result
         });

@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
     /// random), and
     /// `ItemStack.hurtAndBreak` takes `points` of its durability (Unbreaking
     /// may save it). Callers skip creative.
-    pub(in crate::game::server_side) fn wear_glider(&mut self, points: u32) {
-        self.side_wear_glider(points);
+    pub(in crate::game::server_side) fn wear_glider(&mut self, lp: &mut crate::game::server_side::ServerTurn, points: u32) {
+        self.side_wear_glider(lp, points);
     }
 }

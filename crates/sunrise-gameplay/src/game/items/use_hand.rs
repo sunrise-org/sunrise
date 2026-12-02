@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
                     if answer.consumes_action() || answer == Answer::Fail =>
                 {
                     if matches!(answer, Answer::Success | Answer::SuccessServer) {
-                        self.swing_arm();
+                        self.swing_arm(lp);
                     }
                     self.server.use_failed = answer == Answer::Fail;
                     return Ok(true);
@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             && answer != Answer::Pass
         {
             if matches!(answer, Answer::Success | Answer::SuccessServer) {
-                self.swing_arm();
+                self.swing_arm(lp);
             }
             self.server.use_failed = answer == Answer::Fail;
             return Ok(answer.consumes_action() || answer == Answer::Fail);
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 match self.use_on_cauldron(lp, hit.pos)? {
                     sunrise_sim::cauldron::Outcome::Success => {
-                        self.swing_arm();
+                        self.swing_arm(lp);
                         return Ok(true);
                     }
                     sunrise_sim::cauldron::Outcome::Consume => return Ok(true),
@@ -134,53 +134,53 @@ impl crate::game::ServerGame<'_> {
                 }
                 if let Some(placed) = self.use_on_campfire(lp, hit.pos)? {
                     if placed {
-                        self.swing_arm();
+                        self.swing_arm(lp);
                     }
                     return Ok(true);
                 }
                 if self.use_lectern(lp, hit.pos, held.as_ref()) {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if self.use_sign_applicator(lp, hit.pos, held.as_ref()) {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if self.use_golem_statue(lp, hit.pos, held.as_ref()) {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if let Some(swings) = self.use_shelf(lp, hit) {
                     self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, before);
                     if swings {
-                        self.swing_arm();
+                        self.swing_arm(lp);
                     }
                     return Ok(true);
                 }
                 if self.use_composter(lp, hit.pos, held.as_ref()) {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if self.use_vault(lp, hit.pos, held.as_ref())? {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if self.use_pumpkin(lp, hit.pos, hit.face, held.as_ref())? {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if self.use_beehive(lp, hit.pos, held.as_ref())? {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 if self.use_campfire_douse(lp, hit, held.as_ref())? {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                     return Ok(true);
                 }
                 block_answer = self.use_redstone_ore(lp, hit, held.as_ref())?;
                 match self.use_respawn_anchor(lp, hit.pos, held.as_ref())? {
                     respawn_anchor::AnchorUse::Charged => {
-                        self.swing_arm();
+                        self.swing_arm(lp);
                         return Ok(true);
                     }
                     // The main hand passes; its item is used, then the off hand's glowstone.
@@ -354,7 +354,7 @@ impl crate::game::ServerGame<'_> {
                     if result.should_swing() {
                         // SUCCESS swings on the client too; the beds, light, respawn anchor and sign's own uses are SUCCESS_SERVER.
                         if server_only_block_use(self.common.res.facts().get(state), branch) {
-                            self.swing_arm();
+                            self.swing_arm(lp);
                         } else {
                             self.swing_arm_predicted(lp);
                         }
@@ -408,7 +408,7 @@ impl crate::game::ServerGame<'_> {
         }
         // ItemStack.useOn: adventure's predicate selects Item.useOn before its event and Part, not just before the eventual block placement.
         if let Some(hit) = block_hit
-            && !self.may_build()
+            && !self.may_build(lp)
             && !self.can_place_on_in_adventure(lp, hit.pos)
         {
             if on_block {
@@ -429,7 +429,7 @@ impl crate::game::ServerGame<'_> {
             if answer.consumes_action() {
                 self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, before);
                 if matches!(answer, Answer::Success | Answer::SuccessServer) {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                 }
                 return Ok(true);
             }
@@ -449,7 +449,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(hit) = block_hit
             && let Some(answer) = self.item_on_interaction(lp, hit, self.common.hand, &stack)
         {
-            if self.interaction_consumed(answer) {
+            if self.interaction_consumed(lp, answer) {
                 self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, before);
                 return Ok(true);
             }
@@ -478,7 +478,7 @@ impl crate::game::ServerGame<'_> {
             // SUCCESS, so the actor's hand swings; a remote guest swings in
             // its own client, not on the server.
             if lp.pl.lan_acting.is_none() {
-                self.swing_arm();
+                self.swing_arm(lp);
             }
             if success {
                 // `ServerPlayerGameMode.useItemOn`: a consuming `useOn` triggers ITEM_USED_ON_BLOCK.
@@ -497,7 +497,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(hit) = block_hit
             && self.shears_crop(lp, hit.pos, &stack)?
         {
-            return self.finish_item_block_use(block_hit, before);
+            return self.finish_item_block_use(lp, block_hit, before);
         }
         // A guest's UseItemOn stops at ItemStack.useOn: what Item.use does
         // (throw, drink, eat, raise, equip) waits for its UseItem.
@@ -509,9 +509,9 @@ impl crate::game::ServerGame<'_> {
                 if (UseResult::Success { swing })
                     .should_swing(swings, lp.common.pl.swings_started)
                 {
-                    self.swing_arm();
+                    self.swing_arm(lp);
                 }
-                return self.finish_item_block_use(block_hit, before);
+                return self.finish_item_block_use(lp, block_hit, before);
             }
             UseResult::Fail => {
                 self.server.use_failed = true;
@@ -577,7 +577,7 @@ impl crate::game::ServerGame<'_> {
         // BundleItem.use: startUsingItem, then onUseTick empties it.
         if !on_block && info.bundle {
             self.start_using_item(lp);
-            self.swing_arm();
+            self.swing_arm(lp);
             return Ok(true);
         }
         if !on_block && &*stack.item == "minecraft:goat_horn" {
@@ -816,7 +816,7 @@ impl crate::game::ServerGame<'_> {
             ConsumeSound::Direct { id, range } => (id, Some(*range)),
         };
         let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
-        let level = self.level(lp.common.lv.dim.id())?;
+        let level = self.level(lp, lp.common.lv.dim.id())?;
         self.native_queue_sound(lp, super::native_level_effects::NativeSoundRequest {
             level,
             sound: id,
@@ -851,7 +851,7 @@ impl crate::game::ServerGame<'_> {
         };
         // BowItem.shootProjectile: shootFromRotation(power * 3, inaccuracy 1).
         let p = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
-        let shooter = self.own_entity_id() as u32;
+        let shooter = self.own_entity_id(lp) as u32;
         let (drawn, debit) = self.draw_weapon_ammo(lp, 
             stack,
             &ammo.stack,
@@ -880,7 +880,7 @@ impl crate::game::ServerGame<'_> {
             .player
             .as_ref()
             .map_or((Vec3::ZERO, true), |pl| {
-                (self.known_player_movement(), pl.ground.on_ground)
+                (self.known_player_movement(lp), pl.ground.on_ground)
             });
         // ProjectileWeaponItem.shoot: an odd count is centred on the view, the
         // arrows alternate either side of it, `direction` flipping per arrow.

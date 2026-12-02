@@ -121,7 +121,7 @@ impl ServerGame<'_> {
             .then_some(selected);
         let transactional = !self.common.transactions.is_empty();
         if transactional {
-            self.journal_menus(player);
+            self.journal_menus(lp, player);
             self.journal_menu_click(conn);
         }
         let Some(lan) = self.server.lan.as_mut() else {

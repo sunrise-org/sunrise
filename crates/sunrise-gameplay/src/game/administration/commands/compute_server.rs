@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
                     if scored {
                         game.entity_view_scored(lp, t, cond)
                     } else {
-                        game.entity_view_asked(t, cond)
+                        game.entity_view_asked(lp, t, cond)
                     }
                 };
                 let this = source

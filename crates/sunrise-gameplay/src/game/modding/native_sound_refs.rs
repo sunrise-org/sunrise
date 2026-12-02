@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let (Some(level), Some(at), id) = (
-            self.entity_level(entity),
+            self.entity_level(lp, entity),
             self.target_position(lp, target),
             sunrise_gameplay_common::game::entity_ids::wire_entity_id(entity.id()),
         ) else {

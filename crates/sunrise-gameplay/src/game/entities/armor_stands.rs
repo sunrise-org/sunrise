@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         // ItemStack.useOn counts the use.
         self.award_stat(lp, "used", &stack.item, 1);
         // ArmorStandItem.useOn returns SUCCESS: the hand swings.
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     pub(in crate::game::server_side) fn equipment_slot(&self, stack: &ItemStack) -> usize {
@@ -271,7 +271,7 @@ impl crate::game::ServerGame<'_> {
                     ],
                 )
             }),
-            None => self.armor_stand_hit(),
+            None => self.armor_stand_hit(lp),
         }) else {
             return false;
         };
@@ -309,7 +309,7 @@ impl crate::game::ServerGame<'_> {
             // alive or not (`NameTagItem` succeeds either way).
             let ctx = self.who_context(lp, Some(Who::Player), None);
             self.post_game_event(lp, "minecraft:entity_interact", at, ctx);
-            self.swing_arm();
+            self.swing_arm(lp);
             return true;
         }
         let a = &lp.common.lv.entities.armor_stands[i];
@@ -430,15 +430,15 @@ impl crate::game::ServerGame<'_> {
             .world
             .modified
             .insert(((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4));
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `ArmorStand.hurtServer` from a player attack.
     pub(in crate::game::server_side) fn attack_armor_stand(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some((i, d, _)) = self.armor_stand_hit() else {
+        let Some((i, d, _)) = self.armor_stand_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
+        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         let ((_, scale, crit, magic), admitted) = self.melee_damage_with_admission(lp, 
@@ -474,7 +474,7 @@ impl crate::game::ServerGame<'_> {
             if admitted {
                 self.special_attack_exhaustion(lp);
             }
-            self.swing_arm();
+            self.swing_arm(lp);
         }
         hurt
     }
@@ -513,7 +513,7 @@ impl crate::game::ServerGame<'_> {
         // #bypasses_invulnerability damage and a creative player's hit
         // (`DamageSource.isCreativePlayer`).
         let id = lp.common.lv.entities.armor_stands[i].core.id;
-        let attacker = self.own_entity_id();
+        let attacker = self.own_entity_id(lp);
         let vanilla =
             self.saved_refuses_damage(lp, id, "minecraft:player_attack", lp.common.pl.creative);
         let source = sunrise_sim::health::HurtSource {
@@ -883,7 +883,7 @@ impl crate::game::ServerGame<'_> {
                     stand.ground,
                     stand.core.velocity,
                 );
-                let writes = self.body_step_on((id, TYPE_ID), footprint, &ground, &mut velocity);
+                let writes = self.body_step_on(lp, (id, TYPE_ID), footprint, &ground, &mut velocity);
                 let stand = &mut lp.common.lv.entities.armor_stands[i];
                 // `ArmorStand.hurtServer` does not take generic damage; the stand
                 // has no stuck multiplier or active-effect list in its travel row.
@@ -1443,7 +1443,7 @@ impl crate::game::ServerGame<'_> {
         }
         // A causing player who may not build (adventure, spectator) cannot.
         let may_build = match causing {
-            Some(Target::Player) => self.may_build(),
+            Some(Target::Player) => self.may_build(lp),
             Some(Target::Guest(conn)) => self
                 .command_guest(conn)
                 .is_none_or(|g| g.abilities.may_build),
@@ -1712,7 +1712,7 @@ impl crate::game::ServerGame<'_> {
         self.award_stat(lp, "used", &stack.item, 1);
         let swap = swap_with_equipment_slot(stack, current, lp.common.pl.creative);
         lp.common.pl.armor[index] = Some(swap.worn.clone());
-        self.player_equipped(slot, Some(&swap.worn));
+        self.player_equipped(lp, slot, Some(&swap.worn));
         *self.common.held_mut(&lp.common) = swap.hand;
         if let Some(old) = swap.to_inventory
             && let Some(rest) = self.add_stack_to_inventory(lp, old)
@@ -1722,7 +1722,7 @@ impl crate::game::ServerGame<'_> {
             self.throw_from_eyes(lp, rest, eye, false, false);
         }
         self.apply_equipment();
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 }

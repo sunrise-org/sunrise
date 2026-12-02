@@ -85,7 +85,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Mover::Boat { id, area } => (
                 Rule::Boat {
                     id,
-                    root: self.side_boat_collision_root(id, Target::Boat(id)),
+                    root: self.side_boat_collision_root(lp, id, Target::Boat(id)),
                 },
                 Some(area),
             ),

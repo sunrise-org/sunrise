@@ -613,12 +613,12 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn handle_mob_events(&mut self, mut events: Vec<MobEvent>) -> Result<()> {
-        self.handle_mob_events_reusable(&mut events)
+    fn handle_mob_events(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, mut events: Vec<MobEvent>) -> Result<()> {
+        self.handle_mob_events_reusable(lp, &mut events)
     }
 
-    fn handle_mob_events_reusable(&mut self, events: &mut Vec<MobEvent>) -> Result<()> {
-        self.side_handle_mob_events_reusable(events)
+    fn handle_mob_events_reusable(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, events: &mut Vec<MobEvent>) -> Result<()> {
+        self.side_handle_mob_events_reusable(lp, events)
     }
 
     /// `Level.isRainingAt` for arrows.
@@ -671,7 +671,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                             m.core.id,
                             lp.common.pl.riding,
                             self.side_live_remote_camera_id(),
-                        ) && !self.side_is_pick_camera(m.core.id)
+                        ) && !self.side_is_pick_camera(lp, m.core.id)
                     })
                     .map(|i| (i, 0.0, [0.0; 3]))
             }

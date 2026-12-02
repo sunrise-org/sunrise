@@ -96,9 +96,8 @@ impl crate::game::ServerGame<'_> {
             // into the final state until placement, drops or travel finish.
             if let Some(state) = game.with_extracted_falling(lp, i, id, join, |game, lp, mut owner| {
                 sunrise_sim::join_seq::store_back(&mut owner, f);
-                let mut kept = game.finish_falling_step(step, owner)?;
-                if game
-                    .lv
+                let mut kept = game.finish_falling_step(lp, step, owner)?;
+                if lp.common.lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Falling(id))
@@ -306,7 +305,7 @@ impl crate::game::ServerGame<'_> {
         let side = game_side!(lp; self);
         let body = self.common.body_motion(&lp.common, &side);
         body.apply_block_speed(f.core.position, &mut f.core.velocity);
-        let writes = self.body_step_on(
+        let writes = self.body_step_on(lp, 
             entity,
             (f.core.position, f.bounds()),
             &f.ground,

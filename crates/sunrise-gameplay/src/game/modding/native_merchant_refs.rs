@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
         let id = mob.core.id;
         if let Some(conn) = self.lan_trade_conn(id) {
             let mut done = false;
-            let sent = self.lan_trade_edit(conn, |session| {
+            let sent = self.lan_trade_edit(lp, conn, |session| {
                 done = edit(&mut session.offers, &mut session.xp, &mut session.level);
                 if done {
                     session
@@ -316,7 +316,7 @@ impl crate::game::ServerGame<'_> {
         let id = lp.common.lv.entities.mobs[index].core.id;
         if let Some(conn) = self.lan_trade_conn(id) {
             let variant = format!("minecraft:{}", VILLAGER_TYPES[kind as usize]);
-            if !self.lan_trade_edit(conn, |session| session.variant = variant) {
+            if !self.lan_trade_edit(lp, conn, |session| session.variant = variant) {
                 return false;
             }
         } else if lp.common.lv.entities.mobs[index].extra.flag2 {

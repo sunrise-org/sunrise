@@ -246,7 +246,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .is_some_and(|p| p.health.health() > 0.0)
                 {
-                    game.trigger_distance_at("minecraft:fall_from_height", start, Some(end));
+                    game.trigger_distance_at(lp, "minecraft:fall_from_height", start, Some(end));
                 }
             });
         }
@@ -381,7 +381,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 MotionEvent::EnterBlock { state } => {
-                    self.as_guest(lp, conn, |game, lp| game.trigger_enter_block(state));
+                    self.as_guest(lp, conn, |game, lp| game.trigger_enter_block(lp, state));
                 }
                 MotionEvent::HoneySlide {
                     pos,
@@ -389,7 +389,7 @@ impl crate::game::ServerGame<'_> {
                     particles,
                 } => {
                     if lp.common.lv.world.game_time % 20 == 0 {
-                        self.as_guest(lp, conn, |game, lp| game.trigger_honey_slide([pos.x, pos.y, pos.z]));
+                        self.as_guest(lp, conn, |game, lp| game.trigger_honey_slide(lp, [pos.x, pos.y, pos.z]));
                     }
                     let Some((id, at)) = self
                         .server
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
             w.player.health.advance_body_clock();
             if w.begin_fluid_tick().is_ok() {
                 let decision = if swim_listener { w.swim_entry() } else { None };
-                let answer = game.ask_swim_entry(decision);
+                let answer = game.ask_swim_entry(lp, decision);
                 let Some(player) = lp.common.pl
                     .player
                     .as_mut()
@@ -795,7 +795,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.record_combat(lp, events);
-        self.wear_armor(events);
+        self.wear_armor(lp, events);
     }
 
     /// Flush a server player's collected `InsideEffects` with a live `&mut ServerGame`
@@ -823,7 +823,7 @@ impl crate::game::ServerGame<'_> {
     /// `WitherRoseBlock.entityInside` and `step_on`'s `EntityWrite::AddEffect`
     /// queued along a server player's moves: vanilla's Peaceful check applies
     /// only to the wither rose, not to general `LivingEntity.addEffect`.
-    pub(in crate::game) fn apply_player_inside_events(&mut self, events: &[MotionEvent]) {
+    pub(in crate::game) fn apply_player_inside_events(&mut self, lp: &mut crate::game::server_side::ServerTurn, events: &[MotionEvent]) {
         for event in events {
             match event {
                 MotionEvent::InsideWitherRose => self.wither_rose_contact(),
@@ -832,7 +832,7 @@ impl crate::game::ServerGame<'_> {
                     duration,
                     amplifier,
                 } => {
-                    self.give_player_effect(id, *duration, i32::from(*amplifier));
+                    self.give_player_effect(lp, id, *duration, i32::from(*amplifier));
                 }
                 _ => {}
             }
@@ -912,9 +912,9 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
         self.game
-            .level_block_state(level, pos)
+            .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
     }
 
@@ -1025,7 +1025,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&self.game.common) else {
@@ -1039,7 +1039,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         self.game

@@ -153,7 +153,7 @@ impl crate::game::ServerGame<'_> {
             .merchant
             .id();
         self.storage_scope(lp, |game, lp, _| {
-            game.journal_guest_merchant(conn);
+            game.journal_guest_merchant(lp, conn);
             let level = game.transactions.last_mut().unwrap();
             level.trades.active = Some(conn);
             level.trades.correct_on_abort.insert((conn, p.container));
@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
             // lower menu rule panics during planning or a provisional guest turn unwinds.
             let failures = mod_api::runtime::isolated_failures();
             let accepted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                game.run_merchant_take(conn, p, input, identity, route)
+                game.run_merchant_take(lp, conn, p, input, identity, route)
             }))
             .unwrap_or(false)
                 && mod_api::runtime::isolated_failures() == failures;

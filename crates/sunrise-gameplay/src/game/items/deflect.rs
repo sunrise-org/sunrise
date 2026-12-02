@@ -35,8 +35,8 @@ pub(in crate::game::server_side) fn aim_deflect(
 
 impl ServerGame<'_> {
     /// The pickable projectile under the crosshair within entity reach.
-    pub(in crate::game::server_side) fn redirectable_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
-        let (eye, dir) = self.aim()?;
+    pub(in crate::game::server_side) fn redirectable_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+        let (eye, dir) = self.aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
@@ -67,7 +67,7 @@ impl ServerGame<'_> {
         let Some((i, t)) = self.redirectable_hit(lp) else {
             return false;
         };
-        if self.mob_hit().is_some_and(|(_, d, _)| d < t) {
+        if self.mob_hit(lp).is_some_and(|(_, d, _)| d < t) {
             return false;
         }
         if !self.before_block(t) {
@@ -101,8 +101,8 @@ impl ServerGame<'_> {
         if admitted {
             self.remember_player_target(lp, None);
         }
-        self.reset_attack_strength();
-        self.swing_arm();
+        self.reset_attack_strength(lp);
+        self.swing_arm(lp);
     }
 
     /// `ShulkerBullet.hurtServer`, whatever hurt it: the hurt sound, fifteen
@@ -220,9 +220,9 @@ impl ServerGame<'_> {
     /// not take: `hurtOrSimulate` fails and `PLAYER_ATTACK_NODAMAGE` plays,
     /// the same sound. Either way the swing follows. True when it turned.
     pub fn deflect(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
-        self.reset_attack_strength();
+        self.reset_attack_strength(lp);
         let turned = self.turn_projectile(lp, i);
-        self.swing_arm();
+        self.swing_arm(lp);
         let from = lp.common.pl
             .player
             .as_ref()

@@ -39,7 +39,7 @@ impl ServerGame<'_> {
             self.consume_player_slot(lp, slot, 1);
         }
         self.award_stat(lp, "used", &protector.item, 1);
-        self.trigger_item("minecraft:used_totem", &protector);
+        self.trigger_item(lp, "minecraft:used_totem", &protector);
         let Some(feet) = lp.common.pl
             .player
             .as_ref()
@@ -111,7 +111,7 @@ impl ServerGame<'_> {
                 .collect();
             if !combat.is_empty() {
                 self.record_combat(lp, &combat);
-                self.wear_armor(&combat);
+                self.wear_armor(lp, &combat);
             }
             self.guest_die(lp, index, conn);
         }

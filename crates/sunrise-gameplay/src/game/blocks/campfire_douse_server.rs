@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         // Level event 1009 (SOUND_EXTINGUISH_FIRE) goes to every player.
         self.server_level_event_at(lp, 1009, pos, 0);
         self.post_block_game_event(lp, "minecraft:block_change", pos, self.sculk_actor(), None);
-        self.level_set(pos, unlit)?;
+        self.level_set(lp, pos, unlit)?;
         self.damage_held(lp, 1);
         // ServerPlayerGameMode.useItemOn: the action was consumed.
         self.trigger_block(lp, "minecraft:item_used_on_block", pos, &used);

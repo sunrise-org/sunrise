@@ -25,9 +25,9 @@ impl crate::game::ServerGame<'_> {
         if self.target_level(lp, seen) != lp.common.lv.dim {
             return Some(false);
         }
-        let feet = self.entity_position(living.entity())?;
-        let from = self.entity_eye_position(living.entity())?;
-        let to = self.entity_eye_position(target)?;
+        let feet = self.entity_position(lp, living.entity())?;
+        let from = self.entity_eye_position(lp, living.entity())?;
+        let to = self.entity_eye_position(lp, target)?;
         let w = self.mob_world_base(lp, &[]);
         Some(w.line_of_sight_for(
             Some(feet[1]),

@@ -4,7 +4,7 @@ use sunrise_core::geometry::Vec3;
 pub trait PlacementContextGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `BlockPlaceContext.getPlayer`: the active server player or the client doing prediction.
     fn placement_placer(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<mod_api::PlacementPlacer> {
-        let player = self.side_acting_or_local_player()?;
+        let player = self.side_acting_or_local_player(lp)?;
         Some(mod_api::PlacementPlacer::new(player, self.eye_position(&lp.common)?))
     }
 }

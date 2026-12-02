@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(block) = result.block
                 && let Ok(new) = registry.resolve(&block)
             {
-                self.level_set(pos, new)?;
+                self.level_set(lp, pos, new)?;
                 if result.lower_fill_level {
                     self.post_block_game_event(lp, "minecraft:block_change", pos, None, Some(new));
                 }

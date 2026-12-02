@@ -156,7 +156,7 @@ impl ServerGame<'_> {
             _ => sunrise_core::geometry::Direction::North,
         };
         let pos = sunrise_core::position::BlockPos::new(below[0], below[1], below[2]);
-        let chest = self.with_level(|b, level, ticks| {
+        let chest = self.with_level(lp, |b, level, ticks| {
             b.copper_chest_from_block(level, ticks, copper, direction, pos)
         });
         if let Some(chest) = chest {
@@ -214,7 +214,7 @@ impl ServerGame<'_> {
             && z - 0.3 <= p.z + half + reach;
         if near {
             let view = self.mob_entity(lp, &built);
-            self.trigger_entity("minecraft:summoned_entity", "entity", &view);
+            self.trigger_entity(lp, "minecraft:summoned_entity", "entity", &view);
         }
     }
     /// Whether placing a golem head at `head` completes a golem.
@@ -235,7 +235,7 @@ impl ServerGame<'_> {
             self.with_level(lp, |b, level, ticks| b.set_block(level, ticks, at, state, 2 | 16));
             self.server_process_level_events(lp)?;
         } else {
-            self.level_set(head, state)?;
+            self.level_set(lp, head, state)?;
         }
         self.check_golem_spawn(lp, head)
     }
@@ -271,7 +271,7 @@ impl ServerGame<'_> {
         let air = lp.common.lv.world.air;
         let capture = self
             .captures_placement(lp)
-            .then(|| self.level(lp.common.lv.dim.id()).unwrap());
+            .then(|| self.level(lp, lp.common.lv.dim.id()).unwrap());
         for &p in cells {
             let state = lp.common.lv.world.block(p[0], p[1], p[2]);
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);

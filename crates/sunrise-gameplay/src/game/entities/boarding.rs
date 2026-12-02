@@ -573,7 +573,7 @@ impl ServerGame<'_> {
         let Some(vehicle) = mount.and_then(|m| m.extra.mount) else {
             return;
         };
-        let order = self.boarding_order(vehicle, id, false);
+        let order = self.boarding_order(lp, vehicle, id, false);
         if let Some(m) = self.mob_object_mut(lp, id) {
             m.extra.vehicle_order = order;
         }
@@ -583,14 +583,14 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn seat_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
         match (lp.pl.lan_acting, lp.pl.lan_acting_entity) {
             (Some(conn), Some(me)) => {
-                let order = self.boarding_order(vehicle, me, true);
+                let order = self.boarding_order(lp, vehicle, me, true);
                 if let Some(host) = self.server.lan.as_mut() {
                     host.hub.update_guest(conn, |g| g.vehicle_order = order);
                 }
             }
             (None, _) => {
                 if let Some((me, _)) = self.riding_player(lp) {
-                    self.server.riding_order = self.boarding_order(vehicle, me, true);
+                    self.server.riding_order = self.boarding_order(lp, vehicle, me, true);
                 }
             }
             _ => {}

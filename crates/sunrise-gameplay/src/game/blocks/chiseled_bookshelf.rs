@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
     /// (`setBlockAndUpdate`) and `BLOCK_CHANGE` goes out.
     pub(in crate::game) fn chiseled_bookshelf_update_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], slot: usize) {
         let key = (pos[0], pos[1], pos[2]);
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         let Some(BlockEntity::ChiseledBookshelf(b)) =
             lp.common.lv.world.block_entities.get_mut(&key)
         else {

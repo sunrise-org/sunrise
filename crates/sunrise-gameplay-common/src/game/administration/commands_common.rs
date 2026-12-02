@@ -858,7 +858,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// id, players aside.
     fn level_entity(&self, lp: &crate::game::Turn<Self::TurnSide>, id: i32) -> Option<Target> {
         let id = id as u32;
-        match <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
+        match <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(lp, 
             self, id,
         ) {
             sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }

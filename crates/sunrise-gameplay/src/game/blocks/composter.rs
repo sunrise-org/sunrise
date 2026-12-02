@@ -292,7 +292,7 @@ impl crate::game::ServerGame<'_> {
         let interacting = Some(Target::Mob(lp.common.lv.entities.mobs[mob].core.id));
         let layers = self.composter_layers(lp, pos, &layers, interacting);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(|b, level, ticks| b.composter_layer(level, ticks, at, layers));
+        self.with_level(lp, |b, level, ticks| b.composter_layer(level, ticks, at, layers));
         lp.common.lv
             .world
             .modified

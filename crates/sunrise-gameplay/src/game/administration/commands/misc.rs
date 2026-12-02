@@ -145,7 +145,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(report) = self.common.clock.stop_sprint() else {
                     return Err(err("commands.tick.sprint.stop.fail", &[]));
                 };
-                self.sprint_report(&report);
+                self.sprint_report(lp, &report);
                 self.on_tick_rate_changed();
                 self.feedback(lp, t("commands.tick.sprint.stop.success", &[]));
                 Ok(1)
@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
                 let freeze = id == "tick.freeze";
                 if freeze {
                     if let Some(report) = self.common.clock.stop_sprint() {
-                        self.sprint_report(&report);
+                        self.sprint_report(lp, &report);
                         self.on_tick_rate_changed();
                     }
                     self.common.clock.stop_step();

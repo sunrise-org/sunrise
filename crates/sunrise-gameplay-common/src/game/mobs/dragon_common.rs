@@ -206,7 +206,7 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        let part = self.side_resident_dragon_part_index(id)?;
+        let part = self.side_resident_dragon_part_index(lp, id)?;
         Some((lp.common.lv.entities.dragon.as_ref()?, part))
     }
 

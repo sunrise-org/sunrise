@@ -308,7 +308,7 @@ impl crate::game::ServerGame<'_> {
         let Some(held) = self.common.held(&lp.common).cloned() else {
             return;
         };
-        let amount = self.wear(&held, amount);
+        let amount = self.wear(lp, &held, amount);
         let max = self.trident_max_damage(&held);
         if amount == 0 || max == 0 {
             return;

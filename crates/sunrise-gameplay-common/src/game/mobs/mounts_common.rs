@@ -101,7 +101,7 @@ pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             (m.core.id, m.species() == Species::HappyGhast)
         };
         let seat_index = if is_happy_ghast {
-            self.side_own_passenger_index(mob_id)
+            self.side_own_passenger_index(lp, mob_id)
         } else {
             0
         };

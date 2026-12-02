@@ -306,7 +306,7 @@ impl ServerGame<'_> {
             scratch,
         };
         let this = &mut *enclosing.game;
-        this.fire_pending_block_entity_loads();
+        this.fire_pending_block_entity_loads(lp);
         this.tick_craft_table(lp);
         this.tick_container_reach(lp);
         this.ensure_stateful_entity_table(lp);

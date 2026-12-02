@@ -332,7 +332,7 @@ impl crate::game::ServerGame<'_> {
             .name
             .clone();
         let to = facts.get(state).name.clone();
-        self.level_set(pos, state)?;
+        self.level_set(lp, pos, state)?;
         if let Some(kind) = kind {
             self.native_entity_change_block(mob, &kind, pos, &from, &to);
         }
@@ -405,7 +405,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_clicker(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> (u128, i32) {
         let entity = lp.pl
             .lan_acting_entity
-            .map_or_else(|| self.own_entity_id(), |id| id as i32);
+            .map_or_else(|| self.own_entity_id(lp), |id| id as i32);
         (self.server_acting_id(lp), entity)
     }
     pub(in crate::game) fn server_acting_or_local_player(&self, lp: &crate::game::server_side::ServerTurn) -> Option<PlayerRef> {
@@ -474,10 +474,10 @@ impl crate::game::ServerGame<'_> {
                 Pending::Landed(landed) => (landed.state, landed.position),
                 Pending::MinecartPass(pass) => (pass.state, pass.position),
             };
-            let Some(level) = self.level(lp.common.lv.dim.id()) else {
+            let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
                 continue;
             };
-            if self.level_block_state(level, [pos.x, pos.y, pos.z]) != Some(state) {
+            if self.level_block_state(lp, level, [pos.x, pos.y, pos.z]) != Some(state) {
                 continue;
             }
             match contact {
@@ -590,7 +590,7 @@ impl crate::game::ServerGame<'_> {
                 None
             };
             let placer = by_player
-                .then(|| self.native_clicker().1.cast_unsigned())
+                .then(|| self.native_clicker(lp).1.cast_unsigned())
                 .and_then(|entity| self.entity(lp, entity));
             // The block revision and journal epoch cover supporting blocks and
             // block-entity shapes without tracing ordinary reads.
@@ -630,7 +630,7 @@ impl crate::game::ServerGame<'_> {
                 self.trigger_block(lp, "minecraft:placed_block", target, stack);
             }
         }
-        let placer = by_player.then(|| self.native_clicker().1.cast_unsigned());
+        let placer = by_player.then(|| self.native_clicker(lp).1.cast_unsigned());
         self.with_level(|b, level, ticks| b.report_placement(level, ticks, &placed, placer));
         Ok(Some(placed))
     }

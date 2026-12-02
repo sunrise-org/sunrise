@@ -261,7 +261,7 @@ impl crate::game::ServerGame<'_> {
         let weapon = accepted.as_ref().and_then(|hit| hit.weapon.as_ref());
         let weapon = weapon.and_then(|stack| stack.try_into_api().ok());
         let Some(loot) = self.server.server_loot.0.get() else {
-            return self.death_experience(m, player_uuid, player_killed, consumed);
+            return self.death_experience(lp, m, player_uuid, player_killed, consumed);
         };
         let player = || killer.clone();
         let damage = m.last_damage.map(|(d, _)| {
@@ -337,12 +337,12 @@ impl crate::game::ServerGame<'_> {
         let enchanted_loot = hurt
             .as_ref()
             .filter(|_| mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot))
-            .zip(self.effect_living_ref(Some(m.core.id as i32)));
+            .zip(self.effect_living_ref(lp, Some(m.core.id as i32)));
         let (items, skulls) = sunrise_world::loot::with_native_loot_place(place, || {
             let rolled = match enchanted_loot {
                 Some((source, entity)) => {
                     let mut rolls =
-                        crate::game::loot_rolls::ListenedRolls::new(self, entity, source);
+                        crate::game::loot_rolls::ListenedRolls::new(lp, self, entity, source);
                     drops::roll_death(m, &death, &mut rolls)
                 }
                 None => {
@@ -497,7 +497,7 @@ impl crate::game::ServerGame<'_> {
             source: hurt,
             recently_hit: player_killed,
         };
-        let orbs = self.death_experience(m, player_uuid, player_killed, consumed);
+        let orbs = self.death_experience(lp, m, player_uuid, player_killed, consumed);
         self.drop_death_items(lp, &dying, stacks, 10, |_, lp| None);
         orbs
     }
@@ -523,7 +523,7 @@ impl crate::game::ServerGame<'_> {
         let Some(weapon) = weapon else {
             return base_f64;
         };
-        let player = self.own_entity_id() as u32;
+        let player = self.own_entity_id(lp) as u32;
         let attack = self.projectile_attack(lp, shot);
         let causing = if attack.attacker != 0 {
             attack.attacker

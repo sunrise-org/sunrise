@@ -110,7 +110,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
                 let placed = self
-                    .with_level(|b, level, ticks| b.place_feature(level, ticks, &name, at))
+                    .with_level(lp, |b, level, ticks| b.place_feature(level, ticks, &name, at))
                     .ok_or_else(|| err("command.failed", &[]))?;
                 self.server_process_level_events(lp)
                     .map_err(|_| err("command.failed", &[]))?;
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
                     b.place_jigsaw(level, ticks, pos, false, || terrain.jigsaw_pieces(&query))
                 });
                 for entity in entities {
-                    self.spawn_entity_from_nbt(Tag::Compound(entity));
+                    self.spawn_entity_from_nbt(lp, Tag::Compound(entity));
                 }
                 self.server_process_level_events(lp)
                     .map_err(|_| err("command.failed", &[]))?;
@@ -202,7 +202,7 @@ impl crate::game::ServerGame<'_> {
                 let (placed, entities) =
                     self.with_level(|b, level, ticks| b.place_structure(level, ticks, &start));
                 for entity in entities {
-                    self.spawn_entity_from_nbt(Tag::Compound(entity));
+                    self.spawn_entity_from_nbt(lp, Tag::Compound(entity));
                 }
                 if !placed {
                     return Err(err("commands.place.structure.failed", &[]));

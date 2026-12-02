@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
                 .ok_or(Refusal::Stale);
         }
 
-        self.storage_transaction(|game, lp, _| {
+        self.storage_transaction(lp, |game, lp, _| {
             use super::journal_level_write::JournalLevelWrite;
             game.begin_placement_capture();
             if !JournalLevelWrite::new(lp, game, level)
@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if self.captures_placement(lp) {
-            if let Some(level) = self.level(lp.common.lv.dim.id()) {
+            if let Some(level) = self.level(lp, lp.common.lv.dim.id()) {
                 let _ = self.stage_placement_callback(lp, level, pos, placed, stack);
             }
             return;
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
         self.check_wither_spawn(lp, pos)?;
         if self.common.is_logical_server()
             && block_listens(HookId::SetPlacedBy, placed)
-            && let Some(level) = self.level(lp.common.lv.dim.id())
+            && let Some(level) = self.level(lp, lp.common.lv.dim.id())
         {
             self.native_set_placed_by(level, pos, placed, placer.map(PlayerRef::entity), stack);
         }

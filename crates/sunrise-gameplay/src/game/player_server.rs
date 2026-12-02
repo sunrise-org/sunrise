@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(stack) = stack
             && sunrise_sim::stations::is_damageable(self.common.res.items(), &stack)
         {
-            let loss = self.wear(&stack, points);
+            let loss = self.wear(lp, &stack, points);
             let target = match slot {
                 4 => &mut lp.common.pl.inventory[lp.common.pl.selected],
                 5 => &mut lp.common.pl.offhand,
@@ -334,7 +334,7 @@ impl crate::game::ServerGame<'_> {
         };
         let eye = v3(eye_arr);
         let look = v3(look_arr);
-        let (min, max, margin) = attack_reach(range, self.own_player_is_creative());
+        let (min, max, margin) = attack_reach(range, self.own_player_is_creative(lp));
         let movement = self.server_known_player_movement(lp);
         let from = eye.add_vector(look.scale(f64::from(min)));
         let max_len = f64::from(max) + movement.dot(look).max(0.0);
@@ -417,7 +417,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Authoritative server `compute_crosshair_decision` equivalent.
-    pub(in crate::game::server_side) fn server_pick_ray_decision(&self, lp: &crate::game::server_side::ServerTurn) -> CrosshairDecision {
+    pub(in crate::game::server_side) fn server_pick_ray_decision(&self, lp: &mut crate::game::server_side::ServerTurn) -> CrosshairDecision {
         if let Some(range) = self.common.active_attack_range(&lp.common) {
             match self.server_attack_range_pick_result(lp, &range) {
                 AttackRangePickResult::Entity(hit) => return CrosshairDecision::Entity(hit),
@@ -520,7 +520,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_frame_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_frame_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -534,7 +534,7 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_boat_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_boat_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -548,7 +548,7 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_cart_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_cart_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -562,7 +562,7 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_armor_stand_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
+    pub(in crate::game) fn server_armor_stand_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -580,7 +580,7 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_painting_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
+    pub(in crate::game) fn server_painting_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
@@ -594,7 +594,7 @@ impl crate::game::ServerGame<'_> {
         best
     }
 
-    pub(in crate::game) fn server_dragon_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(u32, f64)> {
+    pub(in crate::game) fn server_dragon_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(u32, f64)> {
         let (eye, dir) = self.server_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);

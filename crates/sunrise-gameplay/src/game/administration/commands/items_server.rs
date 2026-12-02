@@ -413,7 +413,7 @@ impl crate::game::ServerGame<'_> {
                     .command_source
                     .clone()
                     .unwrap_or_else(|| self.player_source(lp));
-                let view = source.entity.map(|t| self.entity_view_asked(t, &modifier));
+                let view = source.entity.map(|t| self.entity_view_asked(lp, t, &modifier));
                 let mut rng = sunrise_core::random::LegacyRandom::new(0);
                 found = found
                     .into_iter()
@@ -581,7 +581,7 @@ impl crate::game::ServerGame<'_> {
             .command_source
             .clone()
             .unwrap_or_else(|| self.player_source(lp));
-        let view = source.entity.map(|t| self.entity_view_asked(t, &modifier));
+        let view = source.entity.map(|t| self.entity_view_asked(lp, t, &modifier));
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as i64);
@@ -813,7 +813,7 @@ impl crate::game::ServerGame<'_> {
             Slot::Inv(_) | Slot::MainHand | Slot::Armor(_) | Slot::Offhand | Slot::Equipment(_)
         ) {
             let uuid = self.native_acting_id();
-            self.journal_player(uuid);
+            self.journal_player(lp, uuid);
         }
         match s {
             Slot::Contents(..) => false,

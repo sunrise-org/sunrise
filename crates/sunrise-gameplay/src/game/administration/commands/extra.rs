@@ -175,12 +175,12 @@ pub(in crate::game) fn civil(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
 impl crate::game::ServerGame<'_> {
     /// EntityArgument.getEntity / getPlayer.
     pub(in crate::game) fn one_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
         player: bool,
     ) -> R<Target> {
-        Ok(self.entities(ctx, name, player)?[0])
+        Ok(self.entities(lp, ctx, name, player)?[0])
     }
 
     // ---- /spectate ------------------------------------------------------
@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.onAttributeUpdated`: change the manager's tracked set.
     pub(in crate::game::server_side) fn update_waypoint_transmitter(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: Target) {
         let on = self.transmit_range(lp, target) > 0.0;
-        self.set_waypoint_transmitter(target, on);
+        self.set_waypoint_transmitter(lp, target, on);
     }
 
     /// `WaypointArgument.getWaypoint`.
@@ -308,7 +308,7 @@ impl crate::game::ServerGame<'_> {
     // ---- /dialog --------------------------------------------------------
 
     pub(in crate::game::server_side) fn cmd_dialog(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "targets", true)?;
+        let targets = self.entities(lp, ctx, "targets", true)?;
         let n = targets.len() as i32;
         if id == "dialog.show" {
             let Some(Arg::Resource(dialog)) = ctx.get("dialog").cloned() else {
@@ -359,7 +359,7 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok(effects.len() as i32);
         }
-        let targets = self.entities(ctx, "targets", true)?;
+        let targets = self.entities(lp, ctx, "targets", true)?;
         let effect = match ctx.get("posteffect") {
             Some(Arg::Resource(s)) => s.clone(),
             _ => String::new(),
@@ -425,7 +425,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn cmd_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         match id {
             "test.run" | "test.run.found" | "test.clear" | "test.stop" => {
-                self.cmd_test_runs(id, ctx)
+                self.cmd_test_runs(lp, id, ctx)
             }
             "test.verify" => self.test_verify(lp, ctx),
             "test.create" => self.test_create(lp, ctx),
@@ -483,7 +483,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         // EntityArgument.getPlayers runs before the published check.
-        let host = self.entities(ctx, "targets", true).unwrap_or_default();
+        let host = self.entities(lp, ctx, "targets", true).unwrap_or_default();
         let guests: Vec<(u32, String)> = match (&self.server.lan, &selector) {
             (Some(lan), Some(s)) => lan
                 .hub

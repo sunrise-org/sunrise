@@ -83,7 +83,7 @@ impl ServerGame<'_> {
         self.trigger_used_ender_eye(lp, dx * dx + dz * dz);
         self.consume_held(lp);
         self.award_stat(lp, "used", "minecraft:ender_eye", 1);
-        self.swing_arm();
+        self.swing_arm(lp);
     }
     /// EyeOfEnder.tick: fly, then drop (4 in 5) or shatter after 80 ticks.
     pub(in crate::game::server_side) fn tick_eyes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {

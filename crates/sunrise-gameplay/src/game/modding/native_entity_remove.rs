@@ -242,7 +242,7 @@ impl crate::game::ServerGame<'_> {
         self.server.last_hurt_by_player.remove(&id);
         self.dismount_mob(lp, id);
         self.dismount_removed_passengers(lp, id, position.y);
-        if self.has_seated_passengers(id)
+        if self.has_seated_passengers(lp, id)
             && let Some(mob) = self.common.mob_object(&lp.common, id)
         {
             let vehicle = sunrise_gameplay_common::game::entity_memory::RemovedVehicle::Mob {

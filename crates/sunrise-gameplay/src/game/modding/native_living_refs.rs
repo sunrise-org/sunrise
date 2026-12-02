@@ -364,13 +364,13 @@ impl ServerGame<'_> {
     /// not have, a non-finite amount, the dragon (whose attributes nothing
     /// reads yet), a stale handle, or on a client.
     pub(in crate::game) fn living_add_attribute_modifier(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         modifier: AttributeModifier,
         lifetime: ModifierLifetime,
     ) -> bool {
-        self.native_living_add_modifier(living, attribute, modifier, lifetime, false)
+        self.native_living_add_modifier(lp, living, attribute, modifier, lifetime, false)
     }
 
     /// Adds an attribute modifier in place of the one with the same id, if
@@ -378,13 +378,13 @@ impl ServerGame<'_> {
     /// the new one's lifetime wins. False as `add_attribute_modifier` is,
     /// except that a taken id is replaced.
     pub(in crate::game) fn living_replace_attribute_modifier(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
         attribute: &str,
         modifier: AttributeModifier,
         lifetime: ModifierLifetime,
     ) -> bool {
-        self.native_living_add_modifier(living, attribute, modifier, lifetime, true)
+        self.native_living_add_modifier(lp, living, attribute, modifier, lifetime, true)
     }
 
     /// Removes the modifier with id `id` from the attribute
@@ -525,7 +525,7 @@ impl ServerGame<'_> {
             .mobs
             .iter()
             .find(|m| m.core.id == id && !m.removed)?;
-        let [min, max] = self.entity_bounding_box(target)?;
+        let [min, max] = self.entity_bounding_box(lp, target)?;
         let bounds = sunrise_core::geometry::Aabb::new(
             sunrise_core::geometry::Vec3::new(min[0], min[1], min[2]),
             sunrise_core::geometry::Vec3::new(max[0], max[1], max[2]),
@@ -1380,7 +1380,7 @@ impl ServerGame<'_> {
         } else if thrown_from_hand {
             self.player_drop(lp, stack)
         } else {
-            self.drop_plain(stack)
+            self.drop_plain(lp, stack)
         }
     }
     /// A mob's half of `living_drop`: the id of the item entity.

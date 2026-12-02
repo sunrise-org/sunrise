@@ -335,7 +335,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if !s.tags.is_empty() {
-                let tags = self.tags_of(t);
+                let tags = self.tags_of(lp, t);
                 for (tag, negated) in &s.tags {
                     let has = if tag.is_empty() {
                         // EntitySelectorOptions' empty-name predicate (lambda$bootStrap$43).
@@ -491,7 +491,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.score.board.objectives.is_empty() {
             return;
         }
-        let display = self.player_display_comp();
+        let display = self.player_display_comp(lp);
         let name = self.acting_player_name(lp).to_owned();
         let Some(p) = lp.common.pl.player.as_mut() else {
             return;
@@ -521,7 +521,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.die`: the acting player's `deathCount` objectives go up by one.
     pub(in crate::game::server_side) fn score_player_died(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let display = self.player_display_comp();
+        let display = self.player_display_comp(lp);
         let me = self.acting_player_name(lp).to_owned();
         self.common.score.board.for_all_objectives_with(
             sb::CRITERIA_DEATH_COUNT,
@@ -534,7 +534,7 @@ impl crate::game::ServerGame<'_> {
     /// team kill counts, for the victim `victim`.
     pub(in crate::game) fn score_player_killed(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: Target) {
         let name = self.holder_name(lp, victim);
-        self.score_player_killed_named(name, matches!(victim, Target::Player | Target::Guest(_)));
+        self.score_player_killed_named(lp, name, matches!(victim, Target::Player | Target::Guest(_)));
     }
     /// [`score_player_killed`](Self::score_player_killed) with the victim's
     /// scoreboard name at hand.
@@ -676,7 +676,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let host = self
             .player_identity(lp)
-            .and_then(|(_, id)| Some((id, self.player_team()?)));
+            .and_then(|(_, id)| Some((id, self.player_team(lp)?)));
         let guests = self.server.lan.iter().flat_map(|lan| &lan.hub.guests);
         let players = host
             .into_iter()
@@ -688,7 +688,7 @@ impl crate::game::ServerGame<'_> {
             }))
             .collect();
         sunrise_sim::mobs::Teams {
-            player: self.player_team(),
+            player: self.player_team(lp),
             players,
             mobs: lp.common.lv
                 .persist
@@ -728,7 +728,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The mobs on the player's team (`isAlliedTo`).
     pub(in crate::game::server_side) fn player_allies(&self, lp: &crate::game::server_side::ServerTurn) -> HashSet<u32> {
-        let Some(team) = self.player_team() else {
+        let Some(team) = self.player_team(lp) else {
             return HashSet::new();
         };
         lp.common.lv
@@ -752,7 +752,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn player_display_text(&self, lp: &crate::game::server_side::ServerTurn) -> Text {
         let name = Text::literal(self.acting_player_name(lp));
-        match self.player_team() {
+        match self.player_team(lp) {
             Some(t) => t.formatted_name(name),
             None => name,
         }

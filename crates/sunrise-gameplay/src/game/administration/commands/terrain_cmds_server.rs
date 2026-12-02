@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             "loot.kill" => {
-                let targets = self.entities(ctx, "target", false)?;
+                let targets = self.entities(lp, ctx, "target", false)?;
                 let Some(t) = targets.first().copied() else {
                     return Ok(0);
                 };
@@ -159,7 +159,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // LootCommand: the source's entity is `this`, if it has one.
                 let entity = match self.server.command_source.as_ref().map(|s| s.entity) {
-                    None | Some(Some(Target::Player)) => Some(self.native_clicker().1 as u32),
+                    None | Some(Some(Target::Player)) => Some(self.native_clicker(lp).1 as u32),
                     Some(Some(Target::Guest(conn))) => self
                         .player_entity_id_by_connection(lp, Some(conn))
                         .map(|id| id as u32),
@@ -191,7 +191,7 @@ impl crate::game::ServerGame<'_> {
         let literals = &ctx.literals;
         if literals.iter().any(|l| l == "give") {
             for d in &drops {
-                for &t in &self.entities(ctx, "players", true)? {
+                for &t in &self.entities(lp, ctx, "players", true)? {
                     // LootCommand.playerGive gives to every target player: a
                     // guest gets it with their state in place, as with /give.
                     let added = self.for_player(lp, t, |g, lp| {
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
             }
         } else if literals.iter().any(|l| l == "spawn") {
             let at = self
-                .position_arg(ctx, "targetPos")
+                .position_arg(lp, ctx, "targetPos")
                 .unwrap_or_else(|| self.source_position(lp));
             for d in &drops {
                 let r = &mut lp.common.lv.world.random;
@@ -237,7 +237,7 @@ impl crate::game::ServerGame<'_> {
                 let mut left = d.clone();
                 let mut placed = false;
                 for s in &slots {
-                    if !self.slot_accepts(s, Some(&left)) {
+                    if !self.slot_accepts(lp, s, Some(&left)) {
                         continue;
                     }
                     match self.slot_get(lp, s) {
@@ -277,7 +277,7 @@ impl crate::game::ServerGame<'_> {
             let owners: Vec<Owner> = if block {
                 vec![Owner::Block(self.block_pos_arg(lp, ctx, "targetPos")?)]
             } else {
-                self.entities(ctx, "entities", false)?
+                self.entities(lp, ctx, "entities", false)?
                     .into_iter()
                     .map(Owner::Entity)
                     .collect()
@@ -317,7 +317,7 @@ impl crate::game::ServerGame<'_> {
                     };
                     let Some(slot) = slot else { continue };
                     let item = drops.get(i).filter(|drop| drop.count > 0).cloned();
-                    if self.slot_accepts(&slot, item.as_ref())
+                    if self.slot_accepts(lp, &slot, item.as_ref())
                         && self.slot_set_by_command(lp, &slot, item.clone())
                     {
                         used.push(item.unwrap_or(ItemStack {

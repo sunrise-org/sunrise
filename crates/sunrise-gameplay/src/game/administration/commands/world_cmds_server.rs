@@ -164,11 +164,11 @@ impl crate::game::ServerGame<'_> {
             _ => return Ok(0),
         };
         let pos = self
-            .position_arg(ctx, "pos")
+            .position_arg(lp, ctx, "pos")
             .unwrap_or_else(|| self.source_position(lp));
         // Vec3Argument.getVec3: the spread as given (relative parts from the
         // source), not a position to measure from the source.
-        let delta = self.position_arg(ctx, "delta").unwrap_or([0.0; 3]);
+        let delta = self.position_arg(lp, ctx, "delta").unwrap_or([0.0; 3]);
         let speed = match ctx.get("speed") {
             Some(Arg::Float(v)) => *v,
             _ => 0.0,
@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         // 32 blocks (512 with `force`) of the particle's block centre.
         // Without viewers, every player (PlayerList.getPlayers).
         let viewers = if ctx.get("viewers").is_some() {
-            self.entities(ctx, "viewers", true)?
+            self.entities(lp, ctx, "viewers", true)?
         } else {
             let acting = lp.pl.lan_acting;
             let guests = self.server.lan.iter().flat_map(|h| h.hub.online_players());
@@ -287,7 +287,7 @@ impl crate::game::ServerGame<'_> {
         Ok(sent)
     }
     pub(in crate::game::server_side) fn cmd_rotate(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        let targets = super::without_knots(self.entities(ctx, "target", false)?)?;
+        let targets = super::without_knots(self.entities(lp, ctx, "target", false)?)?;
         let Some(t) = targets.first().copied() else {
             return Ok(0);
         };
@@ -303,7 +303,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             let mut faced_entity = None;
             let to = if ctx.has("entity") {
-                let faced = self.entities(ctx, "facingEntity", false)?;
+                let faced = self.entities(lp, ctx, "facingEntity", false)?;
                 let Some(f) = faced.first().copied() else {
                     return Ok(0);
                 };
@@ -315,7 +315,7 @@ impl crate::game::ServerGame<'_> {
                 faced_entity = Some((f, eyes));
                 p
             } else {
-                self.position_arg(ctx, "facingLocation").unwrap_or(pos)
+                self.position_arg(lp, ctx, "facingLocation").unwrap_or(pos)
             };
             // LookAt.perform: Entity.lookAt from the source's anchor (the
             // feet, unless `anchored eyes`).
@@ -343,7 +343,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_spreadplayers(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let centre = self
-            .position_arg(ctx, "center")
+            .position_arg(lp, ctx, "center")
             .unwrap_or_else(|| self.source_position(lp));
         let float = |name: &str| match ctx.get(name) {
             Some(Arg::Float(v)) => f64::from(*v),
@@ -361,7 +361,7 @@ impl crate::game::ServerGame<'_> {
                 &[&max_y, &lp.common.lv.world.bottom_y()],
             ));
         }
-        let targets = super::without_knots(self.entities(ctx, "targets", false)?)?;
+        let targets = super::without_knots(self.entities(lp, ctx, "targets", false)?)?;
         if targets.is_empty() {
             return Err(err("argument.entity.notfound.entity", &[]));
         }
@@ -570,7 +570,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_swing(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
-            self.entities(ctx, "targets", false)?
+            self.entities(lp, ctx, "targets", false)?
         } else {
             vec![
                 self.server
@@ -583,7 +583,7 @@ impl crate::game::ServerGame<'_> {
         let mut tracker = Tracker::default();
         for t in targets {
             match t {
-                Target::Player => self.swing_arm(),
+                Target::Player => self.swing_arm(lp),
                 Target::Mob(id) => {
                     if let Some(m) = lp.common.lv
                         .entities
@@ -727,7 +727,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let entity_id = |target| match target {
-            Some(Target::Player) => self.own_entity_id(),
+            Some(Target::Player) => self.own_entity_id(lp),
             Some(Target::Guest(conn)) => self.command_guest(conn).map_or(0, |g| g.entity_id),
             Some(target) => sunrise_gameplay_common::game::commands_common::target_id(target)
                 .map_or(0, |id| id as i32),

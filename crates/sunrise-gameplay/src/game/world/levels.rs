@@ -611,7 +611,7 @@ impl crate::game::ServerGame<'_> {
             .get(&dim)?
             .locate_resident_owner(at, lp)
             .map(|mut source| {
-                source.value.1 &= !self.removal_pending_in(dim, &source.value.0);
+                source.value.1 &= !self.removal_pending_in(lp, dim, &source.value.0);
                 source
             })
     }
@@ -1771,7 +1771,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(report) = self.common.clock.take_sprint_report() {
                 // ServerTickRateManager.finishTickSprint: the server's sendSuccess.
                 self.server.console_broadcast = Some(true);
-                self.sprint_report(&report);
+                self.sprint_report(lp, &report);
                 self.server.console_broadcast = None;
                 self.send_admin_feedback();
                 self.server.admin_feedback.clear();
@@ -1800,7 +1800,7 @@ impl crate::game::ServerGame<'_> {
             self.native_lifecycle_server_tick_start(lp, running);
         }
         if running == Some(true) {
-            span("tick_functions", || self.tick_functions());
+            span("tick_functions", || self.tick_functions(lp));
         }
         let observe_level = running.is_some()
             && (self.server.serving.is_some() || self.common.options.dedicated.is_some());
@@ -1871,7 +1871,7 @@ impl crate::game::ServerGame<'_> {
                 running,
                 packets_drained: false,
             };
-            if observe_level && let Some(level) = self.level(dim.id()) {
+            if observe_level && let Some(level) = self.level(lp, dim.id()) {
                 self.native_level_tick_pre(lp, level);
             }
             // ServerChunkCache.tick's purge, before the update that may unload the columns.
@@ -1938,7 +1938,7 @@ impl crate::game::ServerGame<'_> {
             if result.is_err() {
                 break;
             }
-            if observe_level && let Some(level) = self.level(dim.id()) {
+            if observe_level && let Some(level) = self.level(lp, dim.id()) {
                 self.native_level_tick_post(lp, level);
             }
             #[cfg(feature = "state-digest")]
@@ -2005,8 +2005,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `tick_server` as a server thread runs it, timed whenever spans are on.
-    pub(in crate::game::server_side) fn tick_server_timed(&mut self, paused: bool) -> Result<()> {
-        self.tick_server_spans(paused, |_| {}).map(|_| ())
+    pub(in crate::game::server_side) fn tick_server_timed(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) -> Result<()> {
+        self.tick_server_spans(lp, paused, |_| {}).map(|_| ())
     }
 
     /// Return the time in `tick_server` itself, and hand its detailed timing to `record`
@@ -2116,7 +2116,7 @@ impl crate::game::ServerGame<'_> {
                 match received {
                     Ok(request) => {
                         idle += now.elapsed();
-                        self.serve_owner_request(request);
+                        self.serve_owner_request(lp, request);
                         self.apply_publish();
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
@@ -2352,7 +2352,7 @@ impl crate::game::ServerGame<'_> {
         let back = lp.common.lv.dim;
         self.enter_level(lp, dim)?;
         // Vanilla saves the level's chunks before their unload hooks.
-        self.native_chunks_loaded();
+        self.native_chunks_loaded(lp);
         self.abort_abandoned_transactions(0);
         for key in lp.lv
             .streaming
@@ -2369,7 +2369,7 @@ impl crate::game::ServerGame<'_> {
             return Err(why);
         }
         let chunks: Vec<_> = lp.common.lv.world.chunks.values().cloned().collect();
-        self.native_chunks_unloaded(&chunks);
+        self.native_chunks_unloaded(lp, &chunks);
         // Save and unload listeners can leave frames open; undo them before dropping the level.
         self.abort_abandoned_transactions(0);
         // Its entities' attachments are saved with them; they leave memory too.
@@ -2612,7 +2612,7 @@ impl crate::game::ServerGame<'_> {
     fn announce_synchronous_loads(&mut self, lp: &mut crate::game::server_side::ServerTurn, parked: Option<mod_api::LevelRef>) {
         let Some(level) = parked else {
             self.ask_loaded_light_emission(lp, 0);
-            self.native_chunks_loaded();
+            self.native_chunks_loaded(lp);
             return;
         };
         let id = level.dimension_id();
@@ -2657,7 +2657,7 @@ impl crate::game::ServerGame<'_> {
         if !slot.is_bound() {
             return;
         }
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return;
         };
         let Some(map) = self.common.entity_attachments.get_mut(&id) else {

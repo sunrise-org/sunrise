@@ -127,7 +127,7 @@ impl ServerGame<'_> {
                 continue;
             }
             if let Some([x, _, z]) =
-                root.and_then(|root| self.entity(lp, root).and_then(|e| self.entity_position(e)))
+                root.and_then(|root| self.entity(lp, root).and_then(|e| self.entity_position(lp, e)))
                 && entity_ticking(x.floor() as i32, z.floor() as i32)
             {
                 self.tick_general_branch(lp, index, Some(vehicle), &mut pass);
@@ -308,7 +308,7 @@ impl ServerGame<'_> {
     fn position_general_row(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
         let row = &lp.common.lv.entities.general.rows[index];
         let Some(vehicle) = row.mount else { return };
-        let at = self.general_passenger_position(vehicle, row.core.id);
+        let at = self.general_passenger_position(lp, vehicle, row.core.id);
         if let Some(at) = at {
             let row = &mut lp.common.lv.entities.general.rows[index];
             let (id, before) = (row.core.id, row.core.position);
@@ -329,7 +329,7 @@ impl ServerGame<'_> {
     ) {
         let failures = mod_api::runtime::isolated_failures();
         let _ = self.storage_transaction(lp, |game, lp, _| {
-            game.tick_general_row_scoped(kind, kind_key, EntityRef::new(epoch, id));
+            game.tick_general_row_scoped(lp, kind, kind_key, EntityRef::new(epoch, id));
             if mod_api::runtime::isolated_failures() == failures {
                 Ok(())
             } else {

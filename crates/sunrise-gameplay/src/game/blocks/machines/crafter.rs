@@ -257,12 +257,12 @@ impl crate::game::ServerGame<'_> {
                     count: 1,
                     ..rest.clone()
                 };
-                if self.add_item(None, into, one, Some(face)).is_some() {
+                if self.add_item(lp, None, into, one, Some(face)).is_some() {
                     break;
                 }
                 rest.count -= 1;
             } else {
-                match self.add_item(None, into, rest.clone(), Some(face)) {
+                match self.add_item(lp, None, into, rest.clone(), Some(face)) {
                     Some(left) => *rest = left,
                     None => rest.count = 0,
                 }

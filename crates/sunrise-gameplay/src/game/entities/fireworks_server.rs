@@ -182,7 +182,7 @@ impl crate::game::ServerGame<'_> {
             self.consume_held(lp);
         }
         self.award_stat(lp, "used", "minecraft:firework_rocket", 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         if let (Some(player), Some(name)) = (
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),
@@ -459,7 +459,7 @@ impl crate::game::ServerGame<'_> {
         }
         // `ItemStack.useOn` awards ITEM_USED for `FireworkRocketItem.useOn`'s SUCCESS.
         self.award_stat(lp, "used", "minecraft:firework_rocket", 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `FireworkRocketEntity.dealExplosionDamage` on a player that is not the rocket's
@@ -651,7 +651,7 @@ impl crate::game::ServerGame<'_> {
         let side = game_side!(lp; self);
         let motion = self.common.body_motion(&lp.common, &side);
         motion.apply_block_speed(r.core.position, &mut r.core.velocity);
-        let writes = self.body_step_on(
+        let writes = self.body_step_on(lp, 
             entity,
             (r.core.position, r.bounds()),
             &r.ground,
@@ -758,7 +758,7 @@ impl crate::game::ServerGame<'_> {
         self.visit_projectile_targets(lp, query, &[], |c| {
             if !r.left_owner
                 && let Some(o) = owner
-                && self.in_same_vehicle_tree(o, c.who)
+                && self.in_same_vehicle_tree(lp, o, c.who)
             {
                 return;
             }

@@ -101,8 +101,8 @@ impl ServerGame<'_> {
     }
 
     /// `ServerBossEvent.setName`: viewers are sent the new name.
-    pub(in crate::game) fn boss_bar_set_name(&mut self, bar: BossBarRef, name: Text) -> bool {
-        self.boss_bar_edit(bar, |b| b.name = name.component())
+    pub(in crate::game) fn boss_bar_set_name(&mut self, lp: &mut crate::game::server_side::ServerTurn, bar: BossBarRef, name: Text) -> bool {
+        self.boss_bar_edit(lp, bar, |b| b.name = name.component())
     }
 
     /// `BossEvent.getColor`.
@@ -113,11 +113,11 @@ impl ServerGame<'_> {
 
     /// `ServerBossEvent.setColor`.
     pub(in crate::game) fn boss_bar_set_color(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         color: BossBarColor,
     ) -> bool {
-        self.boss_bar_edit(bar, |b| b.color = color.name().to_owned())
+        self.boss_bar_edit(lp, bar, |b| b.color = color.name().to_owned())
     }
 
     /// `BossEvent.getOverlay`.
@@ -128,11 +128,11 @@ impl ServerGame<'_> {
 
     /// `ServerBossEvent.setOverlay`.
     pub(in crate::game) fn boss_bar_set_overlay(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         overlay: BossBarOverlay,
     ) -> bool {
-        self.boss_bar_edit(bar, |b| b.style = overlay.name().to_owned())
+        self.boss_bar_edit(lp, bar, |b| b.style = overlay.name().to_owned())
     }
 
     /// `BossEvent.shouldDarkenScreen`.
@@ -142,11 +142,11 @@ impl ServerGame<'_> {
 
     /// `ServerBossEvent.setDarkenScreen`.
     pub(in crate::game) fn boss_bar_set_darken_screen(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         darken: bool,
     ) -> bool {
-        self.boss_bar_edit(bar, |b| b.darken = darken)
+        self.boss_bar_edit(lp, bar, |b| b.darken = darken)
     }
 
     /// `BossEvent.shouldPlayBossMusic`.
@@ -156,11 +156,11 @@ impl ServerGame<'_> {
 
     /// `ServerBossEvent.setPlayBossMusic`.
     pub(in crate::game) fn boss_bar_set_play_boss_music(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         music: bool,
     ) -> bool {
-        self.boss_bar_edit(bar, |b| b.music = music)
+        self.boss_bar_edit(lp, bar, |b| b.music = music)
     }
 
     /// `BossEvent.shouldCreateWorldFog`.
@@ -170,11 +170,11 @@ impl ServerGame<'_> {
 
     /// `ServerBossEvent.setCreateWorldFog`.
     pub(in crate::game) fn boss_bar_set_create_world_fog(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         fog: bool,
     ) -> bool {
-        self.boss_bar_edit(bar, |b| b.fog = fog)
+        self.boss_bar_edit(lp, bar, |b| b.fog = fog)
     }
 
     /// `CustomBossEvent.value`.
@@ -214,8 +214,8 @@ impl ServerGame<'_> {
 
     /// `ServerBossEvent.setVisible`: a hidden bar is taken off its players'
     /// screens and keeps them.
-    pub(in crate::game) fn boss_bar_set_visible(&mut self, bar: BossBarRef, visible: bool) -> bool {
-        self.boss_bar_edit(bar, |b| b.visible = visible)
+    pub(in crate::game) fn boss_bar_set_visible(&mut self, lp: &mut crate::game::server_side::ServerTurn, bar: BossBarRef, visible: bool) -> bool {
+        self.boss_bar_edit(lp, bar, |b| b.visible = visible)
     }
 
     /// `ServerBossEvent.getPlayers`: the bar's players who are online.
@@ -232,7 +232,7 @@ impl ServerGame<'_> {
     /// `CustomBossEvent.addPlayer`. False for a stale bar or an offline or
     /// stale player. The bar is kept for the player across sessions.
     pub(in crate::game) fn boss_bar_add_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         player: PlayerRef,
     ) -> bool {
@@ -240,7 +240,7 @@ impl ServerGame<'_> {
             return false;
         }
         let ints = uuid_ints(player.uuid());
-        self.boss_bar_edit(bar, |b| {
+        self.boss_bar_edit(lp, bar, |b| {
             if !b.players.contains(&ints) {
                 b.players.push(ints);
             }
@@ -250,7 +250,7 @@ impl ServerGame<'_> {
     /// `CustomBossEvent.removePlayer`. False for a stale bar or an offline or
     /// stale player.
     pub(in crate::game) fn boss_bar_remove_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         bar: BossBarRef,
         player: PlayerRef,
     ) -> bool {
@@ -258,7 +258,7 @@ impl ServerGame<'_> {
             return false;
         }
         let ints = uuid_ints(player.uuid());
-        self.boss_bar_edit(bar, |b| b.players.retain(|p| *p != ints))
+        self.boss_bar_edit(lp, bar, |b| b.players.retain(|p| *p != ints))
     }
 
     /// `/bossbar remove` (`CustomBossEvents.remove`): the bar's viewers lose it

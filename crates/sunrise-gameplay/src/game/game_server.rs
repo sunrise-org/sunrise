@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
                         self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), dropped.experience);
                     }
                 } else {
-                    self.spawn_block_drops(pos, dropped);
+                    self.spawn_block_drops(lp, pos, dropped);
                 }
                 // BeehiveBlock.playerDestroy: silk touch keeps the bees in, so
                 // the trigger counts them; otherwise they are out already.
@@ -310,7 +310,7 @@ impl crate::game::ServerGame<'_> {
                     if !silk {
                         self.hive_broken_by_player(lp, pos, hive, honey, facing);
                     }
-                    self.trigger_bee_nest_destroyed(broken, held.as_ref(), bees);
+                    self.trigger_bee_nest_destroyed(lp, broken, held.as_ref(), bees);
                 }
                 // InfestedBlock.spawnAfterBreak: its silverfish comes out unless the
                 // tool has silk touch (#prevents_infested_spawns) or blocks don't drop.
@@ -698,7 +698,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(hit) = self.server.forced_hit {
             return Some(hit);
         }
-        let (origin, direction) = self.aim()?;
+        let (origin, direction) = self.aim(lp)?;
         self.clip_ray(lp, origin, direction, lp.common.pl.block_reach)
     }
     /// `LivingEntity.startSleeping`: the player takes the bed whose head
@@ -1220,7 +1220,7 @@ impl crate::game::ServerGame<'_> {
                     kind: "spawn_ghastling",
                 } => self.spawn_ghastling(lp, [pos.x, pos.y, pos.z], state),
                 LevelEvent::GameEvent { pos, event, state } => {
-                    self.sculk_level_event(pos, event, state)
+                    self.sculk_level_event(lp, pos, event, state)
                 }
                 LevelEvent::BlockEvent {
                     pos,
@@ -1600,10 +1600,10 @@ impl crate::game::ServerGame<'_> {
             m.per_tick = 0.0;
             m.ticks += 1;
             let (pos, ticks) = (m.pos, m.ticks);
-            self.destroy_progress_event(pos, hit.face, ticks);
+            self.destroy_progress_event(lp, pos, hit.face, ticks);
             return Ok(());
         }
-        self.swing_arm();
+        self.swing_arm(lp);
         let m = lp.common.pl.mining.as_mut().ok_or("mining")?;
         m.per_tick = progress;
         m.progress += progress;
@@ -1611,7 +1611,7 @@ impl crate::game::ServerGame<'_> {
         // An instant break at START sends no destroy events.
         if m.progress < 1.0 || m.ticks > 1 {
             let (pos, ticks) = (m.pos, m.ticks);
-            self.destroy_progress_event(pos, hit.face, ticks);
+            self.destroy_progress_event(lp, pos, hit.face, ticks);
         }
         // ServerPlayerGameMode breaks a player's block at once only when START saw it instant
         // (its insta-mine); otherwise it waits for the client's STOP_DESTROY_BLOCK
@@ -1877,7 +1877,7 @@ impl crate::game::ServerGame<'_> {
         if self.lie_in_bed(lp, head) {
             let bed = lp.common.lv.world.block(head[0], head[1], head[2]);
             self.award_custom_stat(lp, self.slept_in_bed_stat(bed), 1);
-            self.trigger_player("minecraft:slept_in_bed");
+            self.trigger_player(lp, "minecraft:slept_in_bed");
             lp.common.pl
                 .stats
                 .reset("custom", "minecraft:time_since_rest");
@@ -1936,7 +1936,7 @@ impl crate::game::ServerGame<'_> {
             self.damage_held_in_slot(lp, damage, break_slot);
         }
         let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        self.level_set(pos, new)?;
+        self.level_set(lp, pos, new)?;
         // BlockTransformer.TransformParticle.send.
         self.transform_particle(lp, &particle, pos);
         // `Level.playSound(player, ...)`: the actor's client already played
@@ -2027,7 +2027,7 @@ impl crate::game::ServerGame<'_> {
             );
             let filled = ItemStack::new(filled, 1);
             self.filled_result(lp, filled.clone());
-            self.trigger_item("minecraft:filled_bucket", &filled);
+            self.trigger_item(lp, "minecraft:filled_bucket", &filled);
             return Ok(UseResult::Success { swing: true });
         }
         // BucketItem.use has its own ray, even when the crosshair hits an entity.
@@ -2082,7 +2082,7 @@ impl crate::game::ServerGame<'_> {
             // its DryLevel prediction (#4684).
             self.keep_guest_bucket_sounds(lp, sound);
             if let Some(kind) = mob {
-                if let Some(id) = self.spawn_mob_at(kind, (target[0], target[1], target[2]), true) {
+                if let Some(id) = self.spawn_mob_at(lp, kind, (target[0], target[1], target[2]), true) {
                     self.mob_placed(lp, id, stack)?;
                 }
                 self.post_block_game_event(lp, 
@@ -2108,7 +2108,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 // HoneycombItem.useOn: ITEM_USED_ON_BLOCK before the swap.
                 self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, stack);
-                self.level_set(hit.pos, state)?;
+                self.level_set(lp, hit.pos, state)?;
                 let source = lp.pl
                     .lan_acting_uuid
                     .map(sunrise_world::level::LevelEventPlayer);
@@ -2142,11 +2142,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if item == "flint_and_steel" || item == "fire_charge" {
-            if !self.may_build() && !self.can_place_on_in_adventure(lp, hit.pos) {
+            if !self.may_build(lp) && !self.can_place_on_in_adventure(lp, hit.pos) {
                 return Ok(UseResult::Fail);
             }
             if let Some(lit) = self.fire_starter_lit(lp, &hit, stack, true)? {
-                self.level_set(hit.pos, lit)?;
+                self.level_set(lp, hit.pos, lit)?;
                 let sound = if item == "fire_charge" {
                     "minecraft:item.firecharge.use"
                 } else {
@@ -2328,7 +2328,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.publish_removal_spawns(lp, spawns, orbs);
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             let removal_updates =
                 removal.map(|removal| level.finish_remove_entity(at, previous, removal));
             let changed =
@@ -2541,7 +2541,7 @@ impl crate::game::ServerGame<'_> {
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,
             api_level: if native_authoritative {
-                self.level(lp.common.lv.dim.id())
+                self.level(lp, lp.common.lv.dim.id())
             } else {
                 self.native_client_level()
             },

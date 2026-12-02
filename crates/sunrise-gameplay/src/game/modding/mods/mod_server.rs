@@ -29,14 +29,14 @@ impl ServerGame<'_> {
     }
 
     pub fn prepare_pack_condition_reload(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
     ) -> Result<
         crate::game::server_side::server_reload::PreparedServerReload,
         mod_api::__private::reload::ReloadStageError,
     > {
         self.common.mods.load_condition_candidate = None;
-        self.begin_condition_reload(stack, &self.common.options.resources.clone())
+        self.begin_condition_reload(lp, stack, &self.common.options.resources.clone())
     }
 
     pub(in crate::game) fn server_set_audio_loop_context(

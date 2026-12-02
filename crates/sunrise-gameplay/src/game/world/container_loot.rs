@@ -150,7 +150,7 @@ impl ServerGame<'_> {
         // LootTable.fill chooses only the free slots.
         let table = pending.table_id();
         if player.is_some() {
-            self.trigger_loot_table(&table);
+            self.trigger_loot_table(lp, &table);
         }
         let Some(loot) = self.server.server_loot.0.get() else {
             return;

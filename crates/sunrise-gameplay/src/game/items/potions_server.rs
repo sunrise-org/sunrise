@@ -200,14 +200,14 @@ impl crate::game::ServerGame<'_> {
 
     /// The validated registry path, also used by native operations without parsing a name again.
     pub(in crate::game) fn can_be_affected_resolved(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         entity: Option<i32>,
         kind: &str,
         effect: &str,
         key: Option<mod_api::EffectKey>,
     ) -> bool {
         let mut answered = None;
-        if let Some(living) = self.effect_living_ref(entity)
+        if let Some(living) = self.effect_living_ref(lp, entity)
             && let Some(key) = key
         {
             self.native_mob_effect_applicable(living, key, &mut answered);
@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         // `activeEffects` is mutated.
         if mod_api::__private::listened(mod_api::HookId::MobEffectAdded)
             && let Some(key) = key
-            && let Some(living) = self.effect_living_ref(None)
+            && let Some(living) = self.effect_living_ref(lp, None)
         {
             let old = lp.common.pl
                 .potion_effects
@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
             }
             if mod_api::__private::has_scoped_hook(mod_api::HookId::OnEffectAdded)
                 && let Some(key) = key
-                && let Some(living) = self.effect_living_ref(None)
+                && let Some(living) = self.effect_living_ref(lp, None)
             {
                 self.native_on_effect_added(key, living, amp);
             }
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
         // `activeEffects` is mutated.
         if mod_api::__private::listened(mod_api::HookId::MobEffectAdded)
             && let Some(key) = key
-            && let Some(living) = self.effect_living_ref(Some(id as i32))
+            && let Some(living) = self.effect_living_ref(lp, Some(id as i32))
         {
             let old = lp.common.lv
                 .entities
@@ -382,7 +382,7 @@ impl crate::game::ServerGame<'_> {
             }
             if mod_api::__private::has_scoped_hook(mod_api::HookId::OnEffectAdded)
                 && let Some(key) = key
-                && let Some(living) = self.effect_living_ref(Some(id as i32))
+                && let Some(living) = self.effect_living_ref(lp, Some(id as i32))
             {
                 self.native_on_effect_added(key, living, amplifier);
             }
@@ -419,7 +419,7 @@ impl crate::game::ServerGame<'_> {
             // `MobEffectEvent.Remove`: refusing the removal keeps it, and the
             // next one is asked with this one still in place, as in vanilla.
             let mut cancel = false;
-            if let Some(living) = self.effect_living_ref(None) {
+            if let Some(living) = self.effect_living_ref(lp, None) {
                 self.native_mob_effect_remove(
                     living,
                     mod_api::__private::effect_key_by_index(
@@ -597,7 +597,7 @@ impl crate::game::ServerGame<'_> {
                     game.visit_projectile_targets(lp, query, &[], |c| {
                         if !t.left_owner
                             && let Some(o) = owner
-                            && game.in_same_vehicle_tree(o, c.who)
+                            && game.in_same_vehicle_tree(lp, o, c.who)
                         {
                             return;
                         }
@@ -1338,7 +1338,7 @@ impl crate::game::ServerGame<'_> {
             let radius = 3.0 + r.next_float() * 2.0;
             // WindChargedMobEffect: the bearer bursts, a living source.
             let bearer = if player {
-                Some(self.own_entity_id() as u32)
+                Some(self.own_entity_id(lp) as u32)
             } else {
                 bearer
             };
@@ -1386,14 +1386,14 @@ impl crate::game::ServerGame<'_> {
         self.send_use_item_complete(lp);
         let consumable = self.consumable(stack);
         if let Some(consumable) = &consumable {
-            self.emit_consume(consumable, stack, 16);
+            self.emit_consume(lp, consumable, stack, 16);
         }
         // Consumable.onConsume: the used statistic and the consume_item
         // trigger, with the stack as drunk (before it shrinks).
         self.award_stat(lp, "used", &stack.item, 1);
-        self.trigger_item("minecraft:consume_item", stack);
+        self.trigger_item(lp, "minecraft:consume_item", stack);
         if ominous {
-            self.drink_ominous_bottle(stack);
+            self.drink_ominous_bottle(lp, stack);
         } else {
             // PotionContents.onConsume: the potion's and the custom effects,
             // at the stack's POTION_DURATION_SCALE.
@@ -1435,7 +1435,7 @@ impl crate::game::ServerGame<'_> {
             Who::Mob(id) => id,
             Who::Player => match guest {
                 Some(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.entity_id as u32,
-                None => self.own_entity_id() as u32,
+                None => self.own_entity_id(lp) as u32,
             },
         };
         self.entity(lp, id)
@@ -1470,7 +1470,7 @@ impl crate::game::ServerGame<'_> {
     pub fn potion_owner(&self, lp: &crate::game::server_side::ServerTurn, owner: Option<Who>) -> PotionOwner {
         match owner {
             Some(Who::Player) => PotionOwner {
-                name: Some(self.player_display_text()),
+                name: Some(self.player_display_text(lp)),
                 attacker: None,
                 player: true,
                 guest: lp.pl.lan_acting,
@@ -1682,7 +1682,7 @@ impl crate::game::ServerGame<'_> {
         let duration_scale = f64::from(stack.potion_duration_scale());
         // Every player in range (`ThrownSplashPotion.applySplash` over
         // `LivingEntity`s, the players among them).
-        self.for_each_player(|g, lp| {
+        self.for_each_player(lp, |g, lp| {
             g.splash_on_player(&effects, at, age, potion_id, owner, duration_scale)
         });
         // Mobs take the instant effects (undead invert healing and harming).
@@ -1859,7 +1859,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(consumable) = self.consumable(stack)
             && consumable.should_emit(remaining)
         {
-            self.emit_consume(&consumable, stack, 5);
+            self.emit_consume(lp, &consumable, stack, 5);
         }
         // ItemStack.onUseTick: the item's own tick after the consumable's.
         if !self.item_on_use_tick(lp, stack, ticks - 1) {
@@ -2073,7 +2073,7 @@ impl crate::game::ServerGame<'_> {
                 self.server_play_sound(sound, eye, 0.5, pitch);
                 // Projectile.shootFromRotation(xRot, yRot, -20, power, 1.0), with
                 // what the thrower last moved (getKnownMovement).
-                let velocity = self.known_player_movement();
+                let velocity = self.known_player_movement(lp);
                 let on_ground = lp.common.pl
                     .player
                     .as_ref()
@@ -2097,7 +2097,7 @@ impl crate::game::ServerGame<'_> {
                 self.add_fresh_projectile(lp, shot);
                 // ThrowablePotionItem.use / ExperienceBottleItem.use: awardStat(ITEM_USED).
                 self.award_stat(lp, "used", &stack.item, 1);
-                self.swing_arm();
+                self.swing_arm(lp);
                 self.consume_held(lp);
                 Ok(true)
             }
@@ -2127,7 +2127,7 @@ impl crate::game::ServerGame<'_> {
                         position: cloud_at,
                         ..Default::default()
                     };
-                    self.trigger_item_entity(
+                    self.trigger_item_entity(lp, 
                         "minecraft:player_interacted_with_entity",
                         stack,
                         &cloud,
@@ -2220,10 +2220,10 @@ impl crate::game::ServerGame<'_> {
             .registry
             .default_state("minecraft:mud")
         {
-            self.level_set(pos, mud)?;
+            self.level_set(lp, pos, mud)?;
         }
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         Ok(true)
     }
 }
@@ -2373,7 +2373,7 @@ impl EffectTickHost for crate::game::server_side::ServerAt<'_, '_> {
         if !mod_api::__private::listened(mod_api::HookId::MobEffectExpired) {
             return false;
         }
-        let Some(player) = self.g.effect_living_ref(None) else {
+        let Some(player) = self.g.effect_living_ref(&*self.lp, None) else {
             return false;
         };
         let index = effect.registry_index.expect("active effect registry index");
@@ -2435,7 +2435,7 @@ impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAt<'_
         ModEffectTick { keep, actions }
     }
     fn effect_expired(&self, mob: u32, effect: usize, amplifier: i32, cancel: &mut bool) {
-        if let Some(living) = self.g.effect_living_ref(Some(mob as i32))
+        if let Some(living) = self.g.effect_living_ref(&*self.lp, Some(mob as i32))
             && let Some(effect) = mod_api::__private::effect_key_by_index(effect)
         {
             self.g.native_mob_effect_expired(living, effect, amplifier, cancel);

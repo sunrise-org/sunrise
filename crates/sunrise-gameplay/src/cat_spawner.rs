@@ -44,14 +44,14 @@ pub fn spawn_near_player(lp: &mut crate::game::server_side::ServerTurn, l: &mut 
     }
     if sections_to_village(&l.village_centers(), section(pos)) <= 2 {
         if village_takes_cat(l.parts().mobs, pos) {
-            spawn_cat(l, pos, false);
+            spawn_cat(lp, l, pos, false);
         }
     } else {
         let hut = l.structure_tag("minecraft:cats_spawn_in");
         if l.structures_at(lp, pos).iter().any(|s| hut.contains(s))
             && hut_takes_cat(l.parts().mobs, pos)
         {
-            spawn_cat(l, pos, true);
+            spawn_cat(lp, l, pos, true);
         }
     }
 }

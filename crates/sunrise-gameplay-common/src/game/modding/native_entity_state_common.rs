@@ -173,7 +173,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.isOnFire`: remaining ticks or the client's synced flag, unless fire immune.
     fn entity_is_on_fire(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
         let (ticks, immune, kind) = match self.native_entity_read_target(lp, entity) {
-            Some(target) => self.side_entity_body_fire_facts(entity, target)?,
+            Some(target) => self.side_entity_body_fire_facts(lp, entity, target)?,
             None => (
                 0,
                 self.client_tracked_fire_immunity(entity)?,
@@ -193,7 +193,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn entity_fire_immune(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
         match self.native_entity_read_target(lp, entity) {
             Some(target) => self
-                .side_entity_body_fire_facts(entity, target)
+                .side_entity_body_fire_facts(lp, entity, target)
                 .map(|(_, immune, _)| immune),
             None => self.client_tracked_fire_immunity(entity),
         }

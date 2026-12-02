@@ -890,7 +890,7 @@ impl ServerGame<'_> {
         let mut taken = false;
         if !self.hopper_is_stacked(lp, &view) {
             let stack = lp.common.lv.entities.dropped[i].stack.clone();
-            let allowed = self.with_level(|_, level, _| {
+            let allowed = self.with_level(lp, |_, level, _| {
                 level.allow_hopper_pickup_item(
                     BlockPos::new(pos.0, pos.1, pos.2),
                     &stack.item,
@@ -898,7 +898,7 @@ impl ServerGame<'_> {
                 )
             });
             match allowed
-                .then(|| self.add_item(None, &view, stack, None))
+                .then(|| self.add_item(lp, None, &view, stack, None))
                 .flatten()
             {
                 None if !allowed => {}
@@ -990,7 +990,7 @@ impl ServerGame<'_> {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
             for slot in 0..hopper.len() {
                 let Some(snapshot) = game
-                    .containers()
+                    .containers(lp)
                     .get(hopper, slot)
                     .and_then(|stack| stack.try_into_api().ok())
                 else {
@@ -1002,16 +1002,16 @@ impl ServerGame<'_> {
                     continue;
                 }
                 let (source, index) = hopper.locate(slot).ok_or(())?;
-                game.journal_block_entity_slot(source, index);
-                let Some(mut one) = game.take_one(hopper, slot) else {
+                game.journal_block_entity_slot(lp, source, index);
+                let Some(mut one) = game.take_one(lp, hopper, slot) else {
                     continue;
                 };
-                let went = part.insert(game, tx, &resource, 1).map_err(|_| ())?;
+                let went = part.insert(&mut crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }, tx, &resource, 1).map_err(|_| ())?;
                 if went == 1 {
                     return Ok(());
                 }
                 one.count = snapshot.count();
-                *game.slot_mut_at(hopper, slot).ok_or(())? = Some(one);
+                *game.slot_mut_at(lp, hopper, slot).ok_or(())? = Some(one);
             }
             Err(())
         })
@@ -1179,7 +1179,7 @@ impl ServerGame<'_> {
             let Some(one) = self.take_one(lp, hopper, slot) else {
                 continue;
             };
-            match self.add_item(Some(pos), target, one, Some(face)) {
+            match self.add_item(lp, Some(pos), target, one, Some(face)) {
                 None => {
                     self.view_changed(lp, target);
                     return true;
@@ -1286,8 +1286,8 @@ impl ServerGame<'_> {
                 }
             }
             let at = BlockPos::new(above.0, above.1, above.2);
-            self.with_level(|b, level, ticks| b.composter_empty(level, ticks, at));
-            let moved = self.add_item(None, hopper, bone_meal, None).is_none();
+            self.with_level(lp, |b, level, ticks| b.composter_empty(level, ticks, at));
+            let moved = self.add_item(lp, None, hopper, bone_meal, None).is_none();
             self.with_level(|b, level, ticks| b.composter_empty(level, ticks, at));
             lp.common.lv
                 .world
@@ -1318,7 +1318,7 @@ impl ServerGame<'_> {
                     game: self,
                     attempt: &mut attempt,
                 };
-                if !c.can_take_into(source, slot, &stack, Direction::Down, hopper, ask) {
+                if !c.can_take_into(&mut lp.common, source, slot, &stack, Direction::Down, hopper, ask) {
                     continue;
                 }
             }
@@ -1328,7 +1328,7 @@ impl ServerGame<'_> {
             let Some(one) = self.take_one(lp, source, slot) else {
                 continue;
             };
-            match self.add_item(source_hopper, hopper, one, None) {
+            match self.add_item(lp, source_hopper, hopper, one, None) {
                 None => {
                     self.view_changed(lp, source);
                     // JukeboxBlockEntity.removeItem -> setTheItem(EMPTY): a
@@ -1587,7 +1587,7 @@ impl ServerGame<'_> {
                     i += 1;
                     continue;
                 }
-                match self.add_item(None, hopper, stack, None) {
+                match self.add_item(lp, None, hopper, stack, None) {
                     None => {
                         self.remove_dropped(lp, i);
                         return true;
@@ -1758,7 +1758,7 @@ impl ServerGame<'_> {
                         count: 1,
                         ..stack.clone()
                     };
-                    let inserted = game.add_item(None, into, one, Some(side)).is_none();
+                    let inserted = game.add_item(lp, None, into, one, Some(side)).is_none();
                     if inserted {
                         game.view_changed(lp, into);
                     }

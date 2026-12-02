@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
     /// leaves out no one; a stale one queues nothing). Registry entries are sent by ID, and
     /// other valid keys by name. True means queued, not heard.
     pub fn level_play_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         sound: &str,
         at: [f64; 3],
@@ -52,12 +52,12 @@ impl crate::game::ServerGame<'_> {
         pitch: f32,
         except: Option<PlayerRef>,
     ) -> bool {
-        self.native_level_sound(level, sound, at, source, volume, pitch, except, None)
+        self.native_level_sound(lp, level, sound, at, source, volume, pitch, except, None)
     }
     /// [`Self::level_play_sound`] with the caller's seed (`ServerLevel.playSeededSound`): the
     /// level's sound-seed stream does not move.
     pub(in crate::game) fn level_play_seeded_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         sound: &str,
         at: [f64; 3],
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         except: Option<PlayerRef>,
         seed: i64,
     ) -> bool {
-        self.native_level_sound(level, sound, at, source, volume, pitch, except, Some(seed))
+        self.native_level_sound(lp, level, sound, at, source, volume, pitch, except, Some(seed))
     }
     /// The next seed of the stream the level's sounds draw from
     /// (`Level.soundSeedGenerator.nextLong()`), drawn now without playing a sound: the same

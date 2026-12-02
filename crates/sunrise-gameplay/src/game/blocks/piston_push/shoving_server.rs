@@ -95,14 +95,14 @@ impl crate::game::ServerGame<'_> {
                     if current.placed().any(|p| p.exempt.contains(&selected.id)) {
                         // This body owns a collider, or is the vehicle of a holder. Its
                         // new pose is an obstacle to later shoves, not another sweep.
-                        self.position_riders();
+                        self.position_riders(lp);
                         current = self.placed_moving_colliders(lp);
                     }
                 }
             }
         }
         if shoved {
-            self.position_riders();
+            self.position_riders(lp);
         }
     }
 }

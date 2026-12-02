@@ -367,9 +367,9 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
         self.game
-            .level_block_state(level, pos)
+            .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
     }
 
@@ -450,7 +450,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&*self.game) else {
@@ -464,7 +464,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         self.game
@@ -504,7 +504,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
             Action::PowderSnowMelt(pos) => {
                 if self.is_on_fire()
                     && self.game.can_entity_grief(Some(self.item.core.id))
-                    && let Some(level) = self.game.level(self.lp.common.lv.dim.id())
+                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
                 {
                     self.game
                         .level_destroy_block(lp, level, pos, false, None, None, false);
@@ -617,9 +617,9 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
         self.game
-            .level_block_state(level, pos)
+            .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
     }
 
@@ -712,7 +712,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&*self.game) else {
@@ -726,7 +726,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         self.game
@@ -767,7 +767,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
                     && self
                         .game
                         .projectile_may_interact(lp, self.shot, BlockPos::new(x, y, z))
-                    && let Some(level) = self.game.level(self.lp.common.lv.dim.id())
+                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
                 {
                     self.game
                         .level_destroy_block(lp, level, [x, y, z], false, None, None, false);
@@ -1161,7 +1161,7 @@ impl crate::game::ServerGame<'_> {
             &item.ground,
             &mut item.core.velocity,
         ) {
-            self.apply_item_write(item, write);
+            self.apply_item_write(lp, item, write);
             if item.health <= 0 {
                 return false;
             }
@@ -2023,7 +2023,7 @@ impl crate::game::ServerGame<'_> {
     /// Loads a saved entity as the first kind in `entity_lists!` that claims
     /// its type id: `Err` hands the compound back when none does.
     pub fn load_listed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,

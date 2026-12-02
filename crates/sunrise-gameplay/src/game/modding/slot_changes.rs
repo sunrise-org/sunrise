@@ -499,7 +499,7 @@ impl crate::game::ServerGame<'_> {
         let stored = match menu.backing {
             SlotChangedBacking::Owned { generation } => {
                 if let Some(player) = self.player(menu.uuid) {
-                    self.journal_menus(player);
+                    self.journal_menus(lp, player);
                 }
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 }
                 if !writes.is_empty() {
-                    self.journal_block_entity(pos);
+                    self.journal_block_entity(lp, pos);
                 }
                 let Some(BlockEntity::Mod(entity)) =
                     lp.common.lv.world.block_entities.get_mut(&pos)

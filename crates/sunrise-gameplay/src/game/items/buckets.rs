@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
                 self.common
                     .spawn_protects(radius, lp.common.lv.dim.id(), pos)
             })
-            || (!self.may_build() && !self.can_place_on_in_adventure(lp, pos))
+            || (!self.may_build(lp) && !self.can_place_on_in_adventure(lp, pos))
     }
 }
 

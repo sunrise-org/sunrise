@@ -626,18 +626,18 @@ impl crate::game::CommonGame<'_> {
 #[allow(dead_code)]
 pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Resolve a real online player by UUID, never a fake.
-    fn player(&self, uuid: u128) -> Option<PlayerRef> {
-        self.side_player(uuid)
+    fn player(&self, lp: &crate::game::Turn<Self::TurnSide>, uuid: u128) -> Option<PlayerRef> {
+        self.side_player(lp, uuid)
     }
 
     /// The dimension id and block of the player's last death, through the shared player resolver.
-    fn native_player_last_death_record(&self, player: PlayerRef) -> Option<(String, [i32; 3])> {
-        self.player_read_both(player)?.last_death().cloned()
+    fn native_player_last_death_record(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<(String, [i32; 3])> {
+        self.player_read_both(lp, player)?.last_death().cloned()
     }
 
     /// `player_handle_read` for the reads that work on both sides.
-    fn player_read_both(&self, player: PlayerRef) -> Option<PlayerRead<'_>> {
-        self.side_player_read_both(player)
+    fn player_read_both(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerRead<'_>> {
+        self.side_player_read_both(lp, player)
     }
 
     /// The dimension key of an online player (`ServerPlayer.level().dimension()`).
@@ -653,19 +653,19 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn player_supporting_block(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Result<Option<mod_api::BlockPos>, mod_api::LevelReadError> {
         Ok(self
-            .player_read_both(player)
+            .player_read_both(lp, player)
             .and_then(|read| read.body()?.ground.supporting_block))
     }
 
     fn player_on_block(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Result<Option<mod_api::BlockPos>, mod_api::LevelReadError> {
-        Ok(self.player_read_both(player).and_then(|read| {
+        Ok(self.player_read_both(lp, player).and_then(|read| {
             let body = read.body();
             let position = match read {
                 PlayerRead::Acting { .. } => body?.position,
@@ -683,38 +683,38 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `ServerPlayerGameMode.getGameModeForPlayer` on a server; `AbstractClientPlayer.gameMode` on a client.
-    fn player_game_mode(&self, player: PlayerRef) -> Option<GameMode> {
-        self.player_read_both(player)?
+    fn player_game_mode(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<GameMode> {
+        self.player_read_both(lp, player)?
             .mode()
             .and_then(GameMode::from_id)
     }
 
     /// `Player.isCreative`; Paper `HumanEntity#getGameMode`.
-    fn player_is_creative(&self, player: PlayerRef) -> Option<bool> {
-        Some(self.player_read_both(player)?.creative())
+    fn player_is_creative(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+        Some(self.player_read_both(lp, player)?.creative())
     }
 
     /// `Inventory.getSelectedSlot`: the hotbar slot the player holds, 0..9.
     fn player_selected_slot(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<usize> {
-        Some(match self.player_read_both(player)? {
+        Some(match self.player_read_both(lp, player)? {
             PlayerRead::Acting { .. } => lp.common.pl.selected,
             PlayerRead::Guest(guest) => guest.selected,
         })
     }
 
     /// `Player.isSpectator`.
-    fn player_is_spectator(&self, player: PlayerRef) -> Option<bool> {
-        Some(self.player_read_both(player)?.mode() == Some(3))
+    fn player_is_spectator(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+        Some(self.player_read_both(lp, player)?.mode() == Some(3))
     }
 
     /// `Player.mayBuild`; Paper `HumanEntity#getGameMode`.
-    fn player_may_build(&self, player: PlayerRef) -> Option<bool> {
-        Some(self.player_read_both(player)?.may_build())
+    fn player_may_build(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+        Some(self.player_read_both(lp, player)?.may_build())
     }
 
     /// `FoodData.getFoodLevel/getSaturationLevel/getExhaustionLevel`.
-    fn player_food(&self, player: PlayerRef) -> Option<PlayerFood> {
-        self.player_read_both(player)?.food()
+    fn player_food(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<PlayerFood> {
+        self.player_read_both(lp, player)?.food()
     }
 
     /// The level the online player is in (`ServerPlayer.level`).
@@ -730,8 +730,8 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The brand the player's client announced when it connected (`ServerPlayer.clientBrand`).
-    fn player_client_brand(&self, player: PlayerRef) -> Option<&str> {
-        self.side_player_client_brand(player)
+    fn player_client_brand(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<&str> {
+        self.side_player_client_brand(lp, player)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeServerGameExt1<'__sg> for G {}
@@ -1013,8 +1013,8 @@ pub trait NativeServerGameExt3<'__sg>: crate::game::SideGame<'__sg> {
     /// blocks as with sneak held, as vanilla reads it from the shift-key
     /// flag (the same read as `EntityRef::is_shift_key_down`). None for a
     /// stale or unavailable player.
-    fn player_is_secondary_use_active(&self, player: PlayerRef) -> Option<bool> {
-        self.entity_is_shift_key_down(player.entity())
+    fn player_is_secondary_use_active(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<bool> {
+        self.entity_is_shift_key_down(lp, player.entity())
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeServerGameExt3<'__sg> for G {}
@@ -1038,7 +1038,7 @@ pub trait NativeServerGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         player: PlayerRef,
         read: &mut dyn for<'a> FnMut(InventoryView<'a>),
     ) -> Option<()> {
-        let (inventory, armor, offhand, equipment) = match self.player_read_both(player)? {
+        let (inventory, armor, offhand, equipment) = match self.player_read_both(lp, player)? {
             PlayerRead::Acting { .. } => (
                 &lp.common.pl.inventory,
                 &lp.common.pl.armor,

@@ -518,7 +518,7 @@ impl crate::game::ServerGame<'_> {
         let mut holds = Vec::new();
         for (conn, dim) in open {
             if self.enter_level(lp, dim).is_ok() {
-                holds.push(self.guest_close_menus_for_save(conn));
+                holds.push(self.guest_close_menus_for_save(lp, conn));
             }
         }
         if let Err(e) = self.enter_level(lp, back) {
@@ -549,7 +549,7 @@ impl crate::game::ServerGame<'_> {
         }
         // These players are leaving: a menu a closing listener asked for never opens.
         for hold in holds {
-            self.discard_menu_opens(hold);
+            self.discard_menu_opens(lp, hold);
         }
         owner_saved
     }
@@ -720,7 +720,7 @@ impl crate::game::ServerGame<'_> {
             let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
                 continue;
             };
-            let order = self.boarding_order(id, entity, true);
+            let order = self.boarding_order(lp, id, entity, true);
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
@@ -993,7 +993,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.config.guest_commands = guest_commands;
         }
         self.set_force_game_mode(lp, force);
-        self.resend_commands_filtered();
+        self.resend_commands_filtered(lp);
     }
 
     /// The entities guests track: mobs, items and the rest (game/network/lan_entities.rs).
@@ -1713,12 +1713,12 @@ impl crate::game::ServerGame<'_> {
                             self.eject_player_riders(lp, Some(carrier));
                             // ServerPlayer.disconnect: stopSleepInBed(true, false).
                             if asleep && let Some(gi) = self.guest_index(conn) {
-                                self.wake_guest(gi, true, false);
+                                self.wake_guest(lp, gi, true, false);
                             }
                             if tell_logout {
                                 self.native_player_logged_out(uuid, &name);
                             }
-                            self.guest_disconnected(conn);
+                            self.guest_disconnected(lp, conn);
                             let Some(host) = self.server.lan.as_mut() else {
                                 unreachable!("LanHost dropped inside a tick; closes are deferred")
                             };
@@ -1880,7 +1880,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .is_some_and(|host| !host.commands.is_empty())
                     {
-                        self.run_guest_commands();
+                        self.run_guest_commands(lp);
                     }
                 }
                 HostEvent::AcceptedMove(conn, movement) => {
@@ -2190,7 +2190,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_none() {
             return;
         }
-        self.lan_flush_tracking();
+        self.lan_flush_tracking(lp);
         if let Some(host) = self.server.lan.as_mut() {
             host.states_next_entity = None;
         }
@@ -2264,7 +2264,7 @@ impl crate::game::ServerGame<'_> {
         // The host's own commands' (and command blocks') players moving
         // to another level, and their broadcastToAdmins lines.
         if !self.server.level_teleports.is_empty() {
-            self.run_level_teleports();
+            self.run_level_teleports(lp);
         }
         if !self.server.admin_feedback.is_empty() {
             self.send_admin_feedback();
@@ -2311,7 +2311,7 @@ impl crate::game::ServerGame<'_> {
         // LevelChunk.registerAllBlockEntitiesAfterLevelLoad publishes saved data before
         // the first send, not on the first entity tick (which may be frozen or later).
         if self.common.is_logical_server() {
-            self.fire_pending_block_entity_loads();
+            self.fire_pending_block_entity_loads(lp);
         }
         // A guest's mount fired its `started_riding` with that guest alone in
         // place (the hub held by its action): now every player on the vehicle
@@ -2537,7 +2537,7 @@ impl crate::game::ServerGame<'_> {
                     sunrise_level::spans::time("lan_end_tick", || host.hub.end_tick());
                 }
             }
-            self.wake_woken_guests();
+            self.wake_woken_guests(lp);
             let Some(host) = self.server.lan.take() else {
                 return;
             };

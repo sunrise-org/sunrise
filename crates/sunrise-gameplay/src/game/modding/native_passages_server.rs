@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
         check(&passage)?;
         if let Some(to) = passage.destination_level {
             let open =
-                mod_api::__private::dimension_id(to).is_some_and(|id| self.level(id).is_some());
+                mod_api::__private::dimension_id(to).is_some_and(|id| self.level(lp, id).is_some());
             if to == level.dimension() || !open {
                 return Err(Refused::UnknownLevel);
             }
@@ -245,7 +245,7 @@ impl crate::game::ServerGame<'_> {
         if g.position != from {
             return Err(Refusal::MoveRefused);
         }
-        let level = self.level(&g.dimension).ok_or(Refusal::UnknownPassage)?;
+        let level = self.level(lp, &g.dimension).ok_or(Refusal::UnknownPassage)?;
         let p = self
             .common
             .passages

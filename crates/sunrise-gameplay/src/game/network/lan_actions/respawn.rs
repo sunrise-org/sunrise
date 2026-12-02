@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
         };
         let blow = self.guest_killing_blow(lp, blow, at, TRIGGER);
         self.with_dying_guest(lp, conn, |g, lp| {
-            g.trigger_killed_as(TRIGGER, &killer, blow.as_ref());
+            g.trigger_killed_as(lp, TRIGGER, &killer, blow.as_ref());
         });
     }
 

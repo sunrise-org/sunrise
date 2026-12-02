@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         self.common.update_interaction_ranges(&mut lp.common);
         let running = self.common.clock.world_runs();
         if running {
-            sunrise_level::spans::time("tick_functions", || self.tick_functions());
+            sunrise_level::spans::time("tick_functions", || self.tick_functions(lp));
         }
         self.tick_first_level(lp, running)
     }
@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
         if stack.count == 0 {
             return None;
         }
-        self.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
+        self.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
         let eye = self.common.eye_position(&lp.common)?;
         self.throw_from_eyes(lp, stack, eye, false, thrown_from_hand)
     }
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         let place = self
             .common
             .loot_place_at(&lp.common, pos.map(|v| f64::from(v) + 0.5), None);
-        let (_, entity) = self.native_clicker();
+        let (_, entity) = self.native_clicker(lp);
         let mut drops = sunrise_world::loot::with_native_loot_place(place, || {
             let roll = sunrise_items::items::BlockLootRoll {
                 held,
@@ -249,7 +249,7 @@ impl crate::game::ServerGame<'_> {
         let eye = self.common.eye_position(&lp.common)?;
         // LivingEntity.drop: every drop swings the main hand, a menu's
         // THROW and a creative tab's drop included.
-        self.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
+        self.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
         // ServerPlayer.drop: the drop statistics, only when an item entity came of it.
         let (item, count) = (thrown.item.clone(), thrown.count as i32);
         let dropped = self.throw_from_eyes(lp, thrown, eye, false, true)?;

@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
             self.server_play_sound(sound, pos.map(|v| f64::from(v) + 0.5), 1.0, 1.0);
         } else if !executed
             && !self.other_player_is_editing_sign(lp, key)
-            && self.may_build()
+            && self.may_build(lp)
             && self.sign_side_has_editable_text(lp, key, front)
         {
             self.server_request_sign_editor(lp, key, front);
@@ -213,7 +213,7 @@ impl crate::game::ServerGame<'_> {
         let Some(BlockEntity::Sign(sign)) = lp.common.lv.world.block_entities.get(&key) else {
             return false;
         };
-        if sign.waxed || self.may_build() {
+        if sign.waxed || self.may_build(lp) {
             return true;
         }
         let side = if self.facing_sign_front(lp, key) {
@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
             Some(BlockEntity::Sign(sign)) => sign.waxed,
             _ => return false,
         };
-        if waxed || !self.may_build() {
+        if waxed || !self.may_build(lp) {
             return false;
         }
         let item = &*stack.item;

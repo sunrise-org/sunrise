@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
         let chargeable = self.common.anchor_charges(state) < 4;
         if fuel(held) && chargeable {
             let used = held.cloned();
-            self.charge_anchor(pos, state, Some(Who::Player))?;
+            self.charge_anchor(lp, pos, state, Some(Who::Player))?;
             // itemStack.consume(1, player); the criterion sees the stack as used.
             self.consume_held(lp);
             if let Some(stack) = used {
@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut cancel = false;
-        let id = self.own_entity_id();
+        let id = self.own_entity_id(lp);
         self.native_player_set_spawn(mod_api::__private::PlayerSetSpawnCall {
             player,
             player_entity_id: id,
@@ -286,7 +286,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         _state: BlockStateId,
     ) -> Result<()> {
-        self.level_set(pos, lp.common.lv.world.air)?;
+        self.level_set(lp, pos, lp.common.lv.world.air)?;
         let horizontal = [[0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
             .into_iter()
             .any(|d| self.water_would_flow(lp, [pos[0] + d[0], pos[1], pos[2] + d[2]]));
@@ -303,7 +303,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[1]) + 0.5,
             f64::from(pos[2]) + 0.5,
         ];
-        self.block_explosion(center, in_water.then_some(pos))
+        self.block_explosion(lp, center, in_water.then_some(pos))
     }
     /// `BedRule.destroyOnUse` of the dimension's `bed_rule` and
     /// `straw_bed_rule`: true in the Nether and the End.
@@ -342,7 +342,7 @@ impl crate::game::ServerGame<'_> {
             "west" => [1, 0, 0],
             _ => [-1, 0, 0],
         };
-        self.level_set(head, lp.common.lv.world.air)?;
+        self.level_set(lp, head, lp.common.lv.world.air)?;
         let foot = [head[0] + back[0], head[1], head[2] + back[2]];
         if self
             .common
@@ -352,9 +352,9 @@ impl crate::game::ServerGame<'_> {
             .name
             == name
         {
-            self.level_set(foot, lp.common.lv.world.air)?;
+            self.level_set(lp, foot, lp.common.lv.world.air)?;
         }
-        self.block_explosion(center, None)
+        self.block_explosion(lp, center, None)
     }
     /// `Level.explode(null, badRespawnPointExplosion(center), calculator,
     /// center, 5, true, ExplosionInteraction.BLOCK)` (beds and anchors):
@@ -536,7 +536,7 @@ impl crate::game::ServerGame<'_> {
             let at = Vec3::new(f64::from(x) + 0.5, f64::from(y) + 0.1, f64::from(z) + 0.5);
             return Ok(self.part_respawn_position(state, c, free.then_some((at, c.yaw, c.pitch))));
         }
-        let stand = self.anchor_stand_up(c.pos);
+        let stand = self.anchor_stand_up(lp, c.pos);
         let stand =
             self.part_respawn_position(state, c, stand.map(|p| (p, look_at_yaw(p, c.pos), 0.0)));
         if !c.forced
@@ -545,7 +545,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(next) =
                 self.anchor_with_charges(state, self.common.anchor_charges(state) - 1)
         {
-            self.level_set(c.pos, next)?;
+            self.level_set(lp, c.pos, next)?;
         }
         Ok(stand)
     }
@@ -624,7 +624,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return Ok(());
         };
-        self.level_set(pos, next)?;
+        self.level_set(lp, pos, next)?;
         self.post_block_game_event(lp, "minecraft:block_change", pos, who, Some(next));
         let at = [
             f64::from(pos[0]) + 0.5,
@@ -642,7 +642,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(head[2]) + 0.5,
         ];
         self.server_play_sound("minecraft:block.straw_bed.break_leave", center, 1.0, 1.0);
-        self.level_set(head, lp.common.lv.world.air)
+        self.level_set(lp, head, lp.common.lv.world.air)
     }
 }
 

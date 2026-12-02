@@ -24,8 +24,8 @@ use sunrise_gameplay_common::game::{
 
 impl crate::game::ServerGame<'_> {
     /// The cushion under the crosshair, its distance and the hit point.
-    pub(in crate::game::server_side) fn cushion_hit(&self, lp: &crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
-        let (eye, dir) = self.aim()?;
+    pub(in crate::game::server_side) fn cushion_hit(&self, lp: &mut crate::game::server_side::ServerTurn) -> Option<(usize, f64, [f64; 3])> {
+        let (eye, dir) = self.aim(lp)?;
         let reach: f64 = lp.common.pl.entity_reach;
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
         // `destroyIfInFire`: placed into fire, it breaks at once.
         let placed = lp.common.lv.entities.cushions.len() - 1;
         if self.cushion_in_fire(lp, &lp.common.lv.entities.cushions[placed]) {
-            self.break_cushion(placed, false);
+            self.break_cushion(lp, placed, false);
         }
         self.server_play_sound(
             "minecraft:entity.cushion.place",
@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             self.consume_held(lp);
         }
         // `CushionItem.useOn` returns SUCCESS: the hand swings.
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 
@@ -146,16 +146,16 @@ impl crate::game::ServerGame<'_> {
         let Some((i, d, _)) = self.cushion_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
+        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         // `Cushion.hurtServer` refuses a player who may not build, so
         // skipAttackInteraction is false and Player.attack goes on to onAttack.
-        if !self.may_build() {
+        if !self.may_build(lp) {
             lp.pl.attack_ticks = 0;
             return true;
         }
-        self.break_cushion(i, true);
+        self.break_cushion(lp, i, true);
         true
     }
 
@@ -325,7 +325,7 @@ impl crate::game::ServerGame<'_> {
         self.start_riding(lp, id);
         let p = lp.common.lv.entities.cushions[i].position;
         self.server_play_sound("minecraft:entity.cushion.sit", [p.x, p.y, p.z], 1.0, 1.0);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 
@@ -419,7 +419,7 @@ impl crate::game::ServerGame<'_> {
                 .intersects(fluid)
             {
                 // LAVA_IGNITE's lavaHurt deals 4 damage, which breaks the cushion.
-                self.break_cushion(i, false);
+                self.break_cushion(lp, i, false);
                 self.lava_hurt_sound(lp, [p.x, p.y, p.z]);
                 return true;
             }
@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
         // `destroyIfInFire` hurts the cushion (`kill`), so it is removed before
         // the survive check below.
         if self.cushion_in_fire(lp, &c) {
-            self.break_cushion(i, false);
+            self.break_cushion(lp, i, false);
             return true;
         }
         // BlockAttachedEntity.tick: `discard()` then `dropItem(level, null)`.

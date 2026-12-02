@@ -171,13 +171,13 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getPassengerRidingPosition` of a vehicle.
     fn passenger_riding_position(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
         index: &HashMap<u32, usize>,
     ) -> Option<glam::DVec3> {
-        self.side_passenger_riding_position(vehicle, me, own_seat, index)
+        self.side_passenger_riding_position(lp, vehicle, me, own_seat, index)
     }
 
     /// `Entity.positionRider` for every passenger on the active side.

@@ -121,7 +121,7 @@ impl ServerGame<'_> {
                             .get(&pos)
                             .is_some_and(|row| row.fits(&name(new))))
                 {
-                    self.journal_block_entity(pos);
+                    self.journal_block_entity(lp, pos);
                 }
             }
         }

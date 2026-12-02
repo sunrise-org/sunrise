@@ -150,7 +150,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|guest| guest.motion.as_ref().map(|m| m.health.tick_count));
             match tick_count {
                 Some(Some(tick_count)) if tick_count % 20 == 0 => {
-                    let _ = self.as_guest(lp, conn, |game, lp| game.trigger_location_advancement());
+                    let _ = self.as_guest(lp, conn, |game, lp| game.trigger_location_advancement(lp));
                 }
                 // Joining players have not borrowed their saved body yet: read
                 // its clock through the swap, as `advance_guest_entity_clock` does.
@@ -161,7 +161,7 @@ impl crate::game::ServerGame<'_> {
                             .as_ref()
                             .is_some_and(|player| player.health.tick_count % 20 == 0)
                         {
-                            game.trigger_location_advancement();
+                            game.trigger_location_advancement(lp);
                         }
                     });
                 }
@@ -716,7 +716,7 @@ impl crate::game::ServerGame<'_> {
                 self.lan_station_tick_one(lp, conn);
                 self.lan_table_tick_one(lp, conn);
                 self.lan_mod_crafting_tick_one(lp, conn);
-                self.lan_menu_links_tick_one(conn);
+                self.lan_menu_links_tick_one(lp, conn);
                 self.lan_container_tick_one(lp, conn);
                 self.tick_lan_mount_menu_one(lp, conn);
                 self.announce_guest_advancements();

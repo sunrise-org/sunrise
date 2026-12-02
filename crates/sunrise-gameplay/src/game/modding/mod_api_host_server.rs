@@ -133,11 +133,11 @@ impl ServerGame<'_> {
 
     /// `attachment_map` without recording the holder for the sync. Inside a transaction, the
     /// map is kept as it was on its first access, so an abort puts it back.
-    pub fn attachment_map_quiet(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+    pub fn attachment_map_quiet<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
-    ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
+    ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
         if !self.native_authoritative() {
             return Err(mod_api::AttachmentError::MissingHolder);
         }
@@ -178,7 +178,7 @@ impl ServerGame<'_> {
             lp.common.lv.persist.uuids.insert(id.get(), uuid);
         }
         let level = self
-            .level(lp.common.lv.dim.id())
+            .level(lp, lp.common.lv.dim.id())
             .ok_or(AttachmentError::MissingHolder)?;
         let holder =
             mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id.get()));

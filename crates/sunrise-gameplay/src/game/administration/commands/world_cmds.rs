@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     pub(in crate::game::server_side) fn cmd_recipe(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "targets", true)?;
+        let targets = self.entities(lp, ctx, "targets", true)?;
         let give = id == "recipe.give";
         let recipes: Vec<String> = match ctx.get("recipe") {
             Some(Arg::Resource(r)) => {
@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `DamageCommand.damage`: apply its source and report an accepted hit.
     pub(in crate::game::server_side) fn cmd_damage(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "target", false)?;
+        let targets = self.entities(lp, ctx, "target", false)?;
         let Some(target) = targets.first().copied() else {
             return Ok(0);
         };
@@ -144,15 +144,15 @@ impl crate::game::ServerGame<'_> {
             _ => "minecraft:generic".into(),
         };
         let by = match ctx.get("entity") {
-            Some(Arg::Entity(_)) => self.entities(ctx, "entity", false)?.first().copied(),
+            Some(Arg::Entity(_)) => self.entities(lp, ctx, "entity", false)?.first().copied(),
             _ => None,
         };
         let cause = match ctx.get("cause") {
-            Some(Arg::Entity(_)) => self.entities(ctx, "cause", false)?.first().copied(),
+            Some(Arg::Entity(_)) => self.entities(lp, ctx, "cause", false)?.first().copied(),
             _ => None,
         };
         let from = match ctx.get("location") {
-            Some(Arg::Coords(_)) => self.position_arg(ctx, "location"),
+            Some(Arg::Coords(_)) => self.position_arg(lp, ctx, "location"),
             _ => by.and_then(|t| self.target_position(lp, t)),
         };
         // Destruction can remove the target before its success message is built.
@@ -297,12 +297,12 @@ impl crate::game::ServerGame<'_> {
             .find_map(|l| SOUND_SOURCES.iter().position(|s| s == l))
             .unwrap_or(0);
         let targets = if ctx.get("targets").is_some() {
-            self.entities(ctx, "targets", true)?
+            self.entities(lp, ctx, "targets", true)?
         } else {
             vec![Target::Player]
         };
         let pos = self
-            .position_arg(ctx, "pos")
+            .position_arg(lp, ctx, "pos")
             .unwrap_or_else(|| self.source_position(lp));
         let float = |name: &str, default: f32| match ctx.get(name) {
             Some(Arg::Float(v)) => *v,
@@ -408,7 +408,7 @@ impl crate::game::ServerGame<'_> {
         self.send_player_stop_sound(lp, &[t], sound, source, true);
     }
     pub(in crate::game::server_side) fn cmd_stopsound(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "targets", true)?;
+        let targets = self.entities(lp, ctx, "targets", true)?;
         let source = ctx
             .literals
             .iter()
@@ -454,7 +454,7 @@ impl crate::game::ServerGame<'_> {
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
-        let targets = self.entities(ctx, "target", false)?;
+        let targets = self.entities(lp, ctx, "target", false)?;
         let Some(target) = targets.first().copied() else {
             return Ok(0);
         };
@@ -996,7 +996,7 @@ impl crate::game::ServerGame<'_> {
     // ---- /ride ----------------------------------------------------------------------------
 
     pub(in crate::game::server_side) fn cmd_ride(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "target", false)?;
+        let targets = self.entities(lp, ctx, "target", false)?;
         let Some(target) = targets.first().copied() else {
             return Ok(0);
         };
@@ -1033,7 +1033,7 @@ impl crate::game::ServerGame<'_> {
             ));
             return Ok(1);
         }
-        let vehicles = self.entities(ctx, "vehicle", false)?;
+        let vehicles = self.entities(lp, ctx, "vehicle", false)?;
         let Some(vehicle) = vehicles.first().copied() else {
             return Ok(0);
         };
@@ -1072,7 +1072,7 @@ impl crate::game::ServerGame<'_> {
             ));
             return Ok(1);
         }
-        let vehicles = self.entities(ctx, "vehicle", false)?;
+        let vehicles = self.entities(lp, ctx, "vehicle", false)?;
         let Some(vehicle) = vehicles.first().copied() else {
             return Ok(0);
         };
@@ -1116,7 +1116,7 @@ impl crate::game::ServerGame<'_> {
             }
             up = self.ride_vehicle(lp, v);
         }
-        if !self.start_riding_target(target, vehicle, true) {
+        if !self.start_riding_target(lp, target, vehicle, true) {
             return Err(err(
                 "commands.ride.mount.failure.generic",
                 &[&name.plain(), &vehicle_name.plain()],

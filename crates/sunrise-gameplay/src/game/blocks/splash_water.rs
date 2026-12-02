@@ -89,7 +89,7 @@ impl ServerGame<'_> {
             self.post_block_game_event(lp, "minecraft:block_change", pos, owner, None);
             lit.properties.insert("lit".into(), "false".into());
             if let Ok(unlit) = self.common.pack.assets.registry.resolve(&lit) {
-                let _ = self.level_set(pos, unlit);
+                let _ = self.level_set(lp, pos, unlit);
             }
         }
         let _ = self.server_process_level_events(lp);
@@ -196,7 +196,7 @@ impl ServerGame<'_> {
             }
         }
         if extinguishes {
-            self.for_each_player(|g, lp| g.extinguish_player_in_splash(reach, at));
+            self.for_each_player(lp, |g, lp| g.extinguish_player_in_splash(reach, at));
             // Armor stands are living entities too.
             let mut put_out = Vec::new();
             for stand in lp.common.lv.entities.armor_stands.iter_mut() {

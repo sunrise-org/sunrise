@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
         let mut mob_events = Vec::new();
         for e in events {
             match e {
-                HeartEvent::SetBlock(at, state) => self.level_set(at, state)?,
+                HeartEvent::SetBlock(at, state) => self.level_set(lp, at, state)?,
                 HeartEvent::Sound(name, at, volume, pitch) => {
                     self.server_play_sound(&format!("minecraft:{name}"), at, volume, pitch)
                 }

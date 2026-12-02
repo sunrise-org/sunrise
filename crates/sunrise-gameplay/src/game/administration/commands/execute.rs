@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
             }
             "positioned" => {
                 let pos = self
-                    .position_arg(c, "pos")
+                    .position_arg(lp, c, "pos")
                     .ok_or_else(|| err("argument.pos.missing.double", &[]))?;
                 vec![Source {
                     pos,
@@ -313,15 +313,15 @@ impl crate::game::ServerGame<'_> {
                         } else {
                             p[1]
                         };
-                        Some(self.facing(s.clone(), [p[0], y, p[2]]))
+                        Some(self.facing(lp, s.clone(), [p[0], y, p[2]]))
                     })
                     .collect()
             }
             "facing" => {
                 let to = self
-                    .position_arg(c, "pos")
+                    .position_arg(lp, c, "pos")
                     .ok_or_else(|| err("argument.pos.missing.double", &[]))?;
-                vec![self.facing(s, to)]
+                vec![self.facing(lp, s, to)]
             }
             "align" => {
                 let Some(Arg::Str(axes)) = c.get("axes") else {
@@ -392,7 +392,7 @@ impl crate::game::ServerGame<'_> {
                 }]
             }
             "on" => self.relation(lp, c, s),
-            "store" => vec![self.store_source(c, s)?],
+            "store" => vec![self.store_source(lp, c, s)?],
             _ => return Err(err("command.unknown.command", &[])),
         })
     }
@@ -450,7 +450,7 @@ impl crate::game::ServerGame<'_> {
     /// numeric conditions report.
     pub(in crate::game) fn condition(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context, want: bool) -> R<(bool, i32)> {
         if c.has("function") {
-            return self.condition_function(c, want);
+            return self.condition_function(lp, c, want);
         }
         let (matched, count) = self.condition_matches(lp, c)?;
         Ok((matched == want, count))
@@ -484,8 +484,8 @@ impl crate::game::ServerGame<'_> {
         };
         Ok(lo.is_none_or(|l| t >= l) && hi.is_none_or(|h| t <= h))
     }
-    pub(in crate::game::server_side) fn condition_score(&mut self, c: &Context) -> R<bool> {
-        let target = self.score_holder_names(c, "target", false)?;
+    pub(in crate::game::server_side) fn condition_score(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &Context) -> R<bool> {
+        let target = self.score_holder_names(lp, c, "target", false)?;
         let Some(Arg::Str(to)) = c.get("targetObjective").cloned() else {
             return Ok(false);
         };
@@ -505,7 +505,7 @@ impl crate::game::ServerGame<'_> {
             };
             return Ok(lo.is_none_or(|l| a >= l) && hi.is_none_or(|h| a <= h));
         }
-        let source = self.score_holder_names(c, "source", false)?;
+        let source = self.score_holder_names(lp, c, "source", false)?;
         let Some(Arg::Str(so)) = c.get("sourceObjective").cloned() else {
             return Ok(false);
         };

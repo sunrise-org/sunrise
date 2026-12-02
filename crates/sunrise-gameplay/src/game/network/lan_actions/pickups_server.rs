@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
         self.as_guest_here(lp, conn, |game, lp| {
             let rest = game.mending(lp, orb_value);
             if rest > 0 {
-                game.give_experience_points(rest);
+                game.give_experience_points(lp, rest);
             }
         });
         if !live(self) {

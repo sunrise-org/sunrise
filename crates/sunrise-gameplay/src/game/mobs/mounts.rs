@@ -113,7 +113,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `AbstractHorse.mobInteract`. Returns whether the click was used.
@@ -317,7 +317,7 @@ impl ServerGame<'_> {
         }
         // Pig.mobInteract: held food goes to Animal.mobInteract, not a ride.
         let food = m.kind.food.iter().any(|f| f.as_str() == item);
-        if !m.extra.saddled() || food || sneaking || self.has_seated_passengers(m.core.id) {
+        if !m.extra.saddled() || food || sneaking || self.has_seated_passengers(lp, m.core.id) {
             return false;
         }
         // `Strider.canAddPassenger`: a strider whose eyes are in lava has no
@@ -397,14 +397,14 @@ impl ServerGame<'_> {
         let silent = m.silent;
         let at = m.core.position;
         let offset = sunrise_sim::mobs::riders::passenger_attachment(m)[1];
-        self.damage_held_tool();
+        self.damage_held_tool(lp);
         lp.common.lv.entities.mobs[index].set_saddle(None);
         let context = self.who_context(lp, Some(Who::Player), None);
         self.post_game_event(lp, "minecraft:shear", [at.x, at.y, at.z], context);
         self.mob_equip_event(lp, id, [at.x, at.y, at.z], false);
         self.spawn_at_location(at, offset, saddle.clone());
         let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
-        self.trigger_item_entity("minecraft:player_sheared_equipment", &saddle, &target);
+        self.trigger_item_entity(lp, "minecraft:player_sheared_equipment", &saddle, &target);
         // attemptToShearEquipment: playSound(equippable.shearingSound()).
         if !silent {
             self.server_play_sound(
@@ -621,7 +621,7 @@ impl ServerGame<'_> {
     /// This player's index in `vehicle`'s `getPassengers`, 0 when it is not listed.
     pub(in crate::game::server_side) fn own_passenger_index(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> usize {
         let own = self.riding_player(lp).map(|(id, _)| id);
-        self.seated_passengers(vehicle)
+        self.seated_passengers(lp, vehicle)
             .iter()
             .position(|&(_, id, player)| player && Some(id) == own)
             .unwrap_or(0)
@@ -747,7 +747,7 @@ impl ServerGame<'_> {
             .iter()
             .position(|m| m.core.id == mob);
         if let Some(index) = index {
-            let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id());
+            let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id(lp));
             if self.animal_tame_cancelled(lp, index, tamer, tamer_entity_id) {
                 let m = &mut lp.common.lv.entities.mobs[index];
                 let mut events = Vec::new();
@@ -779,7 +779,7 @@ impl ServerGame<'_> {
             .find(|m| m.core.id == mob)
             .map(|m| self.mob_entity(lp, m))
         {
-            self.trigger_entity("minecraft:tame_animal", "entity", &view);
+            self.trigger_entity(lp, "minecraft:tame_animal", "entity", &view);
         }
         if let Some(kind) = lp.common.lv
             .entities
@@ -898,7 +898,7 @@ impl ServerGame<'_> {
         distance: f64,
         modifier: f32,
     ) {
-        let seats = self.seated_passengers(mob);
+        let seats = self.seated_passengers(lp, mob);
         for (_, id, player) in seats {
             if player {
                 if lp.common.pl.riding == Some(mob)
@@ -1079,13 +1079,13 @@ impl DismountWorld for GameDismountWorld<'_, '_> {
 }
 /// `getDismountLocationForPassenger`, and the pose the rider takes there: each
 /// vehicle class's own rule, and `Entity`'s on top of the mount for the rest.
-pub fn dismount_location(
+pub fn dismount_location(lp: &crate::game::server_side::ServerTurn, 
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
 ) -> (Vec3, Option<Pose>) {
     if mount.species == Species::Strider {
-        return strider_dismount_location(mount, rider, world);
+        return strider_dismount_location(lp, mount, rider, world);
     }
     // `Camel` is an `AbstractHorse`, so the horse rule comes first.
     if equine::is_equine(mount.species) {
@@ -1127,7 +1127,7 @@ pub(in crate::game::server_side) fn horse_dismount_location(
 }
 /// `AbstractHorse.getDismountLocationInDirection`: from the horse's feet up to
 /// 0.75 above its box, in each of the rider's dismount poses.
-pub(in crate::game::server_side) fn horse_side(
+pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::ServerTurn, 
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1142,14 +1142,14 @@ pub(in crate::game::server_side) fn horse_side(
     for (pose, dimensions) in &rider.poses {
         let mut y = bottom;
         loop {
-            let floor = world.floor_height([x.floor() as i32, y, z.floor() as i32]);
+            let floor = world.floor_height(lp, [x.floor() as i32, y, z.floor() as i32]);
             if f64::from(y) + floor > limit {
                 break;
             }
             // DismountHelper.isBlockFloorValid.
             if !floor.is_infinite() && floor < 1.0 {
                 let at = Vec3::new(x, f64::from(y) + floor, z);
-                if world.can_dismount_to(dimensions.bounds(at)) {
+                if world.can_dismount_to(lp, dimensions.bounds(at)) {
                     return Some((at, Some(*pose)));
                 }
             }
@@ -1163,7 +1163,7 @@ pub(in crate::game::server_side) fn horse_side(
 }
 /// `Animal.getDismountLocationForPassenger`: the eight blocks around the
 /// mount, its own facing's right side first, at the mount's own height.
-pub(in crate::game::server_side) fn animal_dismount_location(
+pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::server_side::ServerTurn, 
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1192,7 +1192,7 @@ pub(in crate::game::server_side) fn animal_dismount_location(
     for (pose, dimensions) in &rider.poses {
         for (dx, dz) in offsets {
             let p = [bx + dx, by, bz + dz];
-            let floor = world.floor_height(p);
+            let floor = world.floor_height(lp, p);
             if floor.is_infinite() || floor >= 1.0 {
                 continue;
             }
@@ -1202,7 +1202,7 @@ pub(in crate::game::server_side) fn animal_dismount_location(
                 f64::from(p[1]) + floor,
                 f64::from(p[2]) + 0.5,
             );
-            if world.can_dismount_to(dimensions.bounds(at)) {
+            if world.can_dismount_to(lp, dimensions.bounds(at)) {
                 return (at, Some(*pose));
             }
         }
@@ -1254,7 +1254,7 @@ pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::
             continue;
         }
         // DismountHelper.isBlockFloorValid.
-        let floor = world.floor_height(p);
+        let floor = world.floor_height(lp, p);
         if floor.is_infinite() || floor >= 1.0 {
             continue;
         }
@@ -1265,7 +1265,7 @@ pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::
             f64::from(p[2]) + 0.5,
         );
         for (pose, dimensions) in &rider.poses {
-            if world.can_dismount_to(dimensions.bounds(at)) {
+            if world.can_dismount_to(lp, dimensions.bounds(at)) {
                 return (at, Some(*pose));
             }
         }

@@ -391,7 +391,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         // Entity.baseTick ends with Leashable.tickLeash, on a server only
         // (a ridden boat's lead ticks in `tick_boats`).
         if !controlled {
-            self.side_tick_boat_leash(&mut b);
+            self.side_tick_boat_leash(lp, &mut b);
         }
         let had_status = std::mem::replace(&mut b.status_known, true);
         b.old_status = b.status;
@@ -593,7 +593,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 b.core.velocity,
                 b.fall_distance,
             );
-            b.core.velocity = self.side_finish_body_restitution(entity, b.core.position, response);
+            b.core.velocity = self.side_finish_body_restitution(lp, entity, b.core.position, response);
         }
         self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp)))
             .apply_block_speed(b.core.position, &mut b.core.velocity);
@@ -675,7 +675,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.side_queue_boat_contact_hurts(id, hurts);
             // The stored row is current here, so the hurt applies at once; a
             // breaking hit stops the rest of the tick.
-            return self.side_apply_boat_contact_hurts(id);
+            return self.side_apply_boat_contact_hurts(lp, id);
         }
         false
     }

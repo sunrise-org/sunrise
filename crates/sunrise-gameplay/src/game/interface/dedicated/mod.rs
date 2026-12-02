@@ -1027,7 +1027,7 @@ impl crate::game::ServerGame<'_> {
             Arc::new(sunrise_gameplay_common::game::api_values::game_rule_registry()),
         )?)?;
         self.native_server_about_to_start(true);
-        self.native_lifecycle_open_started();
+        self.native_lifecycle_open_started(lp);
         // The registries the server sends are read while the world prepares.
         let sync = super::lan::sync::preload_sync_data(
             &self.common.res.core.item_data,
@@ -1038,7 +1038,7 @@ impl crate::game::ServerGame<'_> {
         // WorldLoader: the world's packs must load before the server starts. The data store is read
         // now rather than at the first tick (reading parses functions; it runs none), and a broken
         // predicate graph stops the start before anything listens (a partial check: predicate_graph.rs).
-        self.ensure_datapacks();
+        self.ensure_datapacks(lp);
         let store = &self.server.fns.0.store;
         let tag = |id: &str| {
             let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
@@ -1437,14 +1437,14 @@ impl crate::game::ServerGame<'_> {
                     Some(recording) => {
                         let sampled = recording.sample_next();
                         super::tick_profile::set_sampling(sampled);
-                        let ticked = self.tick_server_spans(paused, |timing| {
+                        let ticked = self.tick_server_spans(lp, paused, |timing| {
                             recording.add(sampled);
                             detail(timing)
                         });
                         super::tick_profile::set_sampling(false);
                         ticked
                     }
-                    None => self.tick_server_spans(paused, detail),
+                    None => self.tick_server_spans(lp, paused, detail),
                 }
             }));
             let tick_method = match ticked {
@@ -1455,7 +1455,7 @@ impl crate::game::ServerGame<'_> {
                 }
             };
             if state.report.as_ref().is_some_and(report::Recording::done) {
-                self.finish_perf_capture(&mut state, StopReason::Normal);
+                self.finish_perf_capture(lp, &mut state, StopReason::Normal);
             }
             self.serve_perf_requests(&mut state);
             let done = report::log_saved(&mut state.perf, false);
@@ -1539,7 +1539,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(watchdog) = &watchdog {
             watchdog.running.store(false, Ordering::Relaxed);
         }
-        self.finish_perf_capture(&mut state, StopReason::Shutdown);
+        self.finish_perf_capture(lp, &mut state, StopReason::Shutdown);
         let done = report::log_saved(&mut state.perf, true);
         self.perf_captures_done(done);
         match crashed {
@@ -1651,7 +1651,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Ops' permission levels for the hub (PlayerList.getProfilePermissions).
-    pub(in crate::game) fn sync_ops(&mut self, lists: &Arc<Mutex<Lists>>) {
+    pub(in crate::game) fn sync_ops(&mut self, lp: &mut crate::game::server_side::ServerTurn, lists: &Arc<Mutex<Lists>>) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -1663,7 +1663,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .map(|e| (e.user.id, e.level as u8))
             .collect();
-        self.resend_commands_filtered();
+        self.resend_commands_filtered(lp);
     }
 
     /// The mods' say on `user` getting the permission level `new` (0 for `deop`) in the
@@ -1755,15 +1755,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// One console line, then the operators' share of its feedback.
-    fn console_line(&mut self, state: &mut ServerState, line: &str) {
-        self.console_line_telling(state, line, state.broadcast_console);
+    fn console_line(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, line: &str) {
+        self.console_line_telling(lp, state, line, state.broadcast_console);
     }
 
     /// One console line run as `RconConsoleSource` runs an RCON command: the same console at level 4,
     /// its source named `Rcon`, and the operators told when `broadcast-rcon-to-ops` is on.
-    fn rcon_line(&mut self, state: &mut ServerState, line: &str) {
+    fn rcon_line(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut ServerState, line: &str) {
         self.server.rcon_source = true;
-        self.console_line_telling(state, line, state.broadcast_rcon);
+        self.console_line_telling(lp, state, line, state.broadcast_rcon);
         self.server.rcon_source = false;
     }
 
@@ -1785,7 +1785,7 @@ impl crate::game::ServerGame<'_> {
             placed
         });
         if self.server.lan.is_some() {
-            self.run_level_teleports();
+            self.run_level_teleports(lp);
             self.send_admin_feedback();
         }
         self.server.admin_feedback.clear();
@@ -1861,7 +1861,7 @@ impl crate::game::ServerGame<'_> {
                     ),
                     Ok(report::Command::Stop) if state.report.is_some() => {
                         log("INFO", "Stopping the performance report: writing it now");
-                        self.finish_perf_capture(state, StopReason::Normal);
+                        self.finish_perf_capture(lp, state, StopReason::Normal);
                     }
                     Ok(report::Command::Stop) => {
                         log("INFO", "No performance report is being recorded")
@@ -1898,7 +1898,7 @@ impl crate::game::ServerGame<'_> {
             }
             "save-all" => {
                 self.console_reply(lp, Text::translate("commands.save.saving", &[]));
-                let saved = self.save_game();
+                let saved = self.save_game(lp);
                 if let Err(e) = &saved {
                     // The reason the save did not go through is Sunrise's own
                     // detail, so it stays in the log; the source hears what
@@ -1998,7 +1998,7 @@ impl crate::game::ServerGame<'_> {
                     self.kick_unlisted_players(&lists);
                 }
             }
-            "whitelist" => self.console_whitelist(state, &rest),
+            "whitelist" => self.console_whitelist(lp, state, &rest),
             "ban" if !rest.is_empty() => {
                 let Some(user) = self.resolve(rest[0]) else {
                     return;
@@ -2481,7 +2481,7 @@ impl crate::game::ServerGame<'_> {
     /// The count is diagnostic; only hard failures stop the lifecycle.
     pub fn save_dedicated_checkpoint(&mut self, lp: &mut crate::game::server_side::ServerTurn, phase: &str) -> Result<u64> {
         let before = lp.lv.save.0.record_save_failures();
-        self.save_game()?;
+        self.save_game(lp)?;
         let failed = lp.lv.save.0.record_save_failures() - before;
         if failed != 0 {
             log::warn!("Partial save during {phase}: {failed} chunk records could not be saved");

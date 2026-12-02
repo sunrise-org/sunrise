@@ -410,13 +410,13 @@ impl crate::game::ServerGame<'_> {
         if let Err(e) = self.enter_level(lp, level) {
             return json!({ "error": format!("the player's level could not be opened: {e}") });
         }
-        let hold = self.guest_close_menus_for_save(conn);
+        let hold = self.guest_close_menus_for_save(lp, conn);
         if let Err(e) = self.enter_level(lp, back) {
             log::error!("could not reopen {}: {e}", back.id());
         }
         let host = self.server.lan.as_mut().expect("server host is present");
         let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) else {
-            self.resume_menu_opens(hold);
+            self.resume_menu_opens(lp, hold);
             return json!({ "error": "that player is not connected to this server" });
         };
         // The player may stay (a hand-over that does not finish): its client closes the menu too
@@ -445,11 +445,11 @@ impl crate::game::ServerGame<'_> {
             Ok(record) => {
                 let reply = arrivals::export_reply(&host.hub, i, record);
                 // The player leaves with the record: a menu the close asked for never opens.
-                self.discard_menu_opens(hold);
+                self.discard_menu_opens(lp, hold);
                 reply
             }
             Err(e) => {
-                self.resume_menu_opens(hold);
+                self.resume_menu_opens(lp, hold);
                 json!({ "error": e })
             }
         }

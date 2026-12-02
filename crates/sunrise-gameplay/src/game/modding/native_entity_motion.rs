@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
             return Some(Vec3::new(x, y, z));
         }
         if matches!(t, Target::Player) {
-            return Some(self.known_player_movement());
+            return Some(self.known_player_movement(lp));
         }
         if let Some(rider) = self.native_controlling_player(lp, t, entity) {
             return self.native_entity_known_speed(lp, rider);
@@ -394,7 +394,7 @@ impl crate::game::ServerGame<'_> {
     /// The block the entity stands on (`Entity.getOnPos`). API 379.
     pub fn entity_on_block(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[i32; 3]> {
         let t = self.native_entity_target(lp, entity)?;
-        let [x, y, z] = self.entity_position(entity)?;
+        let [x, y, z] = self.entity_position(lp, entity)?;
         Some(on_block_position(
             self.native_supporting_block(lp, entity, t),
             Vec3::new(x, y, z),
@@ -434,7 +434,7 @@ impl crate::game::ServerGame<'_> {
         if !distance.is_finite() {
             return None;
         }
-        let from = self.entity_eye_position(entity)?;
+        let from = self.entity_eye_position(lp, entity)?;
         let to = ray_end(from, self.entity_pick_view_vector(lp, entity)?, distance);
         let fluids = if include_fluids {
             ClipFluid::Any
@@ -442,7 +442,7 @@ impl crate::game::ServerGame<'_> {
             ClipFluid::None
         };
         match self.level_clip_ray(lp, 
-            self.entity_level(entity)?,
+            self.entity_level(lp, entity)?,
             from,
             to,
             ClipBlock::Outline,
@@ -456,11 +456,11 @@ impl crate::game::ServerGame<'_> {
     /// The square of the distance from the entity's feet to `pos`
     /// (`Entity.distanceToSqr`). API 379.
     pub(in crate::game) fn entity_distance_to_sqr(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
         pos: [f64; 3],
     ) -> Option<f64> {
-        let p = self.entity_position(entity)?;
+        let p = self.entity_position(lp, entity)?;
         let [dx, dy, dz] = std::array::from_fn(|i| p[i] - pos[i]);
         Some(dx * dx + dy * dy + dz * dz)
     }

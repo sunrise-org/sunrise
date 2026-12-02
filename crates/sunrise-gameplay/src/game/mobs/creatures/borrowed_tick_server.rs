@@ -667,7 +667,7 @@ impl crate::game::ServerGame<'_> {
                         let id = m.core.id;
                         if !keep[slot]
                             && (m.extra.mount.is_some()
-                                || self.has_seated_passengers_with_lent_mobs(id, &mobs))
+                                || self.has_seated_passengers_with_lent_mobs(lp, id, &mobs))
                         {
                             removing_vehicle = Some(id);
                             break;
@@ -773,7 +773,7 @@ impl crate::game::ServerGame<'_> {
                         let id = m.core.id;
                         if !kept
                             && (m.extra.mount.is_some()
-                                || self.has_seated_passengers_with_lent_mobs(id, &mobs))
+                                || self.has_seated_passengers_with_lent_mobs(lp, id, &mobs))
                         {
                             removing_vehicle = Some(id);
                             break;
@@ -975,7 +975,7 @@ impl crate::game::ServerGame<'_> {
                     w.section_writer = live_section_observer.as_ref().map(|observer| {
                         let epoch = observer.borrow().epoch();
                         let residency =
-                            self.entity_residency(mod_api::EntityRef::new(epoch, m.core.id));
+                            self.entity_residency(lp, mod_api::EntityRef::new(epoch, m.core.id));
                         observer.borrow_mut().set_residency(m.core.id, residency);
                         std::rc::Rc::clone(observer)
                             as sunrise_sim::mobs::living::section_writes::Observer
@@ -1388,7 +1388,7 @@ impl crate::game::ServerGame<'_> {
                     if !kept
                         && !was_removed
                         && (mobs[i].extra.mount.is_some()
-                            || self.has_seated_passengers_with_lent_mobs(id, &mobs))
+                            || self.has_seated_passengers_with_lent_mobs(lp, id, &mobs))
                     {
                         removing_vehicle = Some(id);
                         break;
@@ -1516,7 +1516,7 @@ impl crate::game::ServerGame<'_> {
                     let callback_panic =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             for restock in state.restocks.drain(..) {
-                                game.villager_offers_open(restock);
+                                game.villager_offers_open(lp, restock);
                             }
                             if let Some(index) = section_hint {
                                 let written = game.entity_sections_ticked_live(lp, 
@@ -1728,7 +1728,7 @@ impl crate::game::ServerGame<'_> {
                                 game.server_shulker_lid_push(lp, shulker, area, delta);
                             }
                             if let Some(cut) = stand_cut {
-                                *state.stand_result = drain_stand_cut(game, cut);
+                                *state.stand_result = drain_stand_cut(lp, game, cut);
                             }
                             if !stinging && let Some((id, kind)) = &tell_post {
                                 game.native_tick_post_one(lp, round, *id, &kind.id);
@@ -1794,7 +1794,7 @@ impl crate::game::ServerGame<'_> {
                 dispatch_panic = callback_panic;
                 break;
             }
-            let refreshed_guests = self.resume_guest_views();
+            let refreshed_guests = self.resume_guest_views(lp);
             refresh_guest_slot_index(&mut guest_slots, &guests, &refreshed_guests);
             guests = refreshed_guests;
             guest_ids.clear();
@@ -2168,9 +2168,9 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(self.lp.common.lv.dim.id())?;
+        let level = self.game.level(&*self.lp, self.lp.common.lv.dim.id())?;
         self.game
-            .level_block_state(level, pos)
+            .level_block_state(&*self.lp, level, pos)
             .and_then(|id| id.try_into_api().ok())
     }
 
@@ -2279,7 +2279,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&*self.game) else {
@@ -2293,7 +2293,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(self.lp.common.lv.dim.id()) else {
+        let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id()) else {
             return false;
         };
         self.game
@@ -2345,7 +2345,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
             mod_api::__private::BuiltinInsideAction::PowderSnowMelt(pos) => {
                 if self.mob(lp).is_some_and(Mob::is_on_fire)
                     && self.game.can_entity_grief(Some(self.mob_id))
-                    && let Some(level) = self.game.level(self.lp.common.lv.dim.id())
+                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim.id())
                 {
                     let _ = self
                         .game

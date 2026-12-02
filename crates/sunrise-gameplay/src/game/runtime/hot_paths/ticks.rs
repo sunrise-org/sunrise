@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         ] {
             if recorder.wants(name) {
                 self.hot_level(lp, 3, radius)?;
-                self.hot_hoppers(count, radius)?;
+                self.hot_hoppers(lp, count, radius)?;
                 self.hot_tick_region(lp, recorder, name, ticks, ticks * count, true)?;
             }
         }

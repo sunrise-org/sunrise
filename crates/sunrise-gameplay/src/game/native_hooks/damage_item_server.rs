@@ -6,14 +6,14 @@ impl crate::game::ServerGame<'_> {
     /// `wearer`: the points it takes, or all the durability it has left when a
     /// part breaks it now (the vanilla break then runs where the wear lands).
     pub(in crate::game) fn damage_item_loss(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
         loss: u32,
         wearer: Wearer,
     ) -> u32 {
         let entity = match wearer {
-            Wearer::Player => self.effect_living_ref(None),
-            Wearer::Living(id) => self.effect_living_ref(Some(id as i32)),
+            Wearer::Player => self.effect_living_ref(lp, None),
+            Wearer::Living(id) => self.effect_living_ref(lp, Some(id as i32)),
             Wearer::Nobody => None,
         };
         let mut points = loss.min(i32::MAX as u32) as i32;

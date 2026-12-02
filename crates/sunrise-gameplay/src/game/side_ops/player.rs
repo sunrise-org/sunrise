@@ -84,8 +84,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_own_profile_uuid(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<u128> {
         game.server_own_profile_uuid(lp)
     }
-    fn side_own_profile_name(game: &Self::Game<'_>) -> String {
-        game.server_own_profile_name()
+    fn side_own_profile_name(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> String {
+        game.server_own_profile_name(lp)
     }
     fn side_local_player(game: &Self::Game<'_>) -> Option<PlayerRef> {
         game.server_local_player()

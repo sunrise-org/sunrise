@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
         let before = self.common.command_block(&lp.common, pos).map(saved);
         let staged = self.captures_placement(lp);
         if staged {
-            self.journal_block_entity(pos);
+            self.journal_block_entity(lp, pos);
         }
         let auto = command_block::automatic_block(name);
         if defaults && let Some(c) = command_block_mut(&mut lp.common.lv.world, pos) {

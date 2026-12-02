@@ -447,7 +447,7 @@ pub trait NativeLivingBodyGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn living_effect(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef, effect: EffectKey) -> Option<ActiveEffect> {
         let def = mod_api::__private::effect_index(effect)
             .and_then(sunrise_game_data::potions::effect_by_index)?;
-        let target = self.native_living_read_target(living)?;
+        let target = self.native_living_read_target(lp, living)?;
         body_effect(self.native_living_body(lp, target)?, def.index)
     }
 
@@ -489,7 +489,7 @@ pub trait NativeLivingBodyGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         else {
             return false;
         };
-        self.native_living_read_target(living)
+        self.native_living_read_target(lp, living)
             .and_then(|target| self.native_living_body(lp, target))
             .is_some_and(|body| body_potion_affected(body, def.index))
     }
@@ -501,7 +501,7 @@ pub trait NativeLivingBodyGameExt3<'__sg>: crate::game::SideGame<'__sg> {
     /// a player or a mob uses, None when it uses none. On a client, the local
     /// player's only.
     fn living_used_item_hand(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<Hand> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => self.used_hand(&lp.common),
             Target::Guest(conn) => self.side_guest_used_hand(conn),
             Target::Mob(id) => {
@@ -524,7 +524,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// inactive guests) and mobs read their own stored body counter. None
     /// for an armor stand or the dragon.
     fn living_gliding_ticks(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<i32> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.fall_fly_ticks),
             Target::Guest(conn) => Some(
                 self.command_guest(conn)?
@@ -550,7 +550,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// answer from their fall-flying flag, a mob from its own. None for an
     /// armor stand or the dragon: the game keeps no glide for them.
     fn living_is_gliding(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.fall_flying),
             Target::Guest(conn) => Some(self.command_guest(conn)?.fall_flying),
             Target::Mob(id) => Some(
@@ -571,7 +571,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// its bed. Other mobs never sleep. None for an armor stand or the
     /// dragon.
     fn living_is_sleeping(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.sleeping.is_some()),
             Target::Guest(conn) => Some(self.command_guest(conn)?.sleeping),
             Target::Mob(id) => Some(
@@ -592,7 +592,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// in while it sleeps, a villager or wandering trader its own. None for
     /// an awake entity, another mob, an armor stand or the dragon.
     fn living_sleeping_pos(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<[i32; 3]> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => lp.common.pl.sleeping,
             Target::Guest(conn) => {
                 let g = self.command_guest(conn)?;
@@ -615,7 +615,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// jump controller in the game's own AI, so both read false. None for
     /// an armor stand or the dragon.
     fn living_is_jumping(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.jumping),
             Target::Guest(_) => Some(false),
             Target::Mob(_) => Some(false),
@@ -625,7 +625,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `LivingEntity.noJumpDelay`: ticks before a held jump can jump again.
     fn living_no_jump_delay(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<i32> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.no_jump_delay),
             Target::Mob(id) if self.is_logical_server() => Some(
                 lp.common.lv
@@ -647,7 +647,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// ignores blocks tagged to glide through, such as vines. None for an
     /// armor stand or the dragon.
     fn living_is_climbing(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<bool> {
-        let target = self.native_living_read_target(living)?;
+        let target = self.native_living_read_target(lp, living)?;
         let (position, spectator, gliding) = match target {
             Target::Player => {
                 let p = lp.common.pl.player.as_ref()?;
@@ -686,7 +686,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// from its age, negative until it grows up. A player, an armor stand
     /// and the dragon are never babies.
     fn living_baby(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<bool> {
-        match self.native_living_read_target(living)? {
+        match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => Some(
                 lp.common.lv
                     .entities
@@ -771,7 +771,7 @@ pub trait NativeLivingBodyGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     /// digging sniffer or an emerging warden is low in every pose. None for
     /// a stale or unavailable handle.
     fn living_dimensions_for_pose(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef, pose: Pose) -> Option<[f64; 3]> {
-        let target = self.native_living_read_target(living)?;
+        let target = self.native_living_read_target(lp, living)?;
         // LivingEntity.getDimensions is final: sleeping wins over every
         // species' default dimensions, but never makes a stale handle valid.
         if pose == Pose::Sleeping {
@@ -972,7 +972,7 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
         name: &str,
         kind: sunrise_world::attribute_map::ValueKind,
     ) -> Option<f64> {
-        self.native_target_attribute(lp, self.native_living_read_target(living)?, name, kind)
+        self.native_target_attribute(lp, self.native_living_read_target(lp, living)?, name, kind)
     }
 
     fn native_target_attribute(
@@ -994,7 +994,7 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
     /// resolves: the hub is out for their action, and other players'
     /// handles read `None` until it is back.
     fn living_health(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<f32> {
-        let target = self.native_living_read_target(living)?;
+        let target = self.native_living_read_target(lp, living)?;
         body_health(self.native_living_body(lp, target)?)
     }
 
@@ -1004,28 +1004,28 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
     /// armor stand the fixed 20 the game seeds it with, the dragon its
     /// 200) until live attribute maps cover them.
     fn living_max_health(&self, lp: &crate::game::Turn<Self::TurnSide>, living: LivingRef) -> Option<f32> {
-        let target = self.native_living_read_target(living)?;
+        let target = self.native_living_read_target(lp, living)?;
         body_max_health(self.native_living_body(lp, target)?)
     }
 
     /// Lend the stack in `slot` (`LivingEntity.getItemBySlot`).
     fn living_equipment(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         living: LivingRef,
         slot: EquipmentSlot,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {
-        lend_equipment(self.living_equipment_stack(living, slot)?, read)
+        lend_equipment(self.living_equipment_stack(lp, living, slot)?, read)
     }
 
     /// Lend the stack in `hand` (`LivingEntity.getItemInHand`).
     fn living_hand_item(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         living: LivingRef,
         hand: Hand,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {
-        self.living_equipment(living, hand_slot(hand), read)
+        self.living_equipment(lp, living, hand_slot(hand), read)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeLivingBodyGameExt6<'__sg> for G {}

@@ -381,7 +381,7 @@ impl ServerGame<'_> {
             }
         }
         for vehicle in mixed {
-            let seats = self.seated_passengers(vehicle);
+            let seats = self.seated_passengers(lp, vehicle);
             if let Some(passengers) = riding.passengers.get_mut(&(vehicle as i32)) {
                 passengers
                     .sort_by_key(|&id| seats.iter().position(|&(_, rider, _)| rider == id as u32));

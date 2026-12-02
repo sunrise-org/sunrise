@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
         let air = lp.common.lv.world.air;
         let broke = !removed.is_empty();
         for (p, _) in removed {
-            let _ = self.level_set(p, air);
+            let _ = self.level_set(lp, p, air);
         }
         if broke && let Some(d) = lp.common.lv.entities.dragon.as_ref() {
             let p = d.parts[0].0;

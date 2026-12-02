@@ -44,7 +44,7 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
         };
         if slot == self.held_slot(&lp.common) {
-            self.side_consume_held_slot(amount);
+            self.side_consume_held_slot(lp, amount);
         } else {
             edit(self.stack_in_mut(&mut lp.common, slot));
         }

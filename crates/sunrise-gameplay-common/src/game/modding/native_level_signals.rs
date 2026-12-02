@@ -346,7 +346,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
         if at.level != self.level || !self.world().is_loaded_at(at.pos[0], at.pos[1], at.pos[2]) {
             return None;
         }
-        self.game.side_signal_container_size(self.world(), at)
+        self.game.side_signal_container_size(&*self.lp, self.world(), at)
     }
     #[inline]
     fn lend_container_stack(
@@ -359,7 +359,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
             return;
         }
         self.game
-            .side_signal_lend_container_stack(self.world(), at, slot, read);
+            .side_signal_lend_container_stack(&*self.lp, self.world(), at, slot, read);
     }
     #[inline]
     fn attachment_read_scope(&self) -> mod_api::AttachmentReadScope<'_> {

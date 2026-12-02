@@ -137,8 +137,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes {
         game.server_recipes()
     }
-    fn side_reset_entity_residency(game: &mut Self::Game<'_>) {
-        game.server_reset_entity_residency()
+    fn side_reset_entity_residency(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
+        game.server_reset_entity_residency(lp)
     }
     fn side_game_side_meta(lp: &crate::game::server_side::ServerTurn, 
         game: &Self::Game<'_>,

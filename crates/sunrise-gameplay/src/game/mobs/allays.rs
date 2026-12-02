@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
         if m.extra.flag && shard && m.extra.egg_time == 0 {
             let pos = at;
             lp.common.lv.entities.mobs[index].extra.egg_time = 6000;
-            if let Some(id) = self.spawn_mob_raw("minecraft:allay", pos, true)
+            if let Some(id) = self.spawn_mob_raw(lp, "minecraft:allay", pos, true)
                 && let Some(c) = lp.common.lv
                     .entities
                     .mobs

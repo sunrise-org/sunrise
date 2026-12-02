@@ -2000,7 +2000,7 @@ pub(in crate::game) struct ServerConstructEffects {
 
 impl<'a> ServerGame<'a> {
     /// A logical server game (dedicated server or integrated server thread).
-    pub fn new(
+    pub fn new(lp: &crate::game::server_side::ServerTurn, 
         res: &'a Arc<Resources>,
         pack: PackResources,
         options: Options,
@@ -2011,7 +2011,7 @@ impl<'a> ServerGame<'a> {
         debug_assert!(options.execution_role.is_logical_server());
         let prep = Self::prepare_construct(res, pack, options, settings, prepared)?;
         let effects = Self::prepare_effects(&prep, profile_resolver);
-        Ok(Self::finish_construct(res, prep, effects))
+        Ok(Self::finish_construct(lp, res, prep, effects))
     }
 
     #[inline(never)]
@@ -2113,7 +2113,7 @@ impl<'a> ServerGame<'a> {
     }
 
     #[inline(never)]
-    fn finish_construct(lp: &crate::game::server_side::ServerTurn, 
+    fn finish_construct(lp: &mut crate::game::server_side::ServerTurn, 
         res: &'a Arc<Resources>,
         prep: Box<ServerConstructPrep>,
         effects: Box<ServerConstructEffects>,

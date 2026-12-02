@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
             b.plan_bucket_pour(level, ticks, pos, beside, kind, sneaking, user)
         })?;
         if matches!(write.change, FluidChange::Fill(_))
-            && let Some(level) = self.level(lp.common.lv.dim.id())
+            && let Some(level) = self.level(lp, lp.common.lv.dim.id())
             && self.journalled_place_liquid(lp, level, &write).is_some()
         {
             // BucketItem still empties on a container's false answer.
@@ -175,7 +175,7 @@ impl crate::game::ServerGame<'_> {
             && b.block(to) != b.block(write.from)
             && lp.common.lv.world.block_entities.get(&key).is_some();
         if removes {
-            self.journal_block_entity(key);
+            self.journal_block_entity(lp, key);
         }
         let drops = match write.broken() {
             Some(broken) => self.with_level(lp, |b, level, ticks| {

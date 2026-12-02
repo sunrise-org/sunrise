@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
         if self.finish_drinking(lp, slot, stack) {
             self.use_item_finished(lp, stack);
             self.use_vibration(lp, stack, "minecraft:item_interact_finish");
-            self.stopped_using(lp, stack, Some(self.own_entity_id()), hand, 0);
+            self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, 0);
             return;
         }
         lp.common.pl.using = None;
@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
         self.use_item_finished(lp, stack);
         // `LivingEntity.completeUsingItem` ends with `stopUsingItem`.
         self.use_vibration(lp, stack, "minecraft:item_interact_finish");
-        self.stopped_using(lp, stack, Some(self.own_entity_id()), hand, 0);
+        self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, 0);
     }
     /// `LivingEntityUseItemEvent.Finish` after `finishUsingItem` of `stack`
     /// (no ticks left): the hand holds what a mod made the result.
@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
         let hand = self.common.hand;
         self.native_living_entity_use_item_finish(lp, 
             stack,
-            Some(self.own_entity_id()),
+            Some(self.own_entity_id(lp)),
             hand,
             0,
             &mut result,

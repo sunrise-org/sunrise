@@ -211,7 +211,7 @@ impl ServerGame<'_> {
             return Ok(false);
         };
         let (on_ground, pos) = (p.ground.on_ground, p.position);
-        let velocity = self.known_player_movement();
+        let velocity = self.known_player_movement(lp);
         let start = Vec3::new(pos.x, eye[1], pos.z);
         let mut proj = Projectile::new(ProjectileKind::WindCharge, start, Some(Who::Player));
         proj.shoot_from_rotation(
@@ -227,7 +227,7 @@ impl ServerGame<'_> {
         let pitch = 0.4 / (lp.common.lv.world.random.next_float() * 0.4 + 0.8);
         self.server_play_sound("minecraft:entity.wind_charge.throw", eye, 0.5, pitch);
         self.award_stat(lp, "used", "minecraft:wind_charge", 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         if !lp.common.pl.creative
             && let Some(s) = self.common.held_mut(&lp.common).as_mut()
         {
@@ -330,7 +330,7 @@ impl ServerGame<'_> {
         };
         // The charge owner is the indirect source of the explosion.
         let owner = match p.owner {
-            Some(Who::Player) => Some(self.own_entity_id() as u32),
+            Some(Who::Player) => Some(self.own_entity_id(lp) as u32),
             Some(Who::Mob(id)) => lp.common.lv
                 .entities
                 .mobs
@@ -420,7 +420,7 @@ impl ServerGame<'_> {
             if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.species() == Species::Breeze));
         match who {
             Who::Player => {
-                if self.mob_hits_player(
+                if self.mob_hits_player(lp, 
                     1.0,
                     [p.previous.x, p.previous.y, p.previous.z],
                     "minecraft:wind_charge",
@@ -1066,7 +1066,7 @@ impl ServerGame<'_> {
         // rings toward its facing, not the face the burst came from,
         // powered or not.
         if &*name == "minecraft:bell" {
-            self.with_level(|b, level, ticks| {
+            self.with_level(lp, |b, level, ticks| {
                 b.bell_attempt_to_ring(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]))
             });
             self.server_process_level_events(lp)?;

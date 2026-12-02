@@ -234,7 +234,7 @@ impl ServerGame<'_> {
             return false;
         };
         lp.common.pl.station = Some(Station::new(kind, pos));
-        self.station_changed();
+        self.station_changed(lp);
         self.common.beacon_opened(&mut lp.common);
         // The block's interaction statistic.
         let stat = match name {
@@ -409,7 +409,7 @@ impl ServerGame<'_> {
                             .insert(format!("has_bottle_{i}"), has.to_string());
                     }
                     if let Ok(id) = self.common.pack.assets.registry.resolve(&s) {
-                        self.level_set_with_flags(
+                        self.level_set_with_flags(lp, 
                             [x, y, z],
                             id,
                             sunrise_world::level::flags::UPDATE_CLIENTS,

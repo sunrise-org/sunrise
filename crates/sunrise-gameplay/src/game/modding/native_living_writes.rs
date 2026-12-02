@@ -90,7 +90,7 @@ impl crate::game::ServerGame<'_> {
                 let mut started = false;
                 self.native_as_player(lp, uuid, |game, lp| {
                     let before = lp.common.pl.swings_started;
-                    game.swing_hand(hand, SwingAnimation::DEFAULT);
+                    game.swing_hand(lp, hand, SwingAnimation::DEFAULT);
                     started = lp.common.pl.swings_started != before;
                     let current = lp.common.pl.swing.current;
                     if let (true, true, Some(c), Some(id)) = (

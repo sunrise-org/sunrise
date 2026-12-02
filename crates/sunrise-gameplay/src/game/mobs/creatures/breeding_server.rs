@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
             );
             self.for_player(lp, who, |g, lp| {
                 g.award_custom_stat(lp, "animals_bred", 1);
-                g.trigger_bred(&parent_view, &partner_view, child_view.as_ref());
+                g.trigger_bred(lp, &parent_view, &partner_view, child_view.as_ref());
             });
         }
         if reset_parent

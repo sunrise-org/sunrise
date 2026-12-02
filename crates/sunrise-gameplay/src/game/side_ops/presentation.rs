@@ -49,8 +49,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_test_holder_padding(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32 {
         game.server_test_holder_padding(pos)
     }
-    fn side_test_rotation(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation {
-        game.server_test_rotation(pos)
+    fn side_test_rotation(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation {
+        game.server_test_rotation(lp, pos)
     }
     fn side_pick_camera_id(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<u32> {
         game.server_pick_camera_id(lp)

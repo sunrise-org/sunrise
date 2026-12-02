@@ -31,7 +31,7 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         bytes: PayloadBytes,
     ) -> Result<PayloadAccepted, PayloadSendError> {
         let sender = self
-            .side_online_player_sender(player)
+            .side_online_player_sender(lp, player)
             .ok_or(PayloadSendError::StaleEpoch)?;
         self.queue_current_payload(lp, Endpoint::server(sender), id, bytes)
     }
@@ -84,7 +84,7 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         bundle: &ValidatedBundle<'_>,
     ) -> Result<PayloadAccepted, PayloadSendError> {
         let sender = self
-            .side_online_player_sender(player)
+            .side_online_player_sender(lp, player)
             .ok_or(PayloadSendError::StaleEpoch)?;
         let endpoint = Endpoint::server(sender);
         let epoch = endpoint

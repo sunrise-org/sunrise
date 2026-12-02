@@ -414,7 +414,7 @@ impl crate::game::ServerGame<'_> {
         }
         let prepared = self.prepare_early_game_rules(opening.world?)?;
         self.native_server_about_to_start(false);
-        self.native_lifecycle_open_started();
+        self.native_lifecycle_open_started(lp);
         // `load_world`, with the world `serve` started preparing.
         startup::time("server.wait_rest", || self.common.join_world_rest())?;
         sunrise_level::spans::startup::arm("world.opening");
@@ -592,7 +592,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some((lines, ran)) = self.with_guest_swap(lp, conn, back, |game, lp| {
                     let command = command.strip_prefix('/').unwrap_or(command).to_owned();
                     game.recording_command_outcome(lp, |game, lp| {
-                        game.as_console(|g, lp| {
+                        game.as_console(lp, |g, lp| {
                             g.server.chat_capture = Some(Vec::new());
                             // A command a native mod registered goes to the mods
                             // first, as the owner's own chat does (the console is
@@ -613,7 +613,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // A teleport into another level happens before its feedback is
                 // sent, and what the command earned is announced before it too.
-                self.run_level_teleports();
+                self.run_level_teleports(lp);
                 self.announce_guest_advancements();
                 for line in lines {
                     out.push(line.plain());
@@ -784,7 +784,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game::server_side) fn apply_publish(&mut self) {
+    pub(in crate::game::server_side) fn apply_publish(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if self.server.lan.is_none() {
             return;
         }
@@ -808,7 +808,7 @@ impl crate::game::ServerGame<'_> {
                 // IntegratedServer.setGuestCommandAccess, then updatePermissions.
                 host.hub.allow_commands = allow_commands;
                 host.hub.config.guest_commands = settings.guest_commands;
-                self.resend_commands_filtered();
+                self.resend_commands_filtered(lp);
             }
             Publish::Close => {
                 host.hub.lan.stop_listening();
@@ -875,7 +875,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `IntegratedServer.setWorldAllowCommands`: the owner is an operator
     /// while the world allows commands; everyone's level is sent again.
-    pub(in crate::game) fn owner_allow_commands(&mut self, allow: bool) {
+    pub(in crate::game) fn owner_allow_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn, allow: bool) {
         let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
             return;
         };
@@ -887,14 +887,14 @@ impl crate::game::ServerGame<'_> {
             if published {
                 host.hub.config.guest_commands = host.settings.guest_commands;
             }
-            self.resend_commands_filtered();
+            self.resend_commands_filtered(lp);
         }
     }
 }
 
 /// The server thread: a game of its own over the shared resources.
 #[expect(clippy::too_many_arguments)]
-pub fn serve_with_ticket_activation(lp: &crate::game::server_side::ServerTurn, 
+pub fn serve_with_ticket_activation(lp: &mut crate::game::server_side::ServerTurn, 
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,

@@ -546,8 +546,8 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Equipment attribute modifiers (`LivingEntity.collectEquipmentChanges`).
-    fn apply_equipment(&mut self) {
-        self.side_apply_equipment();
+    fn apply_equipment(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_apply_equipment(lp);
     }
 
     // ---- shared potions, totem, combat, mining, consume, item use, crossbow, buckets, trident, fishing, recipe book ----
@@ -904,7 +904,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             ticks_set,
             item: Some(stack.clone()),
         };
-        self.side_on_start_using_item(&stack);
+        self.side_on_start_using_item(lp, &stack);
         true
     }
 
@@ -1024,7 +1024,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let __own = self.own_entity_id(lp);
         self.native_release_using(&mut *lp, stack, Some(__own), remaining, &mut used);
         if used {
-            self.side_apply_use_cooldown(stack);
+            self.side_apply_use_cooldown(lp, stack);
         }
     }
 
@@ -1066,7 +1066,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return vanilla.map(|stack| super::crossbow_common::Ammo { stack, slot });
         }
         let mut projectile = vanilla.clone();
-        let player = self.side_projectile_player_uuid();
+        let player = self.side_projectile_player_uuid(lp);
         let name = self.own_profile_name();
         self.native_living_get_projectile(lp, 
             player,
@@ -1086,7 +1086,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let distance = |p: [f64; 3]| {
             (p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2)
         };
-        match (self.side_item_pick(), self.pick_fluid(lp)) {
+        match (self.side_item_pick(lp), self.pick_fluid(lp)) {
             (Some(block), Some(fluid)) => Some(if distance(block.point) <= distance(fluid.point) {
                 block
             } else {
@@ -1173,7 +1173,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let water = self.res.facts().get(lp.common.lv.world.block(x, y, z)).fluid
             == sunrise_items::blocks::Fluid::Water;
         let (at, top) = (p.position, p.bounds().max_position().y);
-        water || self.side_in_rain(at, top)
+        water || self.side_in_rain(lp, at, top)
     }
 
     /// `instanceof FishingRodItem`.

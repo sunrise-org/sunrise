@@ -87,7 +87,7 @@ pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg
             std::panic::resume_unwind(panic);
         }
         if let Holder::Entity(id) = holder {
-            self.side_bind_constructed_entity_attachments(id);
+            self.side_bind_constructed_entity_attachments(lp, id);
         }
     }
 

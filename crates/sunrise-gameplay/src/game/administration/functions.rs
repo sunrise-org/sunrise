@@ -272,14 +272,14 @@ impl crate::game::ServerGame<'_> {
             enabled_features,
             &additional,
         );
-        let prepared = self.begin_condition_reload(&stack, &resources)?;
+        let prepared = self.begin_condition_reload(lp, &stack, &resources)?;
         let context = self
             .common
             .prepare_loop_context(&resources)
             .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
         let world = if run_load {
             Some(
-                self.prepare_world_reload(&stack, &resources)
+                self.prepare_world_reload(lp, &stack, &resources)
                     .map_err(|error| ReloadStageError::DataSource(error.to_string()))?,
             )
         } else {
@@ -701,17 +701,17 @@ impl crate::game::ServerGame<'_> {
         if self.server.fns.0.load_pending {
             self.server.fns.0.load_pending = false;
             for f in self.server.fns.0.store.tag_functions("minecraft:load") {
-                self.run_function_by_id(&f, None, source.clone());
+                self.run_function_by_id(lp, &f, None, source.clone());
             }
         }
         for f in self.server.fns.0.store.tag_functions("minecraft:tick") {
-            self.run_function_by_id(&f, None, source.clone());
+            self.run_function_by_id(lp, &f, None, source.clone());
         }
     }
     /// `ServerLevel.tickTime`'s `getScheduledEvents().tick`: the scheduled
     /// functions due at the game time this tick has just reached.
     pub fn run_scheduled_functions(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.ensure_datapacks();
+        self.ensure_datapacks(lp);
         if !self.common.is_logical_server() {
             return;
         }
@@ -734,10 +734,10 @@ impl crate::game::ServerGame<'_> {
             match event.id.strip_prefix('#') {
                 Some(tag) => {
                     for f in self.server.fns.0.store.tag_functions(tag) {
-                        self.run_function_by_id(&f, None, source.clone());
+                        self.run_function_by_id(lp, &f, None, source.clone());
                     }
                 }
-                None => self.run_function_by_id(&event.id, None, source.clone()),
+                None => self.run_function_by_id(lp, &event.id, None, source.clone()),
             }
         }
     }
@@ -758,7 +758,7 @@ impl crate::game::ServerGame<'_> {
     /// The function branch of advancement rewards: resolve the optional function
     /// and execute it as the rewarded player, with suppressed output and GAMEMASTER permission.
     pub(in crate::game::server_side) fn run_advancement_reward_function(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) {
-        self.ensure_datapacks();
+        self.ensure_datapacks(lp);
         let Some(function) = self.server.fns.0.store.functions.get(id).cloned() else {
             return;
         };
@@ -966,7 +966,7 @@ impl crate::game::ServerGame<'_> {
             let Some(call) = self.prepare_function_call(lp, ctx)? else {
                 return Ok(0);
             };
-            self.start_function_call(&call.functions);
+            self.start_function_call(lp, &call.functions);
             call
         };
         self.execute_function_call(lp, call)
@@ -1124,7 +1124,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         for task in &tasks {
             self.with_source(lp, task.source.clone(), |g, lp| {
-                g.start_function_call(&task.call.functions)
+                g.start_function_call(lp, &task.call.functions)
             });
         }
         Some(tasks)
@@ -1590,7 +1590,7 @@ impl crate::game::ServerGame<'_> {
         let context = self.common.prepare_loop_context(&root).map_err(|error| {
             Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
         })?;
-        let world = self.prepare_world_reload(&stack, &root).map_err(|error| {
+        let world = self.prepare_world_reload(lp, &stack, &root).map_err(|error| {
             Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
         })?;
         prepared.bind_loot(&world);
@@ -1622,7 +1622,7 @@ impl crate::game::ServerGame<'_> {
     /// `ResourceOrIdArgument.getLootPredicate`: accept the inline or named
     /// predicate, then test it with the existing source entity and origin.
     pub fn check_predicate(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> R<bool> {
-        self.ensure_datapacks();
+        self.ensure_datapacks(lp);
         // ResourceOrIdArgument retains either an inline value or a named id.
         // Both use the same evaluator and command-source context below.
         let json = if id.starts_with('{') {

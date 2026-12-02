@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
         stack: ItemStack,
     ) {
         let spawn = self.prepared_dispensed(lp, pos, facing, stack);
-        self.commit_dispensed(pos, facing, spawn, false);
+        self.commit_dispensed(lp, pos, facing, spawn, false);
     }
 
     pub(in crate::game::server_side) fn stage_dispensed(
@@ -218,7 +218,7 @@ impl crate::game::ServerGame<'_> {
                 },
             );
         } else {
-            self.commit_dispensed(pos, facing, spawn, play_events);
+            self.commit_dispensed(lp, pos, facing, spawn, play_events);
         }
     }
 
@@ -861,7 +861,7 @@ impl crate::game::ServerGame<'_> {
                 "offhand"
             }
         };
-        self.player_equipped(name, Some(one));
+        self.player_equipped(lp, name, Some(one));
         self.apply_equipment();
     }
     #[inline(always)]
@@ -959,7 +959,7 @@ impl crate::game::ServerGame<'_> {
             return Ok((Some(stack), CLICK));
         }
         let front = offset(pos, facing);
-        let Some(id) = self.spawn_mob_at(&data.kind, front, facing != Direction::Up) else {
+        let Some(id) = self.spawn_mob_at(lp, &data.kind, front, facing != Direction::Up) else {
             return Ok((Some(stack), CLICK));
         };
         // EntityType.create: `finalizeSpawn` first, the egg's components after.
@@ -1419,8 +1419,8 @@ impl crate::game::ServerGame<'_> {
                 return Ok((Some(stack), CLICK));
             }
             let fire =
-                self.with_level(|b, level, ticks| b.fire_state_for(level, ticks, target_pos));
-            self.level_set([target.0, target.1, target.2], fire)?;
+                self.with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, target_pos));
+            self.level_set(lp, [target.0, target.1, target.2], fire)?;
             self.post_block_game_event(lp, 
                 "minecraft:block_place",
                 [target.0, target.1, target.2],
@@ -1428,7 +1428,7 @@ impl crate::game::ServerGame<'_> {
                 None,
             );
         } else if let Some(lit) = self.fire_starter_lit(lp, &hit, &stack, false)? {
-            self.level_set([target.0, target.1, target.2], lit)?;
+            self.level_set(lp, [target.0, target.1, target.2], lit)?;
             self.post_block_game_event(lp, 
                 "minecraft:block_change",
                 [target.0, target.1, target.2],
@@ -1527,7 +1527,7 @@ impl crate::game::ServerGame<'_> {
                         .with_props(s, &[("rotation", &rotation.to_string())])
                 });
             if let Some(skull) = skull {
-                self.level_set([target.0, target.1, target.2], skull)?;
+                self.level_set(lp, [target.0, target.1, target.2], skull)?;
                 if let Some(entity) = BlockEntity::for_block("minecraft:wither_skeleton_skull") {
                     lp.common.lv.world.block_entities.insert(target, entity);
                 }
@@ -1661,7 +1661,7 @@ impl crate::game::ServerGame<'_> {
         {
             // releaseBeesAndResetHoneyLevel.
             if let Some(reset) = self.common.with_props(state, &[("honey_level", "0")]) {
-                self.level_set([target.0, target.1, target.2], reset)?;
+                self.level_set(lp, [target.0, target.1, target.2], reset)?;
             }
             self.dispenser_empty_hive(lp, target, state);
             let bottle = ItemStack::new("minecraft:honey_bottle", 1);
@@ -2046,7 +2046,7 @@ impl crate::game::ServerGame<'_> {
             // Player.canUseSlot: every slot; the armour and the off hand are
             // the ones an equippable item can reach.
             Target::Player => {
-                allows(self.own_entity_id() as u32, "minecraft:player")
+                allows(self.own_entity_id(lp) as u32, "minecraft:player")
                     && match slot {
                         Slot::OffHand => lp.common.pl.offhand.is_none(),
                         _ => slot
@@ -2182,7 +2182,7 @@ impl crate::game::ServerGame<'_> {
                     .common
                     .with_props(state, &[("charges", &(charge + 1).to_string())])
                 {
-                    self.level_set([target.0, target.1, target.2], next)?;
+                    self.level_set(lp, [target.0, target.1, target.2], next)?;
                     // RespawnAnchorBlock.charge: Context.of(null, newState).
                     self.post_block_game_event(lp, 
                         "minecraft:block_change",
@@ -2219,7 +2219,7 @@ impl crate::game::ServerGame<'_> {
             ));
         };
         set_success("honeycomb", true);
-        self.level_set([target.0, target.1, target.2], waxed)?;
+        self.level_set(lp, [target.0, target.1, target.2], waxed)?;
         lp.common.lv
             .level_events
             .push(sunrise_world::level::LevelEvent::LevelEvent {
@@ -2274,7 +2274,7 @@ impl crate::game::ServerGame<'_> {
             .registry
             .default_state("minecraft:mud")
         {
-            self.level_set([target.0, target.1, target.2], mud)?;
+            self.level_set(lp, [target.0, target.1, target.2], mud)?;
         }
         let bottle = ItemStack::new("minecraft:glass_bottle", 1);
         Ok((
@@ -2357,7 +2357,7 @@ impl crate::game::ServerGame<'_> {
             self.pop_resource(lp, p, stack);
         }
         if let Some(reset) = self.common.with_props(state, &[("honey_level", "0")]) {
-            self.level_set(p, reset)?;
+            self.level_set(lp, p, reset)?;
         }
         self.dispenser_empty_hive(lp, target, state);
         self.post_block_game_event(lp, "minecraft:shear", p, None, None);

@@ -20,10 +20,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn attack_dragon(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some((id, d)) = self.dragon_hit() else {
+        let Some((id, d)) = self.dragon_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
+        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         // A dragon part is no LivingEntity: `canCriticalAttack` is false.
@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .map(|dragon| dragon.id),
         );
-        self.swing_arm();
+        self.swing_arm(lp);
         // The part's box.
         let area = self
             .common
@@ -69,10 +69,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// `VehicleEntity.hurtServer` from the player's attack.
     pub(in crate::game::server_side) fn attack_cart(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some((i, d)) = self.cart_hit() else {
+        let Some((i, d)) = self.cart_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
+        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         let burning = self
@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
         let kind = lp.common.lv.entities.carts[i].kind.id();
         let (damage, scale, _, magic) = self.melee_damage(lp, kind, false, Some(id as u32));
         let sweep = self.sweep_before_hit(lp, kind, false);
-        let attacker = self.own_entity_id();
+        let attacker = self.own_entity_id(lp);
         let source = sunrise_sim::health::HurtSource {
             damage_type: "minecraft:player_attack",
             causing: attacker,
@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
         self.vehicle_attack_sounds(lp, area, sweep, magic.then_some(id));
         // Player.onAttack: the hit starts the attack strength again.
         lp.pl.attack_ticks = 0;
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 }

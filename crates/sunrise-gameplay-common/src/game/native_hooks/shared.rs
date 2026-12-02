@@ -711,7 +711,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             && let Some(stack) = stack
         {
             self.with_hand(lp, hand, |game, lp| {
-                game.side_award_stat("used", &stack.item, 1);
+                game.side_award_stat(lp, "used", &stack.item, 1);
                 game.side_apply_after_use_components(stack);
             });
         }

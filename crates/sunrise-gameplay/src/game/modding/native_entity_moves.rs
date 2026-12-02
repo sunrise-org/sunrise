@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
             return self
                 .in_target_level(lp, t, |game, lp| {
                     game.in_this_levels_colliders(lp, |game, lp| {
-                        game.move_player_by(t, conn, entity.id(), mover, delta)
+                        game.move_player_by(lp, t, conn, entity.id(), mover, delta)
                     })
                 })
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -577,8 +577,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The entity's width and height (`Entity.getBbWidth`, `getBbHeight`):
     /// its box's, so a baby's or a scaled entity's own.
-    pub(in crate::game) fn entity_dimensions(&self, entity: EntityRef) -> Option<[f64; 2]> {
-        let [min, max] = self.entity_bounding_box(entity)?;
+    pub(in crate::game) fn entity_dimensions(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<[f64; 2]> {
+        let [min, max] = self.entity_bounding_box(lp, entity)?;
         Some([max[0] - min[0], max[1] - min[1]])
     }
     /// Adds `delta` to the entity's velocity (`Entity.push(double, double, double)`) and marks

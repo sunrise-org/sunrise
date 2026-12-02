@@ -204,7 +204,7 @@ impl ServerGame<'_> {
     ) -> Option<Vec<CompletedChunkRequest>> {
         let mod_id = calling_mod()?;
         self.native_server_level_dim(lp, level)?;
-        self.prune_disabled_async_chunk_requests();
+        self.prune_disabled_async_chunk_requests(lp);
         if mod_is_disabled(mod_id) {
             return None;
         }
@@ -227,7 +227,7 @@ impl ServerGame<'_> {
         let Some(dim) = self.native_server_level_dim(lp, level) else {
             return false;
         };
-        self.prune_disabled_async_chunk_requests();
+        self.prune_disabled_async_chunk_requests(lp);
         if let Some(&(owner, pos)) = self
             .server
             .async_chunk_requests
@@ -373,7 +373,7 @@ impl ServerGame<'_> {
     /// during spare tick time (`server_has_time()`), releasing their level-33 tickets once
     /// captured so the chunks unload and save through vanilla's ordinary path.
     pub(in crate::game) fn process_async_chunk_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.prune_disabled_async_chunk_requests();
+        self.prune_disabled_async_chunk_requests(lp);
         let dim = lp.common.lv.dim;
         if !self.server.async_chunk_requests.has_pending_in(dim) {
             return;

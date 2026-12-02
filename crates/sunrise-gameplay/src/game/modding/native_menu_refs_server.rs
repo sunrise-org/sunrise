@@ -208,7 +208,7 @@ impl crate::game::ServerGame<'_> {
         let acting = lp.pl.lan_acting == Some(guest.conn);
         Some(match backing {
             MenuSlotBacking::BlockEntity { .. } | MenuSlotBacking::Entity { .. } => {
-                let world = self.native_level_world(lp, self.level(&guest.dimension)?)?;
+                let world = self.native_level_world(lp, self.level(lp, &guest.dimension)?)?;
                 guest.menu.as_ref()?.slots.get(world, guest, slot)
             }
             MenuSlotBacking::Player(n @ 0..36) => {
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
         if slot >= open.slot_count() {
             return None;
         }
-        let level = self.level(&guest.dimension)?;
+        let level = self.level(lp, &guest.dimension)?;
         let world = self.native_level_world(lp, level)?;
         if open
             .slots
@@ -353,7 +353,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let Some(world) = self
-            .level(&guest.dimension)
+            .level(lp, &guest.dimension)
             .and_then(|level| self.native_level_world(lp, level))
         else {
             return false;
@@ -567,7 +567,7 @@ impl crate::game::ServerGame<'_> {
         let player = menu.fields().player;
         match self.menu_slot_backing(lp, menu, slot) {
             Some(MenuSlotBacking::Player(index)) => self.native_as_player_handle(lp, player, |game, lp| {
-                game.journal_player(player.uuid());
+                game.journal_player(lp, player.uuid());
                 let held = match index {
                     0..36 => &mut lp.common.pl.inventory[index],
                     36..40 => &mut lp.common.pl.armor[39 - index],
@@ -587,7 +587,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 if pos.1 == VEHICLE_KEY_Y {
                     let entity = pos.2 as u32;
-                    self.journal_entity(entity);
+                    self.journal_entity(lp, entity);
                     return self
                         .edit_entity_slots(lp, entity, |slots, _| {
                             let Some(held) = slots.get_mut(index) else {
@@ -619,7 +619,7 @@ impl crate::game::ServerGame<'_> {
                 | MenuSlotBacking::Native(_)
                 | MenuSlotBacking::Owned(_),
             ) => {
-                self.journal_menus(player);
+                self.journal_menus(lp, player);
                 let Some(held) = self.native_menu_storage(lp, menu, slot) else {
                     return false;
                 };
@@ -653,7 +653,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let acting = lp.pl.lan_acting == Some(guest.conn);
         let creative = if acting {
-            self.instabuild()
+            self.instabuild(lp)
         } else {
             guest.creative()
         };
@@ -689,7 +689,7 @@ impl crate::game::ServerGame<'_> {
                 creative,
             },
             Some(open) => {
-                let world = self.native_level_world(lp, self.level(&guest.dimension)?)?;
+                let world = self.native_level_world(lp, self.level(lp, &guest.dimension)?)?;
                 let registry_id = Some(open.registry_id.as_ref());
                 let entity = match open.slots {
                     Slots::Block(pos) => world.block_entities.get(&pos),

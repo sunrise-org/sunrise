@@ -23,8 +23,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Save everything; `commands.save.success`, or `commands.save.failed` in red.
-    pub(in crate::game) fn save_all_reply(&mut self) -> Text {
-        match self.save_game() {
+    pub(in crate::game) fn save_all_reply(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Text {
+        match self.save_game(lp) {
             Ok(()) => Text::translate("commands.save.success", &[]),
             Err(e) => {
                 log::error!("Sunrise: /save-all: {e}");
@@ -172,7 +172,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     _ => None,
                 };
-                let source = self.source_text_name();
+                let source = self.source_text_name(lp);
                 for player in &players {
                     let banned = lists.lock().unwrap().bans.contains(player);
                     if banned {
@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => None,
         };
-        let source = self.source_text_name();
+        let source = self.source_text_name(lp);
         lists.lock().unwrap().ip_bans.add(BanEntry::new(
             ip.clone(),
             Some(source),

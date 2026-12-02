@@ -579,7 +579,7 @@ impl crate::game::ServerGame<'_> {
         let callbacks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if !turn_events.is_empty() {
                 self.record_combat(lp, &turn_events);
-                self.wear_armor(&turn_events);
+                self.wear_armor(lp, &turn_events);
             }
             // The mods hear the food level the turn changed (eating, hunger,
             // starving...), once for the change it made as a whole, with the
@@ -737,7 +737,7 @@ impl crate::game::ServerGame<'_> {
                 std::mem::swap(&mut outer.server, &mut lp.pl);
                 std::mem::swap(&mut outer.common.player, &mut lp.common.pl.player);
                 let aboard = self
-                    .seated_passengers(v)
+                    .seated_passengers(lp, v)
                     .into_iter()
                     .filter(|&(_, id, _)| id != me)
                     .map(|(_, id, _)| id as i32)

@@ -1107,7 +1107,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Close guest stonecutter windows before publishing a reloaded recipe generation.
-    pub(in crate::game) fn close_stonecutters_for_reload(&mut self) {
+    pub(in crate::game) fn close_stonecutters_for_reload(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -1123,7 +1123,7 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for conn in open {
-            self.guest_close_menus_and_tell(conn);
+            self.guest_close_menus_and_tell(lp, conn);
         }
     }
 }

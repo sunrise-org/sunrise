@@ -120,7 +120,7 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
     ) -> Result<bool, mod_api::StackWriteError> {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine;
         let stack = stack.try_into_engine(self.game.res.items())?;
-        self.game.journal_set_item_entity_at(self.index, stack);
+        self.game.journal_set_item_entity_at(&mut *self.lp, self.index, stack);
         Ok(true)
     }
     fn set_pickup_delay(&mut self, ticks: i32) -> bool {

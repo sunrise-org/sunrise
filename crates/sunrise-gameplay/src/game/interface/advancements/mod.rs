@@ -151,8 +151,8 @@ impl adv::World for View<'_, '_> {
     }
     /// The same `saveWithFullMetadata` a loot roll's `match_block` reads: the live block
     /// entity over the NBT it was loaded from, else its saved row.
-    fn block_entity_nbt(&self, lp: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> Option<sunrise_core::nbt::Tag> {
-        self.0.block_entity_nbt(lp, p).or_else(|| {
+    fn block_entity_nbt(&self, p: [i32; 3]) -> Option<sunrise_core::nbt::Tag> {
+        self.0.block_entity_nbt(self.lp, p).or_else(|| {
             sunrise_gameplay_common::game::spill_common::saved_full_metadata(&self.lp.common.lv.world, p)
         })
     }
@@ -437,7 +437,7 @@ impl crate::game::ServerGame<'_> {
         t: super::commands::Target,
         predicate: &Value,
     ) -> EntityView {
-        let mut view = self.entity_view_asked(t, predicate);
+        let mut view = self.entity_view_asked(lp, t, predicate);
         let scores = self.existing_holder_name(lp, t).map(|holder| {
             self.common
                 .score
@@ -1022,7 +1022,7 @@ impl crate::game::ServerGame<'_> {
                     .definition(&grant.advancement)
                     .expect("granted advancement");
                 let done = self
-                    .with_advancement_hub(|hub, owners| {
+                    .with_advancement_hub(lp, |hub, owners| {
                         hub.advancement_task_progress(&task, owners, |progress| {
                             progress.done(definition)
                         })
@@ -1155,7 +1155,7 @@ impl crate::game::ServerGame<'_> {
             Ok(recipes) => {
                 self.award_recipes(lp, &recipes);
                 self.award_stat(lp, "used", &stack.item, 1);
-                self.swing_arm();
+                self.swing_arm(lp);
                 true
             }
             Err(invalid) => {
@@ -1221,7 +1221,7 @@ impl crate::game::ServerGame<'_> {
                         .push(Text::translate(key, &[player, name]));
                 }
                 None => {
-                    let text = Text::translate(key, &[self.player_display_text(), name]);
+                    let text = Text::translate(key, &[self.player_display_text(lp), name]);
                     // The guests hear of the host's advancement too.
                     if let Some(host) = &self.server.lan {
                         host.hub
@@ -1270,7 +1270,7 @@ impl crate::game::ServerGame<'_> {
         a: &adv::Advancement,
     ) -> Vec<String> {
         // AdvancementRewards.grant: giveExperiencePoints runs even for 0.
-        self.give_experience_points(a.rewards.experience);
+        self.give_experience_points(lp, a.rewards.experience);
         // ServerPlayer.awardRecipesByKey: the rewards that name a recipe.
         let rewards: Vec<String> = a
             .rewards
@@ -1449,7 +1449,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(player) = &lp.common.pl.player
             && player.health.tick_count % 20 == 0
         {
-            self.trigger_location_advancement();
+            self.trigger_location_advancement(lp);
         }
     }
 
@@ -1491,7 +1491,7 @@ impl crate::game::ServerGame<'_> {
             _ => {}
         }
         if let Some((start, since)) = lp.common.pl.adv_levitation {
-            self.trigger_levitation(start, (self.common.ticks - since) as i64);
+            self.trigger_levitation(lp, start, (self.common.ticks - since) as i64);
         }
         self.tick_marks(lp);
     }
@@ -1544,11 +1544,11 @@ impl crate::game::ServerGame<'_> {
     /// `KilledTrigger` (`player_killed_entity`): the entity killed and the
     /// killing blow's damage source (none: any `killing_blow` fails).
     pub(in crate::game) fn trigger_killed(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: &EntityView,
         blow: Option<&adv::DamageView>,
     ) {
-        self.trigger_killed_as("minecraft:player_killed_entity", target, blow);
+        self.trigger_killed_as(lp, "minecraft:player_killed_entity", target, blow);
     }
     /// `KilledTrigger.trigger` for any of its three instances
     /// (`player_killed_entity`, `entity_killed_player`,
@@ -1631,7 +1631,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some((impact, cause)) = lp.common.pl.adv_marks.blast.take()
                     && impact[1] <= at[1]
                 {
-                    self.trigger_fall_after_explosion(impact, cause);
+                    self.trigger_fall_after_explosion(lp, impact, cause);
                 }
             }
             // `resetFallDistance`: a fall ends by landing, climbing or water.
@@ -1665,7 +1665,7 @@ impl crate::game::ServerGame<'_> {
         {
             lp.common.pl.adv_marks.effects = effects;
             lp.common.pl.adv_marks.effect_changes = changes;
-            self.trigger_effects_changed(None);
+            self.trigger_effects_changed(lp, None);
         }
     }
     /// The (effect, amplifier) pairs `marks.effects` compares.
@@ -1682,12 +1682,12 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn trigger_effects_changed_by(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: Option<EntityView>) {
         lp.common.pl.adv_marks.effects = self.effects_seen(lp);
         lp.common.pl.adv_marks.effect_changes = lp.common.pl.potion_effects.changes;
-        self.trigger_effects_changed(source);
+        self.trigger_effects_changed(lp, source);
     }
     /// `DistanceTrigger`: the player's `player` condition, `start_position`
     /// at `start`, and the `distance` from `start` to the player.
-    pub(in crate::game::server_side) fn trigger_distance(&mut self, name: &str, start: [f64; 3]) {
-        self.trigger_distance_at(name, start, None);
+    pub(in crate::game::server_side) fn trigger_distance(&mut self, lp: &mut crate::game::server_side::ServerTurn, name: &str, start: [f64; 3]) {
+        self.trigger_distance_at(lp, name, start, None);
     }
 
     /// Complete a distance trigger at the position recorded by its call site.
@@ -1975,7 +1975,7 @@ impl crate::game::ServerGame<'_> {
         amount: f32,
     ) {
         let me = self.player_entity_for(lp, "minecraft:player_hurt_entity");
-        self.trigger_player_hurt_entity(
+        self.trigger_player_hurt_entity(lp, 
             victim,
             &adv::DamageView {
                 kind: kind.to_owned(),
@@ -2048,7 +2048,7 @@ impl crate::game::ServerGame<'_> {
                 "minecraft:thrown_item_picked_up_by_entity",
                 "minecraft:thrown_item_picked_up_by_player",
             ]);
-            self.trigger_item_entity("minecraft:thrown_item_picked_up_by_entity", stack, &me);
+            self.trigger_item_entity(lp, "minecraft:thrown_item_picked_up_by_entity", stack, &me);
             me
         } else if let Some(id) = self.mob_by_uuid(lp, thrower) {
             let Some(m) = lp.common.lv
@@ -2063,7 +2063,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             return;
         };
-        self.trigger_item_entity("minecraft:thrown_item_picked_up_by_player", stack, &target);
+        self.trigger_item_entity(lp, "minecraft:thrown_item_picked_up_by_player", stack, &target);
     }
     /// `ConstructBeaconTrigger`: the pyramid levels of the new beacon.
     pub(in crate::game) fn trigger_construct_beacon(&mut self, lp: &mut crate::game::server_side::ServerTurn, levels: i32) {
@@ -2289,7 +2289,7 @@ impl crate::game::ServerGame<'_> {
         let registry = self.common.pack.assets.registry;
         let state = if !in_bounds {
             registry.default_state("minecraft:void_air")
-        } else if self.load_full_column(column) {
+        } else if self.load_full_column(lp, column) {
             lp.common.lv
                 .world
                 .chunks
@@ -2464,7 +2464,7 @@ impl crate::game::ServerGame<'_> {
         let aboard = super::boarding::passenger_vehicles(vehicle, &mounts);
         self.for_each_player(lp, |g, lp| {
             if lp.common.pl.riding.is_some_and(|v| aboard.contains(&v)) {
-                g.trigger_player("minecraft:started_riding");
+                g.trigger_player(lp, "minecraft:started_riding");
             }
         });
     }
@@ -2591,7 +2591,7 @@ impl crate::game::ServerGame<'_> {
         to: Dim,
         at: [f64; 3],
     ) {
-        self.trigger_changed_dimension(from, to);
+        self.trigger_changed_dimension(lp, from, to);
         if from == Dim::Overworld && to == Dim::Nether {
             lp.common.pl.adv_marks.nether = Some(at);
         } else if !(from == Dim::Nether && to == Dim::Overworld) {

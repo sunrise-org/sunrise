@@ -127,7 +127,7 @@ impl crate::game::ServerGame<'_> {
         }
         let at = self.test_position_around(lp);
         self.create_empty_test(lp, &key, at, size);
-        let padding = self.test_holder_padding(at);
+        let padding = self.test_holder_padding(lp, at);
         let low =
             TestInstanceBlock::structure_pos_of([at.0 + padding, at.1 + padding, at.2 + padding]);
         let bedrock = self

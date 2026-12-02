@@ -209,7 +209,7 @@ impl ServerGame<'_> {
         let to = facts.get(candidate.state).name.clone();
         // AIR is a legitimate normalized state. setBlock may report no
         // change for it; the eligible operation still empties the hand.
-        let changed = self.with_level(|b, level, ticks| {
+        let changed = self.with_level(lp, |b, level, ticks| {
             b.set_block(level, ticks, at, candidate.state, flags::UPDATE_ALL)
         });
         self.post_block_game_event(lp, 

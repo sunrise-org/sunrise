@@ -2778,17 +2778,17 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
         self.ensure_stateful_entity_table(lp);
-        let result = self.side_with_level_access(false, f);
-        self.side_after_with_level();
+        let result = self.side_with_level_access(lp, false, f);
+        self.side_after_with_level(lp);
         result
     }
 
     /// Placement queries need neither trigger snapshots nor live factory setup or effect drains.
     fn with_placement_preview_level<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         f: impl FnOnce(&Behaviours, &GameLevel<'_>, &Ticks) -> R,
     ) -> R {
-        self.side_with_level_access(true, |behaviours, level, ticks| f(behaviours, level, ticks))
+        self.side_with_level_access(lp, true, |behaviours, level, ticks| f(behaviours, level, ticks))
     }
 
     fn native_block_ignite_allowed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: BlockPos, cause: &'static str) -> bool {
@@ -2814,19 +2814,19 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         state: BlockStateId,
         flags: i32,
     ) -> Result<()> {
-        self.set_block_live(pos, state, flags, false);
+        self.set_block_live(lp, pos, state, flags, false);
         self.side_process_level_events(lp)
     }
 
     /// `Level.setBlock` with the full server available at the block-entity drop site.
     fn set_block_live(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
         create_entity: bool,
     ) -> bool {
-        self.side_set_block_live(pos, state, flags, create_entity)
+        self.side_set_block_live(lp, pos, state, flags, create_entity)
     }
     fn attack_block(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> Result<()> {
         let note = self.with_level(lp, |b, level, ticks| {
@@ -2843,8 +2843,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// rule skips holds none), its forced chunks and its portal tickets. A game
     /// with neither a server nor a player (the headless fixtures) ticks
     /// everywhere.
-    fn update_chunk_tickets(&mut self) {
-        self.side_update_chunk_tickets();
+    fn update_chunk_tickets(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_update_chunk_tickets(lp);
     }
 
     /// Copies the moving-piston block entities into the world, where the
@@ -3031,7 +3031,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 position,
                 data,
             } => {
-                self.side_level_event_at(event, [position.x, position.y, position.z], data);
+                self.side_level_event_at(lp, event, [position.x, position.y, position.z], data);
                 return None;
             }
             _ => return None,
@@ -3044,7 +3044,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return None;
         }
         if matches!(event, FallEvent::Destroy { .. }) {
-            self.side_level_event_at(2001, [position.x, position.y, position.z], from.0 as i32);
+            self.side_level_event_at(lp, 2001, [position.x, position.y, position.z], from.0 as i32);
         }
         self.with_level(lp, |b, level, ticks| b.notify_written(level, ticks, position, flags));
         vibration

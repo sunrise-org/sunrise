@@ -42,7 +42,7 @@ impl ServerGame<'_> {
                         .container
                         .is_some_and(|at| at == from || Some(at) == partner)
                     {
-                        self.side_close_container();
+                        self.side_close_container(lp);
                     }
                     let guests: Vec<_> = self
                         .server
@@ -71,7 +71,7 @@ impl ServerGame<'_> {
                         })
                         .collect();
                     for conn in guests {
-                        self.guest_close_menus_and_tell(conn);
+                        self.guest_close_menus_and_tell(lp, conn);
                     }
                 }
                 PositionChange::Land { at } => {

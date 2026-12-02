@@ -172,7 +172,7 @@ impl ServerGame<'_> {
                 },
             ),
             None => {
-                let level = guard.game.level(dimension)?;
+                let level = guard.game.level(lp, dimension)?;
                 guard.game.native_play_level_sound_at_position(lp, 
                     mod_api::__private::PlayLevelSoundAtPositionCall {
                         level,

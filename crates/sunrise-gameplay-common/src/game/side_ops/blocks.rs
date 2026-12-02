@@ -42,8 +42,8 @@ pub trait BlocksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_push_piston_entities(lp, self, pushes)
     }
 
-    fn side_carry_pass(&mut self, start: &Prepared) {
-        <Self::State as SideOps>::side_carry_pass(self, start)
+    fn side_carry_pass(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, start: &Prepared) {
+        <Self::State as SideOps>::side_carry_pass(lp, self, start)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> BlocksSideGameExt<'__sg> for T {}
@@ -72,5 +72,5 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         auto_jump: bool,
     ) -> Result<Option<Vec3>>;
     fn side_push_piston_entities(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, pushes: Vec<piston_push::Push>);
-    fn side_carry_pass(game: &mut Self::Game<'_>, start: &Prepared);
+    fn side_carry_pass(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, start: &Prepared);
 }

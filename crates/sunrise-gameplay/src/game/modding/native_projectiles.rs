@@ -104,7 +104,7 @@ impl crate::game::ServerGame<'_> {
         let (entity, block, _, _) = self.pearl_hit(lp, hit);
         if let Some(id) = entity {
             let entity = self.entity(lp, id)?;
-            Some(ImpactTarget::Entity(entity, self.entity_position(entity)?))
+            Some(ImpactTarget::Entity(entity, self.entity_position(lp, entity)?))
         } else if matches!(hit, Hit::Block { .. }) {
             Some(ImpactTarget::Block(
                 lp.common.lv.world.block(block[0], block[1], block[2]),
@@ -129,13 +129,13 @@ impl crate::game::ServerGame<'_> {
         }
         let owner = match owner {
             Some(Who::Mob(id)) => self.native_impact_entity_id(lp, id),
-            Some(Who::Player) => self.own_entity_id() as u32,
+            Some(Who::Player) => self.own_entity_id(lp) as u32,
             None => 0,
         };
         let (entity, block, face, at) = self.pearl_hit(lp, hit);
         let entity_kind = entity
             .and_then(|id| self.entity(lp, id))
-            .and_then(|entity| self.entity_kind(entity)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
+            .and_then(|entity| self.entity_kind(lp, entity)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
         let mut canceled = false;
         self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
             dimension: lp.common.lv.dim.id(),
@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
             Hit::Entity { who, at } => {
                 let (entity, kind) = match who {
                     Who::Mob(id) => self.native_impact_entity(lp, id),
-                    Who::Player => (self.own_entity_id() as u32, "minecraft:player".into()),
+                    Who::Player => (self.own_entity_id(lp) as u32, "minecraft:player".into()),
                 };
                 (Some(entity), kind, [0; 3], [0; 3], at)
             }
@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
             Hit::Entity { who, at } => {
                 let entity = match who {
                     Who::Mob(id) => self.native_impact_entity_id(lp, id),
-                    Who::Player => self.own_entity_id() as u32,
+                    Who::Player => self.own_entity_id(lp) as u32,
                 };
                 let cell = [
                     at.x.floor() as i32,
@@ -339,7 +339,7 @@ impl crate::game::ServerGame<'_> {
             Hit::Entity { who, at } => {
                 let (entity, kind) = match who {
                     Who::Mob(id) => self.native_impact_entity(lp, id),
-                    Who::Player => (self.own_entity_id() as u32, "minecraft:player".into()),
+                    Who::Player => (self.own_entity_id(lp) as u32, "minecraft:player".into()),
                 };
                 (Some(entity), kind, [0; 3], [0; 3], at)
             }
@@ -642,7 +642,7 @@ impl crate::game::ServerGame<'_> {
     /// (`Projectile::tick_through`, `arrows::tick_through`): the projectile after
     /// it, whether it stays, and the arrow events it made.
     pub(super) fn native_projectile_through(
-        &self, lp: &crate::game::server_side::ServerTurn,
+        &self, lp: &mut crate::game::server_side::ServerTurn,
         mut p: Projectile,
     ) -> (Projectile, bool, Vec<(Vec3, ArrowEvent)>) {
         let mob_shot = !matches!(p.owner, Some(Who::Player));

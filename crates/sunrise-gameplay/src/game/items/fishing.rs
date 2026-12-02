@@ -330,7 +330,7 @@ impl crate::game::ServerGame<'_> {
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        self.level_set(block, water).unwrap();
+        self.level_set(lp, block, water).unwrap();
         assert_eq!(
             lp.common.lv.world.block(block[0], block[1], block[2]),
             water,
@@ -377,7 +377,7 @@ impl crate::game::ServerGame<'_> {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        self.level_set(block, stone).unwrap();
+        self.level_set(lp, block, stone).unwrap();
         for (case, motion) in [
             Vec3::new(0.2, -0.4, 0.1),
             Vec3::new(-0.2, -0.4, 0.1),
@@ -408,7 +408,7 @@ impl crate::game::ServerGame<'_> {
         }
         lp.common.pl.offhand = old_offhand;
         lp.common.pl.player.as_mut().unwrap().position = old_position;
-        self.level_set(block, old_block).unwrap();
+        self.level_set(lp, block, old_block).unwrap();
         rows
     }
     /// Whether `stack` holds a cast line as a rod does (`fishing_rod_cast`).
@@ -482,7 +482,7 @@ impl crate::game::ServerGame<'_> {
                 pos.z - f64::from(y_cos) * 0.3,
             );
             // FishingRodItem samples lure time, then luck, from the fisher's stream.
-            let shooter = self.own_entity_id() as u32;
+            let shooter = self.own_entity_id(lp) as u32;
             let lure = self.entity_enchantment_value(lp, 
                 stack,
                 shooter,
@@ -548,7 +548,7 @@ impl crate::game::ServerGame<'_> {
             self.award_stat(lp, "used", &stack.item, 1);
             self.use_vibration(lp, stack, "minecraft:item_interact_start");
         }
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `FishingHook.retrieve`: the rod damage it costs.
@@ -679,7 +679,7 @@ impl crate::game::ServerGame<'_> {
                     })
                 });
             if let Some(hooked) = hooked {
-                self.trigger_fishing_rod_hooked(rod, &hooked, &[]);
+                self.trigger_fishing_rod_hooked(lp, rod, &hooked, &[]);
             }
             // `hookedIn instanceof ItemEntity ? 3 : 5`.
             damage = if hooked_item { 3 } else { 5 };
@@ -770,7 +770,7 @@ impl crate::game::ServerGame<'_> {
                     position: [hook.position.x, hook.position.y, hook.position.z],
                 });
                 let mut cancel = false;
-                let entity_id = self.own_entity_id();
+                let entity_id = self.own_entity_id(lp);
                 self.native_item_fished(
                     player,
                     entity_id,
@@ -791,7 +791,7 @@ impl crate::game::ServerGame<'_> {
                 fishing_open_water: Some(hook.open_water),
                 ..Default::default()
             };
-            self.trigger_fishing_rod_hooked(rod, &bobber, &caught);
+            self.trigger_fishing_rod_hooked(lp, rod, &bobber, &caught);
             for item in caught.iter().cloned() {
                 let fish = self
                     .common
@@ -1145,7 +1145,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.visit_projectile_targets(lp, query, &[], |c| {
                     if !h.left_owner
-                        && self.in_same_vehicle_tree(sunrise_sim::mobs::Who::Player, c.who)
+                        && self.in_same_vehicle_tree(lp, sunrise_sim::mobs::Who::Player, c.who)
                     {
                         return;
                     }
@@ -1153,7 +1153,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 let hit = best.finish().map(|(who, at)| {
                     let id = match who {
-                        sunrise_sim::mobs::Who::Player => self.own_entity_id() as u32,
+                        sunrise_sim::mobs::Who::Player => self.own_entity_id(lp) as u32,
                         sunrise_sim::mobs::Who::Mob(id) => id,
                     };
                     (id, at)
@@ -1556,7 +1556,7 @@ impl crate::game::ServerGame<'_> {
         let side = game_side!(lp; self);
         let motion = self.common.body_motion(&lp.common, &side);
         motion.apply_block_speed(position, velocity);
-        let writes = self.body_step_on(entity, (position, bounds(position)), ground, velocity);
+        let writes = self.body_step_on(lp, entity, (position, bounds(position)), ground, velocity);
         super::entity::apply_contact_writes(writes, velocity, None, None, None);
     }
     /// The players a hook can catch: everyone but spectators and the dead

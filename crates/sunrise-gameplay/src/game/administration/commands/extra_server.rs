@@ -68,7 +68,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_debug(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         if ctx.literals.iter().any(|l| l == "function") {
-            return self.cmd_debug_function(ctx);
+            return self.cmd_debug_function(lp, ctx);
         }
         // MinecraftServer.isTimeProfilerRunning / startTimeProfiler /
         // stopTimeProfiler: a stop before the delayed start took effect
@@ -205,7 +205,7 @@ impl crate::game::ServerGame<'_> {
         // The player in place: a guest's own profile while their command runs.
         let id = sunrise_sim::lan::playerdata::ints_uuid(self.acting_uuid(lp));
         let name = self.acting_player_name(lp).to_owned();
-        self.report_resolved_profile(
+        self.report_resolved_profile(lp, 
             "commands.fetchprofile.entity.success",
             Text::literal(&name),
             &ResolvedProfile {
@@ -458,7 +458,7 @@ impl crate::game::ServerGame<'_> {
             self.server.cmds.0.profiler_delay = false;
             self.server.cmds.0.profiler = Some((Instant::now(), self.common.ticks));
         }
-        self.tick_profile_fetches();
+        self.tick_profile_fetches(lp);
         self.tick_camera(lp);
         self.tick_waypoints(lp);
     }
@@ -471,7 +471,7 @@ impl crate::game::ServerGame<'_> {
                 Resolve::Done(result) => {
                     let outer = std::mem::replace(&mut self.server.command_source, fetch.source);
                     match result {
-                        Some(profile) => self.report_resolved_profile(
+                        Some(profile) => self.report_resolved_profile(lp, 
                             &format!("commands.fetchprofile.{}.success", fetch.kind),
                             fetch.argument,
                             &profile,

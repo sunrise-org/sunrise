@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
             self.server.save_after_guest_turn = true;
             return Ok(1);
         }
-        self.save_game().map_err(|e| {
+        self.save_game(lp).map_err(|e| {
             log::error!("Sunrise: /save-all: {e}");
             err("commands.save.failed", &[])
         })?;
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             _ => 25565,
         };
         let targets = if ctx.get("players").is_some() {
-            self.entities(ctx, "players", true)?
+            self.entities(lp, ctx, "players", true)?
         } else if lp.pl.lan_acting.is_none() {
             // CommandSourceStack.getPlayerOrException: a console or a command
             // block has no player to send.

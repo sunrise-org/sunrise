@@ -298,7 +298,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        self.native_resident_player_turn(player)
+        self.native_resident_player_turn(lp, player)
             .ok()
             .and_then(|turn| turn.run(lp, self, f))
             .is_some()
@@ -723,7 +723,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The stable name of a connected or acting player. None for a stale or
     /// unavailable player; displaced online players retain their identity.
-    pub(in crate::game) fn player_name(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&str> {
+    pub(in crate::game) fn player_name<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<&'a str> {
         if self.native_acting_player(lp) == Some(player) {
             return lp.pl.lan_acting_name.as_deref();
         }
@@ -989,7 +989,7 @@ impl crate::game::ServerGame<'_> {
         if changes.is_empty() {
             return;
         }
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return;
         };
         let told = |level| match level {
@@ -1006,7 +1006,7 @@ impl crate::game::ServerGame<'_> {
     /// with no player's state swapped in, and a sent chunk's passages sent
     /// after it. The player handle is built from the record, so an unwatch
     /// after a disconnect still names them. Nothing while the log is empty.
-    pub fn run_chunk_watches(&mut self) {
+    pub fn run_chunk_watches(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         use sunrise_sim::lan::chunk_watch::ChunkWatchKind;
         let Some(host) = self.server.lan.as_mut() else {
             return;
@@ -1020,7 +1020,7 @@ impl crate::game::ServerGame<'_> {
         };
         for run in runs {
             // A level the server no longer holds: nothing to name.
-            let Some(level) = self.level(&run.dimension) else {
+            let Some(level) = self.level(lp, &run.dimension) else {
                 continue;
             };
             for watch in run.watches {
@@ -1127,7 +1127,7 @@ impl crate::game::ServerGame<'_> {
         let mut dropped = false;
         let ran = self.native_as_player_handle(lp, player, |game, lp| {
             if game.acting_in_level_in_place(lp) {
-                dropped = game.drop_stack_from_eyes(stack, thrown_by_player).is_some();
+                dropped = game.drop_stack_from_eyes(lp, stack, thrown_by_player).is_some();
             }
         });
         (!(ran && dropped)).then_some(copy)
@@ -1272,11 +1272,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn player_set_sleep_ignored(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
         ignored: bool,
     ) -> bool {
-        let Some(uuid) = self.sleep_list_uuid(player) else {
+        let Some(uuid) = self.sleep_list_uuid(lp, player) else {
             return false;
         };
         let Some(host) = &mut self.server.lan else {
@@ -1301,8 +1301,8 @@ impl crate::game::ServerGame<'_> {
             .then_some(uuid)
     }
 
-    pub(in crate::game) fn player_sleep_ignored(&self, player: PlayerRef) -> Option<bool> {
-        let uuid = self.sleep_list_uuid(player)?;
+    pub(in crate::game) fn player_sleep_ignored(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<bool> {
+        let uuid = self.sleep_list_uuid(lp, player)?;
         Some(self.server.lan.as_ref()?.sleep_ignored.contains(&uuid))
     }
 
@@ -1956,7 +1956,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 Arg::Resource(id) if matches!(ty, Some(ArgType::Dimension)) => {
-                    dimension_value(&id, |dimension| self.level(dimension))?
+                    dimension_value(&id, |dimension| self.level(lp, dimension))?
                 }
                 other => self.resolve_client_safe_argument(
                     ty,
@@ -2090,7 +2090,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn player_handle_read(&self, lp: &crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<PlayerRead<'_>> {
+    pub(in crate::game) fn player_handle_read<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, player: PlayerRef) -> Option<PlayerRead<'_>> {
         (self.common.native_lifecycle.epoch()? == player.fields().entity.epoch()).then_some(())?;
         if sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
             && sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp)

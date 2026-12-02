@@ -50,7 +50,7 @@ impl crate::game::ServerGame<'_> {
         slot: u32,
         stack: Option<ItemStack>,
     ) -> Result<(), PlayerDataRefusal> {
-        let turn = self.native_resident_player_turn(player)?;
+        let turn = self.native_resident_player_turn(lp, player)?;
         if slot as usize >= SLOTS {
             return Err(PlayerDataRefusal::SlotOutOfRange {
                 slot,
@@ -58,9 +58,9 @@ impl crate::game::ServerGame<'_> {
             });
         }
         let set = turn.run(lp, self, |game| {
-            game.journal_player(player.uuid());
+            game.journal_player(lp, player.uuid());
             if let Some(key) = lp.pl.ender_open {
-                game.journal_block_entity(key);
+                game.journal_block_entity(lp, key);
             }
             if lp.pl.ender_items.len() < SLOTS {
                 lp.pl.ender_items.resize(SLOTS, None);

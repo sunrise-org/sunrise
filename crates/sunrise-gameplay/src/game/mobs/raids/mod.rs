@@ -537,8 +537,8 @@ impl crate::game::ServerGame<'_> {
             .create_or_extend(center, difficulty, amplifier, seed);
         if triggered {
             self.award_custom_stat(lp, "raid_trigger", 1);
-            self.trigger_player("minecraft:voluntary_exile");
-            if let Some(level) = self.level(lp.common.lv.dim.id()) {
+            self.trigger_player(lp, "minecraft:voluntary_exile");
+            if let Some(level) = self.level(lp, lp.common.lv.dim.id()) {
                 self.native_raid_state_change(
                     mod_api::RaidRef::new(level, id),
                     center,
@@ -570,7 +570,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub fn raid_command_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32) {
         if let Some(center) = lp.lv.raiding.raids.stop(id)
-            && let Some(level) = self.level(lp.common.lv.dim.id())
+            && let Some(level) = self.level(lp, lp.common.lv.dim.id())
         {
             self.native_raid_state_change(mod_api::RaidRef::new(level, id), center, "stopped");
         }
@@ -767,7 +767,7 @@ impl crate::game::ServerGame<'_> {
         for (id, (old, _)) in old_states {
             if let Some(r) = lp.lv.raiding.raids.get(id)
                 && r.status != old
-                && let Some(level) = self.level(lp.common.lv.dim.id())
+                && let Some(level) = self.level(lp, lp.common.lv.dim.id())
             {
                 self.native_raid_state_change(
                     mod_api::RaidRef::new(level, id),
@@ -815,7 +815,7 @@ impl crate::game::ServerGame<'_> {
                 effect.visible = false;
                 g.add_player_effect(lp, effect);
                 g.award_custom_stat(lp, "raid_win", 1);
-                g.trigger_player("minecraft:hero_of_the_village");
+                g.trigger_player(lp, "minecraft:hero_of_the_village");
             }),
         }
     }
@@ -1564,7 +1564,7 @@ impl crate::game::ServerGame<'_> {
         let mut spawner = std::mem::take(&mut self.server.raiding.0.patrol);
         {
             let level = PatrolCx {
-                level: self.natural_level(),
+                level: self.natural_level(lp),
                 centers: self.village_centers(lp),
                 can_spawn: &biome_ok, lp: &*lp
             };
@@ -1623,7 +1623,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
         crate::game::ServerGame::surface_height(self.g,&*self.lp,  x, z)
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.g.natural_level().biome_tag(tag, pos[0], pos[1], pos[2])
+        self.g.natural_level(&*self.lp).biome_tag(tag, pos[0], pos[1], pos[2])
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(

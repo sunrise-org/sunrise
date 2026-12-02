@@ -32,7 +32,7 @@ pub trait EndGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// EnderEyeItem.use's `getPlayerPOVHitResult`: whether the block aimed
     /// at is an End portal frame (the use passes there).
     fn aims_at_end_portal_frame(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
-        self.pick()
+        self.pick(lp)
             .is_some_and(|hit| &*self.block_name(lp, hit.pos) == "minecraft:end_portal_frame")
     }
 }

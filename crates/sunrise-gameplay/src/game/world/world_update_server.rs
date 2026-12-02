@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
                 Ok(())
             };
         }
-        self.prune_disabled_async_chunk_requests();
+        self.prune_disabled_async_chunk_requests(lp);
         let areas = lp.lv.streaming.extra.len();
         self.update_world_server(lp, dim);
         lp.lv.streaming.hold_unknown_tickets();
@@ -109,8 +109,8 @@ impl crate::game::ServerGame<'_> {
         sunrise_level::spans::time("spawn_fresh_chunks", || self.spawn_fresh_chunks(lp));
         self.ask_loaded_light_emission(lp, 0);
         sunrise_level::spans::time("mods_chunks_changed", || {
-            self.native_chunks_loaded();
-            self.native_chunks_unloaded(&unloaded);
+            self.native_chunks_loaded(lp);
+            self.native_chunks_unloaded(lp, &unloaded);
         });
         self.process_async_chunk_requests(lp);
         for key in unloaded_columns {

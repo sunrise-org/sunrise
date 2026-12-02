@@ -72,7 +72,7 @@ impl ServerGame<'_> {
                 Some(("management", rest)) => self.management(lp, state, rest),
                 // A proxy moving a player here or away (transfer.rs, lan/arrivals.rs).
                 Some((verb, rest)) if verb.starts_with("player-") => {
-                    self.player_request(verb, rest)
+                    self.player_request(lp, verb, rest)
                 }
                 Some(("console", line)) => {
                     // Command feedback is logged as system chat; the reply carries the text alone.

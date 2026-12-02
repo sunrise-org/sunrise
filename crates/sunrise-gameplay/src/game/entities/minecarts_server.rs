@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
         vanilla: Shape,
     ) -> Shape {
         let (Some(level), Some(epoch), Ok(api_state)) = (
-            self.level(lp.common.lv.dim.id()),
+            self.level(lp, lp.common.lv.dim.id()),
             self.common.native_lifecycle.epoch(),
             state.try_into_api(),
         ) else {
@@ -243,7 +243,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     lp.common.pl.riding = None;
                 }
-                for (_, rider, player) in self.seated_passengers(c.core.id) {
+                for (_, rider, player) in self.seated_passengers(lp, c.core.id) {
                     if !player
                         && self
                             .common
@@ -352,7 +352,7 @@ impl crate::game::ServerGame<'_> {
     /// `applyEffectsFromBlocks` for a cart: a bubble column lifts or drags it
     /// and resets the fall distance.
     pub(in crate::game::server_side) fn cart_block_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn, c: &mut Minecart) {
-        let writes = self.body_step_on(
+        let writes = self.body_step_on(lp, 
             (c.core.id, c.kind.id()),
             (c.core.position, c.bounds()),
             &c.ground,
@@ -566,7 +566,7 @@ impl crate::game::ServerGame<'_> {
                 |c| c.core.id,
             )
             .map(|i| (i, 0.0)),
-            None => self.cart_hit(),
+            None => self.cart_hit(lp),
         }) else {
             return false;
         };
@@ -579,10 +579,10 @@ impl crate::game::ServerGame<'_> {
         match lp.common.lv.entities.carts[i].kind {
             CartKind::Rideable => {
                 let id = lp.common.lv.entities.carts[i].core.id;
-                if sneaking || lp.common.pl.riding.is_some() || self.has_seated_passengers(id) {
+                if sneaking || lp.common.pl.riding.is_some() || self.has_seated_passengers(lp, id) {
                     return false;
                 }
-                self.start_riding_target(
+                self.start_riding_target(lp, 
                     super::commands::Target::Player,
                     super::commands::Target::Cart(id),
                     false,
@@ -625,7 +625,7 @@ impl crate::game::ServerGame<'_> {
             // MinecartSpawner has no interact of its own (`Entity.interact` passes).
             CartKind::Spawner => return false,
         }
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `NewMinecartBehavior.isDecending`: the movement goes down the
@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
     ) -> bool {
         c.fall_distance = 0.0;
-        let ridden = self.has_seated_passengers(c.core.id);
+        let ridden = self.has_seated_passengers(lp, c.core.id);
         let (x, z) = (c.core.position.x, c.core.position.z);
         let old = self.rail_pos(lp, Some(c.core.id), x, c.core.position.y, z);
         let mut y = f64::from(pos[1]);
@@ -841,7 +841,7 @@ impl crate::game::ServerGame<'_> {
             if &*rail.name == "minecraft:activator_rail" {
                 self.activate_cart(lp, c, rail.powered);
             }
-            let ridden = self.has_seated_passengers(c.core.id);
+            let ridden = self.has_seated_passengers(lp, c.core.id);
             let initial_h = c.core.velocity.horizontal_distance();
             let mut v = Vec3::new(c.core.velocity.x, 0.0, c.core.velocity.z);
             // calculateSlopeSpeed (once per tick): the slide grows with the
@@ -1123,7 +1123,7 @@ impl crate::game::ServerGame<'_> {
             .bounds()
             .inflate(Vec3::new(reach, 0.0, reach));
         let mut near = std::mem::take(&mut index.near);
-        let mut occupied = self.has_seated_passengers(id);
+        let mut occupied = self.has_seated_passengers(lp, id);
         if !index.mobs_near(&lp.common.lv.entities.mobs, hitbox, &mut near) {
             near.clear();
             near.extend(0..lp.common.lv.entities.mobs.len() as u32);
@@ -1259,7 +1259,7 @@ impl crate::game::ServerGame<'_> {
         }
         // ItemStack.useOn counts the use.
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `AbstractMinecart.push` from each player walking into a cart

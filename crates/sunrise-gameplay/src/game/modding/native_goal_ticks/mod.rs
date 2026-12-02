@@ -646,7 +646,7 @@ impl mobs::part_goals::GoalHost for crate::game::server_side::ServerAt<'_, '_> {
     }
 
     fn next_passenger_seat(&self, vehicle: u32, after: Option<u32>) -> Option<u32> {
-        ServerGame::next_passenger_seat(self.g, vehicle, after)
+        ServerGame::next_passenger_seat(self.g,&*self.lp,  vehicle, after)
     }
 
     fn passenger_vehicle(&self, rider: u32) -> Option<u32> {

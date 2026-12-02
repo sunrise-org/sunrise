@@ -52,7 +52,7 @@ impl ServerGame<'_> {
                     .unwrap_or(1)
                     == 0;
                 let acting = self.acting_player_uuid(lp);
-                let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id());
+                let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id(lp));
                 let tamed = rolled && !self.animal_tame_cancelled(lp, index, tamer, tamer_entity_id);
                 let m = &mut lp.common.lv.entities.mobs[index];
                 if tamed {
@@ -77,7 +77,7 @@ impl ServerGame<'_> {
                 self.nautilus_sound(lp, index, sound);
                 if tamed {
                     let view = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
-                    self.trigger_entity("minecraft:tame_animal", "entity", &view);
+                    self.trigger_entity(lp, "minecraft:tame_animal", "entity", &view);
                     self.pet_tamed(lp, index);
                 }
                 return true;

@@ -77,7 +77,7 @@ impl ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.sync_all_effects();
         }
-        self.run_level_teleports();
+        self.run_level_teleports(lp);
         let restored = self.enter_level(lp, back);
         restored?;
         result
@@ -146,7 +146,7 @@ impl ServerGame<'_> {
         })?;
         // Start travel after the turn restores the owner's body to the hub.
         // Otherwise the turn would overwrite the hub record updated by change_level.
-        self.in_owner_level(|g, lp| {
+        self.in_owner_level(lp, |g, lp| {
             if g.server.lan.is_none() {
                 return Err("command harness: no hub".into());
             }
@@ -259,7 +259,7 @@ impl ServerGame<'_> {
         }
         self.harness_owner(lp, |g, lp| g.harness_settle(lp, deadline, None))?;
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_TICK_REFERENCE") {
-            let rows = self.harness_owner(lp, |g, lp| Ok(g.fishing_tick_reference()))?;
+            let rows = self.harness_owner(lp, |g, lp| Ok(g.fishing_tick_reference(lp)))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_BOBBING_REFERENCE") {

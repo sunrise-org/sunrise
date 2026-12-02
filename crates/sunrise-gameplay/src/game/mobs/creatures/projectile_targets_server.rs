@@ -57,10 +57,10 @@ impl ProjectileWorld for LiveProjWorld<'_, '_> {
             .visit_projectile_targets(self.lp, self.query, self.extra_projectiles, visit);
     }
     fn owner_tree_contains(&self, owner: Who, candidate: Who) -> bool {
-        self.game.in_same_vehicle_tree(owner, candidate)
+        self.game.in_same_vehicle_tree(&*self.lp, owner, candidate)
     }
-    fn outside_owner_collision_range(&self, lp: &crate::game::server_side::ServerTurn, owner: Who, swept: Aabb) -> bool {
-        self.game.outside_owner_collision_range(lp, owner, swept)
+    fn outside_owner_collision_range(&self, owner: Who, swept: Aabb) -> bool {
+        self.game.outside_owner_collision_range(self.lp, owner, swept)
     }
     fn target_bounds(&self, target: Who) -> Option<Aabb> {
         self.game.live_target_bounds(self.lp, target)
@@ -88,10 +88,10 @@ impl ArrowTargets for LiveProjWorld<'_, '_> {
             .visit_projectile_targets(self.lp, self.query, self.extra_projectiles, visit);
     }
     fn owner_tree_contains(&self, owner: Who, candidate: Who) -> bool {
-        self.game.in_same_vehicle_tree(owner, candidate)
+        self.game.in_same_vehicle_tree(&*self.lp, owner, candidate)
     }
-    fn outside_owner_collision_range(&self, lp: &crate::game::server_side::ServerTurn, owner: Who, swept: Aabb) -> bool {
-        self.game.outside_owner_collision_range(lp, owner, swept)
+    fn outside_owner_collision_range(&self, owner: Who, swept: Aabb) -> bool {
+        self.game.outside_owner_collision_range(self.lp, owner, swept)
     }
 }
 
@@ -107,7 +107,7 @@ impl<'r> crate::game::ServerGame<'r> {
             w: self.mob_world_base(lp, &[]),
             border: Some(lp.common.lv.border.bounds()),
             query,
-            extra_projectiles,
+            extra_projectiles, lp: &*lp
         }
     }
 
@@ -347,7 +347,7 @@ impl<'r> crate::game::ServerGame<'r> {
         let attacker = match owner {
             Who::Player => match owner_guest {
                 Some(conn) if lp.pl.lan_acting != Some(conn) => guest(conn),
-                _ => Some((self.own_entity_id(), self.player_team())),
+                _ => Some((self.own_entity_id(lp), self.player_team(lp))),
             },
             Who::Mob(oid) => guest_by_id(oid),
         };
@@ -355,7 +355,7 @@ impl<'r> crate::game::ServerGame<'r> {
             return true;
         };
         let victim = match target {
-            Who::Player => Some((self.own_entity_id(), self.player_team())),
+            Who::Player => Some((self.own_entity_id(lp), self.player_team(lp))),
             Who::Mob(tid) => guest_by_id(tid),
         };
         let Some((victim, victim_team)) = victim else {
@@ -663,9 +663,9 @@ impl<'r> crate::game::ServerGame<'r> {
             .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2]))
         {
             let (may_build, may_interact) = match causing_target {
-                Some(Target::Player) => (self.may_build(), self.may_interact_at(lp, pos)),
+                Some(Target::Player) => (self.may_build(lp), self.may_interact_at(lp, pos)),
                 Some(Target::Guest(conn)) if lp.pl.lan_acting == Some(conn) => {
-                    (self.may_build(), self.may_interact_at(lp, pos))
+                    (self.may_build(lp), self.may_interact_at(lp, pos))
                 }
                 Some(Target::Guest(conn)) => (
                     self.command_guest(conn)
@@ -904,7 +904,7 @@ impl<'r> crate::game::ServerGame<'r> {
         let causing_id = match resolved {
             Some(Who::Player) => match info.guest {
                 Some(conn) => self.command_guest(conn).map_or(0, |g| g.entity_id),
-                None => self.own_entity_id(),
+                None => self.own_entity_id(lp),
             },
             Some(Who::Mob(id)) => id as i32,
             None => 0,

@@ -544,14 +544,14 @@ impl crate::game::ServerGame<'_> {
     // ---- GameTestRunner / GameTestTicker ----
 
     /// `GameTestTicker.clear`: a pass in progress halts at its end.
-    pub(in crate::game) fn clear_game_tests(&mut self) {
+    pub(in crate::game) fn clear_game_tests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if self.server.game_tests.0.ticking {
             self.server.game_tests.0.halting = true;
         } else {
             self.server.game_tests.0.ticker.clear();
             if self.server.game_tests.0.runner.take().is_some() {
                 // GameTestRunner.stop: endCurrentEnvironment.
-                self.end_test_environment();
+                self.end_test_environment(lp);
             }
         }
     }
@@ -618,7 +618,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if index >= runner.batches.len() {
-            self.end_test_environment();
+            self.end_test_environment(lp);
             self.run_scheduled_reruns(lp);
             return;
         }
@@ -646,7 +646,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (dim, pos) in cleared {
             self.in_test_level(lp, dim, |g, lp| {
-                if let Some(area) = g.test_bounding_box(pos) {
+                if let Some(area) = g.test_bounding_box(lp, pos) {
                     g.clear_test_space(lp, &area);
                 }
                 g.set_test_block_state(lp, pos, "minecraft:air", flags::UPDATE_ALL);
@@ -654,7 +654,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (dim, pos) in grid_cleared {
             self.in_test_level(lp, dim, |g, lp| {
-                if let Some(area) = g.test_bounding_box(pos) {
+                if let Some(area) = g.test_bounding_box(lp, pos) {
                     g.clear_test_space(lp, &area);
                 }
             });
@@ -684,7 +684,7 @@ impl crate::game::ServerGame<'_> {
             spawned.len()
         );
         // endCurrentEnvironment, then TestEnvironmentDefinition.activate.
-        self.end_test_environment();
+        self.end_test_environment(lp);
         match inline_environment.or_else(|| self.test_environment(&environment)) {
             Some(definition) => {
                 let activation = self.activate_test_environment(lp, definition, dimension);
@@ -852,7 +852,7 @@ impl crate::game::ServerGame<'_> {
             state.last_batch.push(info.pos);
             info.start_execution(1);
             self.test_structure_loaded(info);
-            if let Some(b) = self.test_bounding_box(info.pos) {
+            if let Some(b) = self.test_bounding_box(lp, info.pos) {
                 // `getTestBounds()`: the structure's box and its padding.
                 let width = b.max[0] - b.min[0] + 1;
                 state.row_z = (state.row_z.0.min(b.min[2]), state.row_z.1.max(b.max[2] + 1));
@@ -948,7 +948,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.mark_block_entity_updated(lp, pos);
         // placeStructure
-        if let Some(area) = self.test_bounding_box(pos) {
+        if let Some(area) = self.test_bounding_box(lp, pos) {
             self.load_test_chunks(lp, &area);
         }
         if !self.place_test_structure(lp, pos) {
@@ -960,7 +960,7 @@ impl crate::game::ServerGame<'_> {
         }
         info.placed = true;
         self.encase_test_structure(lp, pos);
-        if let Some(bounds) = self.test_bounding_box(pos) {
+        if let Some(bounds) = self.test_bounding_box(lp, pos) {
             self.clear_test_ticks(lp, &bounds);
         }
         true
@@ -968,7 +968,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `getTestBoundingBox`: the structure's box and its padding.
     pub(in crate::game) fn test_bounding_box(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<BoundingBox> {
-        let padding = self.test_holder_padding(pos);
+        let padding = self.test_holder_padding(lp, pos);
         let inner = self.test_structure_box(lp, pos)?;
         Some(BoundingBox::new(
             inner.min.map(|v| v - padding),
@@ -984,7 +984,7 @@ impl crate::game::ServerGame<'_> {
             .assets
             .registry
             .default_state("minecraft:test_instance_block");
-        for at in self.structure_boundary(pos) {
+        for at in self.structure_boundary(lp, pos) {
             if Some(lp.common.lv.world.block(at.0, at.1, at.2)) != block {
                 self.set_test_block_state(lp, at, "minecraft:barrier", flags::UPDATE_ALL);
             }
@@ -1008,7 +1008,7 @@ impl crate::game::ServerGame<'_> {
         } else if !self.test_chunks_loaded(lp, info.pos) {
             return;
         }
-        self.tick_internal(info);
+        self.tick_internal(lp, info);
         if std::mem::take(&mut info.discard_entities)
             && let Some(b) = self.test_structure_box(lp, info.pos)
         {
@@ -1046,7 +1046,7 @@ impl crate::game::ServerGame<'_> {
             .partition(|(time, _)| *time <= now);
         info.run_at = later;
         for (_, action) in due {
-            if let Err(error) = self.run_action(info, action) {
+            if let Err(error) = self.run_action(lp, info, action) {
                 info.error = Some(error);
             }
         }
@@ -1076,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(callback) = info.def.callback.clone() {
             let context = mod_api::GameTestContext::new(
-                self.level(lp.common.lv.dim.id())
+                self.level(lp, lp.common.lv.dim.id())
                     .expect("test server level"),
                 self.test_origin(lp, info),
                 match info.rotation() {
@@ -1148,10 +1148,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `assertionException(pos, description)`.
-    fn pos_assertion(&self, info: &Info, relative: Pos, message: Text) -> TestError {
+    fn pos_assertion(&self, lp: &crate::game::server_side::ServerTurn, info: &Info, relative: Pos, message: Text) -> TestError {
         TestError::AssertPos {
             message,
-            absolute: self.test_absolute_pos(info, relative),
+            absolute: self.test_absolute_pos(lp, info, relative),
             relative,
             tick: info.tick_count,
         }
@@ -1160,7 +1160,7 @@ impl crate::game::ServerGame<'_> {
     /// `getBlockEntity(pos, TestBlockEntity.class)`: the absolute position of
     /// the test block.
     fn test_block_entity(&self, lp: &crate::game::server_side::ServerTurn, info: &Info, relative: Pos) -> Result<Pos, TestError> {
-        let absolute = self.test_absolute_pos(info, relative);
+        let absolute = self.test_absolute_pos(lp, info, relative);
         match lp.common.lv.world.block_entities.get(&absolute) {
             None => Err(self.pos_assertion(
                 info,
@@ -1208,10 +1208,10 @@ impl crate::game::ServerGame<'_> {
     /// `BlockBasedTestInstance.findTestBlocks`.
     fn find_test_blocks(&self, lp: &crate::game::server_side::ServerTurn, info: &Info, mode: TestBlockMode) -> Vec<Pos> {
         let registry = self.common.pack.assets.registry;
-        self.test_relative_positions(info)
+        self.test_relative_positions(lp, info)
             .into_iter()
             .filter(|&relative| {
-                let at = self.test_absolute_pos(info, relative);
+                let at = self.test_absolute_pos(lp, info, relative);
                 registry
                     .state(lp.common.lv.world.block(at.0, at.1, at.2))
                     .is_some_and(|s| {
@@ -1427,7 +1427,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ReportGameListener.testPassed` and `testFailed`.
-    fn report_game_test(&mut self, info: &Info, passed: bool) {
+    fn report_game_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, info: &Info, passed: bool) {
         let Some(runner) = self.server.game_tests.0.runner.as_mut() else {
             return;
         };
@@ -1442,21 +1442,21 @@ impl crate::game::ServerGame<'_> {
         let again = if passed {
             if retry.has_retries() {
                 let line = retry_line(info, retry, attempts, successes, true);
-                self.report_passed(info, &line);
+                self.report_passed(lp, info, &line);
                 retry.has_tries_left(attempts, successes)
             } else if !flaky {
                 let line = format!(
                     "{} passed! ({}ms / {}gameticks)",
                     info.key, info.run_ms, info.tick_count
                 );
-                self.report_passed(info, &line);
+                self.report_passed(lp, info, &line);
                 false
             } else if successes >= required {
                 let line = format!(
                     "{} passed {successes} times of {attempts} attempts.",
                     info.key
                 );
-                self.report_passed(info, &line);
+                self.report_passed(lp, info, &line);
                 false
             } else {
                 self.say(
@@ -1469,7 +1469,7 @@ impl crate::game::ServerGame<'_> {
                 true
             }
         } else if !flaky {
-            self.report_failure(info, None);
+            self.report_failure(lp, info, None);
             if retry.has_retries() {
                 let line = retry_line(info, retry, attempts, successes, false);
                 self.say(text::RED, line);
@@ -1489,12 +1489,12 @@ impl crate::game::ServerGame<'_> {
             if max_attempts - attempts + successes >= required {
                 true
             } else {
-                self.report_failure(info, Some((attempts, successes)));
+                self.report_failure(lp, info, Some((attempts, successes)));
                 false
             }
         };
         if again {
-            self.rerun_test(info);
+            self.rerun_test(lp, info);
         }
     }
 

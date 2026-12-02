@@ -649,7 +649,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(at) = entity_nbt::position(&tag) {
                     let id = commit_next_entity_id(&mut self.server.next_entity);
                     let delay = sunrise_sim::save::number(tag.get("Warmup")).unwrap_or(0) as i32;
-                    let owner = self.loaded_fangs_owner(&tag);
+                    let owner = self.loaded_fangs_owner(lp, &tag);
                     if let Some(state) = transferred.take() {
                         self.adopt_transferred_entity_state(lp, id, state);
                     }
@@ -1169,8 +1169,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Non-player passengers in `getPassengers` order, shared by NBT and transfer state.
-    fn non_player_passenger_ids(&self, vehicle: u32) -> Vec<u32> {
-        self.seated_passengers(vehicle)
+    fn non_player_passenger_ids(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
+        self.seated_passengers(lp, vehicle)
             .into_iter()
             .filter_map(|(_, id, player)| (!player).then_some(id))
             .collect()
@@ -1428,7 +1428,7 @@ impl crate::game::ServerGame<'_> {
             return Some(tag);
         }
         if self.common.general_row(&lp.common, root).is_some() {
-            return self.general_tree_nbt(root, transferring);
+            return self.general_tree_nbt(lp, root, transferring);
         }
         let uuid = self.uuid_for(lp, root);
         let mut tag = if lp.common.lv
@@ -1686,7 +1686,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn mob_tree_tag_without_id(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> Tag {
         let id = lp.common.lv.entities.mobs[i].core.id;
         let mut tag = self.mob_object_tag(lp, MobObject::Resident(i), false);
-        self.put_passengers(&mut tag, id);
+        self.put_passengers(lp, &mut tag, id);
         tag
     }
     /// A hive stores just its entering bee, not its riding tree.
@@ -2191,7 +2191,7 @@ impl crate::game::ServerGame<'_> {
                     raw.clone()
                 } else {
                     let mut tag = self.other_to_nbt(lp, o, uuid);
-                    self.put_passengers(&mut tag, id);
+                    self.put_passengers(lp, &mut tag, id);
                     write_attachments(
                         &mut tag,
                         id,
@@ -2662,7 +2662,7 @@ impl crate::game::ServerGame<'_> {
         saves.then(|| {
             (
                 chunk_of(lp.common.lv.entities.mobs[i].core.position),
-                self.mob_tree_nbt(i),
+                self.mob_tree_nbt(lp, i),
             )
         })
     }
@@ -2883,7 +2883,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.persist.raw.get(&id),
             self.common.res.items(),
         );
-        self.put_passengers(&mut tag, id);
+        self.put_passengers(lp, &mut tag, id);
         // AbstractBoat.addAdditionalSaveData: the lead's holder.
         self.write_boat_leash(lp, &mut tag, i);
         self.save_portal_cooldown(lp, id, &mut tag);
@@ -2903,7 +2903,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.persist.raw.get(&id),
             self.common.res.items(),
         );
-        self.put_passengers(&mut tag, id);
+        self.put_passengers(lp, &mut tag, id);
         self.save_portal_cooldown(lp, id, &mut tag);
         Some((chunk_of(at), tag))
     }
@@ -2924,7 +2924,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.persist.raw.get(&id),
             self.common.res.items(),
         );
-        self.put_passengers(&mut tag, id);
+        self.put_passengers(lp, &mut tag, id);
         self.save_portal_cooldown(lp, id, &mut tag);
         Some((key, tag))
     }

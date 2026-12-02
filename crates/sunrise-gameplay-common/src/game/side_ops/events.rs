@@ -20,12 +20,12 @@ pub trait EventsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_process_level_events(lp, self)
     }
 
-    fn side_level_event_at(&mut self, id: i32, pos: [i32; 3], data: i32) {
-        <Self::State as SideOps>::side_level_event_at(self, id, pos, data)
+    fn side_level_event_at(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: i32, pos: [i32; 3], data: i32) {
+        <Self::State as SideOps>::side_level_event_at(lp, self, id, pos, data)
     }
 
-    fn side_update_world(&mut self) {
-        <Self::State as SideOps>::side_update_world(self)
+    fn side_update_world(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_update_world(lp, self)
     }
 
     // Sculk and game events.
@@ -41,8 +41,8 @@ pub trait EventsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[allow(dead_code)]
-    fn side_post_game_event(&mut self, event: &'static str, pos: [f64; 3], ctx: SculkContext) {
-        <Self::State as SideOps>::side_post_game_event(self, event, pos, ctx)
+    fn side_post_game_event(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, event: &'static str, pos: [f64; 3], ctx: SculkContext) {
+        <Self::State as SideOps>::side_post_game_event(lp, self, event, pos, ctx)
     }
 
     fn side_sculk_actor(&self) -> Option<Who> {
@@ -58,8 +58,8 @@ pub trait EventsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     // Stats and container notifications for common callers.
 
-    fn side_award_stat(&mut self, category: &str, item: &str, amount: i32) {
-        <Self::State as SideOps>::side_award_stat(self, category, item, amount)
+    fn side_award_stat(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, category: &str, item: &str, amount: i32) {
+        <Self::State as SideOps>::side_award_stat(lp, self, category, item, amount)
     }
 
     fn side_award_custom_stat(&mut self, key: &str, amount: i32) {
@@ -67,8 +67,8 @@ pub trait EventsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[allow(dead_code)]
-    fn side_container_changed(&mut self, key: (i32, i32, i32)) {
-        <Self::State as SideOps>::side_container_changed(self, key)
+    fn side_container_changed(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, key: (i32, i32, i32)) {
+        <Self::State as SideOps>::side_container_changed(lp, self, key)
     }
 
     // Transactions and journals.
@@ -116,8 +116,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
     fn side_process_level_events(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>) -> Result<()>;
-    fn side_level_event_at(game: &mut Self::Game<'_>, id: i32, pos: [i32; 3], data: i32);
-    fn side_update_world(game: &mut Self::Game<'_>);
+    fn side_level_event_at(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, id: i32, pos: [i32; 3], data: i32);
+    fn side_update_world(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_post_block_game_event(
         game: &mut Self::Game<'_>,
         event: &'static str,
@@ -125,7 +125,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         actor: Option<Who>,
         state: Option<BlockStateId>,
     );
-    fn side_post_game_event(
+    fn side_post_game_event(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         event: &'static str,
         pos: [f64; 3],
@@ -137,9 +137,9 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         pos: [i32; 3],
         tags: &sunrise_items::items::EntityTypeTags,
     );
-    fn side_award_stat(game: &mut Self::Game<'_>, category: &str, item: &str, amount: i32);
+    fn side_award_stat(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, category: &str, item: &str, amount: i32);
     fn side_award_custom_stat(game: &mut Self::Game<'_>, key: &str, amount: i32);
-    fn side_container_changed(game: &mut Self::Game<'_>, key: (i32, i32, i32));
+    fn side_container_changed(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, key: (i32, i32, i32));
     fn side_tx_close_storage_transaction(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         commit: bool,

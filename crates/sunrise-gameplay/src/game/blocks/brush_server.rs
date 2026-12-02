@@ -150,7 +150,7 @@ impl crate::game::ServerGame<'_> {
         // Level event 3008 for every player, then the block change.
         self.server_level_event_at(lp, 3008, pos, state.0 as i32);
         if let Some(base) = self.common.pack.assets.registry.default_state(turns_into) {
-            let _ = self.level_set(pos, base);
+            let _ = self.level_set(lp, pos, base);
         }
     }
     /// `BrushItem.onUseTick` for a brush used `ticks` ticks so far, the
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
         // the same way. A guest acts on its client's targeted block, whose view
         // we cannot trace here, so only the local aim runs the entity test.
         if self.server.forced_hit.is_none()
-            && let Some((eye, _)) = self.aim()
+            && let Some((eye, _)) = self.aim(lp)
             && let Some((_, mob, _)) = self.mob_hit_within(lp, lp.common.pl.block_reach)
         {
             let block = (
@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
             "minecraft:brushable_block",
             self.common.res.items(),
         );
-        self.trigger_loot_table(&table);
+        self.trigger_loot_table(lp, &table);
         let loot = self.server.server_loot.0.get();
         let brusher = self.killer_loot_entity(lp, None);
         let luck = self.acting_luck(lp);

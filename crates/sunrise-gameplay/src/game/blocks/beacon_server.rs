@@ -46,7 +46,7 @@ impl ServerGame<'_> {
             if !was && is {
                 self.beacon_sound([x, y, z], "minecraft:block.beacon.activate");
                 let levels = b.levels;
-                self.for_each_player(lp, |g, lp| g.beacon_constructed([x, y, z], levels));
+                self.for_each_player(lp, |g, lp| g.beacon_constructed(lp, [x, y, z], levels));
             } else if was && !is {
                 self.beacon_sound([x, y, z], "minecraft:block.beacon.deactivate");
             }
@@ -71,7 +71,7 @@ impl ServerGame<'_> {
             && lo.z < z + 10.0
             && hi.z > z - 10.0
         {
-            self.trigger_construct_beacon(levels);
+            self.trigger_construct_beacon(lp, levels);
         }
     }
 

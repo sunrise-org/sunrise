@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
         use crate::game::commands::Target;
         use sunrise_sim::save::uuid_text;
 
-        let tags = self.tags_of(Target::Mob(from));
+        let tags = self.tags_of(lp, Target::Mob(from));
         if !tags.is_empty() {
             self.set_entity_tags(lp, Target::Mob(to), &tags);
         }

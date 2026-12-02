@@ -17,7 +17,7 @@ pub trait NativeLivingBlockingGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         Hand::Main => EquipmentSlot::MainHand,
                         Hand::Off => EquipmentSlot::OffHand,
                     };
-                    self.living_equipment_stack(living, slot)
+                    self.living_equipment_stack(lp, living, slot)
                 })
                 .is_some_and(|stack| {
                     self.blocks_attacks(lp, &stack.project())

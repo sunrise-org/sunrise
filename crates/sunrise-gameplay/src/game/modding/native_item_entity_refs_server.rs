@@ -47,11 +47,11 @@ impl crate::game::ServerGame<'_> {
     /// so an abort could not undo it, and restoring a journaled inventory would lose what it
     /// took.
     fn native_touch_turn(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         player: mod_api::PlayerRef,
     ) -> Result<super::native_server_server::PlayerTurn, mod_api::PickupError> {
         use mod_api::PickupError;
-        let turn = self.native_living_player_turn(player).map_err(|refusal| {
+        let turn = self.native_living_player_turn(lp, player).map_err(|refusal| {
             if matches!(refusal, mod_api::PlayerDataRefusal::Client) {
                 PickupError::Unavailable
             } else {
@@ -116,7 +116,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.native_item_entity_index(lp, item, None) else {
             return false;
         };
-        self.journal_set_item_entity_at(index, stack);
+        self.journal_set_item_entity_at(lp, index, stack);
         true
     }
 

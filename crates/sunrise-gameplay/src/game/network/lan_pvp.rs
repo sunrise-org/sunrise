@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
             scale > 0.9 && lp.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
         let (xd, zd) = self.extra_knockback_direction(lp);
         lp.pl.attack_ticks = 0;
-        self.swing_arm();
+        self.swing_arm(lp);
         // LivingEntity.getSecondsToDisableBlocking: the held weapon's value,
         // none while another item is in use.
         let disable_blocking = if lp.common.pl.using.is_some() {
@@ -215,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             knockback: (strength, xd, zd),
             knockback_attack,
             direct_motion: Some(motion),
-            team: self.player_team().cloned(),
+            team: self.player_team(lp).cloned(),
             item: self.main_hand_custom_name(lp),
             weapon,
             damage_type,
@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
     /// `attacker` (connections), or by the player in place when none: a player's projectile or
     /// trident, which the victim's hurt refuses when it answers false. A guest no longer here
     /// is entity -1, on no team.
-    pub fn guest_may_harm(&self, attacker: Option<u32>, victim: u32) -> bool {
+    pub fn guest_may_harm(&self, lp: &crate::game::server_side::ServerTurn, attacker: Option<u32>, victim: u32) -> bool {
         let board = &self.common.score.board;
         let guest = |conn: u32| {
             self.server
@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
         };
         let (attacker, attacker_team) = match attacker {
             Some(conn) => guest(conn),
-            None => (self.own_entity_id(), self.player_team()),
+            None => (self.own_entity_id(lp), self.player_team(lp)),
         };
         let (victim, victim_team) = guest(victim);
         self.player_may_harm(attacker, victim, attacker_team, victim_team)
@@ -437,7 +437,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some((id, name)) = attacker_note.clone() {
                     g.note_player_attacker(lp, &s.damage_type, id as u32, name, s.item.clone());
                 }
-                let hurt = g.mob_hits_player_from(s.amount, s.from, &s.damage_type, s.creative);
+                let hurt = g.mob_hits_player_from(lp, s.amount, s.from, &s.damage_type, s.creative);
                 lp.pl.combat.0.player_attacker = None;
                 if !hurt {
                     return None;
@@ -451,7 +451,7 @@ impl crate::game::ServerGame<'_> {
                     g.evaluate_weapon_value(lp, 
                         weapon,
                         "minecraft:knockback",
-                        Some(g.own_entity_id() as u32),
+                        Some(g.own_entity_id(lp) as u32),
                         ctx,
                         base,
                     )
@@ -582,7 +582,7 @@ impl crate::game::ServerGame<'_> {
             match killer {
                 CombatPlayer::InPlace => {
                     self.award_custom_stat(lp, "player_kills", 1);
-                    self.score_player_killed_named(Some(name), true);
+                    self.score_player_killed_named(lp, Some(name), true);
                 }
                 CombatPlayer::Spare(_) => self.score_displaced_kill(lp, 0, &name),
                 CombatPlayer::Parked(guest) => match self.outer_depth(guest.conn) {
@@ -590,7 +590,7 @@ impl crate::game::ServerGame<'_> {
                     None => {
                         self.as_guest(lp, guest.conn, |g, lp| {
                             g.award_custom_stat(lp, "player_kills", 1);
-                            g.score_player_killed_named(Some(name), true);
+                            g.score_player_killed_named(lp, Some(name), true);
                         });
                     }
                 },
@@ -639,7 +639,7 @@ impl crate::game::ServerGame<'_> {
             damage,
             enchanted_damage,
             knockback: self.extra_knockback_direction(lp),
-            team: self.player_team().cloned(),
+            team: self.player_team(lp).cloned(),
             hit_box: Aabb::new(Vec3::ZERO, Vec3::ZERO),
             skip: None,
         }
@@ -703,7 +703,7 @@ impl crate::game::ServerGame<'_> {
         let land = |g: &mut Self| {
             let damage = if let Some(damage) = &sweep.enchanted_damage {
                 let victim = lp.common.pl.player.as_ref().map(|player| player.entity_id as u32);
-                g.weapon_enchanted_damage(
+                g.weapon_enchanted_damage(lp, 
                     &damage.weapon,
                     victim.map(|victim| (damage.attacker, victim)),
                     "minecraft:player",
@@ -724,7 +724,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some((id, name)) = &attacker {
                     g.note_named_attacker(lp, damage_type, *id, name.clone());
                 }
-                let hurt = g.mob_hits_player_from(damage, sweep.from, damage_type, sweep.creative);
+                let hurt = g.mob_hits_player_from(lp, damage, sweep.from, damage_type, sweep.creative);
                 if hurt {
                     g.knock_back_player(lp, 0.4, xd, zd, PVP_SOURCE, &attack, damage);
                 }

@@ -287,7 +287,7 @@ impl crate::game::ServerGame<'_> {
     /// under water.
     pub(in crate::game) fn server_boat_has_room(&self, lp: &crate::game::server_side::ServerTurn, i: usize) -> bool {
         let b = &lp.common.lv.entities.boats[i];
-        self.seated_passenger_count(b.core.id) < b.max_passengers() && !b.under_water()
+        self.seated_passenger_count(lp, b.core.id) < b.max_passengers() && !b.under_water()
     }
     /// Where the player in place sits in boat `i` (`AbstractBoat.positionRider`).
     pub(in crate::game) fn server_player_boat_seat(&self, lp: &crate::game::server_side::ServerTurn, i: usize) -> Vec3 {
@@ -300,7 +300,7 @@ impl crate::game::ServerGame<'_> {
     /// of a first passenger that isn't a player, else last.
     pub(in crate::game) fn server_boat_seat_of(&self, lp: &crate::game::server_side::ServerTurn, i: usize, rider: u32) -> Vec3 {
         let b = &lp.common.lv.entities.boats[i];
-        let seated = self.seated_passengers(b.core.id);
+        let seated = self.seated_passengers(lp, b.core.id);
         let (index, count) = match seated.iter().position(|&(_, id, _)| id == rider) {
             Some(index) => (index, seated.len()),
             None => match seated.first() {
@@ -319,7 +319,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.entities.boats[i].yaw,
         )
         .0;
-        self.player_boat_seat(i)
+        self.player_boat_seat(lp, i)
     }
     /// `getRootVehicle` of mob `j`: the mob or boat at the bottom of what it
     /// rides, None when it rides nothing.
@@ -351,7 +351,7 @@ impl crate::game::ServerGame<'_> {
             && !self.common.spectator(&lp.common)
             && !p.health.dead_or_dying()
         {
-            out.push((p.bounds(), Target::Player, self.own_entity_id() as u32));
+            out.push((p.bounds(), Target::Player, self.own_entity_id(lp) as u32));
         }
         if let Some(host) = self.server.lan.as_ref() {
             for g in host.hub.guests.iter().filter(|g| {
@@ -384,7 +384,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(-0.01_f32),
             f64::from(0.2_f32),
         ));
-        let mut count = self.seated_passenger_count(id);
+        let mut count = self.seated_passenger_count(lp, id);
         // getControllingPassenger is a player: one rides it (players sit first).
         let pick_up = self.boat_players(lp, id) == 0;
         // canAddPassenger, which startRiding asks after the checks below.
@@ -482,7 +482,7 @@ impl crate::game::ServerGame<'_> {
                             return;
                         };
                         i = now;
-                        count = self.seated_passenger_count(id);
+                        count = self.seated_passenger_count(lp, id);
                         if count < lp.common.lv.entities.boats[i].max_passengers()
                             && let Some(m) =
                                 lp.common.lv.entities.mobs.iter_mut().find(|m| {
@@ -544,7 +544,7 @@ impl crate::game::ServerGame<'_> {
                     .boats
                     .update(i, |b| b.core.velocity = b.core.velocity.subtract(v));
             }
-            if !self.has_seated_passengers(lp.common.lv.entities.boats[k].core.id) {
+            if !self.has_seated_passengers(lp, lp.common.lv.entities.boats[k].core.id) {
                 lp.common.lv
                     .entities
                     .boats
@@ -568,7 +568,7 @@ impl crate::game::ServerGame<'_> {
                     .boats
                     .update(i, |b| b.core.velocity = b.core.velocity.subtract(v));
             }
-            if !self.has_seated_passengers(lp.common.lv.entities.carts[c].core.id) {
+            if !self.has_seated_passengers(lp, lp.common.lv.entities.carts[c].core.id) {
                 lp.common.lv
                     .entities
                     .carts

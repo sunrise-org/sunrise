@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
             if !self.can_continue_using(lp, 
                 &began,
                 &stack,
-                Some(self.own_entity_id()),
+                Some(self.own_entity_id(lp)),
                 self.common.hand,
             ) {
                 self.stop_using_item(lp, &began);
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
         // Start and Tick left it.
         let remaining = lp.common.pl.use_duration - ticks as i32;
         if remaining > 0 && consumable.should_emit(remaining) {
-            self.emit_consume(&consumable, stack, 5);
+            self.emit_consume(lp, &consumable, stack, 5);
         }
         if !self.item_on_use_tick(lp, stack, ticks) {
             return;
@@ -337,7 +337,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.using = None;
         lp.common.pl.use_start = Default::default();
         self.use_vibration(lp, stack, "minecraft:item_interact_finish");
-        self.stopped_using(lp, stack, Some(self.own_entity_id()), hand, time_left);
+        self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, time_left);
     }
     /// `IItemExtension.onStopUsing` of `stack`, its use by `entity` (a player's
     /// id or a mob's) in `hand` cleared `time_left` ticks before its end (0 for a

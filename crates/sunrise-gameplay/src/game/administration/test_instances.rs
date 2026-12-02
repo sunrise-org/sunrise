@@ -136,8 +136,8 @@ impl crate::game::ServerGame<'_> {
         self.test_holder(lp, pos).map_or(0, |t| t.padding)
     }
 
-    pub(in crate::game) fn server_test_holder_padding(&self, pos: Pos) -> i32 {
-        self.test_holder_padding(pos)
+    pub(in crate::game) fn server_test_holder_padding(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> i32 {
+        self.test_holder_padding(lp, pos)
     }
 
     /// `getRotation`: the test's rotation turned by the block's.
@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
             .assets
             .registry
             .default_state("minecraft:barrier");
-        for at in self.structure_boundary(pos) {
+        for at in self.structure_boundary(lp, pos) {
             if Some(lp.common.lv.world.block(at.0, at.1, at.2)) == barrier {
                 self.set_test_block_state(lp, at, "minecraft:air", flags::UPDATE_ALL);
             }
@@ -496,7 +496,7 @@ impl crate::game::ServerGame<'_> {
         ));
         let id = self.server.game_tests.0.next_id();
         let info = Info::new(id, key, def, Some(pos), lp.common.lv.dim, rotation);
-        self.track_and_start_runner(vec![info], false, None, false);
+        self.track_and_start_runner(lp, vec![info], false, None, false);
     }
 }
 

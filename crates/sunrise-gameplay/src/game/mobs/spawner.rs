@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
         // level to build for it.
         let at = [key.0, key.1, key.2].map(|c| f64::from(c) + 0.5);
         let range = f64::from(spawner.required_player_range);
-        let near = self.alive_player_near(at[0], at[1], at[2], range);
+        let near = self.alive_player_near(lp, at[0], at[1], at[2], range);
         let identity = |game: &Self| match cart {
             Some(id) => mod_api::Spawner::Minecart {
                 entity: mod_api::EntityRef::new(game.lend_epoch(), id),
@@ -128,7 +128,7 @@ impl crate::game::ServerGame<'_> {
         // Spawn data of a type outside the mob table, whose attempts join one at a time.
         let mut entity_data = None;
         let mut plan = |game: &Self| {
-            let mut level = game.natural_level();
+            let mut level = game.natural_level(lp);
             level.spawner = source;
             level.spawner_active = Some(active);
             let data = spawner.begin_server_tick(&level, &mut random, pos, &mut events)?;
@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
             );
             let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
             let mut try_one = |game: &Self| {
-                let mut level = game.natural_level();
+                let mut level = game.natural_level(lp);
                 level.spawner = source;
                 level.spawner_active = Some(active);
                 let mut spawn = |l: &super::natural_spawning::GameLevel,
@@ -363,7 +363,7 @@ impl crate::game::ServerGame<'_> {
         let (decision, difficulty) = self.finalize_spawn_event(lp, mob, reason, source, &mut group);
         // The event always runs for a spawner, even when vanilla initialization is skipped.
         if r.finalize && !decision.skip_initialization {
-            let mut level = super::natural_spawning::PassLevel::new(l);
+            let mut level = super::natural_spawning::PassLevel::new(lp, l);
             let mut cx = sunrise_sim::mobs::finalize::Ctx {
                 level: &mut level,
                 random,

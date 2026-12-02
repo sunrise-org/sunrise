@@ -142,7 +142,7 @@ impl ServerGame<'_> {
             t.ground,
             t.core.velocity,
         );
-        let writes = self.body_step_on((id, "minecraft:tnt"), footprint, &ground, &mut velocity);
+        let writes = self.body_step_on(lp, (id, "minecraft:tnt"), footprint, &ground, &mut velocity);
         let side = server_game_side!(lp; self);
         let t = &mut lp.common.lv.entities.tnts[i];
         let known = t.core.velocity;
@@ -226,7 +226,7 @@ impl ServerGame<'_> {
             .body_motion(&lp.common, &game_side!(lp; self))
             .apply_block_speed(position, &mut velocity);
         let ground = lp.common.lv.entities.tnts[i].ground;
-        let writes = self.body_step_on(
+        let writes = self.body_step_on(lp, 
             (id, "minecraft:tnt"),
             (position, bounds),
             &ground,
@@ -489,8 +489,8 @@ impl ServerGame<'_> {
         // `TntBlock.prime`: an adventure player lights TNT only with a stack
         // whose `can_break` matches it. The refused click is still SUCCESS: the
         // arm swings, and neither the block, the stack nor the fuse changes.
-        if !self.may_build() && !self.can_break_in_adventure(lp, hit.pos) {
-            self.swing_arm();
+        if !self.may_build(lp) && !self.can_break_in_adventure(lp, hit.pos) {
+            self.swing_arm(lp);
             return Ok(true);
         }
         if !self.tnt_prime_allowed(lp, pos) {
@@ -503,7 +503,7 @@ impl ServerGame<'_> {
             b.set_block(level, ticks, pos, air, level_flags::UPDATE_ALL_IMMEDIATE)
         });
         self.server_process_level_events(lp)?;
-        self.swing_arm();
+        self.swing_arm(lp);
         if item == "minecraft:flint_and_steel" {
             self.damage_held(lp, 1);
         } else {

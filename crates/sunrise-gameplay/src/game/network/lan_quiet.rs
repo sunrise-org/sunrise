@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The waiting batches, [`PER_TICK`] lines a player this tick, in order.
-    pub(in crate::game) fn run_quiet_commands(&mut self) {
+    pub(in crate::game) fn run_quiet_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let mut left: HashMap<u32, usize> = HashMap::new();
         let mut i = 0;
         loop {
@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
             }
             *budget -= 1;
             let line = batch.lines.pop_front().expect("not empty");
-            let ok = self.run_quiet_line(conn, &line);
+            let ok = self.run_quiet_line(lp, conn, &line);
             if let Some(batch) = self.server.lan.as_mut().and_then(|h| h.quiet.get_mut(i)) {
                 batch.ran += 1;
                 batch.failed += usize::from(!ok);

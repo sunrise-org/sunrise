@@ -617,7 +617,7 @@ impl ServerGame<'_> {
                 .find(|m| m.core.id == id)
                 .map(|m| self.mob_entity(lp, m))
             {
-                self.trigger_trade(&villager, result);
+                self.trigger_trade(lp, &villager, result);
             }
         }
     }

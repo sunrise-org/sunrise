@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
         owner: Option<[i32; 4]>,
     ) -> Option<ItemStack> {
         let uuid = self.native_acting_id();
-        self.journal_player(uuid);
+        self.journal_player(lp, uuid);
         let left = self.insert_stack_into_inventory(lp, &mut stack);
         // A borrowed player's body is in place but their world may be parked. The shared
         // give effects put that world in place only while replaying the sound or drop.

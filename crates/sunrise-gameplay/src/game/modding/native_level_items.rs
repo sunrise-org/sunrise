@@ -32,7 +32,7 @@ impl ServerGame<'_> {
     ) -> Option<EntityRef> {
         // `spawn_item` takes the next id.
         let id = candidate_entity_id(self.server.next_entity);
-        self.add_item_entity(stack, at, motion, pickup_delay);
+        self.add_item_entity(lp, stack, at, motion, pickup_delay);
         lp.common.lv
             .entities
             .dropped

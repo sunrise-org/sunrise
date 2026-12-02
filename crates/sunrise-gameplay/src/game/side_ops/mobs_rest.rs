@@ -158,8 +158,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_pick_knot_fence(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, id: u32) -> Option<[i32; 3]> {
         game.server_pick_knot_fence(lp, id)
     }
-    fn side_entity_is_taken(game: &Self::Game<'_>, id: u32) -> bool {
-        game.server_entity_is_taken(id)
+    fn side_entity_is_taken(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, id: u32) -> bool {
+        game.server_entity_is_taken(lp, id)
     }
     fn side_own_passenger_index(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, mob_id: u32) -> usize {
         game.server_own_passenger_index(lp, mob_id)

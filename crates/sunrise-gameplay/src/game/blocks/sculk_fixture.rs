@@ -845,7 +845,7 @@ impl crate::game::ServerGame<'_> {
                     let n = |i: usize| words[i].parse::<i32>().unwrap_or(0);
                     let pos = BlockPos::new(n(1), n(2), n(3));
                     let state = self.fixture_state(&words[4])?;
-                    self.with_level(|b, level, ticks| {
+                    self.with_level(lp, |b, level, ticks| {
                         b.set_block(level, ticks, pos, state, 3);
                     });
                     self.server_process_level_events(lp)?;

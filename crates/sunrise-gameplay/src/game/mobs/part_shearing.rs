@@ -185,8 +185,8 @@ impl crate::game::ServerGame<'_> {
         }
         let ctx = self.who_context(lp, Some(Who::Player), None);
         self.post_game_event(lp, "minecraft:shear", [at.x, at.y, at.z], ctx);
-        self.damage_held_tool();
-        self.swing_arm();
+        self.damage_held_tool(lp);
+        self.swing_arm(lp);
         Some(true)
     }
 }

@@ -107,7 +107,7 @@ impl crate::game::ServerGame<'_> {
         // The owner is resolved before anything is made: one that is stale or
         // in another level refuses the spawn.
         let owner = match spawn.owner {
-            Some(owner) if self.entity_level(owner) != Some(level) => return None,
+            Some(owner) if self.entity_level(lp, owner) != Some(level) => return None,
             Some(owner) => Some((owner, self.native_entity_target(lp, owner)?)),
             None => None,
         };
@@ -141,7 +141,7 @@ impl crate::game::ServerGame<'_> {
                     Some((owner, _)) => Some(uuid_ints(self.entity_uuid(lp, owner)?)),
                     None => None,
                 };
-                self.spawn_general_entity(kind, pos, spawn.velocity, spawn.rotation, owner)?
+                self.spawn_general_entity(lp, kind, pos, spawn.velocity, spawn.rotation, owner)?
             }
             _ => return None,
         };

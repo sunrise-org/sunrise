@@ -103,7 +103,7 @@ impl crate::game::ServerGame<'_> {
         }
         if listening {
             let level = self
-                .level(lp.common.lv.dim.id())
+                .level(lp, lp.common.lv.dim.id())
                 .ok_or("benchmark level is not open")?;
             let handles = positions
                 .iter()

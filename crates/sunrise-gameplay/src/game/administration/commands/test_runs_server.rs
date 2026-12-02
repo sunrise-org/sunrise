@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Info> {
         let key = self.test_instance_at(lp, pos).and_then(|b| b.data.test.clone());
         if self.test_instance_at(lp, pos).is_none() {
-            self.test_failure(Text::translate(
+            self.test_failure(lp, Text::translate(
                 "commands.test.error.test_instance_not_found.position",
                 &[pos.0, pos.1, pos.2].map(|v| Text::literal(v.to_string())),
             ));
@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(def) = key.as_deref().and_then(|k| self.test_def(k)) else {
             let name = self.test_name(lp, pos);
-            self.test_failure(Text::translate(
+            self.test_failure(lp, Text::translate(
                 "commands.test.error.non_existant_test",
                 &[name],
             ));
@@ -133,7 +133,7 @@ impl crate::game::ServerGame<'_> {
         }
         .filter(|d| *d == lp.common.lv.dim || !self.common.options.execution_role.is_client());
         let Some(dim) = dim else {
-            self.test_failure(Text::literal(format!(
+            self.test_failure(lp, Text::literal(format!(
                 "Could not resolve level for dimension: {}",
                 def.dimension
             )));

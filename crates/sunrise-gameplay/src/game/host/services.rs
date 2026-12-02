@@ -200,10 +200,10 @@ impl RuntimeLevels for crate::game::server_side::ServerAt<'_, '_> {
         CallbackOwner::call_host(|| self.g.runtime_level_open(id, level))
     }
     fn unload(&mut self, id: &str) -> Result<(), RuntimeLevelError> {
-        CallbackOwner::call_host(|| self.g.runtime_level_unload(id))
+        CallbackOwner::call_host(|| self.g.runtime_level_unload(&mut *self.lp, id))
     }
     fn delete(&mut self, id: &str) -> Result<(), RuntimeLevelError> {
-        CallbackOwner::call_host(|| self.g.runtime_level_delete(id))
+        CallbackOwner::call_host(|| self.g.runtime_level_delete(&mut *self.lp, id))
     }
     fn is_open(&mut self, id: &str) -> bool {
         CallbackOwner::call_host(|| self.g.runtime_level_is_open(id))

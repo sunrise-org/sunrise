@@ -74,7 +74,7 @@ impl crate::game::ServerGame<'_> {
         let look = Vec3::new(look[0], look[1], look[2]);
         // The attack damage attribute.
         let damage = self.attack_damage(lp);
-        let movement = self.known_player_movement();
+        let movement = self.known_player_movement(lp);
         let mut last_mob = None;
         let mut on_players = Vec::new();
         for (contact, target) in self
@@ -104,9 +104,9 @@ impl crate::game::ServerGame<'_> {
         // swingAndResetAttackStrength (ServerPlayer): a swing that starts
         // resets the attack strength.
         let swings = lp.common.pl.swings_started;
-        self.swing_hand(Hand::Main, kinetic.attack_animation());
+        self.swing_hand(lp, Hand::Main, kinetic.attack_animation());
         if lp.common.pl.swings_started != swings {
-            self.reset_attack_strength();
+            self.reset_attack_strength(lp);
         }
         Some(kinetic.attack_sound)
     }
@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
             .keys()
             .filter(|(who, _)| *who == actor)
             .count();
-        self.trigger_spear_mobs(stabbed);
+        self.trigger_spear_mobs(lp, stabbed);
     }
     /// `KineticWeapon.damageEntities`: one tick of the spear in use, `ticks`
     /// ticks into the use.
@@ -156,7 +156,7 @@ impl crate::game::ServerGame<'_> {
         let eye = Vec3::new(eye[0], eye[1], eye[2]);
         let look = view_vector(lp.common.pl.yaw, lp.common.pl.pitch);
         let look = Vec3::new(look[0], look[1], look[2]);
-        let movement = self.known_player_movement();
+        let movement = self.known_player_movement(lp);
         let attacker_speed = look.dot(movement.scale(20.0));
         let now = lp.common.lv.world.game_time;
         let actor = lp.pl.lan_acting;

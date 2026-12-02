@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                (player.bounds(), self.player_team())
+                (player.bounds(), self.player_team(lp))
             }
             _ => return false,
         };

@@ -234,7 +234,7 @@ impl crate::game::ServerGame<'_> {
         self.update_chunk_tickets();
         self.random_tick_chunks(lp, &mut scratch.ticking);
         sunrise_threads::work::clear_work();
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             // The masks the random ticks will read, built on helper threads first while the
             // parallel tick is on (`SUNRISE_PARALLEL_TICK`): the draws and ticks don't depend on them.
             if !debug && sunrise_sim::parallel::lanes() > 1 {
@@ -382,7 +382,7 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_moving_pistons(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         self.with_level(lp, |b, level, ticks| b.tick_block_entities(level, ticks));
         let pushes = std::mem::take(&mut lp.common.lv.block_ticks.piston_pushes);
-        self.push_piston_entities(pushes);
+        self.push_piston_entities(lp, pushes);
         self.server_process_level_events(lp)?;
         self.sync_moving_pistons(lp);
         Ok(())

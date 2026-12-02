@@ -131,7 +131,7 @@ impl ServerGame<'_> {
                     position: direct.and_then(|t| self.target_position(lp, t)),
                     direct_type: None,
                 };
-                let mut rolls = ListenedRolls::new(self, LivingRef::new(entity), &hurt);
+                let mut rolls = ListenedRolls::new(lp, self, LivingRef::new(entity), &hurt);
                 drops::roll_death_table(&loot, &table, &params, &mut rolls, seed, world_seed)
             } else {
                 let mut rolls = PlainRolls {

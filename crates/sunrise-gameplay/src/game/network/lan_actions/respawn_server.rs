@@ -137,11 +137,11 @@ impl crate::game::ServerGame<'_> {
         // CatalystListener: trigger(player, killedEntity, damageSource).
         match who {
             None => {
-                self.trigger_killed_as("minecraft:kill_mob_near_sculk_catalyst", &view, Some(&blow))
+                self.trigger_killed_as(lp, "minecraft:kill_mob_near_sculk_catalyst", &view, Some(&blow))
             }
             Some(kconn) => {
                 self.as_guest(lp, kconn, |g, lp| {
-                    g.trigger_killed_as(
+                    g.trigger_killed_as(lp, 
                         "minecraft:kill_mob_near_sculk_catalyst",
                         &view,
                         Some(&blow),
@@ -467,7 +467,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(eyes) = drops {
                     game.drop_inventory(lp, eyes, &dropping);
                 }
-                game.score_player_died();
+                game.score_player_died(lp);
                 if let Some(kind) = &killer {
                     game.award_stat(lp, "killed_by", kind, 1);
                 }
@@ -769,7 +769,7 @@ impl crate::game::ServerGame<'_> {
         self.adopt_respawned_body(conn);
         if !was_death {
             self.as_guest(lp, conn, |g, lp| {
-                g.trigger_changed_dimension(
+                g.trigger_changed_dimension(lp, 
                     sunrise_gameplay_common::game::Dim::End,
                     sunrise_gameplay_common::game::Dim::Overworld,
                 )
@@ -868,7 +868,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.eject_player_riders(lp, Some(entity));
-        self.guest_close_menus(
+        self.guest_close_menus(lp, 
             conn,
             if was_death {
                 MenuRemoval::Killed

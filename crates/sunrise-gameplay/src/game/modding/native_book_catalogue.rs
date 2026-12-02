@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
             .get(&conn)
             .and_then(|connection| connection.authority.as_ref())
             .is_some_and(|authority| authority.epoch == epoch && authority.contains(book.as_str()));
-        if !same_authority || !self.mod_book_opening_matches(conn, window, instance, menu.as_str())
+        if !same_authority || !self.mod_book_opening_matches(lp, conn, window, instance, menu.as_str())
         {
             return Err(Refusal::Changed);
         }

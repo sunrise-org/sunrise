@@ -166,7 +166,7 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.teleportTo resets the spectator's camera before traveling.
         self.guest_set_camera(lp, gi, None);
         if from != dim {
-            if !self.server_player_travel_allowed(
+            if !self.server_player_travel_allowed(lp, 
                 conn,
                 dim,
                 crate::game::server_travel::TravelCause::Teleport,
@@ -264,7 +264,7 @@ impl crate::game::ServerGame<'_> {
         }
         let slot_out_of_range =
             usize::try_from(click.slot).is_ok_and(|slot| slot >= open.slot_count());
-        if !self.guest_validate_menu(conn) {
+        if !self.guest_validate_menu(lp, conn) {
             return true;
         }
         if slot_out_of_range {
@@ -391,7 +391,7 @@ impl crate::game::ServerGame<'_> {
             return applied;
         }
         if self.lan_station_click(lp, conn, p)
-            || self.lan_lectern_click(conn, p)
+            || self.lan_lectern_click(lp, conn, p)
             || self.lan_mount_click(lp, conn, p)
         {
             return true;
@@ -508,7 +508,7 @@ impl crate::game::ServerGame<'_> {
         if let S::CustomPayload(p) = &packet
             && p.channel == sunrise_protocol::passage_sync::CROSS_CHANNEL
         {
-            return self.guest_passage_cross(conn, &p.data);
+            return self.guest_passage_cross(lp, conn, &p.data);
         }
         use super::super::cauldron_prediction::{USE_CHANNEL, UseOnOutcome, use_result};
         let Some(host) = self.server.lan.as_ref() else {
@@ -591,7 +591,7 @@ impl crate::game::ServerGame<'_> {
             S::RenameItem(_) | S::SetBeacon(_) | S::SelectTrade(_) | S::SelectBundleItem(_) => true,
             _ => false,
         };
-        if validate_menu && !self.guest_validate_menu(conn) {
+        if validate_menu && !self.guest_validate_menu(lp, conn) {
             return;
         }
         let Some(host) = self.server.lan.as_ref() else {
@@ -973,8 +973,8 @@ impl crate::game::ServerGame<'_> {
                     (g.uuid, g.name.clone())
                 };
                 self.as_guest(lp, conn, |g, lp| {
-                    g.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
-                    g.reset_attack_strength();
+                    g.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
+                    g.reset_attack_strength(lp);
                 });
                 self.native_player_attack_cooldown_reset(player, &name);
                 self.native_player_arm_swing(player, &name, "mainhand");
@@ -1119,7 +1119,7 @@ impl crate::game::ServerGame<'_> {
             }
             S::PlayerCommand(p) if p.action == 6 => self.lan_start_gliding(lp, conn),
             // STOP_SLEEPING: `stopSleepInBed(false, true)`.
-            S::PlayerCommand(p) if p.action == 0 => self.wake_guest(gi, false, true),
+            S::PlayerCommand(p) if p.action == 0 => self.wake_guest(lp, gi, false, true),
             // START_RIDING_JUMP: the mount's handleStartJump.
             S::PlayerCommand(p) if p.action == 3 => {
                 self.lan_start_riding_jump(lp, conn, p.data);
@@ -1154,7 +1154,7 @@ impl crate::game::ServerGame<'_> {
             S::ContainerButtonClick(p) => {
                 self.lan_station_button(lp, conn, p.container, p.button);
             }
-            S::RenameItem(p) => self.lan_station_rename(conn, &p.name),
+            S::RenameItem(p) => self.lan_station_rename(lp, conn, &p.name),
             S::SignUpdate(p) => self.lan_sign_update(lp, conn, p),
             S::SetCommandBlock(p) => self.lan_set_command_block(lp, conn, p),
             S::SetCommandMinecart(p) => self.lan_set_command_minecart(lp, conn, p),
@@ -1168,7 +1168,7 @@ impl crate::game::ServerGame<'_> {
                 self.lan_crafter_slot_state(lp, conn, p.container, p.slot, p.enabled);
             }
             S::SetBeacon(p) => self.lan_station_beacon(lp, conn, p.primary, p.secondary),
-            S::SelectTrade(p) => self.lan_select_trade(conn, p.item),
+            S::SelectTrade(p) => self.lan_select_trade(lp, conn, p.item),
             S::SelectBundleItem(p) => {
                 // ServerGamePacketListenerImpl.handleBundleItemSelectedPacket: the slot
                 // is the open menu's (#4436).
@@ -1207,17 +1207,17 @@ impl crate::game::ServerGame<'_> {
             S::ContainerClose(p) => {
                 self.reply_menu_click(lp, conn, ClickReply::ClientClose(p.container));
             }
-            S::ChatCommand(c) => self.guest_chat_command(conn, &c.command),
+            S::ChatCommand(c) => self.guest_chat_command(lp, conn, &c.command),
             S::CustomPayload(p) if p.channel == sunrise_protocol::quiet::CHANNEL => {
                 self.guest_quiet_commands(conn, &p.data)
             }
             S::CustomPayload(p)
                 if p.channel == sunrise_sim::recipe_book::settings_sync::CHANNEL =>
             {
-                self.guest_book_settings(conn, &p.data)
+                self.guest_book_settings(lp, conn, &p.data)
             }
             S::CustomPayload(p) if p.channel == sunrise_sim::lan::recipes::TRANSFER_CHANNEL => {
-                self.guest_recipe_transfer(conn, &p.data);
+                self.guest_recipe_transfer(lp, conn, &p.data);
             }
             S::CustomPayload(p) if p.channel == sunrise_sim::lan::recipes::CHECK_CHANNEL => {
                 self.guest_recipe_check(lp, conn, &p.data);
@@ -1225,7 +1225,7 @@ impl crate::game::ServerGame<'_> {
             S::CustomPayload(p) if p.channel == sunrise_sim::perf_net::CHANNEL => {
                 self.guest_perf(conn, &p.data)
             }
-            S::ChatCommandSigned(p) => self.guest_signed_command(conn, p),
+            S::ChatCommandSigned(p) => self.guest_signed_command(lp, conn, p),
             // ServerCommonPacketListenerImpl.handleCustomClickAction: the server only logs
             // the click, so a mod's cancel leaves nothing else to skip.
             S::CustomClickAction(p) => {
@@ -1448,7 +1448,7 @@ impl crate::game::ServerGame<'_> {
                 host.play.entry(conn).or_default().server.suggestion = Some(payload);
                 self.guest_try_suggestions(conn);
             }
-            S::PlaceRecipe(p) => self.lan_place_recipe(conn, &p),
+            S::PlaceRecipe(p) => self.lan_place_recipe(lp, conn, &p),
             // handleClientCommand: PERFORM_RESPAWN after the poem or on death.
             S::ClientCommand(c) if c.action == 0 => self.guest_respawn(lp, conn),
             // ServerStatsCounter.sendStats.

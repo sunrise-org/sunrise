@@ -24,7 +24,7 @@ pub(in crate::game) struct GameHive<'g, 'a> {
     pub lp: &'g mut crate::game::server_side::ServerTurn,
 }
 impl<'g, 'a> GameHive<'g, 'a> {
-    pub(in crate::game::server_side) fn new(lp: &crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>) -> Self {
+    pub(in crate::game::server_side) fn new(lp: &mut 'g crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>) -> Self {
         Self {
             game,
             stay: Default::default(), lp: &mut *lp
@@ -162,7 +162,7 @@ impl crate::game::ServerGame<'_> {
                 .block(at[0] + d[0], at[1] + d[1], at[2] + d[2]);
             &*self.common.res.facts().get(state).name == "minecraft:fire"
         });
-        let mut host = GameHive::new(self);
+        let mut host = GameHive::new(lp, self);
         if fire && !hive.bees.is_empty() {
             hive.release_all(at, facing, honey, Release::Emergency, &mut host);
         }
@@ -203,7 +203,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let tag = self.mob_own_nbt(i);
+        let tag = self.mob_own_nbt(lp, i);
         let flower = bee::get(&lp.common.lv.entities.mobs[i]).and_then(|b| b.flower);
         let kind = lp.common.lv.entities.mobs[i].kind.id.clone();
         let Some((lease, BlockEntity::Beehive(mut hive))) =
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let stored = hive.add_occupant(at, tag, flower, &mut GameHive::new(self));
+        let stored = hive.add_occupant(at, tag, flower, &mut GameHive::new(lp, self));
         lp.common.lv
             .world
             .block_entities
@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        hive.release_all(at, facing, None, status, &mut GameHive::new(self));
+        hive.release_all(at, facing, None, status, &mut GameHive::new(lp, self));
         lp.common.lv
             .world
             .block_entities
@@ -269,7 +269,7 @@ impl crate::game::ServerGame<'_> {
             facing,
             honey,
             Release::Emergency,
-            &mut GameHive::new(self),
+            &mut GameHive::new(lp, self),
         );
         let sedated = beehive::smokey(&self.mob_world_base(lp, &[]), at);
         if let Some(p) = self.player_view(lp).map(|p| p.position) {
@@ -376,7 +376,7 @@ impl crate::game::ServerGame<'_> {
         }
         // resetHoneyLevel.
         if let Some(reset) = self.common.with_props(state, &[("honey_level", "0")]) {
-            self.level_set(pos, reset)?;
+            self.level_set(lp, pos, reset)?;
         }
         if !smokey
             && let Some((lease, BlockEntity::Beehive(mut hive))) =
@@ -389,7 +389,7 @@ impl crate::game::ServerGame<'_> {
                 facing,
                 None,
                 Release::Emergency,
-                &mut GameHive::new(self),
+                &mut GameHive::new(lp, self),
             );
             lp.common.lv
                 .world

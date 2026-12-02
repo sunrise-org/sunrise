@@ -564,7 +564,7 @@ impl crate::game::ServerGame<'_> {
                         });
                         return true;
                     }
-                    if self.server_player_travel_allowed(conn, plan.dim, TravelCause::NetherPortal)
+                    if self.server_player_travel_allowed(lp, conn, plan.dim, TravelCause::NetherPortal)
                     {
                         self.start_server_trip(lp, conn, plan.dim, Some(plan));
                     }
@@ -577,14 +577,14 @@ impl crate::game::ServerGame<'_> {
                     if seen_credits {
                         self.queue_spawn_trip(lp, conn, SpawnAction::EndExit);
                     }
-                } else if self.server_player_travel_allowed(conn, Dim::End, TravelCause::EndPortal)
+                } else if self.server_player_travel_allowed(lp, conn, Dim::End, TravelCause::EndPortal)
                 {
                     let conn = actor.map_or(conn, |actor| actor.resume_connection(self, conn));
                     self.start_server_trip(lp, conn, Dim::End, None);
                 }
             }
             _ => {
-                if self.server_player_travel_allowed(
+                if self.server_player_travel_allowed(lp, 
                     conn,
                     lp.common.lv.dim,
                     TravelCause::EndGateway,
@@ -778,7 +778,7 @@ impl crate::game::ServerGame<'_> {
                     self.set_guest_portal_cooldown(conn);
                     self.queue_spawn_trip(lp, conn, SpawnAction::EndExit);
                 } else {
-                    if !self.server_player_travel_allowed(conn, Dim::End, TravelCause::EndPortal) {
+                    if !self.server_player_travel_allowed(lp, conn, Dim::End, TravelCause::EndPortal) {
                         return;
                     }
                     // Entity.handlePortal: setPortalCooldown before the teleport.
@@ -813,7 +813,7 @@ impl crate::game::ServerGame<'_> {
                 if cancel {
                     return;
                 }
-                if !self.server_player_travel_allowed(
+                if !self.server_player_travel_allowed(lp, 
                     conn,
                     lp.common.lv.dim,
                     TravelCause::EndGateway,
@@ -846,7 +846,7 @@ impl crate::game::ServerGame<'_> {
         if !self.may_enter(plan.dim) {
             return;
         }
-        if !self.server_player_travel_allowed(conn, plan.dim, TravelCause::NetherPortal) {
+        if !self.server_player_travel_allowed(lp, conn, plan.dim, TravelCause::NetherPortal) {
             // The processor already reached its threshold. Forget this attempt
             // so a canceled trip must complete a fresh portal wait before retrying.
             if let Some(portal) = self.guest_portal(conn) {
@@ -1023,7 +1023,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or(Vec3::new(from.x * scale, from.y, from.z * scale));
         self.server.end_portal_travel = false;
         let (retired_window, mut menu_hold) = if source != target {
-            let (window, hold) = self.guest_close_menus_for_travel(conn);
+            let (window, hold) = self.guest_close_menus_for_travel(lp, conn);
             (window, Some(hold))
         } else {
             (None, None)
@@ -1034,10 +1034,10 @@ impl crate::game::ServerGame<'_> {
         let arrival_level = LevelId::loaded(lp, self, target);
         let Some(i) = self.guest_index(conn) else {
             if let Some(hold) = menu_hold {
-                self.resume_menu_opens(hold);
+                self.resume_menu_opens(lp, hold);
             }
             if let Err(e) = self.enter_level(lp, 
-                source_level.map_or(source, |level| level.restore_dimension(self, source)),
+                source_level.map_or(source, |level| level.restore_dimension(lp, self, source)),
             ) {
                 log::error!("could not reopen {}: {e}", source.id());
             }
@@ -1057,7 +1057,7 @@ impl crate::game::ServerGame<'_> {
         // Entity.handlePortal set before the teleport.
         let Some(host) = self.server.lan.as_mut() else {
             if let Some(hold) = menu_hold {
-                self.resume_menu_opens(hold);
+                self.resume_menu_opens(lp, hold);
             }
             return;
         };
@@ -1065,14 +1065,14 @@ impl crate::game::ServerGame<'_> {
             .hub
             .begin_level_change(i, at, yaw, None, PLAYER_DELAY, &ctx);
         self.send_player_command_tree(lp, conn);
-        let i = arrival_actor.map_or(i, |actor| actor.resume_transfer_slot(self, source_level, i));
+        let i = arrival_actor.map_or(i, |actor| actor.resume_transfer_slot(lp, self, source_level, i));
         let ctx = server_ctx!(lp; self);
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.finish_level_change(i, change, true, &ctx);
         }
         self.bind_player_attachments(lp, conn, false);
         if let Some(hold) = menu_hold {
-            self.resume_menu_opens(hold);
+            self.resume_menu_opens(lp, hold);
         }
         self.as_guest(lp, conn, |g, lp| {
             g.trigger_dimension(lp, source, target, [from.x, from.y, from.z]);
@@ -1104,7 +1104,7 @@ impl crate::game::ServerGame<'_> {
             left: Some(source),
         });
         if let Err(e) = self
-            .enter_level(lp, source_level.map_or(source, |level| level.restore_dimension(self, source)))
+            .enter_level(lp, source_level.map_or(source, |level| level.restore_dimension(lp, self, source)))
         {
             log::error!("could not reopen {}: {e}", source.id());
         }
@@ -1125,7 +1125,7 @@ impl crate::game::ServerGame<'_> {
         };
         log::error!("could not open {}: {e}", dim.id());
         if let Some(hold) = menu_hold.take() {
-            self.resume_menu_opens(hold);
+            self.resume_menu_opens(lp, hold);
         }
         if let Some(container) = retired_window
             && let Some(host) = self.server.lan.as_mut()
@@ -1318,7 +1318,7 @@ impl crate::game::ServerGame<'_> {
                         host.hub
                             .guest(trip.conn)
                             .is_some_and(|g| host.hub.here(g) && !g.dead)
-                    }) && self.server_player_travel_allowed(
+                    }) && self.server_player_travel_allowed(lp, 
                         trip.conn,
                         found.dim,
                         TravelCause::EndPortal,
@@ -1452,7 +1452,7 @@ impl crate::game::ServerGame<'_> {
                 .arrival_actor
                 .map_or(i, |actor| actor.resume_slot(self, i));
             let Some((_, player)) =
-                active_views(self, trip.arrival_actor.map(|actor| actor.level), slot)
+                active_views(lp, self, trip.arrival_actor.map(|actor| actor.level), slot)
             else {
                 return;
             };
@@ -1790,7 +1790,7 @@ impl crate::game::ServerGame<'_> {
             self.eject_player_riders(lp, Some(id));
         }
         let (retired_window, mut menu_hold) = if t.dim != source {
-            let (window, hold) = self.guest_close_menus_for_travel(t.conn);
+            let (window, hold) = self.guest_close_menus_for_travel(lp, t.conn);
             if let Some(host) = self.server.lan.as_mut() {
                 drop_hook(host, t.conn);
             }
@@ -1806,7 +1806,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(i) = index else {
             if let Some(hold) = menu_hold {
-                self.resume_menu_opens(hold);
+                self.resume_menu_opens(lp, hold);
             }
             if let Err(e) = self.enter_level(lp, back) {
                 log::error!("could not reopen {}: {e}", back.id());
@@ -1816,7 +1816,7 @@ impl crate::game::ServerGame<'_> {
         let ctx = server_ctx!(lp; self);
         let Some(host) = self.server.lan.as_mut() else {
             if let Some(hold) = menu_hold {
-                self.resume_menu_opens(hold);
+                self.resume_menu_opens(lp, hold);
             }
             return;
         };
@@ -1839,7 +1839,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.bind_player_attachments(lp, t.conn, false);
         if let Some(hold) = menu_hold {
-            self.resume_menu_opens(hold);
+            self.resume_menu_opens(lp, hold);
         }
         match kind {
             LevelTeleportKind::EndExit { .. } => {

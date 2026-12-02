@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
     /// Server arm of [`Game::side_carry_pass`]: carries and shoves server-simulated
     /// entities (`MoveWho::Entity(_)`, excluding players and guests).
     pub(in crate::game) fn server_carry_pass(&mut self, lp: &mut crate::game::server_side::ServerTurn, start: &Prepared) {
-        if start.is_empty() || !self.server_any_collider_moved(start) {
+        if start.is_empty() || !self.server_any_collider_moved(lp, start) {
             return;
         }
         let mut scratch = SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         if !scratch.riders.is_empty() {
             self.server_carry_in_order(lp, start, &steps, &mut scratch);
             // A passenger that owns a collider moves with its vehicle too.
-            self.position_riders();
+            self.position_riders(lp);
         }
         self.server_shove_pass(lp, start, &steps, &scratch.riders);
         SCRATCH.with(|cell| *cell.borrow_mut() = scratch);

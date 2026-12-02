@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.hot_hoppers(128, RADIUS)?;
+        self.hot_hoppers(lp, 128, RADIUS)?;
         let registry = self.common.pack.assets.registry;
         let mut keys: Vec<(i32, i32)> = (-RADIUS..=RADIUS)
             .flat_map(|x| (-RADIUS..=RADIUS).map(move |z| (x, z)))

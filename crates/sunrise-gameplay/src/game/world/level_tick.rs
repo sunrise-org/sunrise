@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
                             span("mods_joins_flush", || self.native_joins_flush(lp, false, 0));
                         }
                         // Primed TNT and falling blocks keep their packet cutoff (`ordered.announced`, #10063).
-                        span("lan_mark_synced", || self.lan_mark_synced());
+                        span("lan_mark_synced", || self.lan_mark_synced(lp));
                         self.server.ticked_entities_through = self.server.next_entity;
                     }
                     LegacyStep::SaveFrozenChunks => {
@@ -111,14 +111,14 @@ impl crate::game::ServerGame<'_> {
                         self.tick_vehicle_watch(lp);
                     }
                     LegacyStep::Thunder => {
-                        let from = self.lan_synced_from();
+                        let from = self.lan_synced_from(lp);
                         sunrise_level::spans::time("tick_thunder", || {
                             crate::rng_count::in_consumer(
                                 crate::rng_count::Consumer::Thunder,
                                 || self.tick_thunder(lp),
                             )
                         });
-                        self.lan_synced_since(from);
+                        self.lan_synced_since(lp, from);
                     }
                     LegacyStep::Lecterns => {
                         sunrise_level::spans::time("tick_lecterns", || self.tick_lecterns(lp));

@@ -21,7 +21,7 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
         self.g.common.ui.rules.bool_at(rule)
     }
     fn players(&self) -> Vec<SpawnerPlayer> {
-        self.g.level_players_iter()
+        self.g.level_players_iter(&*self.lp)
             .map(|p| SpawnerPlayer {
                 uuid: p.uuid,
                 position: p.position,

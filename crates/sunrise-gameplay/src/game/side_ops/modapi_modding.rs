@@ -457,8 +457,8 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
         game.server_signal_lend_container_stack(lp, world, at, slot, read)
     }
-    fn side_tick_uses_server_sections(game: &Self::Game<'_>) -> bool {
-        game.server_tick_uses_server_sections()
+    fn side_tick_uses_server_sections(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> bool {
+        game.server_tick_uses_server_sections(lp)
     }
     fn side_world_table_items<'__side_g>(
         game: &'__side_g Self::Game<'_>,

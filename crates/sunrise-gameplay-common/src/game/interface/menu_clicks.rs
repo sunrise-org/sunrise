@@ -20,7 +20,7 @@ pub trait MenuClicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             *d = disabled;
         }
         if changed {
-            self.side_container_changed(key);
+            self.side_container_changed(lp, key);
         }
     }
 }

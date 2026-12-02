@@ -226,7 +226,7 @@ impl crate::game::ServerGame<'_> {
         // resets the fall of the boat the guest drives.
         if driven.contains(&id) {
             let mut b = lp.common.lv.entities.boats[i].clone();
-            self.boat_step_on(&mut b);
+            self.boat_step_on(lp, &mut b);
             self.common.boat_stuck_in_blocks(&lp.common, &mut b);
             lp.common.lv.entities.boats.update(i, |boat| {
                 boat.stuck = b.stuck;
@@ -771,7 +771,7 @@ impl crate::game::ServerGame<'_> {
             self.consume_held(lp);
         }
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `AbstractBoat.interact`: board the boat under the crosshair, or the one
@@ -787,7 +787,7 @@ impl crate::game::ServerGame<'_> {
                 |b| b.core.id,
             )
             .map(|i| (i, 0.0)),
-            None => self.boat_hit(),
+            None => self.boat_hit(lp),
         }) else {
             return false;
         };
@@ -798,26 +798,26 @@ impl crate::game::ServerGame<'_> {
         }
         // AbstractBoat.interact starts with Entity.interact: the lead.
         if self.interact_boat_leash(lp, i) {
-            self.swing_arm();
+            self.swing_arm(lp);
             return true;
         }
         // ChestBoat.interact: sneaking (or a full seat) opens the chest.
         if lp.common.lv.entities.boats[i].chest
-            && (sneaking || lp.common.pl.riding.is_some() || !self.boat_has_room(i))
+            && (sneaking || lp.common.pl.riding.is_some() || !self.boat_has_room(lp, i))
         {
             self.open_chest_boat_container(lp, i);
-            self.swing_arm();
+            self.swing_arm(lp);
             return true;
         }
         if sneaking
             || lp.common.lv.entities.boats[i].out_of_control >= 60.0
             || lp.common.pl.riding.is_some()
-            || !self.boat_has_room(i)
+            || !self.boat_has_room(lp, i)
         {
             return false;
         }
         let id = lp.common.lv.entities.boats[i].core.id;
-        self.start_riding_target(
+        self.start_riding_target(lp, 
             super::commands::Target::Player,
             super::commands::Target::Boat(id),
             false,
@@ -875,14 +875,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// `VehicleEntity.hurtServer` from the player's attack.
     pub(in crate::game::server_side) fn attack_boat(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some((i, d)) = self.boat_hit() else {
+        let Some((i, d)) = self.boat_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
+        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         self.strike_boat(lp, i);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// The accepted boat target, shared by aimed attacks and headless parity.
@@ -896,7 +896,7 @@ impl crate::game::ServerGame<'_> {
         let (damage, scale, _, magic) = self.melee_damage(lp, &kind, false, Some(id as u32));
         let sweep = self.sweep_before_hit(lp, &kind, false);
         let chest = lp.common.lv.entities.boats[i].chest;
-        let attacker = self.own_entity_id();
+        let attacker = self.own_entity_id(lp);
         let source = sunrise_sim::health::HurtSource {
             damage_type: "minecraft:player_attack",
             causing: attacker,
@@ -1052,7 +1052,7 @@ impl crate::game::ServerGame<'_> {
             // path only, and only with `entity_drops` on, by `spawnAtLocation`
             // (an ItemEntity's own random motion).
             if !creative {
-                self.entity_killed_event(at, false);
+                self.entity_killed_event(lp, at, false);
             }
             // `VehicleEntity.destroy(level, dropItem)` drops the boat item on
             // the death path only, and only with `entity_drops` on.

@@ -22,22 +22,22 @@ impl crate::game::CommonGame<'_> {
 
 pub trait NativeMenuRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// A player's current supported menu.
-    fn player_container_menu(&self, player: PlayerRef) -> Option<MenuRef> {
-        self.side_player_container_menu(player)
+    fn player_container_menu(&self, lp: &crate::game::Turn<Self::TurnSide>, player: PlayerRef) -> Option<MenuRef> {
+        self.side_player_container_menu(lp, player)
     }
 
     /// Registry menu type (`AbstractContainerMenu.getType`); outer None means unavailable.
-    fn menu_kind(&self, menu: MenuRef) -> Option<Option<String>> {
-        self.side_menu_kind(menu)
+    fn menu_kind(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<Option<String>> {
+        self.side_menu_kind(lp, menu)
     }
 
-    fn menu_state_id(&self, menu: MenuRef) -> Option<i32> {
-        self.side_menu_state_id(menu)
+    fn menu_state_id(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<i32> {
+        self.side_menu_state_id(lp, menu)
     }
 
     /// Number of slots in `AbstractContainerMenu.slots`.
-    fn menu_slot_count(&self, menu: MenuRef) -> Option<usize> {
-        self.side_menu_slot_count(menu)
+    fn menu_slot_count(&self, lp: &crate::game::Turn<Self::TurnSide>, menu: MenuRef) -> Option<usize> {
+        self.side_menu_slot_count(lp, menu)
     }
 
     /// Carried (cursor) stack; outer None means unavailable.

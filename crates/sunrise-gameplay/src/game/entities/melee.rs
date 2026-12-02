@@ -15,14 +15,14 @@ impl crate::game::ServerGame<'_> {
         if !partial.is_finite() {
             return None;
         }
-        let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed());
+        let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed(lp));
         Some(((lp.pl.attack_ticks as f32 + partial) / delay).clamp(0.0, 1.0))
     }
 
     /// Sets the player in place's `attackStrengthTicker` to the fewest ticks for which
     /// `getAttackStrengthScale(0.5)` is 1.0 with the main hand's attack speed.
     pub(in crate::game::server_side) fn charge_attack_fully(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed());
+        let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed(lp));
         // The cast saturates: with no attack speed the delay is infinite and no ticker reaches it.
         lp.pl.attack_ticks = (delay - 0.5).ceil() as i32;
     }
@@ -96,8 +96,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // A painting nearer than the targeted block and mob breaks instead.
-        if let Some((i, d)) = self.painting_hit()
-            && self.mob_hit().is_none_or(|m| d < m.1)
+        if let Some((i, d)) = self.painting_hit(lp)
+            && self.mob_hit(lp).is_none_or(|m| d < m.1)
             && self.before_block(d)
         {
             // `BlockAttachedEntity.hurtServer` refuses first through `isInvulnerableToBase`.
@@ -125,7 +125,7 @@ impl crate::game::ServerGame<'_> {
         {
             return true;
         }
-        let Some((index, distance, _)) = self.mob_hit() else {
+        let Some((index, distance, _)) = self.mob_hit(lp) else {
             return false;
         };
         if !self.before_block(distance) || !self.held_range_allows(lp, distance) {
@@ -133,7 +133,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.attack_mob(lp, index);
         // Minecraft.startAttack swings after the attack.
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 }
@@ -141,7 +141,7 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     /// Whether the ray picked a general row and consumed the click.
     pub(in crate::game::server_side) fn attack_general_row(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some((eye, direction)) = self.aim() else {
+        let Some((eye, direction)) = self.aim(lp) else {
             return false;
         };
         let catalog = sunrise_gameplay_common::game::general::general_type_catalog();
@@ -166,7 +166,7 @@ impl crate::game::ServerGame<'_> {
         };
         if !self.before_block(distance)
             || !self.held_range_allows(lp, distance)
-            || self.mob_hit().is_some_and(|(_, d, _)| d <= distance)
+            || self.mob_hit(lp).is_some_and(|(_, d, _)| d <= distance)
         {
             return false;
         }
@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.sweep_decision(lp, scale, false, kind);
             use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
-            let attacker = self.own_entity_id();
+            let attacker = self.own_entity_id(lp);
             let source = sunrise_sim::health::HurtSource {
                 damage_type: "minecraft:player_attack",
                 causing: attacker,
@@ -200,7 +200,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.post_piercing_attack(lp);
-        self.swing_arm();
+        self.swing_arm(lp);
     }
 }
 
@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
         };
         if landed {
             let victim = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
-            self.player_hit(
+            self.player_hit(lp, 
                 &victim,
                 sunrise_gameplay_common::game::creatures::damage_type(source.kind, true),
                 None,

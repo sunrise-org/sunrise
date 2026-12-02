@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
             }
             // Like LevelChunk.registerAllBlockEntitiesAfterLevelLoad, attaching a loaded
             // entity publishes it even when this level has no entity ticks.
-            self.fire_pending_block_entity_loads();
+            self.fire_pending_block_entity_loads(lp);
             if self.needs_view_pass(dim) {
                 self.view_pass_send(lp);
             }

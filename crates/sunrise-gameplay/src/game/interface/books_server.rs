@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
         }
         // WritableBookItem.use / WrittenBookItem.use count every open.
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `LecternBlock.useItemOn`: a book goes onto an empty lectern.

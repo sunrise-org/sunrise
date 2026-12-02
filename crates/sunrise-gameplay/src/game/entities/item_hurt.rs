@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
         }
         let id = item.core.id;
         let entity_id = |target| match target {
-            Some(Target::Player) => self.own_entity_id(),
+            Some(Target::Player) => self.own_entity_id(lp),
             Some(Target::Guest(conn)) => self.command_guest(conn).map_or(0, |g| g.entity_id),
             Some(target) => sunrise_gameplay_common::game::commands_common::target_id(target)
                 .map_or(0, |id| id as i32),

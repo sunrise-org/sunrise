@@ -356,7 +356,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(0);
         };
         let targets = if ctx.get("target").is_some() {
-            self.entities(ctx, "target", true)?
+            self.entities(lp, ctx, "target", true)?
         } else {
             vec![self.implied_player(lp)]
         };
@@ -1118,7 +1118,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_kill(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
-            without_knots(self.entities(ctx, "targets", false)?)?
+            without_knots(self.entities(lp, ctx, "targets", false)?)?
         } else {
             vec![self.implied_player(lp)]
         };
@@ -1262,7 +1262,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.world.block_entities.remove(&key);
         }
         if strict {
-            self.with_level(|b, level, ticks| {
+            self.with_level(lp, |b, level, ticks| {
                 b.set_block(
                     level,
                     ticks,
@@ -1275,7 +1275,7 @@ impl crate::game::ServerGame<'_> {
             self.server_process_level_events(lp)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         } else if command {
-            self.level_set_with_flags(
+            self.level_set_with_flags(lp, 
                 pos,
                 state,
                 sunrise_world::level::flags::UPDATE_CLIENTS
@@ -1283,7 +1283,7 @@ impl crate::game::ServerGame<'_> {
             )
             .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         } else {
-            self.level_set(pos, state)
+            self.level_set(lp, pos, state)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         }
         // LevelChunk.setBlockState creates it when the block, not the state, is still
@@ -1507,7 +1507,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// AdvancementCommands.perform / performCriterion.
     pub(in crate::game::server_side) fn cmd_advancement(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "targets", true)?;
+        let targets = self.entities(lp, ctx, "targets", true)?;
         self.load_advancements(lp);
         let tree = self.common.adv.tree.clone();
         let grant = ctx.has("grant");
@@ -1646,7 +1646,7 @@ impl crate::game::ServerGame<'_> {
         let levels = ctx.has("levels");
         let unit = if levels { "levels" } else { "points" };
         if ctx.has("query") {
-            let target = self.entities(ctx, "target", true)?[0];
+            let target = self.entities(lp, ctx, "target", true)?[0];
             // ExperienceCommand.queryExperience: the target's own level or points.
             let value = self
                 .for_player(lp, target, |g, lp| {
@@ -1665,7 +1665,7 @@ impl crate::game::ServerGame<'_> {
             ));
             return Ok(value);
         }
-        let targets = self.entities(ctx, "target", true)?;
+        let targets = self.entities(lp, ctx, "target", true)?;
         let amount = Self::int(ctx, "amount").unwrap_or(0);
         let add = ctx.has("add");
         let op = if add { "add" } else { "set" };
@@ -1705,7 +1705,7 @@ impl crate::game::ServerGame<'_> {
                 self.give_levels(lp, amount);
                 return true;
             } else {
-                self.give_experience_points(amount);
+                self.give_experience_points(lp, amount);
             }
             return true;
         }
@@ -1757,12 +1757,12 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_spawnpoint(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
-            self.entities(ctx, "targets", true)?
+            self.entities(lp, ctx, "targets", true)?
         } else {
             vec![Target::Player]
         };
         let pos = if ctx.get("pos").is_some() {
-            self.spawnable_pos_arg(ctx, "pos")?
+            self.spawnable_pos_arg(lp, ctx, "pos")?
         } else {
             let p = self.source_position(lp);
             [
@@ -1994,7 +1994,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_clear(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         let targets = if ctx.get("targets").is_some() {
-            self.entities(ctx, "targets", true)?
+            self.entities(lp, ctx, "targets", true)?
         } else {
             vec![Target::Player]
         };

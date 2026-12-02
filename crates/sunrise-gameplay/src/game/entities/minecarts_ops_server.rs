@@ -249,7 +249,7 @@ impl ServerGame<'_> {
                 let (kind, slots) = (cart.kind, cart.items.len());
                 let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
                 if self.kill_vehicle_object(lp, target) && !creative {
-                    self.entity_killed_event(at, false);
+                    self.entity_killed_event(lp, at, false);
                     if self
                         .common
                         .ui

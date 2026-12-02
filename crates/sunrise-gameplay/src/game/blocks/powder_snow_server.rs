@@ -51,8 +51,8 @@ impl ServerGame<'_> {
         self.post_block_game_event(lp, "minecraft:fluid_pickup", pos, Some(Who::Player), None);
         let filled = ItemStack::new(filled, 1);
         self.filled_result(lp, filled.clone());
-        self.trigger_item("minecraft:filled_bucket", &filled);
-        self.swing_arm();
+        self.trigger_item(lp, "minecraft:filled_bucket", &filled);
+        self.swing_arm(lp);
         Ok(())
     }
     /// `Entity.applyEffectsFromBlocks`: a burning player in the rain

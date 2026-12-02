@@ -129,7 +129,7 @@ impl ServerGame<'_> {
         } else {
             super::commands::Target::Mob(vehicle)
         };
-        self.start_riding_target(super::commands::Target::Mob(rider), vehicle, true)
+        self.start_riding_target(lp, super::commands::Target::Mob(rider), vehicle, true)
     }
     /// Riders sit on their vehicles (`Entity.positionRider`), mobs or boats,
     /// and let go when the vehicle dies or is gone.
@@ -138,7 +138,7 @@ impl ServerGame<'_> {
             || !lp.common.lv.persist.removed_vehicles.is_empty()
         {
             self.sync_retained_riders(lp);
-            self.position_riders();
+            self.position_riders(lp);
             if !lp.common.lv.persist.removed_vehicles.is_empty()
                 || lp.common.lv
                     .persist
@@ -225,7 +225,7 @@ impl ServerGame<'_> {
         for m in &mut lp.common.lv.entities.mobs {
             m.extra.rider = riding.get(&m.core.id).map(|&(_, id)| id);
         }
-        self.position_riders();
+        self.position_riders(lp);
     }
     pub(in crate::game::server_side) fn sync_retained_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let invalid: Vec<_> = self
@@ -285,8 +285,8 @@ impl ServerGame<'_> {
     }
 
     /// The passengers of `vehicle` in `getPassengers` order on the server.
-    pub(in crate::game::server_side) fn passenger_order(&self, vehicle: u32) -> Vec<u32> {
-        self.seated_passengers(vehicle)
+    pub(in crate::game::server_side) fn passenger_order(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
+        self.seated_passengers(lp, vehicle)
             .into_iter()
             .map(|(_, id, _)| id)
             .collect()

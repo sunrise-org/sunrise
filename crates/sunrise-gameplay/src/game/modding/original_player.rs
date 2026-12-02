@@ -291,7 +291,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `ServerPlayer.restoreFrom`: retain the old player's state before replacing any data.
     pub fn retain_original_player(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         detached_attachments: Attachments,
     ) -> Option<RetainedOriginalPlayer> {
@@ -303,7 +303,7 @@ impl crate::game::ServerGame<'_> {
             uuid: guest.uuid,
             position: guest.position,
             dimension: guest.dimension.clone(),
-            level: self.level(&guest.dimension),
+            level: self.level(lp, &guest.dimension),
             health: guest.health,
             experience: PlayerExperience::from(mod_api::__private::built::PlayerExperience {
                 level: guest.xp_level,

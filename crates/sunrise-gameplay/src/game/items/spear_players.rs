@@ -251,7 +251,7 @@ impl crate::game::ServerGame<'_> {
                 let health = |g: &Self| lp.common.pl.player.as_ref().map_or(0.0, |p| p.health.health());
                 let old_health = health(g);
                 let hurt =
-                    s.deals_damage && { g.mob_hits_player(s.amount, s.from, "minecraft:spear") };
+                    s.deals_damage && { g.mob_hits_player(lp, s.amount, s.from, "minecraft:spear") };
                 lp.pl.combat.0.player_attacker = None;
                 // causeExtraKnockback: a push of 0.4, then the weapon's Knockback,
                 // whether or not the hurt went through.

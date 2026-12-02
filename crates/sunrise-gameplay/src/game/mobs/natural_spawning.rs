@@ -406,9 +406,9 @@ struct SearchPlayers {
 }
 
 impl SearchPlayers {
-    fn refresh(&mut self, game: &crate::game::ServerGame<'_>) {
+    fn refresh(&mut self, lp: &mut crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>) {
         self.players.clear();
-        self.players.extend(game.level_players_iter());
+        self.players.extend(game.level_players_iter(lp));
         let positions = self
             .players
             .iter()
@@ -718,7 +718,7 @@ impl<'g> GameLevel<'g, '_> {
             .finalize_spawn_event(lp, &mut mob, r.reason, None, &mut group);
         let mut passengers = Vec::new();
         if !outcome.skip_initialization {
-            let mut level = PassLevel::new(self);
+            let mut level = PassLevel::new(&*self.lp, self);
             level.constructor_uuids = Some(Vec::new());
             let mut cx = sunrise_sim::mobs::finalize::Ctx {
                 level: &mut level,
@@ -758,7 +758,7 @@ pub struct PassLevel<'a, 'g, 'h> {
     pub lp: &'a crate::game::server_side::ServerTurn,
 }
 impl<'a, 'g, 'h> PassLevel<'a, 'g, 'h> {
-    pub fn new(lp: &crate::game::server_side::ServerTurn, l: &'a GameLevel<'g, 'h>) -> Self {
+    pub fn new(lp: &'a crate::game::server_side::ServerTurn, l: &'a GameLevel<'g, 'h>) -> Self {
         Self {
             l,
             constructor_uuids: None, lp: &*lp
@@ -1112,7 +1112,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
     }
     #[inline]
     fn spawn_cost(&self, entity: &str, x: i32, y: i32, z: i32) -> Option<SpawnCost> {
-        self.game.spawn_cost_at(self.costed, entity, [x, y, z])
+        self.game.spawn_cost_at(&*self.lp, self.costed, entity, [x, y, z])
     }
     #[inline]
     fn creature_probability(&self, x: i32, y: i32, z: i32) -> f32 {
@@ -1513,7 +1513,7 @@ impl<'a> crate::game::ServerGame<'a> {
     ) -> Option<bool> {
         use sunrise_sim::mobs::spawn_rules::{FixedLight, check_spawn_rules};
         let facts = self.res.rest().spawner_types.get(kind).copied()?;
-        let level = self.natural_level();
+        let level = self.natural_level(lp);
         let mut random: LevelRandom = lp.common.lv.world.random.clone();
         Some(lights.iter().any(|&light| match light {
             None => check_spawn_rules(facts.placement_type(kind), &level, reason, &mut random, at),
@@ -1633,8 +1633,8 @@ impl<'a> crate::game::ServerGame<'a> {
     }
     /// Every player in the level in place: the local player, and the LAN
     /// guests or server players in it.
-    pub fn level_players(&self) -> Vec<LevelPlayer> {
-        self.level_players_iter().collect()
+    pub fn level_players(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<LevelPlayer> {
+        self.level_players_iter(lp).collect()
     }
     /// `level_players` one at a time, without collecting them.
     pub(in crate::game::server_side) fn level_players_iter(
@@ -1778,7 +1778,7 @@ impl<'a> crate::game::ServerGame<'a> {
         if self.entity_ids_exhausted() {
             return;
         }
-        let from = self.lan_synced_from();
+        let from = self.lan_synced_from(lp);
         sunrise_level::spans::time("spawn_raids", || {
             crate::rng_count::in_consumer(crate::rng_count::Consumer::Raids, || self.tick_raids(lp))
         });
@@ -1805,7 +1805,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 });
             }
         }
-        self.lan_synced_since(from);
+        self.lan_synced_since(lp, from);
     }
     /// `ServerChunkCache.tickChunks`: the spawn state over the loaded mobs,
     /// the categories under their global caps (creatures every 400 ticks),
@@ -2027,7 +2027,7 @@ impl<'a> crate::game::ServerGame<'a> {
             return false;
         }
         let mut mob = lp.common.lv.entities.mobs.remove(index);
-        mob.extra.spawn_tags = self.tags_of(Target::Mob(id));
+        mob.extra.spawn_tags = self.tags_of(lp, Target::Mob(id));
         let join = mob.core.join;
         mob.core.join = JoinSeq::UNJOINED;
         self.server.natural_admission =
@@ -2168,7 +2168,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 let kind = mob.kind.id.clone();
                 let vanilla = spawn_selection::max_cluster_size(mob.species());
                 cluster.after_spawn(
-                    |entity, block| self.spawn_cost_at(Some(costed), entity, block),
+                    |entity, block| self.spawn_cost_at(lp, Some(costed), entity, block),
                     state,
                     candidate,
                     at.map(|x| x.floor() as i32),
@@ -2217,9 +2217,9 @@ impl<'a> crate::game::ServerGame<'a> {
         let mut region = terrain.region_random(cx, cz);
         let any = region.as_any();
         let added = if let Some(r) = any.downcast_mut::<LegacyRandom>() {
-            self.generation_creatures(cx, cz, &terrain, r)
+            self.generation_creatures(lp, cx, cz, &terrain, r)
         } else if let Some(r) = any.downcast_mut::<XoroshiroRandom>() {
-            self.generation_creatures(cx, cz, &terrain, r)
+            self.generation_creatures(lp, cx, cz, &terrain, r)
         } else {
             return;
         };
@@ -2238,7 +2238,7 @@ impl<'a> crate::game::ServerGame<'a> {
         random.set_decoration_seed(self.common.level.seed, cx * 16, cz * 16);
         let mut added = Vec::new();
         let mut group = None;
-        let level = self.natural_level();
+        let level = self.natural_level(lp);
         let source = [cx * 16, level.max_y(), cz * 16];
         let mut spawn = |l: &GameLevel, r: &SpawnRequest, region: &mut Q| {
             // Each pack starts without group data.

@@ -319,7 +319,7 @@ impl ServerGame<'_> {
             return false;
         };
         for entity in entities {
-            self.spawn_entity_from_nbt(Tag::Compound(entity));
+            self.spawn_entity_from_nbt(lp, Tag::Compound(entity));
         }
         // The block entities the template loaded reach the clients.
         let area = template.bounding_box([at.x, at.y, at.z], rotation, settings.pivot, mirror);

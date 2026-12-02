@@ -1016,7 +1016,7 @@ impl crate::game::ServerGame<'_> {
         {
             PROJECTILE_DELAY
         } else if self
-            .seated_passengers(id)
+            .seated_passengers(lp, id)
             .first()
             .is_some_and(|&(_, _, player)| player)
         {
@@ -2132,7 +2132,7 @@ impl crate::game::ServerGame<'_> {
         // Resolve the surviving arrival by the resident UUID index after them.
         let Some(entity) = uuid.and_then(|uuid| {
             self.level_entity_by_uuid(lp, 
-                self.native_current_level()?,
+                self.native_current_level(lp)?,
                 mod_api::EntityUuid(sunrise_sim::lan::playerdata::ints_uuid(uuid)),
             )
         }) else {
@@ -2665,7 +2665,7 @@ impl crate::game::ServerGame<'_> {
                     origin[2] + d[2] * (width - 1),
                 );
                 for pos in BlockPos::between_closed(first, last).expect("portal size is bounded") {
-                    self.level_set_with_flags(
+                    self.level_set_with_flags(lp, 
                         [pos.x, pos.y, pos.z],
                         id,
                         level_flags::UPDATE_CLIENTS | level_flags::UPDATE_KNOWN_SHAPE,

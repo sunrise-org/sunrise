@@ -1105,7 +1105,7 @@ impl crate::game::ServerGame<'_> {
                 .dragon
                 .as_ref()
                 .is_some_and(|d| d.id == id && d.health > 0.0),
-            _ => self.parked_living_alive(id),
+            _ => self.parked_living_alive(lp, id),
         }
     }
 

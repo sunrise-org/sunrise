@@ -87,8 +87,8 @@ impl crate::game::ServerGame<'_> {
             return Some([at.x, at.y, at.z]);
         }
         let vehicle = self.entity(lp, vehicle_id)?;
-        let [x, _, z] = self.entity_position(vehicle)?;
-        let [_, [_, top, _]] = self.entity_bounding_box(vehicle)?;
+        let [x, _, z] = self.entity_position(lp, vehicle)?;
+        let [_, [_, top, _]] = self.entity_bounding_box(lp, vehicle)?;
         Some([x, top, z])
     }
 
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<LivingRef> {
         let vehicle = self.native_entity_target(lp, entity)?;
-        let first_id = self.first_seated_passenger(entity.id())?.1;
+        let first_id = self.first_seated_passenger(lp, entity.id())?.1;
         let first = self.entity(lp, first_id)?;
         let rider = self.native_entity_target(lp, first)?;
         let is_player = matches!(rider, Target::Player | Target::Guest(_));
@@ -242,8 +242,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(at) = at {
             return Some([at.x, at.y, at.z]);
         }
-        let [x, _, z] = self.entity_position(vehicle)?;
-        let [_, [_, top, _]] = self.entity_bounding_box(vehicle)?;
+        let [x, _, z] = self.entity_position(lp, vehicle)?;
+        let [_, [_, top, _]] = self.entity_bounding_box(lp, vehicle)?;
         Some([x, top, z])
     }
     /// A lead's live holder as a handle: `None` when it is out of reach.
@@ -483,7 +483,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 lp.common.pl.riding = Some(vehicle_id);
                 self.seat_player(lp, vehicle_id);
-                self.trigger_player("minecraft:started_riding");
+                self.trigger_player(lp, "minecraft:started_riding");
                 self.mounted_player(lp, vehicle_id);
             }
             Target::Mob(id) => {
@@ -492,7 +492,7 @@ impl crate::game::ServerGame<'_> {
                 self.break_leash(lp, id, true, false);
             }
             Target::General(id) => {
-                let order = self.boarding_order(vehicle_id, id, false);
+                let order = self.boarding_order(lp, vehicle_id, id, false);
                 if !self.set_general_mount(lp, id, Some((vehicle_id, order))) {
                     return Err(StartRidingRefusal::NoEntity);
                 }
@@ -623,10 +623,10 @@ impl crate::game::ServerGame<'_> {
                     .position(|b| b.core.id == id)
                     .ok_or(R::NoEntity)?;
                 let full = if force {
-                    self.seated_passenger_count(id)
+                    self.seated_passenger_count(lp, id)
                         >= lp.common.lv.entities.boats[index].max_passengers()
                 } else {
-                    !self.boat_has_room(index)
+                    !self.boat_has_room(lp, index)
                 };
                 if full {
                     return Err(R::Full);
@@ -641,7 +641,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return Err(R::NoEntity);
                 }
-                if self.has_seated_passengers(id) {
+                if self.has_seated_passengers(lp, id) {
                     return Err(R::Full);
                 }
             }
@@ -670,13 +670,13 @@ impl crate::game::ServerGame<'_> {
                 if self.seat(lp, id).is_none() {
                     return Err(R::UnsupportedVehicle);
                 }
-                if !force && self.has_seated_passengers(id) {
+                if !force && self.has_seated_passengers(lp, id) {
                     return Err(R::Full);
                 }
             }
             // `Player` keeps `Entity.canAddPassenger`: one passenger unless forced.
             Target::Player | Target::Guest(_) => {
-                if !force && self.has_seated_passengers(vehicle_id) {
+                if !force && self.has_seated_passengers(lp, vehicle_id) {
                     return Err(R::Full);
                 }
             }
@@ -746,7 +746,7 @@ impl crate::game::ServerGame<'_> {
         vehicle: u32,
         y: f64,
     ) {
-        let passengers = self.seated_passengers(vehicle);
+        let passengers = self.seated_passengers(lp, vehicle);
         let own = lp.common.pl
             .player
             .as_ref()
@@ -862,7 +862,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether any object rides the entity, even one without a handle.
     pub fn entity_is_vehicle(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<bool> {
         self.native_entity_target(lp, entity)?;
-        Some(self.has_seated_passengers(entity.id()))
+        Some(self.has_seated_passengers(lp, entity.id()))
     }
 
     /// `Entity.getIndirectPassengers`: traverse retained riders, but lend only resident handles.
@@ -874,7 +874,7 @@ impl crate::game::ServerGame<'_> {
         self.native_server_entity_target(lp, entity)?;
         Ok(visit_passenger_tree(
             entity.id(),
-            |vehicle, after| self.next_passenger_seat(vehicle, after),
+            |vehicle, after| self.next_passenger_seat(lp, vehicle, after),
             |rider| self.seated_passenger_vehicle(lp, rider),
             |rider| {
                 self.entity(lp, rider)

@@ -193,8 +193,8 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// The acting player as the hook points name one: the guest whose turn
     /// it is, else the host.
-    fn native_acting_id(&mut self) -> u128 {
-        self.side_acting_id()
+    fn native_acting_id(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> u128 {
+        self.side_acting_id(lp)
     }
     /// The player clicking, as the block-use hooks name them: the acting
     /// player's UUID and entity id on a server, this client's own player on

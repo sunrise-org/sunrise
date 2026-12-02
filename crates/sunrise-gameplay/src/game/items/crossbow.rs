@@ -234,7 +234,7 @@ impl crate::game::ServerGame<'_> {
             let (drawn, debit) = self.draw_weapon_ammo(lp, 
                 stack,
                 &ammo.stack,
-                self.own_entity_id() as u32,
+                self.own_entity_id(lp) as u32,
                 "minecraft:player",
                 lp.common.pl.creative,
             );
@@ -309,7 +309,7 @@ impl crate::game::ServerGame<'_> {
         };
         let spread = self.entity_enchantment_value(lp, 
             &weapon,
-            self.own_entity_id() as u32,
+            self.own_entity_id(lp) as u32,
             "minecraft:player",
             "minecraft:projectile_spread",
             0.0,
@@ -390,7 +390,7 @@ impl crate::game::ServerGame<'_> {
         // CrossbowItem.performShooting: SHOT_CROSSBOW with the crossbow, which
         // is an empty stack (no match) when the shots broke it.
         if let Some(stack) = self.common.held(&lp.common).cloned() {
-            self.trigger_item("minecraft:shot_crossbow", &stack);
+            self.trigger_item(lp, "minecraft:shot_crossbow", &stack);
             self.award_stat(lp, "used", &stack.item, 1);
         }
     }

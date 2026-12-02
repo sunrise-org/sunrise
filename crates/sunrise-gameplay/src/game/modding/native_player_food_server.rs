@@ -116,7 +116,7 @@ impl ServerGame<'_> {
     /// `ServerPlayer.giveExperiencePoints`: adds or takes signed points. Mending is part of
     /// `ExperienceOrb.playerTouch`, not this write.
     pub fn player_give_experience_points(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, points: i32) -> bool {
-        self.native_player_write(lp, player, |game, lp| game.give_experience_points(points))
+        self.native_player_write(lp, player, |game, lp| game.give_experience_points(lp, points))
     }
 
     /// `ExperienceOrb.repairPlayerItems` for `player` (#5593): the orb pickup's Mending, the

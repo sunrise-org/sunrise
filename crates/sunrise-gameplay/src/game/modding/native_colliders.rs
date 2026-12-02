@@ -227,7 +227,7 @@ impl crate::game::ServerGame<'_> {
                     key.id == id
                         && key.serial == state.serial()
                         && key.origin == origin_bits(origin)
-                        && self.stack_is(id, &key.stack)
+                        && self.stack_is(lp, id, &key.stack)
                 })
             });
             if same && at == kept.keys.len() {

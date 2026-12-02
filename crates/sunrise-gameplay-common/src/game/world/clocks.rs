@@ -90,8 +90,8 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait ClocksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn sync_hub_clocks(&mut self) {
-        self.side_sync_hub_clocks();
+    fn sync_hub_clocks(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        self.side_sync_hub_clocks(lp);
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> ClocksGameExt1<'__sg> for G {}

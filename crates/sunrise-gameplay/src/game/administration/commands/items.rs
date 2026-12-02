@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
             let p = self.block_pos_arg(lp, ctx, &format!("{prefix}Pos"))?;
             return Ok(vec![Owner::Block(p)]);
         }
-        let targets = self.entities(ctx, prefix, false)?;
+        let targets = self.entities(lp, ctx, prefix, false)?;
         let _ = many;
         Ok(targets.into_iter().map(Owner::Entity).collect())
     }

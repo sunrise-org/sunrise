@@ -40,7 +40,7 @@ impl crate::game::ServerGame<'_> {
         carried.count = 1;
         let kind = thrown_projectile_kind(&entity_type.to_string(), &carried)?;
         let entity = owner.entity();
-        let [x, y, z] = self.entity_eye_position(entity)?;
+        let [x, y, z] = self.entity_eye_position(lp, entity)?;
         let [yaw, pitch] = self.entity_rotation(lp, entity)?;
         let motion = self.native_entity_known_speed(lp, entity)?;
         let on_ground = self.entity_on_ground(lp, entity)?;

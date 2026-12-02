@@ -54,9 +54,9 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_chunks_unloaded(lp, unloaded);
         }
     }
-    fn side_apply_after_use_components(game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_apply_after_use_components(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
         {
-            game.server_apply_after_use_components(stack);
+            game.server_apply_after_use_components(lp, stack);
         }
     }
 }

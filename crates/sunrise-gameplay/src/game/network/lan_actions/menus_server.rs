@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
             uuid: g.uuid,
             position,
             eye_height,
-            creative: self.instabuild(),
+            creative: self.instabuild(lp),
             spectator: self.common.spectator(&lp.common),
             motion: motion.map(|v| &**v),
             inventory: &lp.common.pl.inventory,
@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
     pub fn guest_disconnected(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Disconnected, false);
-        self.resume_menu_opens(hold);
+        self.resume_menu_opens(lp, hold);
     }
     /// Whether the mods let the guest open the menu `kind` (`native_container_opened`),
     /// heard with the guest's state swapped in. Asked before the menu that
@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         if self.guest_menu_still_valid(lp, conn) {
             return true;
         }
-        self.guest_close_menus_and_tell(conn);
+        self.guest_close_menus_and_tell(lp, conn);
         false
     }
     /// `ServerPlayer.tick`'s `stillValid`: a guest's block container closes
@@ -225,7 +225,7 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        self.guest_close_menus(
+        self.guest_close_menus(lp, 
             conn,
             if dead {
                 MenuRemoval::Killed

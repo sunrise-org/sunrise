@@ -72,7 +72,7 @@ impl ServerGame<'_> {
                 b.can_survive(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]), rose)
             })
         {
-            let _ = self.level_set(pos, rose);
+            let _ = self.level_set(lp, pos, rose);
             return;
         }
         self.spawn_item_own(ItemStack::new("minecraft:wither_rose", 1), position, 0);
@@ -262,7 +262,7 @@ impl ServerGame<'_> {
                     self.shot_post_attack(lp, p, Who::Player, damage_type);
                 }
                 if hit && wither_ticks > 0 {
-                    self.give_player_effect("minecraft:wither", wither_ticks, 1);
+                    self.give_player_effect(lp, "minecraft:wither", wither_ticks, 1);
                 }
             }
             // EnderDragonPart.hurtServer / EndCrystal.hurtServer: skull with live owner uses wither_skull, else magic.
@@ -373,7 +373,7 @@ impl ServerGame<'_> {
                 if survived_hit && wither_ticks > 0 {
                     let effect_source = match live_owner {
                         Some(Who::Mob(owner_id)) => self.entity(lp, owner_id),
-                        Some(Who::Player) => self.entity(lp, self.own_entity_id() as u32),
+                        Some(Who::Player) => self.entity(lp, self.own_entity_id(lp) as u32),
                         None => None,
                     }
                     .or_else(|| self.entity(lp, p.core.id));

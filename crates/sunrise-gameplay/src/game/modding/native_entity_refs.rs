@@ -148,14 +148,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// Engine callers that mutate after querying need a snapshot of the matching handles.
     pub(in crate::game::server_side) fn level_entities_in(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         min: [f64; 3],
         max: [f64; 3],
     ) -> Option<Vec<EntityRef>> {
         let mut entities = Vec::new();
         let _ = self
-            .level_visit_entities_in(level, min, max, &mut |entity| {
+            .level_visit_entities_in(lp, level, min, max, &mut |entity| {
                 entities.push(entity);
                 ControlFlow::Continue(())
             })
@@ -362,7 +362,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Every geometric hit, stably sorted nearest first. None for a refused walk.
     pub(in crate::game) fn level_ray_trace_entities(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         from: [f64; 3],
         to: [f64; 3],
@@ -370,7 +370,7 @@ impl crate::game::ServerGame<'_> {
         exclude: Option<EntityRef>,
     ) -> Option<Vec<EntityRayHit>> {
         let mut hits = Vec::new();
-        self.visit_entity_ray_hits(
+        self.visit_entity_ray_hits(lp, 
             level,
             from,
             to,
@@ -647,7 +647,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if let Some(entity) = breaker
-            && (self.native_entity_target(lp, entity).is_none() || !self.native_entity_here(entity))
+            && (self.native_entity_target(lp, entity).is_none() || !self.native_entity_here(lp, entity))
         {
             return None;
         }
@@ -701,7 +701,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if let Some(entity) = breaker
-            && (self.native_entity_target(lp, entity).is_none() || !self.native_entity_here(entity))
+            && (self.native_entity_target(lp, entity).is_none() || !self.native_entity_here(lp, entity))
         {
             return None;
         }

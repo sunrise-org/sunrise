@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::item_listens(mod_api::HookId::OnBlockPlacedBy, &stack.item) {
             return;
         }
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return;
         };
         // setPlacedBy (for example a jukebox) can change the state again.

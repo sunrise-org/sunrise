@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
             state.session.reputation = self.villager_reputation_of(lp, id, uuid);
             state.session.update_special_prices();
         }
-        let title = self.merchant_display_name(&state);
+        let title = self.merchant_display_name(lp, &state);
         if self.guest_may_open(lp, conn, "minecraft:merchant", None) != Some(true) {
             self.merchant_closed(lp, &mut state);
             return;

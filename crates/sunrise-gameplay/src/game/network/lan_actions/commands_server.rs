@@ -268,7 +268,7 @@ impl crate::game::ServerGame<'_> {
         }
         if !c.integrated {
             // A teleport into another level happens before its feedback is sent.
-            self.run_level_teleports();
+            self.run_level_teleports(lp);
         }
         // What the command earned is announced before its feedback.
         self.announce_guest_advancements();

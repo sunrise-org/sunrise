@@ -198,7 +198,7 @@ impl ServerGame<'_> {
                 );
                 for [dx, dz] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
                     let at = [x + dx, y, z + dz];
-                    let survives = self.with_level(|b, level, ticks| {
+                    let survives = self.with_level(lp, |b, level, ticks| {
                         b.can_survive(level, ticks, BlockPos::new(at[0], at[1], at[2]), torch)
                     });
                     if survives {

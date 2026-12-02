@@ -130,13 +130,13 @@ impl ServerGame<'_> {
     /// 50 random offsets with a valid spawn surface, no alive player within
     /// 7 blocks, and room for the zombie standing on the block's corner.
     fn reinforcement_spot(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         kind: &MobType,
         from: [i32; 3],
         own: &mut LegacyRandom,
         rules: &mut LegacyRandom,
     ) -> Option<[i32; 3]> {
-        let level = self.natural_level();
+        let level = self.natural_level(lp);
         let (width, height) = (kind.width as f32, kind.height as f32);
         for _ in 0..ATTEMPTS {
             let [x, y, z] = from.map(|v| v + offset(own));

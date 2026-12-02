@@ -47,7 +47,7 @@ pub struct ResidentBlockEntityAccess<'g, 'w> {
 }
 
 impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
-    pub fn new(lp: &crate::game::server_side::ServerTurn, 
+    pub fn new(lp: &mut 'g crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'w>,
         subject: Option<BlockEntityRef>,
         loan: Loan,
@@ -60,11 +60,11 @@ impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
         }
     }
 
-    pub(in crate::game) fn on_load(
+    pub(in crate::game) fn on_load(lp: &crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'w>,
         subject: BlockEntityRef,
     ) -> Self {
-        Self::new(game, Some(subject), Loan::OnLoad)
+        Self::new(lp, game, Some(subject), Loan::OnLoad)
     }
 }
 
@@ -327,7 +327,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
     ) -> Result<bool, TransactionScopeError> {
         let (subject, loan) = (self.subject, self.loan);
         let committed = self.game.scoped_storage(self.lp, |game, self.lp, tx| {
-            let mut child = ResidentBlockEntityAccess::new(game, subject, loan);
+            let mut child = ResidentBlockEntityAccess::new(&*self.lp, game, subject, loan);
             call(&mut child, tx).then_some(child.items_changed)
         })?;
         if let Some(changed) = committed {
@@ -340,7 +340,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
 impl crate::game::ServerGame<'_> {
     /// The resident mod block entity and admitted block state behind a menu callback.
     pub fn resident_block_entity_target(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> Option<(BlockEntityRef, BlockStateId)> {
-        let level = self.level(lp.common.lv.dim.id())?;
+        let level = self.level(lp, lp.common.lv.dim.id())?;
         let handle = self.block_entity(lp, level, [pos.0, pos.1, pos.2])?;
         matches!(
             lp.common.lv.world.block_entities.get(&pos),
@@ -392,13 +392,13 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::block_entity_ticker_runs(kind) {
             return false;
         }
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return false;
         };
         let subject =
             mod_api::__private::game::block_entity_ref(level, [pos.0, pos.1, pos.2], generation);
         let mut access =
-            ResidentBlockEntityAccess::new(self, Some(subject), Loan::Tick(Some(live_state)));
+            ResidentBlockEntityAccess::new(lp, self, Some(subject), Loan::Tick(Some(live_state)));
         native_block_entity_tick(kind, BlockEntityScope::new(&mut access));
         lp.common.lv
             .world
@@ -409,15 +409,15 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl<'g, 'w> ResidentBlockEntityAccess<'g, 'w> {
-    pub fn blockless(game: &'g mut crate::game::ServerGame<'w>) -> Self {
-        Self::new(game, None, Loan::OnLoad)
+    pub fn blockless(lp: &crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'w>) -> Self {
+        Self::new(lp, game, None, Loan::OnLoad)
     }
-    pub fn for_handle(
+    pub fn for_handle(lp: &crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'w>,
         subject: BlockEntityRef,
         state: BlockStateId,
     ) -> Self {
-        Self::new(game, Some(subject), Loan::Menu(state))
+        Self::new(lp, game, Some(subject), Loan::Menu(state))
     }
     pub fn items_changed(&self) -> bool {
         self.items_changed

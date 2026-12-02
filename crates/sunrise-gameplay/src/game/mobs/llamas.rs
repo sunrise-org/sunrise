@@ -134,7 +134,7 @@ impl ServerGame<'_> {
                     .unwrap();
                 self.server_play_sound("minecraft:item.llama_carpet.unequip", at, 1.0, 1.0);
                 self.spawn_item(carpet, at, [0.0, 0.2, 0.0], 10);
-                self.damage_held_tool();
+                self.damage_held_tool(lp);
                 let id = lp.common.lv.entities.mobs[index].core.id;
                 let pos = lp.common.lv.entities.mobs[index].core.position;
                 self.mob_equip_event(lp, id, [pos.x, pos.y, pos.z], false);

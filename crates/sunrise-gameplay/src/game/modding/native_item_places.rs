@@ -561,7 +561,7 @@ impl ServerGame<'_> {
                         );
                     });
                 } else {
-                    self.journal_player(player);
+                    self.journal_player(lp, player);
                     apply(
                         slot.stack_mut(
                             &mut lp.common.pl.inventory,
@@ -607,7 +607,7 @@ impl ServerGame<'_> {
                         );
                     });
                 } else {
-                    self.journal_player(player);
+                    self.journal_player(lp, player);
                     apply(
                         lp.common.pl
                             .carried
@@ -663,8 +663,8 @@ impl ServerGame<'_> {
         } else {
             // Read an engine stack directly when the menu owns the slot.
             match slot {
-                Some(slot) => self.menu_slot(menu, slot),
-                None => self.menu_carried(menu),
+                Some(slot) => self.menu_slot(lp, menu, slot),
+                None => self.menu_carried(lp, menu),
             }
             .flatten()
             .filter(|stack| stack.count > 0 && stack.item.as_ref() != "minecraft:air")
@@ -709,8 +709,8 @@ impl ServerGame<'_> {
                     }
                     (None, Some(slot)) => game.replace_crafted_menu_slot(lp, menu, slot, held),
                     (None, None) => game.native_as_player_handle(lp, player, |game, lp| {
-                        game.journal_player(player.uuid());
-                        game.pl.carried = Some(held);
+                        game.journal_player(lp, player.uuid());
+                        lp.common.pl.carried = Some(held);
                     }),
                 };
                 if !written {
@@ -794,7 +794,7 @@ impl ServerGame<'_> {
             if self.native_menu_storage(lp, *menu, *slot).is_none() {
                 return 0;
             }
-            self.journal_menus(menu.fields().player);
+            self.journal_menus(lp, menu.fields().player);
             if let Some(held) = self.native_menu_storage(lp, *menu, *slot) {
                 fill(held, &mut rest);
             }
@@ -827,7 +827,7 @@ impl ServerGame<'_> {
             {
                 return 0;
             }
-            self.journal_entity(*entity);
+            self.journal_entity(lp, *entity);
             return self
                 .edit_entity_slots(lp, *entity, |slots, _| {
                     fill(&mut slots[*slot], &mut rest);
@@ -868,7 +868,7 @@ impl ServerGame<'_> {
                 return;
             }
             went = stack.count;
-            g.journal_player(player);
+            g.journal_player(lp, player);
             if lp.common.pl.creative && matches!(place, ItemPlace::PlayerHand { .. }) {
                 let have = lp.common.pl.inventory.iter().flatten();
                 if !have.clone().any(|h| h.same_item_same_components(&stack)) {
@@ -886,7 +886,7 @@ impl ServerGame<'_> {
                 // What is left drops at the player, unless they are in another level than
                 // this one: then it stays the caller's.
                 if g.acting_in_level_in_place(lp) {
-                    g.drop_after_commit(player, rest);
+                    g.drop_after_commit(lp, player, rest);
                 } else {
                     went -= rest.count;
                 }
@@ -931,7 +931,7 @@ impl ServerGame<'_> {
             if took == 0 {
                 return 0;
             }
-            self.journal_menus(menu.fields().player);
+            self.journal_menus(lp, menu.fields().player);
             if let Some(held) = self.native_menu_storage(lp, *menu, *slot) {
                 *held = held.as_ref().map(|h| left(h, took)).filter(|h| h.count > 0);
             }
@@ -962,7 +962,7 @@ impl ServerGame<'_> {
             if took == 0 {
                 return 0;
             }
-            self.journal_entity(*entity);
+            self.journal_entity(lp, *entity);
             return self
                 .edit_entity_slots(lp, *entity, |slots, _| {
                     let kept = slots[*slot].as_ref().map(|held| left(held, took));
@@ -1002,7 +1002,7 @@ impl ServerGame<'_> {
             if took == 0 || creative {
                 return;
             }
-            g.journal_player(player);
+            g.journal_player(lp, player);
             let kept = g
                 .player_place(lp, place)
                 .and_then(|slot| slot.as_ref().map(|held| left(held, took)));

@@ -15,7 +15,7 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_update_world(lp);
         }
     }
-    fn side_post_block_game_event(
+    fn side_post_block_game_event(lp: &mut crate::game::server_side::ServerTurn, 
         game: &mut Self::Game<'_>,
         event: &'static str,
         pos: [i32; 3],
@@ -23,7 +23,7 @@ impl SideOps for crate::game::server_side::ServerState {
         state: Option<BlockStateId>,
     ) {
         {
-            game.server_post_block_game_event(event, pos, actor, state);
+            game.server_post_block_game_event(lp, event, pos, actor, state);
         }
     }
     fn side_post_game_event(lp: &mut crate::game::server_side::ServerTurn, 
@@ -53,9 +53,9 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_award_stat(lp, category, item, amount);
         }
     }
-    fn side_award_custom_stat(game: &mut Self::Game<'_>, key: &str, amount: i32) {
+    fn side_award_custom_stat(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, key: &str, amount: i32) {
         {
-            game.server_award_custom_stat(key, amount);
+            game.server_award_custom_stat(lp, key, amount);
         }
     }
     fn side_container_changed(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, key: (i32, i32, i32)) {

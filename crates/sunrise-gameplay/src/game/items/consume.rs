@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
             if lp.pl.lan_acting.is_some() {
                 self.native_acting_entity(lp)
             } else {
-                self.own_entity_id() as u32
+                self.own_entity_id(lp) as u32
             },
         )
     }
@@ -138,7 +138,7 @@ impl crate::game::ServerGame<'_> {
                         let mob = mobs.iter_mut().find(|m| m.core.id == decision.mob)?;
                         let mut events = Vec::new();
                         sunrise_sim::mobs::fox::consumed_before_effects(
-                            &game.mob_world_base(&[]),
+                            &game.mob_world_base(lp, &[]),
                             mob,
                             &mut events,
                             &decision.stack,
@@ -558,10 +558,10 @@ impl crate::game::ServerGame<'_> {
         stack: &ItemStack,
     ) {
         let slot = self.common.held_slot(&lp.common);
-        self.emit_consume(consumable, stack, 16);
+        self.emit_consume(lp, consumable, stack, 16);
         // ServerPlayer: the used statistic and the consume_item trigger.
         self.award_stat(lp, "used", &stack.item, 1);
-        self.trigger_item("minecraft:consume_item", stack);
+        self.trigger_item(lp, "minecraft:consume_item", stack);
         // FoodProperties.onConsume, the player's one ConsumableListener.
         if let Some((nutrition, saturation)) = sunrise_sim::item_sync::food(stack, info.food)
             && let Some(player) = lp.common.pl.player.as_mut()
@@ -650,7 +650,7 @@ impl EmissionWorld for Emitter<'_, '_> {
     /// `Player.playSound`: at the player's position, for everyone but the
     /// player, whose own client plays it (`level.playSound(player, ...)`):
     /// a guest's server turn leaves the guest out.
-    fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
+    fn play_sound(&mut self, lp: &mut crate::game::server_side::ServerTurn, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
         let Some(at) = self.0.feet(lp) else {
             return Ok(());
         };
@@ -709,14 +709,14 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
     fn position(&mut self) -> Result<Vec3, Infallible> {
         Ok(self.at(self.lp))
     }
-    fn teleport_allowed(&mut self, lp: &mut crate::game::server_side::ServerTurn, target: &mut Vec3) -> Result<bool, Infallible> {
+    fn teleport_allowed(&mut self, target: &mut Vec3) -> Result<bool, Infallible> {
         let Some(consumed) = self.1 else {
             return Ok(true);
         };
-        let Some(player) = self.0.native_acting_player(lp) else {
+        let Some(player) = self.0.native_acting_player(self.lp) else {
             return Ok(true);
         };
-        let from = self.at(lp);
+        let from = self.at(self.lp);
         let dimension = self.lp.common.lv.dim;
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
@@ -734,7 +734,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
                 .is_none_or(|p| p.position != from || p.health.dead_or_dying())
             || self.lp.common.pl.sleeping.is_some()
             || self.lp.common.pl.riding.is_some()
-            || self.0.native_acting_player(lp) != Some(player)
+            || self.0.native_acting_player(self.lp) != Some(player)
         {
             return Ok(false);
         }
@@ -754,7 +754,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             .0
             .random_teleport(self.lp, target, Some("minecraft:consumable_does_not_teleport_to")))
     }
-    fn teleport_event(&mut self, _: Dim, old: Vec3) -> Result<(), Infallible> {
+    fn teleport_event(&mut self, lp: &mut crate::game::server_side::ServerTurn, _: Dim, old: Vec3) -> Result<(), Infallible> {
         let ctx = self.0.who_context(lp, Some(Who::Player), None);
         self.0
             .post_game_event(self.lp, "minecraft:teleport", [old.x, old.y, old.z], ctx);
@@ -776,13 +776,13 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(BlockPos::containing(self.at(self.lp)))
     }
     fn directional_particles(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        &mut self,
         _: Dim,
         origin: BlockPos,
         offset: i32,
     ) -> Result<(), Infallible> {
         self.0
-            .server_level_event_at(lp, 2017, [origin.x, origin.y, origin.z], offset);
+            .server_level_event_at(self.lp, 2017, [origin.x, origin.y, origin.z], offset);
         Ok(())
     }
     fn reset_fall_distance(&mut self) -> Result<(), Infallible> {

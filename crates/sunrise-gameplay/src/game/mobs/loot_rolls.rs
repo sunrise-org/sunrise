@@ -23,7 +23,7 @@ pub(in crate::game) struct ListenedRolls<'g, 'a, 'h> {
 
 impl<'g, 'a, 'h> ListenedRolls<'g, 'a, 'h> {
     /// A death's rolls: its attacker is the blow's causing entity.
-    pub(in crate::game::server_side) fn new(lp: &crate::game::server_side::ServerTurn, 
+    pub(in crate::game::server_side) fn new(lp: &mut 'g crate::game::server_side::ServerTurn, 
         game: &'g mut crate::game::ServerGame<'a>,
         entity: LivingRef,
         source: &'h HurtSource<'h>,
@@ -92,7 +92,7 @@ impl ServerGame<'_> {
         else {
             return None;
         };
-        self.effect_living_ref(Some(self.network_entity_id(lp, target)?))
+        self.effect_living_ref(lp, Some(self.network_entity_id(lp, target)?))
     }
     /// The drops of `/loot ... kill`, from the table's random sequence, else
     /// the level random. It reads levels as a death does, and a mod listening

@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         dropped: BlockDrops,
     ) {
         for item in dropped.items {
-            self.add_item_drop(item);
+            self.add_item_drop(lp, item);
         }
         if dropped.experience > 0 {
             self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), dropped.experience);
@@ -332,7 +332,7 @@ impl crate::game::ServerGame<'_> {
                 drops,
             );
         });
-        self.publish_block_spawns(spill.spawns, spill.orbs);
+        self.publish_block_spawns(lp, spill.spawns, spill.orbs);
         for (pos, entity) in spill.removed {
             let key = (pos[0], pos[1], pos[2]);
             if matches!(entity, BlockEntity::Jukebox(_)) {

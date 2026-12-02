@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
     /// The level in place holds the entity: events and game events are
     /// queued in it.
     pub(in crate::game::server_side) fn native_entity_here(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> bool {
-        self.entity_level(entity)
+        self.entity_level(lp, entity)
             .is_some_and(|level| level.dimension() == self.native_level_key(lp))
     }
     /// `Entity.getSoundSource`: the group an entity's sounds play under.
@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let (Some(level), Some(at), Some(source)) = (
-            self.entity_level(entity),
+            self.entity_level(lp, entity),
             self.target_position(lp, target),
             self.entity_sound_source(lp, entity),
         ) else {
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
         let Some(at) = self.target_position(lp, target) else {
             return false;
         };
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return false;
         };
         self.level_game_event(lp, 
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
     fn resolve_entity_broadcast_event(&self, lp: &crate::game::server_side::ServerTurn, entity: EntityRef) -> Option<(i32, [f64; 3])> {
         let target = self.native_entity_target(lp, entity)?;
         let at = self.target_position(lp, target)?;
-        if !self.native_entity_here(entity) {
+        if !self.native_entity_here(lp, entity) {
             return None;
         }
         let entity_id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(entity.id());

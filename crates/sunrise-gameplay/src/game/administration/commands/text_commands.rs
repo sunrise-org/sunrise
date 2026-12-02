@@ -258,8 +258,8 @@ impl crate::game::ServerGame<'_> {
         out
     }
     /// The players the command reaches: the window's own and the LAN guests.
-    pub(in crate::game::server_side) fn player_targets(&mut self, ctx: &Context) -> R<Vec<Target>> {
-        let targets = self.entities(ctx, "targets", true)?;
+    pub(in crate::game::server_side) fn player_targets(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<Vec<Target>> {
+        let targets = self.entities(lp, ctx, "targets", true)?;
         Ok(targets
             .into_iter()
             .filter(|t| matches!(t, Target::Player | Target::Guest(_)))

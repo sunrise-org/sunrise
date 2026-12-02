@@ -42,7 +42,7 @@ impl ServerGame<'_> {
         {
             self.server_play_sound("minecraft:entity.happy_ghast.unequip", at, 1.0, 1.0);
             self.spawn_item(harness, at, [0.0, 0.2, 0.0], 10);
-            self.damage_held_tool();
+            self.damage_held_tool(lp);
             let id = lp.common.lv.entities.mobs[index].core.id;
             let pos = lp.common.lv.entities.mobs[index].core.position;
             self.mob_equip_event(lp, id, [pos.x, pos.y, pos.z], false);
@@ -53,7 +53,7 @@ impl ServerGame<'_> {
             // rider's view (`ServerPlayer.startRiding`'s `Relative.ROTATION`).
             let id = lp.common.lv.entities.mobs[index].core.id;
             // `startRiding` without `force` asks `canAddPassenger`: a fifth rider is refused.
-            let aboard = self.seated_passenger_count(id);
+            let aboard = self.seated_passenger_count(lp, id);
             if !sunrise_sim::mobs::riders::can_add_passenger(
                 &lp.common.lv.entities.mobs[index],
                 aboard,

@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Gives the hub the session's mod commands when it lacks them; first asks the mods again
     /// when one asked (`native_refresh_commands`), and then sends every player their tree.
-    pub fn register_native_commands(&mut self) {
+    pub fn register_native_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let refresh = std::mem::take(&mut self.server.native_commands.0.refresh);
         if self.server.lan.is_none() {
             return;
@@ -90,7 +90,7 @@ impl crate::game::ServerGame<'_> {
         if refresh || self.server.native_commands.0.registered.is_none() {
             self.build_native_commands(&self.common.level.enabled_features.clone());
         }
-        self.send_native_command_report(refresh);
+        self.send_native_command_report(lp, refresh);
     }
     /// Restore mod nodes (and rebind their executors) after vanilla replaces the tree.
     pub(in crate::game::server_side) fn restore_native_commands(&mut self) {

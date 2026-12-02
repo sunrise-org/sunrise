@@ -40,7 +40,7 @@ pub trait PlayerEquipGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 self.player_equipped(lp, slot, new);
                 return;
             }
-            let uuid = self.native_acting_id();
+            let uuid = self.native_acting_id(lp);
             self.after_commit(lp, super::transactions::After::PlayerEquip(
                 uuid,
                 slot.to_owned(),

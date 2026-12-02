@@ -147,7 +147,7 @@ impl ServerGame<'_> {
                     Some(_) => "minecraft:indirect_magic",
                     None => "minecraft:magic",
                 };
-                g.mob_hits_player_caused(6.0, pos, kind, owner);
+                g.mob_hits_player_caused(lp, 6.0, pos, kind, owner);
             }
         };
         bite(self);

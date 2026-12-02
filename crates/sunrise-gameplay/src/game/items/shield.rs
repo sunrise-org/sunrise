@@ -25,7 +25,7 @@ impl ServerGame<'_> {
         p: &sunrise_sim::projectiles::Projectile,
     ) -> bool {
         lp.pl.combat.0.piercing_hit = p.arrow.as_ref().is_some_and(|a| a.pierce > 0);
-        self.mob_hits_player(
+        self.mob_hits_player(lp, 
             amount,
             [p.previous.x, p.previous.y, p.previous.z],
             "minecraft:arrow",

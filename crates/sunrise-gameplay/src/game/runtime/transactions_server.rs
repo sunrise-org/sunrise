@@ -36,9 +36,9 @@ impl Drop for Telling<'_, '_> {
 impl crate::game::ServerGame<'_> {
     /// Abort any storage transactions left open above `depth` (for example when a
     /// an engine decision unwinds before it can close its savepoint).
-    pub fn abort_abandoned_transactions(&mut self, depth: usize) {
+    pub fn abort_abandoned_transactions(&mut self, lp: &mut crate::game::server_side::ServerTurn, depth: usize) {
         while self.common.transactions.len() > depth {
-            let _ = self.close_storage_transaction(false);
+            let _ = self.close_storage_transaction(lp, false);
         }
     }
 
@@ -549,7 +549,7 @@ impl crate::game::ServerGame<'_> {
                 .or_insert_with(|| modified.mark(chunk));
         }
         if let Holder::BlockEntity([x, y, z]) = holder {
-            return self.journal_block_entity((x, y, z));
+            return self.journal_block_entity(lp, (x, y, z));
         }
         let key = match holder {
             Holder::Player(uuid) => {
@@ -1306,7 +1306,7 @@ impl crate::game::ServerGame<'_> {
                             self.set_block_live(pos, now, flags, true);
                             let _ = self.server_process_level_events(lp);
                         } else {
-                            let _ = self.level_set_with_flags(pos, now, flags);
+                            let _ = self.level_set_with_flags(lp, pos, now, flags);
                         }
                         if lp.common.lv.world.block(pos[0], pos[1], pos[2]) == now {
                             let key = (pos[0], pos[1], pos[2]);
@@ -2002,7 +2002,7 @@ impl crate::game::ServerGame<'_> {
                 spawn,
                 play_events,
             } => {
-                self.commit_dispensed(pos, facing, *spawn, play_events);
+                self.commit_dispensed(lp, pos, facing, *spawn, play_events);
             }
             After::DispenserFeedback { pos, facing, event } => {
                 self.commit_dispense_feedback(lp, pos, facing, event);
@@ -2027,7 +2027,7 @@ impl crate::game::ServerGame<'_> {
             } => {
                 self.post_destroy_block_game_event(lp, pos, state, breaker);
             }
-            After::BlockDropSpawns(items, orbs) => self.publish_block_spawns(items, orbs),
+            After::BlockDropSpawns(items, orbs) => self.publish_block_spawns(lp, items, orbs),
             After::Changed(pos) => self.container_changed(lp, pos),
             After::ChangedWithoutHook(pos) => self.container_changed_without_hook(lp, pos),
             After::ChangedHolder { holder, silent } => {
@@ -2044,7 +2044,7 @@ impl crate::game::ServerGame<'_> {
                 let open = open
                     .downcast::<crate::game::server_side::native_menus::PendingMenuOpen>()
                     .unwrap_or_else(|_| panic!("invalid staged menu open payload"));
-                self.publish_menu_open(conn, identity, open);
+                self.publish_menu_open(lp, conn, identity, open);
             }
             After::GuestMenu(conn, effects) => self.publish_guest_menu_effects(lp, conn, *effects),
             After::PersonalSidebar(conn, contents) => {
@@ -2193,7 +2193,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 if let Some(rest) = rest {
                     let back = self.enter_command_level(lp, dim);
-                    self.give_remainder_unheld(rest, owner, eye);
+                    self.give_remainder_unheld(lp, rest, owner, eye);
                     if let Some(back) = back {
                         self.enter_command_level(lp, back);
                     }
@@ -2201,13 +2201,13 @@ impl crate::game::ServerGame<'_> {
             }
             After::PlayerEquip(uuid, slot, stack) => {
                 self.native_as_player(lp, uuid, |g, lp| {
-                    g.player_equipped(&slot, stack.as_ref());
+                    g.player_equipped(lp, &slot, stack.as_ref());
                     g.apply_equipment();
                 });
             }
             After::PlayerDrop(uuid, stack) => {
                 self.native_as_player(lp, uuid, |g, lp| {
-                    g.drop_plain(stack);
+                    g.drop_plain(lp, stack);
                 });
             }
             After::Spawn(at, stack) => self.spawn_item(stack, at, [0.0; 3], 10),
@@ -2337,7 +2337,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return self.native_joins_flush(lp, false, watch);
         };
-        self.tell_commit_joins(frame);
+        self.tell_commit_joins(lp, frame);
         let removed = self.common.transactions.committing[frame].removed.clone();
         self.flush_joins(lp, false, watch, &removed, Some(JoinSeq::latest()))
     }
@@ -2357,7 +2357,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Tells every join first, as the queue grows, then the remaining steps in order.
     fn tell_commit(&mut self, lp: &mut crate::game::server_side::ServerTurn, frame: usize) {
-        let joined = self.tell_commit_joins(frame);
+        let joined = self.tell_commit_joins(lp, frame);
         let mut next = 0;
         while let Some((step, removed)) = self.commit_step(frame, next, true) {
             match step {

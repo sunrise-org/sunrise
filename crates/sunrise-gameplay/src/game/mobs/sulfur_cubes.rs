@@ -60,7 +60,7 @@ impl ServerGame<'_> {
             }
             sulfur_cube::prime(&mut lp.common.lv.entities.mobs[index], false);
             if item == "minecraft:flint_and_steel" {
-                self.damage_held_tool();
+                self.damage_held_tool(lp);
             } else {
                 self.consume_held(lp);
             }
@@ -76,7 +76,7 @@ impl ServerGame<'_> {
             self.eject_sulfur_block(lp, index);
             lp.common.lv.entities.mobs[index].extra.ints[3] = sulfur_cube::PICKUP_TIMER;
             self.sulfur_sound(lp, index, "entity.sulfur_cube.eject");
-            self.damage_held_tool();
+            self.damage_held_tool(lp);
             // gameEvent(SHEAR, player).
             let at = lp.common.lv.entities.mobs[index].core.position;
             let ctx = self.who_context(lp, Some(Who::Player), None);
@@ -84,7 +84,7 @@ impl ServerGame<'_> {
             // CriteriaTriggers.PLAYER_SHEARED_EQUIPMENT with the body block.
             if let Some(body) = sheared {
                 let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
-                self.trigger_item_entity(
+                self.trigger_item_entity(lp, 
                     "minecraft:player_sheared_equipment",
                     &ItemStack::new(&body, 1),
                     &target,
@@ -134,11 +134,11 @@ impl ServerGame<'_> {
         filled.extra = Some(Box::new(sunrise_sim::entity_nbt::bucket_components(
             &lp.common.lv.entities.mobs[index],
         )));
-        self.trigger_item("minecraft:filled_bucket", &filled);
+        self.trigger_item(lp, "minecraft:filled_bucket", &filled);
         // PlayerInteractTrigger: the bucket as it was, and the cube picked up.
         if let Some(stack) = &held {
             let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
-            self.trigger_item_entity("minecraft:player_interacted_with_entity", stack, &target);
+            self.trigger_item_entity(lp, "minecraft:player_interacted_with_entity", stack, &target);
         }
         let id = lp.common.lv.entities.mobs[index].core.id;
         // Leashable.dropLeash, then discard.
@@ -276,7 +276,7 @@ impl ServerGame<'_> {
             self.sulfur_sound(lp, i, "entity.sulfur_cube.absorb");
             if thrown_by_player {
                 let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[i]);
-                self.trigger_item_entity(
+                self.trigger_item_entity(lp, 
                     "minecraft:thrown_item_picked_up_by_entity",
                     &swallowed,
                     &target,

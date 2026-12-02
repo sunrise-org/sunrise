@@ -188,13 +188,13 @@ impl crate::game::ServerGame<'_> {
     /// older opens to publish afterwards. An empty hold must not defer a fresh open
     /// from a block's `startOpen` event while its installed menu is still current.
     pub(in crate::game) fn release_empty_menu_open_hold(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         hold: MenuOpenHold,
     ) -> Option<MenuOpenHold> {
         if !self.server.menu_publications[&hold.0].queue.is_empty() {
             return Some(hold);
         }
-        self.resume_menu_opens(hold);
+        self.resume_menu_opens(lp, hold);
         None
     }
 

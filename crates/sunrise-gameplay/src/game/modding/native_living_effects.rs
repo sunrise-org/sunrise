@@ -105,7 +105,7 @@ impl ServerGame<'_> {
             return false;
         };
         // `MobEffectEvent.Remove`: refusing the removal keeps it.
-        if let Some(living) = self.effect_living_ref(Some(id as i32))
+        if let Some(living) = self.effect_living_ref(lp, Some(id as i32))
             && let Some(key) = mod_api::__private::effect_key_by_index(def.index)
         {
             let mut cancel = false;

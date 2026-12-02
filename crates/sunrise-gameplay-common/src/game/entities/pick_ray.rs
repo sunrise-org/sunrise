@@ -102,7 +102,7 @@ impl crate::game::CommonGame<'_> {
 pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Vanilla `ProjectileUtil.getEntityHitResult` per-box test (`AABB.contains` and `AABB.clip`).
     fn test_pick_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32, from: Vec3, to: Vec3, bb: Aabb) -> Option<PickCandidate> {
-        if self.side_is_pick_camera(id) {
+        if self.side_is_pick_camera(lp, id) {
             return None;
         }
         let clip_point = bb.clip(from, to);
@@ -132,8 +132,8 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_aim(lp)
     }
 
-    fn pick(&self) -> Option<Hit> {
-        self.side_pick()
+    fn pick(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
+        self.side_pick(lp)
     }
 
     fn pick_unfiltered(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
@@ -145,8 +145,8 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Nearer than the targeted block?
-    fn before_block(&self, distance: f64) -> bool {
-        self.side_block_distance()
+    fn before_block(&self, lp: &crate::game::Turn<Self::TurnSide>, distance: f64) -> bool {
+        self.side_block_distance(lp)
             .is_none_or(|block| block > distance)
     }
 

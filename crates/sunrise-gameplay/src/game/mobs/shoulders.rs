@@ -66,7 +66,7 @@ impl ServerGame<'_> {
         let Some(key) = KEYS.into_iter().find(|k| !occupied(extra, k)) else {
             return;
         };
-        let tag = self.mob_tree_nbt(i);
+        let tag = self.mob_tree_nbt(lp, i);
         if let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() {
             map.insert(key.into(), tag);
         }
@@ -201,7 +201,7 @@ impl ServerGame<'_> {
                 Tag::List(pos.iter().map(|v| Tag::Double(v.to_bits())).collect()),
             );
             c.insert("Owner".into(), Tag::IntArray(uuid.to_vec()));
-            self.load_mob(tag, None);
+            self.load_mob(lp, tag, None);
         }
     }
 }

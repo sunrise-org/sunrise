@@ -54,7 +54,7 @@ impl ServerGame<'_> {
             1.0,
             1.0,
         );
-        self.level_set(pos, max_age)?;
+        self.level_set(lp, pos, max_age)?;
         self.post_block_game_event(lp, 
             "minecraft:block_change",
             pos,
@@ -65,7 +65,7 @@ impl ServerGame<'_> {
         self.damage_held(lp, 1);
         // ItemStack.useOn: an item interaction counts as a use.
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         Ok(true)
     }
     /// `BoneMealItem.useOn` for the targeted block.
@@ -112,7 +112,7 @@ impl ServerGame<'_> {
         }
         self.server_process_level_events(lp)?;
         if used {
-            self.swing_arm();
+            self.swing_arm(lp);
             // ItemStack.useOn: an item interaction counts as a use.
             self.award_stat(lp, "used", &stack.item, 1);
             if consumed {

@@ -34,8 +34,8 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_known_player_movement(lp, self)
     }
     #[inline(always)]
-    fn side_apply_equipment(&mut self) {
-        <Self::State as SideOps>::side_apply_equipment(self)
+    fn side_apply_equipment(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_apply_equipment(lp, self)
     }
 
     // Game mode & abilities (4).
@@ -88,8 +88,8 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_aim(lp, self)
     }
     #[inline(always)]
-    fn side_pick(&self) -> Option<Hit> {
-        <Self::State as SideOps>::side_pick(self)
+    fn side_pick(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
+        <Self::State as SideOps>::side_pick(lp, self)
     }
     #[inline(always)]
     fn side_pick_unfiltered(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<Hit> {
@@ -100,8 +100,8 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_mob_hit(lp, self)
     }
     #[inline(always)]
-    fn side_block_distance(&self) -> Option<f64> {
-        <Self::State as SideOps>::side_block_distance(self)
+    fn side_block_distance(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<f64> {
+        <Self::State as SideOps>::side_block_distance(lp, self)
     }
     #[inline(always)]
     fn side_frame_hit(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
@@ -230,7 +230,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_reset_attack_strength(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_main_hand_attack_speed(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> f64;
     fn side_known_player_movement(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Vec3;
-    fn side_apply_equipment(game: &mut Self::Game<'_>);
+    fn side_apply_equipment(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_may_build(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
     fn side_instabuild(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
     fn side_player_info_game_mode(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<GameMode>;
@@ -242,10 +242,10 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_remove_local_player_body(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_bind_local_player_residency(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
     fn side_aim(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<([f64; 3], [f64; 3])>;
-    fn side_pick(game: &Self::Game<'_>) -> Option<Hit>;
+    fn side_pick(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<Hit>;
     fn side_pick_unfiltered(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<Hit>;
     fn side_mob_hit(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64, [f64; 3])>;
-    fn side_block_distance(game: &Self::Game<'_>) -> Option<f64>;
+    fn side_block_distance(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<f64>;
     fn side_frame_hit(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;
     fn side_boat_hit(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;
     fn side_cart_hit(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<(usize, f64)>;

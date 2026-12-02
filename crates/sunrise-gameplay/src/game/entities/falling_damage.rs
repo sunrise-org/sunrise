@@ -312,7 +312,7 @@ impl crate::game::ServerGame<'_> {
                 position: [position.x, position.y, position.z],
                 ..Default::default()
             };
-            self.trigger_entity_hurt_player(&sunrise_sim::advancements::DamageView {
+            self.trigger_entity_hurt_player(lp, &sunrise_sim::advancements::DamageView {
                 kind: kind.to_owned(),
                 direct: Some(block.clone()),
                 is_direct: true,

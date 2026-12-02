@@ -40,14 +40,14 @@ pub struct DryLevel<'w> {
 pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Capture the simulation's portion of `setPlacedBy` on the staged level.
     fn capture_placed_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: BlockPos,
         state: BlockStateId,
     ) -> (
         Vec<sunrise_world::level::ticks::PlacementOperation>,
         sunrise_core::random::LegacyRandom,
     ) {
-        self.side_with_level_access(true, |behaviours, level, ticks| {
+        self.side_with_level_access(lp, true, |behaviours, level, ticks| {
             let random = level.random().clone();
             let mut dry = DryLevel::new(level);
             dry.random = random;
@@ -112,10 +112,10 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// snapshots, entity or container state, or effect drains) behind a scratch level whose
     /// writes, of which it makes none, would be dropped.
     fn preview_can_place(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         context: &sunrise_world::level::PlaceContext,
     ) -> std::result::Result<bool, sunrise_world::level::DirectionalRefusal> {
-        self.with_placement_preview_level(|behaviours, level, ticks| {
+        self.with_placement_preview_level(lp, |behaviours, level, ticks| {
             let mut dry = DryLevel::new(level);
             dry.reads = Some(ticks);
             behaviours.can_place(&mut dry, ticks, context)
@@ -144,7 +144,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let ctx = self.block_place_context(lp, hit, &stack.item, sneaking);
         // A player's context always resolves (only a directional one can be refused).
-        self.preview_can_place(&ctx) == Ok(true)
+        self.preview_can_place(lp, &ctx) == Ok(true)
     }
 
     /// Trace the optional initial write and state-level callback off the live world.

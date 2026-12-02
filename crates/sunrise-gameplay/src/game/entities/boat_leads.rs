@@ -605,7 +605,7 @@ impl ServerGame<'_> {
                 self.drop_boat_leashes(lp, &held_boats);
                 self.lead_game_event(lp, "minecraft:shear", at);
                 self.server_play_sound("minecraft:item.shears.snip", at, 1.0, 1.0);
-                self.damage_held_tool();
+                self.damage_held_tool(lp);
                 return true;
             }
         }

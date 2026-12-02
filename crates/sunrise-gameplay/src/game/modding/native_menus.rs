@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
                 matches!(game.finish_player_open_menu(lp, conn, player, entity), Ok(true))
             }
             PendingMenuOpen::Ender(player, title) => {
-                matches!(game.finish_open_ender_chest(conn, player, title), Ok(true))
+                matches!(game.finish_open_ender_chest(lp, conn, player, title), Ok(true))
             }
         });
         if opened != Some(true) {
@@ -467,7 +467,7 @@ impl crate::game::ServerGame<'_> {
         items.resize(size, None);
         let transactional = !self.common.transactions.is_empty();
         if transactional {
-            self.journal_menus(player);
+            self.journal_menus(lp, player);
             self.server
                 .lan
                 .as_mut()

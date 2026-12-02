@@ -687,7 +687,7 @@ impl crate::game::ServerGame<'_> {
                 self.native_restore_loaded_target(lp, id, anger_uuid);
             }
         } else {
-            self.flush_unjoined_mob_parts(&mut m);
+            self.flush_unjoined_mob_parts(lp, &mut m);
             self.retain_refused_admission(lp, id, OffLevel::Mob(m));
         }
         id
@@ -845,7 +845,7 @@ impl crate::game::ServerGame<'_> {
         let passengers = tags
             .into_iter()
             .zip(tree.passengers)
-            .map(|(tag, child)| self.prepare_vehicle_transfer(tag, child))
+            .map(|(tag, child)| self.prepare_vehicle_transfer(lp, tag, child))
             .collect::<Option<Vec<_>>>()?;
         Some(PreparedVehicleTransfer {
             source_id: tree.source_id,
@@ -865,7 +865,7 @@ impl crate::game::ServerGame<'_> {
         tag: Tag,
         tree: TransferredVehicleTree,
     ) -> Option<RestoredVehicleTree> {
-        let prepared = self.prepare_vehicle_transfer(tag, tree)?;
+        let prepared = self.prepare_vehicle_transfer(lp, tag, tree)?;
         let mut by_source = HashMap::new();
         let root = self.restore_vehicle_transfer(lp, prepared, &mut by_source)?;
         // A natural-spawn candidate is still the argument of the spawn callback after

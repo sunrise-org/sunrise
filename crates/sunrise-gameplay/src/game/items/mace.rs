@@ -593,7 +593,7 @@ impl ServerGame<'_> {
             center,
             heavy,
             attacker: lp.pl.lan_acting,
-            team: self.player_team().cloned(),
+            team: self.player_team(lp).cloned(),
         };
         if lp.pl.lan_acting.is_some() {
             self.server.smash_pushes.push(push);
@@ -620,7 +620,7 @@ impl ServerGame<'_> {
     /// team) or a creative player flying.
     pub(in crate::game::server_side) fn smash_push_player(&mut self, lp: &mut crate::game::server_side::ServerTurn, push: &SmashPush) {
         if self.common.spectator(&lp.common)
-            || sunrise_game_data::scoreboard::teams_allied(push.team.as_ref(), self.player_team())
+            || sunrise_game_data::scoreboard::teams_allied(push.team.as_ref(), self.player_team(lp))
         {
             return;
         }

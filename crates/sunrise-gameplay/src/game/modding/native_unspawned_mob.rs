@@ -550,7 +550,7 @@ impl ServerGame<'_> {
             }
             let given = std::mem::take(&mut lp.common.lv.entities.mobs[i].extra.spawn_tags);
             let target = super::commands::Target::Mob(lp.common.lv.entities.mobs[i].core.id);
-            let mut tags = self.tags_of(target);
+            let mut tags = self.tags_of(lp, target);
             for tag in given {
                 if !tags.contains(&tag) {
                     tags.push(tag);

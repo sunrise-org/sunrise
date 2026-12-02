@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => lp.common.pl
                 .player
                 .as_ref()
-                .map(|_| self.own_entity_id() as u32)
+                .map(|_| self.own_entity_id(lp) as u32)
                 .filter(|&id| id != 0),
             Target::Guest(conn) => self
                 .command_guest(conn)
@@ -77,7 +77,7 @@ impl crate::game::ServerGame<'_> {
             return Err(RidePlayerRefusal::Cycle);
         }
         if !force {
-            if self.has_seated_passengers(vehicle_id) {
+            if self.has_seated_passengers(lp, vehicle_id) {
                 return Err(RidePlayerRefusal::Full);
             }
             if cannot_ride {
@@ -103,7 +103,7 @@ impl crate::game::ServerGame<'_> {
         let own = lp.common.pl
             .player
             .as_ref()
-            .map(|_| self.own_entity_id() as u32);
+            .map(|_| self.own_entity_id(lp) as u32);
         let is_player =
             |game: &Self, v: u32| match vehicle {
                 Some(only) => v == only,
@@ -173,8 +173,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let (Some([x, _, z]), Some([low, high])) = (
-            self.entity_position(player),
-            self.entity_bounding_box(player),
+            self.entity_position(lp, player),
+            self.entity_bounding_box(lp, player),
         ) else {
             return false;
         };

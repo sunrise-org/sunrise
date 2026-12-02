@@ -118,7 +118,7 @@ impl crate::game::ServerGame<'_> {
                 self.journal_parked_player(self.guest_index(conn)?);
             }
             for key in blocks {
-                self.journal_block_entity(key);
+                self.journal_block_entity(lp, key);
             }
             *outcome.borrow_mut() = self.hub_click_run(lp, p, &prepared, None);
         }

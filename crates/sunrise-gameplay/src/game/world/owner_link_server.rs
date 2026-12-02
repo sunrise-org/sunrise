@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
                 let _ = done.send(outcome);
             }
             OwnerRequest::SetPregen(enabled) => self.set_pregen_commands(enabled),
-            OwnerRequest::ReloadMods(reload) => self.apply_mods_reload(*reload),
+            OwnerRequest::ReloadMods(reload) => self.apply_mods_reload(lp, *reload),
             OwnerRequest::StartServerCapture(target, live, reply) => {
                 let started = self.start_server_capture(target, live);
                 match reply {
@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::Simulation(reply) => {
                 let _ = reply.send(self.in_owner_level(lp, |g, lp| {
-                    json!({ "game_time": g.lv.world.game_time, "projectiles": g.projectiles_status() })
+                    json!({ "game_time": lp.common.lv.world.game_time, "projectiles": g.projectiles_status(&lp.common) })
                 }));
             }
             ControlRequest::HoldServer { held, done } => {
@@ -151,7 +151,7 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.server.world_root.clone());
             }
             ControlRequest::SaveThenWait { saved, copied } => {
-                let _ = saved.send(self.save_game().map_err(|e| e.to_string()));
+                let _ = saved.send(self.save_game(lp).map_err(|e| e.to_string()));
                 let _ = copied.recv();
             }
             ControlRequest::ShieldCooldown(reply) => {
@@ -208,7 +208,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The command tree shows the pregen commands only while they are on.
-    fn set_pregen_commands(&mut self, enabled: bool) {
+    fn set_pregen_commands(&mut self, lp: &mut crate::game::server_side::ServerTurn, enabled: bool) {
         use sunrise_command::vanilla;
         if self.common.ui.dispatcher.0.find("pregen").is_some() != enabled {
             vanilla::set_sunrise_commands(enabled);
@@ -218,7 +218,7 @@ impl crate::game::ServerGame<'_> {
                     &self.common.level.enabled_features,
                 )));
             self.restore_native_commands();
-            self.send_native_command_report(true);
+            self.send_native_command_report(lp, true);
         }
     }
 

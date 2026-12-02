@@ -113,7 +113,7 @@ impl ServerGame<'_> {
         let items = server_world_items!(self);
         items.get(&stack.item)?;
         let in_place = |entity: mod_api::EntityRef| -> Option<bool> {
-            Some(self.entity_level(entity)?.dimension() == lp.common.lv.dim.key())
+            Some(self.entity_level(lp, entity)?.dimension() == lp.common.lv.dim.key())
         };
         if !in_place(victim)? {
             return None;
@@ -131,9 +131,9 @@ impl ServerGame<'_> {
         let causing = resolve(causing)?.or(direct);
         // `DamageSource.isDirect`: the direct entity is the causing one.
         let is_direct = direct.map(|e| e.id()) == causing.map(|e| e.id());
-        let this = self.entity_kind(victim)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp })?;
+        let this = self.entity_kind(lp, victim)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp })?;
         let kind =
-            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(e)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
+            |entity: Option<mod_api::EntityRef>| entity.and_then(|e| self.entity_kind(lp, e)?.id(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }));
         let direct_kind = kind(direct);
         let causing_kind = kind(causing);
         let motion = |entity: Option<mod_api::EntityRef>| {

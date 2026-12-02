@@ -40,7 +40,7 @@ impl ServerGame<'_> {
                 Some(conn) => self
                     .command_guest(conn)
                     .and_then(|guest| self.common.score.board.players_team(&guest.name)),
-                None => self.player_team(),
+                None => self.player_team(lp),
             },
         };
         if target == Who::Mob(mob)

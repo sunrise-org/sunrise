@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
         let target = self.waypoint_target(lp, Target::Player);
         for event in updates {
             if let MotionEvent::Waypoint { enabled, .. } = event {
-                self.set_waypoint_transmitter(target, enabled);
+                self.set_waypoint_transmitter(lp, target, enabled);
             }
         }
     }

@@ -973,7 +973,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(p) = lp.common.pl.player.as_mut() {
                     p.position = p.position.add_vector(movement);
                 }
-                u32::try_from(self.own_entity_id()).ok()
+                u32::try_from(self.own_entity_id(lp)).ok()
             }
             MoveWho::Guest(conn) => self.server.lan.as_mut().and_then(|host| {
                 host.hub.update_guest(conn, |g| {
@@ -1055,7 +1055,7 @@ impl crate::game::ServerGame<'_> {
                     .chain(own.map(|(id, _)| (id, Target::Player)))
                     .peekable();
                 let controller = if players.peek().is_some() {
-                    self.first_seated_passenger(mob.core.id)
+                    self.first_seated_passenger(lp, mob.core.id)
                         .filter(|&(_, _, is_player)| is_player)
                         .and_then(|(_, first, _)| players.find(|(id, _)| *id == first))
                 } else {

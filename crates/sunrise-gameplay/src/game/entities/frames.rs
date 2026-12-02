@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
                 |f| f.id,
             )
             .map(|i| (i, 0.0)),
-            None => self.frame_hit(),
+            None => self.frame_hit(lp),
         }) else {
             return false;
         };
@@ -281,15 +281,15 @@ impl crate::game::ServerGame<'_> {
                 rotation.rem_euclid(8) as u8,
             );
         }
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `ItemFrame.hurtServer` from the player: the item comes out first.
     pub fn attack_frame(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
-        let Some((i, d)) = self.frame_hit() else {
+        let Some((i, d)) = self.frame_hit(lp) else {
             return false;
         };
-        if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
+        if !self.before_block(d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
         if lp.common.lv.entities.item_frames[i].fixed {

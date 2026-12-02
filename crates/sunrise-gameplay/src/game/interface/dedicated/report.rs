@@ -63,16 +63,16 @@ pub(in crate::game::server_side) fn log_saved(perf: &mut ServerPerf, wait: bool)
 impl crate::game::ServerGame<'_> {
     /// Starts a report: the recording the game side needs and the capture beside it.
     pub(super) fn record_report(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         state: &mut super::ServerState,
         plan: &Plan,
     ) -> Option<PathBuf> {
         state.report = Some(Recording::start(plan.seconds));
-        self.start_perf_capture(state, plan)
+        self.start_perf_capture(lp, state, plan)
     }
 
     /// Begins and ends the captures guests asked for, between two ticks.
-    pub(super) fn serve_perf_requests(&mut self, state: &mut super::ServerState) {
+    pub(super) fn serve_perf_requests(&mut self, lp: &mut crate::game::server_side::ServerTurn, state: &mut super::ServerState) {
         self.pump_perf_files();
         for asked in self.take_perf_asked() {
             match asked {
@@ -104,7 +104,7 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                 }
-                Asked::Stop(reason) => self.finish_perf_capture(state, reason),
+                Asked::Stop(reason) => self.finish_perf_capture(lp, state, reason),
             }
         }
     }

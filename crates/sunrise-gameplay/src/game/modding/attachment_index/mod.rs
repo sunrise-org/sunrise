@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         if !self.native_authoritative() {
             return;
         }
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return;
         };
         let Some(map) = self
@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Publish the dimension's saved maps before listeners observe its load.
     pub fn bind_dimension_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
-        let Some(level) = self.level(dim.id()) else {
+        let Some(level) = self.level(lp, dim.id()) else {
             return;
         };
         let index = self.common.attachment_indexes.entry(dim).or_default();

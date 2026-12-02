@@ -274,7 +274,7 @@ impl ServerGame<'_> {
     /// `tank_state`'s writer.
     pub fn set_tank_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], state: &[Tank]) {
         let key = (pos[0], pos[1], pos[2]);
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&key) {
             write_tanks(&mut m.nbt, state);
             lp.common.lv

@@ -12,16 +12,16 @@ use sunrise_world::registry::BlockRegistry;
 /// The game's own side, for a tick that only reads it: each query builds the borrowed tables.
 impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta())
+        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
             .is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta()).features
+        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta()).tag_items
+        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp)).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
@@ -41,7 +41,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta())
+        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
             .block_entity(world, pos)
     }
 
@@ -51,7 +51,7 @@ impl SideLevel for crate::game::server_side::ServerAt<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta())
+        sunrise_gameplay_common::game_side!(lp.common; self.g, self.g.side_game_side_meta(&*self.lp))
             .block_entity_data(world, registry, entity)
     }
 
@@ -115,7 +115,7 @@ impl crate::game::ServerGame<'_> {
                 who_lookup: Some(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp }),
                 // First player in the level: a server has no player of its own.
                 difficulty: self.common.local_difficulty(&lp.common, 
-                    self.level_players_iter()
+                    self.level_players_iter(lp)
                         .next()
                         .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]),
                 ),

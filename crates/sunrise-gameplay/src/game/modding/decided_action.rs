@@ -173,9 +173,9 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.native_as_player(lp, uuid, |game, lp| game.journal_player(uuid));
+        self.native_as_player(lp, uuid, |game, lp| game.journal_player(lp, uuid));
         if let Some(player) = self.player(uuid) {
-            self.journal_menus(player);
+            self.journal_menus(lp, player);
         }
     }
 }

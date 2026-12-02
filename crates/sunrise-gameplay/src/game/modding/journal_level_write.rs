@@ -28,7 +28,7 @@ pub struct JournalLevelWrite<'g, 'a> {
 }
 
 impl<'g, 'a> JournalLevelWrite<'g, 'a> {
-    pub fn new(lp: &mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>, level: LevelRef) -> Option<Self> {
+    pub fn new(lp: &'g mut crate::game::server_side::ServerTurn, game: &'g mut crate::game::ServerGame<'a>, level: LevelRef) -> Option<Self> {
         (game.level_in_place(lp, level) && game.has_level_transaction(lp)).then_some(Self { game, level, lp: &mut *lp })
     }
 

@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
                 .raids_mut(level.dimension_id())
         }
     }
-    fn native_raid_collections(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Result<(&Raid, &[Mob]), RaidReadError> {
+    fn native_raid_collections<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, raid: RaidRef) -> Result<(&'a Raid, &'a [Mob]), RaidReadError> {
         let (raids, mobs) = self.native_level_raid_collections(lp, raid.level())?;
         Ok((raids.get(raid.id()).ok_or(RaidReadError::Stale)?, mobs))
     }
@@ -67,9 +67,9 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raids.get(id)`: the raid saved under `id` in the requested level, if
     /// `Raids` still holds it (a stopped raid goes at its next tick).
-    pub fn level_raid(&self, level: LevelRef, id: i32) -> Option<RaidRef> {
+    pub fn level_raid(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, id: i32) -> Option<RaidRef> {
         let raid = RaidRef::new(level, id);
-        self.native_raid_data(raid).map(|_| raid)
+        self.native_raid_data(lp, raid).map(|_| raid)
     }
 
     /// `ServerLevel.getRaidAt(pos)`: the closest active raid whose centre is
@@ -108,18 +108,18 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find(|m| m.core.id == id && !m.removed)?;
         let id = sunrise_sim::mobs::raider::state(raider)?.raid_id?;
-        let level = self.entity_level(mob.entity())?;
+        let level = self.entity_level(lp, mob.entity())?;
         self.level_raid(level, id)
     }
 
     /// `Raid.getCenter`.
-    pub fn raid_center(&self, raid: RaidRef) -> Option<[i32; 3]> {
-        Some(self.native_raid_data(raid)?.center)
+    pub fn raid_center(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<[i32; 3]> {
+        Some(self.native_raid_data(lp, raid)?.center)
     }
 
     /// `Raid.getRaidOmenLevel`: 0 to 5 in play, any value a mod set.
-    pub fn raid_omen_level(&self, raid: RaidRef) -> Option<i32> {
-        Some(self.native_raid_data(raid)?.omen_level)
+    pub fn raid_omen_level(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<i32> {
+        Some(self.native_raid_data(lp, raid)?.omen_level)
     }
 
     /// `Raid.setRaidOmenLevel`: any value, as vanilla assigns it (only
@@ -131,36 +131,36 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Raid.getGroupsSpawned`: the waves spawned so far.
-    pub fn raid_groups_spawned(&self, raid: RaidRef) -> Option<i32> {
-        Some(self.native_raid_data(raid)?.groups_spawned)
+    pub fn raid_groups_spawned(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<i32> {
+        Some(self.native_raid_data(lp, raid)?.groups_spawned)
     }
 
     /// `Raid.numGroups`, set from `getNumGroups(difficulty)` when the raid
     /// began: 0, 3, 5 or 7. A raid of omen level 2 or more adds a bonus wave
     /// (`hasBonusWave`).
-    pub fn raid_num_groups(&self, raid: RaidRef) -> Option<i32> {
-        Some(self.native_raid_data(raid)?.num_groups)
+    pub fn raid_num_groups(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<i32> {
+        Some(self.native_raid_data(lp, raid)?.num_groups)
     }
 
     /// Whether the omen level is above 1, which adds a wave after the last
     /// (`Raid.hasBonusWave`).
-    pub fn raid_has_bonus_wave(&self, raid: RaidRef) -> Option<bool> {
-        Some(self.native_raid_data(raid)?.omen_level > 1)
+    pub fn raid_has_bonus_wave(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<bool> {
+        Some(self.native_raid_data(lp, raid)?.omen_level > 1)
     }
 
     /// `Raid.isStarted`.
-    pub fn raid_is_started(&self, raid: RaidRef) -> bool {
-        self.native_raid_data(raid).is_some_and(|r| r.started)
+    pub fn raid_is_started(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> bool {
+        self.native_raid_data(lp, raid).is_some_and(|r| r.started)
     }
 
     /// `Raid.isActive`: false once stopped.
-    pub fn raid_is_active(&self, raid: RaidRef) -> bool {
-        self.native_raid_data(raid).is_some_and(|r| r.active)
+    pub fn raid_is_active(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> bool {
+        self.native_raid_data(lp, raid).is_some_and(|r| r.active)
     }
 
     /// `Raid.RaidStatus`.
-    pub fn raid_status(&self, raid: RaidRef) -> Option<RaidStatus> {
-        Some(match self.native_raid_data(raid)?.status {
+    pub fn raid_status(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<RaidStatus> {
+        Some(match self.native_raid_data(lp, raid)?.status {
             Status::Ongoing => RaidStatus::Ongoing,
             Status::Victory => RaidStatus::Victory,
             Status::Loss => RaidStatus::Loss,
@@ -170,47 +170,47 @@ impl crate::game::ServerGame<'_> {
 
     /// `Raid.getTotalHealth`: the health of every raider that joined, which
     /// the boss bar divides by.
-    pub fn raid_total_health(&self, raid: RaidRef) -> Option<f32> {
-        Some(self.native_raid_data(raid)?.total_health)
+    pub fn raid_total_health(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<f32> {
+        Some(self.native_raid_data(lp, raid)?.total_health)
     }
 
     /// `Raid.getHealthOfLivingRaiders`.
-    pub fn raid_living_health(&self, raid: RaidRef) -> Option<f32> {
+    pub fn raid_living_health(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<f32> {
         Some(
-            self.native_raid_members(raid)
+            self.native_raid_members(lp, raid)
                 .ok()?
                 .fold(0.0, |a, m| a + m.health),
         )
     }
 
     /// The boss bar's progress, 0 to 1 (`Raid.raidEvent.getProgress`).
-    pub fn raid_bar_progress(&self, raid: RaidRef) -> Option<f32> {
-        Some(self.native_raid_data(raid)?.bar.progress)
+    pub fn raid_bar_progress(&self, lp: &crate::game::server_side::ServerTurn, raid: RaidRef) -> Option<f32> {
+        Some(self.native_raid_data(lp, raid)?.bar.progress)
     }
 
     /// `Raid.getAllRaiders`: the living raiders that joined, in mob-list order.
     pub fn raid_visit_raiders(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, RaidReadError> {
         let epoch = raid.level().epoch();
         Ok(self
-            .native_raid_members(raid)?
+            .native_raid_members(lp, raid)?
             .map(|m| EntityRef::new(epoch, m.core.id))
             .try_for_each(visit))
     }
 
     /// The living raiders of one wave (`groupRaiderMap.get(wave)`).
     pub fn raid_visit_wave_raiders(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         raid: RaidRef,
         wave: i32,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, RaidReadError> {
         let epoch = raid.level().epoch();
         Ok(self
-            .native_raid_members(raid)?
+            .native_raid_members(lp, raid)?
             .filter(|m| sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.wave == wave))
             .map(|m| EntityRef::new(epoch, m.core.id))
             .try_for_each(visit))
@@ -230,7 +230,7 @@ impl crate::game::ServerGame<'_> {
     /// players; the `raid_state_change` hook fires. False if the raid is
     /// already stopped.
     pub fn raid_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn, raid: RaidRef) -> bool {
-        if self.native_raid_data(raid).is_none_or(|r| r.is_stopped()) {
+        if self.native_raid_data(lp, raid).is_none_or(|r| r.is_stopped()) {
             return false;
         }
         let Some(center) = self

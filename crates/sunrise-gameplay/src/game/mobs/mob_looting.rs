@@ -117,8 +117,8 @@ impl crate::game::ServerGame<'_> {
         let stack = e.stack.clone();
         let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
         self.for_each_player(lp, |g, lp| {
-            if g.acting_uuid() == owner {
-                g.trigger_item_entity("minecraft:thrown_item_picked_up_by_entity", &stack, &target);
+            if g.acting_uuid(lp) == owner {
+                g.trigger_item_entity(lp, "minecraft:thrown_item_picked_up_by_entity", &stack, &target);
             }
         });
     }

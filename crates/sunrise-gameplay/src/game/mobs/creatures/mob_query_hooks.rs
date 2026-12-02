@@ -11,7 +11,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
         ) {
             return None;
         }
-        let level_ref = self.g.level(self.lp.common.lv.dim.id())?;
+        let level_ref = self.g.level(&*self.lp, self.lp.common.lv.dim.id())?;
         let level = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(&*self.lp, 
             self.g,
             level_ref,
@@ -64,7 +64,7 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAt<'_, '_> 
         is_brain: bool,
         target: Option<Who>,
     ) -> sunrise_sim::mobs::TargetChange {
-        self.g.native_mob_change_target_in_tick(&*self.lp, mob, world, is_brain, target)
+        self.g.native_mob_change_target_in_tick(&mut *self.lp, mob, world, is_brain, target)
     }
 
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool {

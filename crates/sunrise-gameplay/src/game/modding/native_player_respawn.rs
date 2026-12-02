@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn respawn_target(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
         at: Vec3,
         [yaw, pitch]: [f32; 2],
@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
     ) -> RespawnTarget {
         RespawnTarget::from(mod_api::__private::built::RespawnTarget {
             level: self
-                .level(dim.id())
+                .level(lp, dim.id())
                 .expect("the level was in place for the read"),
             position: [at.x, at.y, at.z],
             yaw,

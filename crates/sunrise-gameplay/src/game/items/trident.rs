@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|p| p.ground.on_ground)
                 .map(|p| p.position.components())
             {
-                let lift = self.move_local_player(
+                let lift = self.move_local_player(lp, 
                     sunrise_world::entity_move::MoverType::SelfMovement,
                     Vec3::new(0.0, f64::from(1.1999999f32), 0.0),
                     true,
@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
             .player
             .as_ref()
             .map_or((Vec3::ZERO, true), |p| {
-                (self.known_player_movement(), p.ground.on_ground)
+                (self.known_player_movement(lp), p.ground.on_ground)
             });
         let id = self.take_entity_id();
         if let Some(uuid) = projectile.uuid {
@@ -285,11 +285,11 @@ impl crate::game::ServerGame<'_> {
         damage: f32,
     ) {
         let Some(conn) = guest.filter(|c| lp.pl.lan_acting != Some(*c)) else {
-            self.player_hit(victim, "minecraft:trident", Some(direct), damage);
+            self.player_hit(lp, victim, "minecraft:trident", Some(direct), damage);
             return;
         };
         self.as_guest(lp, conn, |g, lp| {
-            g.player_hit(victim, "minecraft:trident", Some(direct), damage)
+            g.player_hit(lp, victim, "minecraft:trident", Some(direct), damage)
         });
     }
     /// The connection of the guest whose entity id is `id`.
@@ -329,7 +329,7 @@ impl crate::game::ServerGame<'_> {
             g.with_attack(lp, attack.clone(), |g, lp| {
                 lp.pl.combat.0.refuse_player_hit = refused;
                 lp.pl.combat.0.projectile_attacker = shooter;
-                let hurt = g.mob_hits_player(damage, from, "minecraft:trident");
+                let hurt = g.mob_hits_player(lp, damage, from, "minecraft:trident");
                 lp.pl.combat.0.refuse_player_hit = false;
                 lp.pl.combat.0.projectile_attacker = None;
                 hurt
@@ -431,7 +431,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         *transaction = None;
-        self.close_storage_frame(frame, true);
+        self.close_storage_frame(lp, frame, true);
         if let Some(at) = lp.common.lv.entities.tridents.locate(join) {
             *index = at + 1;
         }
@@ -674,7 +674,7 @@ impl crate::game::ServerGame<'_> {
                     self.visit_projectile_targets(lp, query, &[], |c| {
                         if !t.left_owner
                             && let Some(o) = owner_who
-                            && self.in_same_vehicle_tree(o, c.who)
+                            && self.in_same_vehicle_tree(lp, o, c.who)
                         {
                             return;
                         }
@@ -745,7 +745,7 @@ impl crate::game::ServerGame<'_> {
                         };
                         let victim_id = match who {
                             Who::Mob(id) => id,
-                            Who::Player => self.own_entity_id() as u32,
+                            Who::Player => self.own_entity_id(lp) as u32,
                         };
                         let causing = attacker_id.map_or(0, |id| id as i32);
                         let mut hurt_mob = None;
@@ -785,7 +785,7 @@ impl crate::game::ServerGame<'_> {
                             Who::Player => {
                                 let from_pos = [t.previous.x, t.previous.y, t.previous.z];
                                 hurt_player = self.with_attack(lp, attack.clone(), |g, lp| {
-                                    g.mob_hits_player(damage, from_pos, "minecraft:trident")
+                                    g.mob_hits_player(lp, damage, from_pos, "minecraft:trident")
                                 });
                             }
                             Who::Mob(id) if self.is_special_target(lp, id) => {
@@ -824,7 +824,7 @@ impl crate::game::ServerGame<'_> {
                                         .filter(|_| !self.removal_pending(lp, &target))
                                     else {
                                         if let Some(frame) = transaction.take() {
-                                            self.close_storage_frame(frame, true);
+                                            self.close_storage_frame(lp, frame, true);
                                         }
                                         continue;
                                     };
@@ -961,7 +961,7 @@ impl crate::game::ServerGame<'_> {
                             .or_else(|| {
                                 hurt_player.then(|| {
                                     (
-                                        self.own_entity_id() as u32,
+                                        self.own_entity_id(lp) as u32,
                                         Some("minecraft:player".to_owned()),
                                     )
                                 })
@@ -1070,7 +1070,7 @@ impl crate::game::ServerGame<'_> {
                         );
                         let Some(row) = lp.common.lv.entities.tridents.locate(join) else {
                             if let Some(frame) = transaction.take() {
-                                self.close_storage_frame(frame, true);
+                                self.close_storage_frame(lp, frame, true);
                             }
                             continue;
                         };
@@ -1150,7 +1150,7 @@ impl crate::game::ServerGame<'_> {
                             .entities
                             .tridents
                             .retire_extracted(t.core.id, t.core.join);
-                        self.close_storage_frame(frame, true);
+                        self.close_storage_frame(lp, frame, true);
                     }
                     continue;
                 }
@@ -1163,7 +1163,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             if let Some(frame) = transaction.take() {
-                self.close_storage_frame(frame, true);
+                self.close_storage_frame(lp, frame, true);
             }
             i += 1;
         }

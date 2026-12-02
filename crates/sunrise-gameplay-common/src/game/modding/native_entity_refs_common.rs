@@ -495,8 +495,8 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Whether the entity is holding its shift key down (`Entity.isShiftKeyDown`).
-    fn entity_is_shift_key_down(&self, entity: EntityRef) -> Option<bool> {
-        self.side_entity_is_shift_key_down(entity)
+    fn entity_is_shift_key_down(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<bool> {
+        self.side_entity_is_shift_key_down(lp, entity)
     }
 
     /// The entity's main hand (`LivingEntity.getMainArm` / `HumanoidArm`).
@@ -505,14 +505,14 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The entity as a living entity (`LivingEntity`), or None for another kind or a stale handle.
-    fn living(&self, entity: EntityRef) -> Option<mod_api::LivingRef> {
+    fn living(&self, lp: &crate::game::Turn<Self::TurnSide>, entity: EntityRef) -> Option<mod_api::LivingRef> {
         let living = mod_api::LivingRef::new(entity);
-        self.native_living_read_target(living).map(|_| living)
+        self.native_living_read_target(lp, living).map(|_| living)
     }
 
     /// Resolve a living entity handle for reads on either side.
-    fn native_living_read_target(&self, living: mod_api::LivingRef) -> Option<Target> {
-        self.side_living_read_target(living)
+    fn native_living_read_target(&self, lp: &crate::game::Turn<Self::TurnSide>, living: mod_api::LivingRef) -> Option<Target> {
+        self.side_living_read_target(lp, living)
     }
 
     /// Computed value of `attribute` on `living`.
@@ -522,11 +522,11 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Equipment stack held in `slot` on `living`.
     fn living_equipment_stack(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         living: mod_api::LivingRef,
         slot: mod_api::EquipmentSlot,
     ) -> Option<sunrise_sim::mobs::finalize::EquipmentRead<'_>> {
-        self.side_living_equipment_stack(living, slot)
+        self.side_living_equipment_stack(lp, living, slot)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt1<'__sg> for G {}
@@ -561,7 +561,7 @@ pub trait NativeEntityRefsCommonGameExt3<'__sg>: crate::game::SideGame<'__sg> {
                 .map(|(kind, _)| kind)
                 .or_else(|| {
                     (self.native_lifecycle.epoch() == Some(entity.epoch())).then_some(())?;
-                    self.mob_in_other_level(entity.id())
+                    self.mob_in_other_level(lp, entity.id())
                         .map(|(_, mob)| mob.kind.id.as_str())
                 }),
         }
@@ -681,7 +681,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         }
         if target.is_none()
             && self.native_lifecycle.epoch() == Some(entity.epoch())
-            && let Some((_, mob)) = self.mob_in_other_level(entity.id())
+            && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id())
         {
             return Ok(Some(api_push_reaction(mob.get_piston_push_reaction())));
         }
@@ -768,7 +768,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
             return Err(EntityReadError::Stale);
         }
         let EntityLookup::Found { location, value } =
-            <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
+            <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(lp, 
                 self,
                 entity.id(),
             )
@@ -831,7 +831,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 self.entity_position_accessible(lp, [d.position.x, d.position.y, d.position.z])
             }),
             _ => self
-                .side_server_target_position(target)
+                .side_server_target_position(lp, target)
                 .is_some_and(|pos| self.entity_position_accessible(lp, pos)),
         }
     }
@@ -947,7 +947,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     /// its identity reads (`entity_kind`, `entity_uuid`, `entity_level`)
     /// answer from there. None on a client or for anything else.
     fn mob_in_other_level<'__loan>(
-        &'__loan self,
+        &'__loan self, lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
     ) -> Option<(super::Dim, &'__loan super::Mob)>
     where
@@ -959,7 +959,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         let EntityLookup::Found {
             location,
             value: Target::Mob(_),
-        } = <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
+        } = <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(lp, 
             self, id,
         )
         else {

@@ -68,7 +68,7 @@ impl ServerGame<'_> {
             }
             Environment::Functions { setup, .. } => {
                 if let Some(id) = setup {
-                    self.run_environment_function(id);
+                    self.run_environment_function(lp, id);
                 }
                 Saved::Unit
             }
@@ -132,7 +132,7 @@ impl ServerGame<'_> {
                     teardown: Some(id), ..
                 },
                 Saved::Unit,
-            ) => self.run_environment_function(id),
+            ) => self.run_environment_function(lp, id),
             (_, Saved::GameRules(original)) => self.set_environment_rules(lp, &original),
             (_, Saved::Weather(previous)) => {
                 // resetWeatherCycle, then the saved type.

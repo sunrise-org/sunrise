@@ -415,7 +415,7 @@ impl crate::game::ServerGame<'_> {
                         .body_motion(&lp.common, &game_side!(lp; self))
                         .apply_block_speed(orb.core.position, &mut velocity);
                     if !tick.burnt_out {
-                        let writes = self.body_step_on(entity, footprint, &ground, &mut velocity);
+                        let writes = self.body_step_on(lp, entity, footprint, &ground, &mut velocity);
                         for write in writes {
                             match write {
                                 mod_api::EntityWrite::Hurt {

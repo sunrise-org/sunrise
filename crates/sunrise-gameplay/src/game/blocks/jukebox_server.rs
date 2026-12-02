@@ -106,7 +106,7 @@ impl ServerGame<'_> {
             j.loaded_clock = false;
             j.ticks = 0;
         }
-        self.jukebox_record_changed(pos, true);
+        self.jukebox_record_changed(lp, pos, true);
         self.start_song_server(lp, pos, &song);
         self.jukebox_changed(lp, pos);
     }
@@ -137,7 +137,7 @@ impl ServerGame<'_> {
             j.loaded_clock = false;
             j.ticks = 0;
         }
-        self.jukebox_record_changed(pos, false);
+        self.jukebox_record_changed(lp, pos, false);
         if was_playing {
             self.stop_song_heard(lp, pos);
         } else {
@@ -162,7 +162,7 @@ impl ServerGame<'_> {
         j.song_clock_present = song.is_some();
         j.loaded_clock = false;
         j.ticks = 0;
-        self.jukebox_record_changed(pos, has_record);
+        self.jukebox_record_changed(lp, pos, has_record);
         match song {
             Some(song) => self.start_song_server(lp, pos, &song),
             None if was_playing => self.stop_song_heard(lp, pos),
@@ -230,7 +230,7 @@ impl ServerGame<'_> {
                 loaded_clock: false,
             }),
         );
-        self.jukebox_record_changed(pos, true);
+        self.jukebox_record_changed(lp, pos, true);
         if let Some(song) = song {
             self.start_song_server(lp, pos, &song);
         }
@@ -269,7 +269,7 @@ impl ServerGame<'_> {
             }
             _ => return,
         };
-        self.jukebox_record_changed(pos, false);
+        self.jukebox_record_changed(lp, pos, false);
         if was_playing {
             self.stop_song_heard(lp, pos);
         } else {

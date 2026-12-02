@@ -236,7 +236,7 @@ impl ServerGame<'_> {
                     },
                 );
             } else {
-                self.guest_menu_op_decided(gi, &mut gs.menu, click, None, |menu, env| {
+                self.guest_menu_op_decided(lp, gi, &mut gs.menu, click, None, |menu, env| {
                     op(menu, env);
                 });
                 if track_results {
@@ -448,7 +448,7 @@ impl ServerGame<'_> {
                 .as_ref()
                 .is_some_and(|host| matches!(host.hub.guests[gi].game_mode, 0 | 1));
             if self
-                .guest_menu_op_decided(gi, &mut menu, click, None, |menu, env| {
+                .guest_menu_op_decided(lp, gi, &mut menu, click, None, |menu, env| {
                     menu.may_build = may_build;
                     op(menu, env);
                 })
@@ -730,7 +730,7 @@ impl ServerGame<'_> {
                 game.native_player_enchant_item(uuid, entity_id, &enchanted, given);
             }
             // CriteriaTriggers.ENCHANTED_ITEM, with the levels it cost.
-            game.trigger_enchanted_item(&enchanted, need);
+            game.trigger_enchanted_item(lp, &enchanted, need);
         });
         // The enchant commits as a whole or not at all: a refused turn (the guest missing,
         // already in a turn, or its body not initialised) leaves the item, the lapis, the seed
@@ -878,7 +878,7 @@ impl ServerGame<'_> {
             return;
         }
         // LecternMenu's page buttons and Take Book.
-        if self.lan_lectern_op(conn, window, |menu, env| {
+        if self.lan_lectern_op(lp, conn, window, |menu, env| {
             menu.button(env, id);
         }) {
             return;

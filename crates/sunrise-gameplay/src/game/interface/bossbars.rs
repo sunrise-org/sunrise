@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
                 if self.server.bosses.bars.get(&bar).is_some() {
                     return Err(err("commands.bossbar.create.failed", &[&bar]));
                 }
-                let name = self.component_json(ctx, "name")?;
+                let name = self.component_json(lp, ctx, "name")?;
                 self.add_custom_bossbar(lp, &bar, name);
                 let shown = self
                     .server
@@ -328,7 +328,7 @@ impl crate::game::ServerGame<'_> {
         };
         match id {
             "bossbar.set.name" => {
-                let name = self.component_json(ctx, "name")?;
+                let name = self.component_json(lp, ctx, "name")?;
                 let b = self.server.bosses.bars.get_mut(bar).expect("checked");
                 // BossBarCommands.setName: Component.equals, not its JSON spelling.
                 if canonical_component(&b.name) == canonical_component(&name) {
@@ -420,7 +420,7 @@ impl crate::game::ServerGame<'_> {
             _ => {
                 // players [<targets>]: replace the set. No argument clears it.
                 let targets = if ctx.get("targets").is_some() {
-                    self.entities(ctx, "targets", true)?
+                    self.entities(lp, ctx, "targets", true)?
                 } else {
                     Vec::new()
                 };

@@ -116,7 +116,7 @@ impl crate::game::ServerGame<'_> {
             c.block = Some(self.block_pos_arg(lp, ctx, "computePos")?);
         }
         if ctx.get("computeTarget").is_some() {
-            let t = self.entities(ctx, "computeTarget", false)?;
+            let t = self.entities(lp, ctx, "computeTarget", false)?;
             if t.len() > 1 {
                 return Err(err("argument.entity.toomany", &[]));
             }
@@ -203,7 +203,7 @@ impl crate::game::ServerGame<'_> {
             v,
             &mut ComputeCondition {
                 game: self,
-                context: c,
+                context: c, lp: &*lp
             },
         );
         lp.common.lv.world.random = random;
@@ -217,7 +217,7 @@ impl crate::game::ServerGame<'_> {
             v,
             &mut ComputeCondition {
                 game: self,
-                context: c,
+                context: c, lp: &*lp
             },
         );
         lp.common.lv.world.random = random;

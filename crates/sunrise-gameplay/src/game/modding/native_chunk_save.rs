@@ -29,14 +29,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn install_save_codec_context(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         save: &sunrise_sim::save::SaveDir,
     ) {
-        save.install_codec_context(self.server_attachment_codec_context());
+        save.install_codec_context(self.server_attachment_codec_context(lp));
     }
 
     pub fn refresh_attachment_codec_context(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let codec = self.server_attachment_codec_context();
+        let codec = self.server_attachment_codec_context(lp);
         lp.lv.save.0.install_codec_context(codec.clone());
         self.server
             .levels

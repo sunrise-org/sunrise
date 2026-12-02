@@ -404,7 +404,7 @@ impl crate::game::ServerGame<'_> {
             m.extra.set_body_stack(body);
         }
         if !items.is_empty() {
-            self.journal_entity(id);
+            self.journal_entity(lp, id);
             let _ = self.edit_entity_slots(lp, id, |slots, _| {
                 for (slot, stack) in slots.iter_mut().zip(items) {
                     *slot = stack;

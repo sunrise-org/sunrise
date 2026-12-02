@@ -277,7 +277,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Fangs(id) => {
-                let owner = self.loaded_fangs_owner(&tag);
+                let owner = self.loaded_fangs_owner(lp, &tag);
                 let at = entity_nbt::position(&tag).ok_or_else(stale)?;
                 if let Some(i) = lp.common.lv
                     .entities
@@ -845,7 +845,7 @@ impl crate::game::ServerGame<'_> {
                 // A mob a mod seated on the guest rides it; the player file
                 // holds no passenger list, so only this read adds one.
                 if let Some(id) = self.player_vehicle_id(lp, t) {
-                    self.put_passengers(&mut tag, id);
+                    self.put_passengers(lp, &mut tag, id);
                 }
                 tag
             }
@@ -854,7 +854,7 @@ impl crate::game::ServerGame<'_> {
                 // A mob a mod seated on the local player rides it; the player
                 // file holds no passenger list, so only this read adds one.
                 if let Some(id) = self.player_vehicle_id(lp, t) {
-                    self.put_passengers(&mut tag, id);
+                    self.put_passengers(lp, &mut tag, id);
                 }
                 tag
             }
@@ -867,7 +867,7 @@ impl crate::game::ServerGame<'_> {
                     .iter()
                     .position(|m| m.core.id == id)?;
                 let mut tag = if include_id {
-                    self.mob_tree_nbt(i)
+                    self.mob_tree_nbt(lp, i)
                 } else {
                     self.mob_tree_tag_without_id(lp, i)
                 };
@@ -961,7 +961,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.res.items(),
                 );
                 // Entity.saveWithoutId: the actual runtime passenger tree.
-                self.put_passengers(&mut tag, id);
+                self.put_passengers(lp, &mut tag, id);
                 // AbstractBoat.addAdditionalSaveData: the live or pending leash.
                 self.write_boat_leash(lp, &mut tag, i);
                 self.save_portal_cooldown(lp, id, &mut tag);
@@ -979,7 +979,7 @@ impl crate::game::ServerGame<'_> {
                     lp.common.lv.persist.raw.get(&id),
                     self.common.res.items(),
                 );
-                self.put_passengers(&mut tag, id);
+                self.put_passengers(lp, &mut tag, id);
                 self.save_portal_cooldown(lp, id, &mut tag);
                 tag
             }
@@ -1263,7 +1263,7 @@ impl crate::game::ServerGame<'_> {
             | Target::Bolt(id)
             | Target::Knot(id) => Some(id),
         } {
-            self.put_passengers(&mut tag, id);
+            self.put_passengers(lp, &mut tag, id);
         }
         if !include_id
             && !matches!(t, Target::Mob(_) | Target::Stand(_) | Target::Other(_))

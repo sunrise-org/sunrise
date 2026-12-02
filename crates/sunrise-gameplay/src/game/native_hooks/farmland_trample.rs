@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
                 && if journalled {
                     game.journal_set_block(lp, at, base)
                 } else {
-                    game.level_set(at, base).is_ok()
+                    game.level_set(lp, at, base).is_ok()
                 }
         })
     }

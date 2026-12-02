@@ -150,7 +150,7 @@ impl ServerGame<'_> {
         {
             s.properties.insert("lit".into(), lit.to_string());
             if let Ok(id) = self.common.pack.assets.registry.resolve(&s) {
-                self.level_set([pos.0, pos.1, pos.2], id)?;
+                self.level_set(lp, [pos.0, pos.1, pos.2], id)?;
             }
         }
         Ok(())

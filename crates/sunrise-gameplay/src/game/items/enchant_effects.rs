@@ -250,7 +250,7 @@ impl ServerGame<'_> {
             .player
             .as_ref()
             .and_then(|player| victim.map(|victim| (player.entity_id as u32, victim)));
-        self.weapon_enchanted_damage(
+        self.weapon_enchanted_damage(lp, 
             &held,
             actors,
             target,
@@ -545,7 +545,7 @@ impl ServerGame<'_> {
         let enchanted = if self.common.is_logical_server()
             && let Some(held) = self.common.held(&lp.common).cloned()
         {
-            let attack = self.attack_of(lp, self.own_entity_id());
+            let attack = self.attack_of(lp, self.own_entity_id(lp));
             let damage_type = source.map(str::to_owned).unwrap_or_else(|| {
                 self.common.stack_melee_damage_type(
                     Some(&held),
@@ -653,7 +653,7 @@ impl ServerGame<'_> {
         damage_type: &str,
         weapon: Option<&ItemStack>,
     ) {
-        let attack = self.attack_of(lp, self.own_entity_id());
+        let attack = self.attack_of(lp, self.own_entity_id(lp));
         let source = attack.player_source(damage_type, attack.attacker);
         self.post_attack(lp, victim, kind, &attack, source, weapon, false);
     }
@@ -1006,7 +1006,7 @@ impl ServerGame<'_> {
 
     pub fn thorns(&mut self, lp: &mut crate::game::server_side::ServerTurn, attacker: u32) {
         self.mob_post_attack(lp, 
-            self.own_entity_id() as u32,
+            self.own_entity_id(lp) as u32,
             Some(Who::Mob(attacker)),
             None,
             Some("minecraft:mob_attack"),
@@ -1907,7 +1907,7 @@ impl ServerGame<'_> {
                     // A listener can discard the stand while its row waits for the sweep: the
                     // authoritative residency decides, and a stand that left gets no history
                     // write, later notification or location effect.
-                    if self.entity_residency(mod_api::EntityRef::new(epoch, id))
+                    if self.entity_residency(lp, mod_api::EntityRef::new(epoch, id))
                         != mod_api::EntityResidency::InPlace
                     {
                         return;
@@ -2017,7 +2017,7 @@ impl ServerGame<'_> {
                     );
                     if x * x + z * z >= f64::from(radius * radius)
                         || !self.disk_predicate(lp, &effect["predicate"], pos, new)
-                        || self.level_set(pos, new).is_err()
+                        || self.level_set(lp, pos, new).is_err()
                     {
                         continue;
                     }

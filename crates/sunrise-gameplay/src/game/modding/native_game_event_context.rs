@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        if !self.native_entity_here(entity) {
+        if !self.native_entity_here(lp, entity) {
             return false;
         }
         if let Target::Guest(conn) = target {

@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         stack: &sunrise_items::items::ItemStack,
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(lp, player, |g, lp| g.trigger_item("minecraft:consume_item", stack))
+        self.with_criterion_player(lp, player, |g, lp| g.trigger_item(lp, "minecraft:consume_item", stack))
     }
 
     /// Fire in the player's own level; each predicate decides which world facts it needs.

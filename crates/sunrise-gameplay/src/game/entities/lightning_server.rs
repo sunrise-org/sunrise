@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
                 if !self.native_block_ignite_allowed(lp, at, "lightning") {
                     continue;
                 }
-                let _ = self.level_set(p, fire);
+                let _ = self.level_set(lp, p, fire);
                 set += 1;
             }
         }
@@ -480,7 +480,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 if let Some(cause) = cause {
                     let who = cause.map_or(Target::Player, Target::Guest);
-                    self.for_player(lp, who, |g, lp| g.trigger_channeled_lightning(&struck));
+                    self.for_player(lp, who, |g, lp| g.trigger_channeled_lightning(lp, &struck));
                 }
             }
             // Entity.rideTick: vehicle.positionRider(this).
@@ -519,7 +519,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(mut s) = registry.state(state).cloned() {
             s.properties.insert("powered".into(), "true".into());
             if let Some(powered) = registry.id(&s) {
-                let _ = self.level_set(p, powered);
+                let _ = self.level_set(lp, p, powered);
                 self.with_level(lp, |b, level, ticks| {
                     // `level.scheduleTick(pos, this, 8)`: the unpowering. A rod struck
                     // is the same block as before, so its placement does not schedule
@@ -607,12 +607,12 @@ impl crate::game::ServerGame<'_> {
                 && p[1] <= at[1] + 9.0
         };
         self.for_each_player(lp, |g, lp| {
-            let Some(p) = g.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
+            let Some(p) = lp.common.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
                 return;
             };
             let pos = [p.position.x, p.position.y, p.position.z];
             if in_viewer_box(at, pos) && !struck(pos) {
-                viewers.push(g.player_entity_for("minecraft:lightning_strike"));
+                viewers.push(g.player_entity_for(lp, "minecraft:lightning_strike"));
             }
         });
         self.for_each_player(|g, lp| {
@@ -868,7 +868,7 @@ impl crate::game::ServerGame<'_> {
             )) && self.lightning_may_strike(lp.common.lv.entities.cushions[i].id, bolt)
             {
                 let before = lp.common.lv.entities.dropped.len();
-                self.break_cushion(i, false);
+                self.break_cushion(lp, i, false);
                 state.spared.extend(
                     lp.common.lv.entities.dropped[before..]
                         .iter()
@@ -962,7 +962,7 @@ impl crate::game::ServerGame<'_> {
         let strike_players = move |g: &mut Self| {
             if let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position)
                 && meets([p.x, p.y, p.z], 0.3, 1.8)
-                && g.lightning_may_strike(g.own_entity_id() as u32, bolt)
+                && g.lightning_may_strike(g.own_entity_id(lp) as u32, bolt)
             {
                 if let Some(p) = lp.common.pl.player.as_mut()
                     && !p.mod_fire_immune
@@ -1081,7 +1081,7 @@ impl crate::game::ServerGame<'_> {
             if trap {
                 let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
                 // ServerLevel.tickChunk: a trap horse waits for a player.
-                if let Some(id) = self.spawn_mob_raw("minecraft:skeleton_horse", at, false)
+                if let Some(id) = self.spawn_mob_raw(lp, "minecraft:skeleton_horse", at, false)
                     && let Some(h) = lp.common.lv
                         .entities
                         .mobs

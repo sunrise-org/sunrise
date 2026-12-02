@@ -11,7 +11,7 @@ pub(in crate::game) fn tick(lp: &mut crate::game::server_side::ServerTurn,
     let from = cart.core.position;
     cart.loot = loot;
     let alive = game.tick_cart(lp, &mut cart, [0.0; 2], i, index);
-    game.hopper_cart_tick(&mut cart, alive);
+    game.hopper_cart_tick(lp, &mut cart, alive);
     let Some(i) = cart_at(&lp.common.lv.entities.carts, id, i) else {
         return (false, None);
     };
@@ -35,7 +35,7 @@ pub(in crate::game) fn tick_riding(lp: &mut crate::game::server_side::ServerTurn
     let from = cart.core.position;
     let alive = game.tick_cart(lp, &mut cart, intent, i, &mut CartIndex::default());
     // `MinecartHopper.tick`'s `tryConsumeItems` runs in the rider's turn too.
-    game.hopper_cart_tick(&mut cart, alive);
+    game.hopper_cart_tick(lp, &mut cart, alive);
     let mut player_step = None;
     if alive
         && lp.common.pl.riding == Some(cart.core.id)
@@ -85,7 +85,7 @@ pub(in crate::game) fn tell_player(lp: &mut crate::game::server_side::ServerTurn
     step: Option<(Vec3, Vec3)>,
 ) {
     if let Some((from, to)) = step
-        && let Ok(id) = u32::try_from(game.own_entity_id())
+        && let Ok(id) = u32::try_from(game.own_entity_id(lp))
     {
         game.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
     }

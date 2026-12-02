@@ -388,7 +388,7 @@ impl ServerGame<'_> {
             1.0,
             false,
         );
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `ItemFrame.removeFramedMap`: the map `frame` holds forgets the frame.
@@ -415,7 +415,7 @@ impl ServerGame<'_> {
         let Some(id) = map_id(stack) else {
             return false;
         };
-        if !self.may_build() && !self.can_place_on_in_adventure(lp, hit.pos) {
+        if !self.may_build(lp) && !self.can_place_on_in_adventure(lp, hit.pos) {
             return false;
         }
         let [x, y, z] = hit.pos;
@@ -439,7 +439,7 @@ impl ServerGame<'_> {
         }
         self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, before);
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `Inventory.tick` (and `EntityEquipment.tick` for the armour) ->
@@ -886,7 +886,7 @@ impl ServerGame<'_> {
             ("tracked", Tag::Byte(1)),
         ]);
         if !lp.common.pl.creative && stack.count == 1 {
-            self.edit_block_use_stack(|cell| {
+            self.edit_block_use_stack(lp, |cell| {
                 if let Some(held) = cell {
                     held.data_mut()
                         .set_other("minecraft:lodestone_tracker", Some(target.clone()));
@@ -902,7 +902,7 @@ impl ServerGame<'_> {
             self.give_or_drop_stack(lp, locked);
         }
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 }

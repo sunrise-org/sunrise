@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
                     Shape::Square
                 };
                 let [x, z] = if ctx.get("center").is_some() {
-                    self.column_arg(ctx, "center")?
+                    self.column_arg(lp, ctx, "center")?
                 } else {
                     let p = self.source_position(lp);
                     [p[0].floor() as i32, p[2].floor() as i32]

@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
             .as_deref()
     }
 
-    fn display_text_state(&self, lp: &crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<&DisplayText> {
+    fn display_text_state<'a>(&self, lp: &'a crate::game::server_side::ServerTurn, display: DisplayRef) -> Option<&'a DisplayText> {
         match &self.resident_display_state(lp, display)?.contents {
             DisplayContents::Text(text) => Some(text),
             _ => None,

@@ -126,7 +126,7 @@ impl ServerGame<'_> {
             // tool's damage.
             let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Player), None);
             self.post_game_event(lp, "minecraft:shear", at, ctx);
-            self.damage_held_tool();
+            self.damage_held_tool(lp);
             return true;
         }
         let block = {
@@ -147,7 +147,7 @@ impl ServerGame<'_> {
                 .in_source(SoundSource::Neutral);
             self.play_bound_sound(scrape, lp.common.lv.entities.mobs[index].core.id, None);
             self.server_level_event_at(lp, 3004, block, 0);
-            self.damage_held_tool();
+            self.damage_held_tool(lp);
             return true;
         }
         if is_axe && lp.common.lv.entities.mobs[index].extra.variant > 0 {
@@ -160,7 +160,7 @@ impl ServerGame<'_> {
                 .in_source(SoundSource::Neutral);
             self.play_bound_sound(scrape, id, None);
             self.server_level_event_at(lp, 3005, block, 0);
-            self.damage_held_tool();
+            self.damage_held_tool(lp);
             return true;
         }
         false
@@ -336,7 +336,7 @@ impl ServerGame<'_> {
         let Some(id) = registry.id(&state) else {
             return false;
         };
-        if self.level_set(pos, id).is_err() {
+        if self.level_set(lp, pos, id).is_err() {
             return false;
         }
         let mut components = Compound::new();
@@ -445,7 +445,7 @@ impl ServerGame<'_> {
             }
             _ => None,
         };
-        let Some(id) = self.spawn_mob_raw("minecraft:copper_golem", at, true) else {
+        let Some(id) = self.spawn_mob_raw(lp, "minecraft:copper_golem", at, true) else {
             return false;
         };
         if let Some(name) = name {
@@ -472,7 +472,7 @@ impl ServerGame<'_> {
             "minecraft:air"
         });
         if let Some(replacement) = replacement {
-            let _ = self.level_set(pos, replacement);
+            let _ = self.level_set(lp, pos, replacement);
         }
         lp.common.lv
             .world

@@ -68,9 +68,9 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn attachment_codec_context(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
     ) -> sunrise_mod_runtime::attachments::SharedCodecContext {
-        self.server_attachment_codec_context()
+        self.server_attachment_codec_context(lp)
     }
 
     pub(in crate::game) fn registry_generator_data(

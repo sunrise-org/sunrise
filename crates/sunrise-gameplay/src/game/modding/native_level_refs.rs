@@ -376,7 +376,7 @@ impl<'g> ServerGame<'g> {
     /// without a validator keeps all of its tickets. Nothing is built while no
     /// mod listens.
     pub fn validate_mod_chunk_tickets(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: super::Dim) {
-        let Some(level) = self.level(dim.id()) else {
+        let Some(level) = self.level(lp, dim.id()) else {
             return;
         };
         let Some(streaming) = self.mod_ticket_streaming_mut(lp, dim) else {
@@ -560,11 +560,11 @@ impl<'g> ServerGame<'g> {
     /// `BlockState.isRedstoneConductor(level, pos)` of the block at `pos`. None for a stale
     /// handle, a client or an unloaded `pos`.
     pub(in crate::game) fn level_is_redstone_conductor(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        let state = self.level_block_state(level, pos)?;
+        let state = self.level_block_state(lp, level, pos)?;
         Some(self.common.res.behaviours().is_redstone_conductor(state))
     }
     /// Preview a held tool's transformation without changing the block or stack. The existing
@@ -805,8 +805,8 @@ impl<'g> ServerGame<'g> {
     }
     /// `LevelData.getRespawnData`: the world spawn and its facing. None on a client, for a
     /// stale handle, and before the world has chosen its spawn.
-    pub(in crate::game) fn level_respawn_data(&self, level: LevelRef) -> Option<RespawnData> {
-        if !self.native_world_data_allowed(level) {
+    pub(in crate::game) fn level_respawn_data(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef) -> Option<RespawnData> {
+        if !self.native_world_data_allowed(lp, level) {
             return None;
         }
         let [yaw, pitch] = self.common.level.world_spawn_angle;
@@ -832,7 +832,7 @@ impl<'g> ServerGame<'g> {
         yaw: f32,
         pitch: f32,
     ) -> bool {
-        if !self.native_world_data_allowed(level)
+        if !self.native_world_data_allowed(lp, level)
             || !(yaw.is_finite() && pitch.is_finite())
             || self.level_in_spawnable_bounds(lp, level, pos) != Some(true)
         {
@@ -869,12 +869,12 @@ impl<'g> ServerGame<'g> {
     /// Repaint map `id` (`MapData::paint`). False for another length, a stale handle, a
     /// client, a map nothing made and a map whose pixels are all as given.
     pub(in crate::game) fn level_set_map_data(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         id: i32,
         colors: &[u8],
     ) -> bool {
-        if !self.native_world_data_allowed(level) {
+        if !self.native_world_data_allowed(lp, level) {
             return false;
         }
         self.map(id)
@@ -1015,7 +1015,7 @@ impl<'g> ServerGame<'g> {
     /// Whether a tick may run at `pos`: a current handle of the level in place on the server,
     /// a loaded position inside the build height.
     fn native_level_tick_allowed(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> bool {
-        self.native_world_data_allowed(level)
+        self.native_world_data_allowed(lp, level)
             && lp.common.lv.dim.key() == level.dimension()
             && lp.common.lv.world.loaded(pos[0], pos[2])
             && lp.common.lv.world.shape.contains_y(pos[1])
@@ -1028,7 +1028,7 @@ impl<'g> ServerGame<'g> {
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<[i32; 3]> {
-        if !self.native_world_data_allowed(level) || lp.common.lv.dim.key() != level.dimension() {
+        if !self.native_world_data_allowed(lp, level) || lp.common.lv.dim.key() != level.dimension() {
             return None;
         }
         self.lightning_target(lp, pos[0], pos[2])

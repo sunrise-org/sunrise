@@ -661,7 +661,7 @@ impl crate::game::ServerGame<'_> {
                 let data = self.data_of(lp, &target)?;
                 if ctx.get("path").is_none() {
                     let message = self.query_text(lp, &target, &data);
-                    self.system_feedback(message);
+                    self.system_feedback(lp, message);
                     return Ok(1);
                 }
                 let path = self.path_arg(ctx, "path")?;
@@ -669,12 +669,12 @@ impl crate::game::ServerGame<'_> {
                 if let Some(Arg::Double(scale)) = ctx.get("scale") {
                     let value = data_cmd::scaled_value(&tag, &path, *scale)?;
                     let message = self.get_text(lp, &target, &path, *scale, value);
-                    self.system_feedback(message);
+                    self.system_feedback(lp, message);
                     return Ok(value);
                 }
                 let value = data_cmd::get_value(&tag, &path)?;
                 let message = self.query_text(lp, &target, &tag);
-                self.system_feedback(message);
+                self.system_feedback(lp, message);
                 Ok(value)
             }
             "data.remove" => {
@@ -805,7 +805,7 @@ impl crate::game::ServerGame<'_> {
     // ---- /tag ------------------------------------------------------------
 
     pub(in crate::game::server_side) fn cmd_tag(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
-        let targets = self.entities(ctx, "targets", false)?;
+        let targets = self.entities(lp, ctx, "targets", false)?;
         let name = match ctx.get("name") {
             Some(Arg::Str(n)) => n.clone(),
             _ => String::new(),
@@ -824,7 +824,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut all: Vec<String> = Vec::new();
         for &t in &targets {
-            let mut tags = self.tags_of(t);
+            let mut tags = self.tags_of(lp, t);
             let h = holder(self, t);
             match id {
                 "tag.add" => {

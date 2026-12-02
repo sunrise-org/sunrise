@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = registry.id(&state) else {
             return;
         };
-        if let Err(e) = self.level_set(head, id) {
+        if let Err(e) = self.level_set(lp, head, id) {
             log::warn!("could not mark the bed at {head:?} occupied={value}: {e}");
         }
     }

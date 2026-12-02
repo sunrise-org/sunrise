@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         let touching: Vec<_> = fish
             .filter(|m| {
                 query.intersects(m.bounds())
-                    && teams_allow_damage(self.mob_team_of(lp, m), self.player_team())
+                    && teams_allow_damage(self.mob_team_of(lp, m), self.player_team(lp))
             })
             .map(|m| {
                 (
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
                 self.puffer_fish_sting(lp);
             }
             let changes = lp.common.pl.potion_effects.changes;
-            self.give_player_effect("minecraft:poison", 60 * puff, 0);
+            self.give_player_effect(lp, "minecraft:poison", 60 * puff, 0);
             if lp.common.pl.potion_effects.changes != changes {
                 self.trigger_effects_changed_by(lp, Some(source));
             }

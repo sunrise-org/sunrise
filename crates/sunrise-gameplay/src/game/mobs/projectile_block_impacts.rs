@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
                     position: [p.position.x, p.position.y, p.position.z],
                     ..Default::default()
                 };
-                self.trigger_target_hit(&projectile, strength);
+                self.trigger_target_hit(lp, &projectile, strength);
             }
         }
     }

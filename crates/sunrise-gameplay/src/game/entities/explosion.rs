@@ -382,7 +382,7 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .and_then(|host| host.hub.guest(conn))
                 .and_then(|g| self.common.score.board.players_team(&g.name)),
-            None => self.player_team(),
+            None => self.player_team(lp),
         };
         Some((id as i32, team.cloned()))
     }
@@ -834,11 +834,11 @@ impl crate::game::ServerGame<'_> {
             && exploding.is_none_or(|id| {
                 sunrise_game_data::scoreboard::teams_allow_damage(
                     self.mob_team(lp, id),
-                    self.player_team(),
+                    self.player_team(lp),
                 )
             })
             && context.player_cause.as_ref().is_none_or(|(owner, team)| {
-                self.player_may_harm(*owner, p.entity_id, team.as_ref(), self.player_team())
+                self.player_may_harm(*owner, p.entity_id, team.as_ref(), self.player_team(lp))
             });
         let blocking = self
             .player_blocking(lp, Some(center), damage_type, false)
@@ -2185,7 +2185,7 @@ impl crate::game::ServerGame<'_> {
                     let at = BlockPos::new(pos[0], pos[1], pos[2]);
                     let fire =
                         self.with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, at));
-                    self.level_set(pos, fire)?;
+                    self.level_set(lp, pos, fire)?;
                 }
             }
         }
@@ -2313,7 +2313,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.common.pending.clear(pos);
         self.notify_block_exploded(lp, pos, state, explosion);
-        self.level_set(pos, lp.common.lv.world.air)?;
+        self.level_set(lp, pos, lp.common.lv.world.air)?;
         // BeehiveBlock.onExplosionHit: the bees about turn on the player.
         if is_hive {
             self.anger_nearby_bees(lp, pos);
@@ -2353,23 +2353,23 @@ impl crate::game::ServerGame<'_> {
     /// blocks are kept without mobGriefing, else the mob_explosion_drop_decay
     /// rule picks decay).
     pub fn explode(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         source: Option<u32>,
         center: [f64; 3],
         radius: f32,
         blast: ExplosionSource,
     ) -> Result<()> {
-        self.explode_with(source, center, radius, false, blast)
+        self.explode_with(lp, source, center, radius, false, blast)
     }
     /// `ServerLevel.explode` with `ExplosionInteraction.MOB` and the caller's fire flag.
     pub(in crate::game::server_side) fn explode_mob(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         fire: bool,
         blast: ExplosionSource,
     ) -> Result<()> {
-        self.explode_with(None, center, radius, fire, blast)
+        self.explode_with(lp, None, center, radius, fire, blast)
     }
     /// `SulfurCube.tickFuse`: `ExplosionInteraction.TNT` (the
     /// tnt_explosion_drop_decay rule) with mobGriefing, `NONE` without.

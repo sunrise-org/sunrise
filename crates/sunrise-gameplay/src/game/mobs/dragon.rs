@@ -1386,7 +1386,7 @@ impl crate::game::ServerGame<'_> {
                     .is_air(lp.common.lv.world.block(b[0], b[1], b[2]))
                 && lp.common.lv.world.loaded(b[0], b[2])
             {
-                let _ = self.level_set(b, fire);
+                let _ = self.level_set(lp, b, fire);
             }
         }
     }
@@ -1608,7 +1608,7 @@ impl crate::game::ServerGame<'_> {
                 let causing = match owner {
                     Some(Who::Player) => match guest {
                         Some(conn) => self.command_guest(conn).map_or(0, |g| g.entity_id),
-                        None => self.own_entity_id(),
+                        None => self.own_entity_id(lp),
                     },
                     Some(Who::Mob(oid)) => oid as i32,
                     None => 0,
@@ -1908,7 +1908,7 @@ impl crate::game::ServerGame<'_> {
         let vanilla =
             (lp.common.lv.entities.crystals[index].invulnerable && !bypass) || is_fire(kind);
         let entity_id = |target| match target {
-            Some(Target::Player) => self.own_entity_id(),
+            Some(Target::Player) => self.own_entity_id(lp),
             Some(Target::Guest(conn)) => self.command_guest(conn).map_or(0, |g| g.entity_id),
             Some(target) => sunrise_gameplay_common::game::commands_common::target_id(target)
                 .map_or(0, |id| id as i32),
@@ -2183,7 +2183,7 @@ impl crate::game::ServerGame<'_> {
                     Some(game.credit_dragon_kill(lp, post_listened))
                 };
                 let credited = if death_listened {
-                    self.storage_scope(|game, lp, _| {
+                    self.storage_scope(lp, |game, lp, _| {
                         let credited =
                             if game.dragon_death_canceled(id, &hook_source, weapon.as_ref()) {
                                 if same_dragon(game)
@@ -2282,7 +2282,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(conn) = guest
             && let Some(uuid) = self.as_guest(lp, conn, |g, lp| {
                 g.award_dragon_kill(lp, id, &view, blow);
-                resolve_uuid.then(|| lp.pl.lan_acting_uuid.unwrap_or_else(|| g.own_uuid()))
+                resolve_uuid.then(|| lp.pl.lan_acting_uuid.unwrap_or_else(|| g.own_uuid(lp)))
             })
         {
             return uuid;
@@ -2291,7 +2291,7 @@ impl crate::game::ServerGame<'_> {
         resolve_uuid.then(|| {
             lp.pl
                 .lan_acting_uuid
-                .unwrap_or_else(|| self.own_uuid())
+                .unwrap_or_else(|| self.own_uuid(lp))
         })
     }
     /// `ServerPlayer.awardKillScore` for the dragon, on the killer's state.
@@ -2303,7 +2303,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.award_stat(lp, "killed", "minecraft:ender_dragon", 1);
         self.award_custom_stat(lp, "mob_kills", 1);
-        self.score_player_killed(super::commands::Target::Mob(id));
+        self.score_player_killed(lp, super::commands::Target::Mob(id));
         // KilledTrigger: the damage source `die` was given.
         let blow = blow.map(|(kind, by_player)| {
             let mut view = self.damage_view(lp, Damage {
@@ -3238,7 +3238,7 @@ impl crate::game::ServerGame<'_> {
                 .registry
                 .default_state("minecraft:dragon_egg")
         {
-            let _ = self.level_set([0, y, 0], egg);
+            let _ = self.level_set(lp, [0, y, 0], egg);
         }
         self.server.fight.previously_killed = true;
         self.server.fight.killed = true;
@@ -3416,7 +3416,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for (id, amplifier, at, cloud_id) in harmed_mobs {
-            self.breath_affect_mob(id, amplifier, at, Some(cloud_id));
+            self.breath_affect_mob(lp, id, amplifier, at, Some(cloud_id));
         }
     }
     /// `EnderDragon.knockBack` on the player in a wing's zone: pushed away
@@ -3883,7 +3883,7 @@ impl crate::game::ServerGame<'_> {
         }
         // ItemStack.useOn counts the use.
         self.award_stat(lp, "used", &stack.item, 1);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `EndCrystal.kill` (`/kill`): the crystal is removed, without a blast
@@ -3924,7 +3924,7 @@ impl crate::game::ServerGame<'_> {
                 .entities
                 .crystals
                 .retain(|crystal| crystal.id != id);
-            self.entity_killed_event([c.position.x, c.position.y, c.position.z], false);
+            self.entity_killed_event(lp, [c.position.x, c.position.y, c.position.z], false);
         }
     }
     /// Any entity touching `room` (`Level.getEntities(null, box)`).
@@ -4134,7 +4134,7 @@ impl crate::game::ServerGame<'_> {
                         .facts()
                         .is_air(lp.common.lv.world.block(x, y, z))
                     {
-                        let _ = self.level_set([x, y, z], air);
+                        let _ = self.level_set(lp, [x, y, z], air);
                     }
                 }
             }
@@ -4142,7 +4142,7 @@ impl crate::game::ServerGame<'_> {
         // DragonRespawnStage.SUMMONING_PILLARS: ExplosionInteraction.BLOCK.
         let interaction =
             self.destroy_type(sunrise_game_data::gamerules::vanilla::BLOCK_EXPLOSION_DROP_DECAY);
-        let _ = self.server_explode(
+        let _ = self.server_explode(lp, 
             [f64::from(cx) + 0.5, f64::from(h), f64::from(cz) + 0.5],
             5.0,
             interaction,
@@ -4165,7 +4165,7 @@ impl crate::game::ServerGame<'_> {
                             .facts()
                             .is_air(lp.common.lv.world.block(x, y, z))
                     {
-                        let _ = self.level_set([x, y, z], air);
+                        let _ = self.level_set(lp, [x, y, z], air);
                     }
                 }
             }
@@ -4211,7 +4211,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.modified.insert((cx >> 4, cz >> 4));
     }
     /// Iron bars connected north, south, west and east.
-    pub(in crate::game::server_side) fn set_bars(&mut self, pos: [i32; 3], sides: [bool; 4]) {
+    pub(in crate::game::server_side) fn set_bars(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], sides: [bool; 4]) {
         let registry = self.common.pack.assets.registry;
         let Some(mut state) = registry
             .default_state("minecraft:iron_bars")
@@ -4225,7 +4225,7 @@ impl crate::game::ServerGame<'_> {
                 .insert(name.into(), if on { "true" } else { "false" }.into());
         }
         if let Ok(id) = registry.resolve(&state) {
-            let _ = self.level_set(pos, id);
+            let _ = self.level_set(lp, pos, id);
         }
     }
     /// `resetSpikeCrystals`: spike crystals lose their beams and protection.
@@ -4387,7 +4387,7 @@ impl crate::game::ServerGame<'_> {
             }
         });
         if let Some(view) = view {
-            self.for_each_player(|g, lp| {
+            self.for_each_player(lp, |g, lp| {
                 let near = g.pl.player.as_ref().is_some_and(|p| {
                     !p.health.dead_or_dying()
                         && p.position.x.powi(2)

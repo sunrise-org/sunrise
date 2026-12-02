@@ -159,7 +159,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         for (pos, _) in view.parts() {
-            self.journal_block_entity(pos);
+            self.journal_block_entity(lp, pos);
             lp.common.lv.world.set_container_stack_limit(pos, limit);
         }
         self.view_told(lp, &view);
@@ -254,7 +254,7 @@ impl crate::game::ServerGame<'_> {
             return self.journal_block_entity_slot(lp, pos, slot);
         }
         for (part, _) in view.parts() {
-            self.journal_block_entity(part);
+            self.journal_block_entity(lp, part);
         }
     }
     /// Default capability writes to engine-managed containers notify once at root commit.
@@ -468,7 +468,7 @@ impl crate::game::ServerGame<'_> {
                         game: self,
                         attempt: &mut attempt,
                     };
-                    !c.can_take(&view, slot, &held, face, ask)
+                    !c.can_take(&mut lp.common, &view, slot, &held, face, ask)
                 })
             {
                 continue;
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
                     game: self,
                     attempt: &mut TakeAttempt::default(),
                 };
-                !c.can_take(&view, slot, &stack, face, ask)
+                !c.can_take(&mut lp.common, &view, slot, &stack, face, ask)
             })
         {
             return None;

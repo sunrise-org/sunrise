@@ -8,7 +8,7 @@ impl crate::game::ServerGame<'_> {
         if !lp.common.lv.world.block_entities.has_pending_on_load() {
             return;
         }
-        let Some(level) = self.level(lp.common.lv.dim.id()) else {
+        let Some(level) = self.level(lp, lp.common.lv.dim.id()) else {
             return;
         };
         let mut remaining = lp.common.lv.world.block_entities.pending_on_load_len();
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             || lp.common.lv.world.block_entities.has_pending_data_load()
         {
             let generation = lp.common.lv.world.block_entities.generation(&pos);
-            self.fire_pending_block_entity_loads();
+            self.fire_pending_block_entity_loads(lp);
             if lp.common.lv.world.block_entities.generation(&pos) != generation {
                 return false;
             }

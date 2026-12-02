@@ -807,7 +807,7 @@ impl crate::game::ServerGame<'_> {
             if dropped {
                 self.lead_game_event(lp, "minecraft:shear", at);
                 self.server_play_sound("minecraft:item.shears.snip", at, 1.0, 1.0);
-                self.damage_held_tool();
+                self.damage_held_tool(lp);
                 return Some(LeashInteraction::WithItem);
             }
         }
@@ -869,7 +869,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.drop_boat_leashes(lp, &existing_boats);
             self.server_play_sound("minecraft:item.shears.snip", at, 1.0, 1.0);
-            self.damage_held_tool();
+            self.damage_held_tool(lp);
             return true;
         }
         let in_hand = self.player_leashed(lp, center);
@@ -935,7 +935,7 @@ impl crate::game::ServerGame<'_> {
             };
             self.lead_game_event(lp, "minecraft:block_attach", event_at);
             self.lead_sound("tied", at);
-            self.swing_arm();
+            self.swing_arm(lp);
         }
         attached
     }

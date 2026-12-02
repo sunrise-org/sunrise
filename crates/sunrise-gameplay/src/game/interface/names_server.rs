@@ -36,7 +36,7 @@ impl ServerGame<'_> {
         // `gameEvent(GameEvent.ENTITY_INTERACT, player)` at the mob.
         let ctx = self.who_context(lp, Some(Who::Player), None);
         self.post_game_event(lp, "minecraft:entity_interact", at, ctx);
-        self.swing_arm();
+        self.swing_arm(lp);
         if let (Some(player), Some(player_name)) = (
             lp.pl.lan_acting_uuid,
             lp.pl.lan_acting_name.clone(),

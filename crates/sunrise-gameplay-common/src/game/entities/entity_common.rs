@@ -346,14 +346,14 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Play an entity-bound sound following the acting player on the active side.
     fn play_player_bound_sound(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         event: &str,
         source: usize,
         volume: f32,
         pitch: f32,
         except_actor: bool,
     ) {
-        self.side_play_player_bound_sound(event, source, volume, pitch, except_actor);
+        self.side_play_player_bound_sound(lp, event, source, volume, pitch, except_actor);
     }
 
     /// `CushionItem.useOn` up to its `FAIL`s.
@@ -442,7 +442,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             item.fire_ticks = item.fire_ticks.min(0);
         } else if item.fire_ticks > 0 {
             if item.fire_ticks % 20 == 0 && !in_lava {
-                self.side_hurt_lent_item_entity(item, 1.0, "minecraft:on_fire");
+                self.side_hurt_lent_item_entity(lp, item, 1.0, "minecraft:on_fire");
             }
             item.fire_ticks -= 1;
             if item.health <= 0 {
@@ -477,13 +477,13 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.vehicle_fall_reset(&lp.common, fall, from, moved)
         });
         if !client && let Some((on, distance)) = step.landed() {
-            self.side_item_fall_on(item.core.id, on, distance);
+            self.side_item_fall_on(lp, item.core.id, on, distance);
         }
         if let Some(response) = item.move_restitution(
             self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp))),
             step,
         ) {
-            item.core.velocity = self.side_finish_body_restitution(
+            item.core.velocity = self.side_finish_body_restitution(lp, 
                 (item.core.id, "minecraft:item"),
                 item.core.position,
                 response,
@@ -524,7 +524,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 self.body_motion(&lp.common, &game_side!(lp.common; self, self.side_game_side_fields(lp))),
                 step,
             );
-            if !self.side_item_post_move_contacts(item, client, sources) {
+            if !self.side_item_post_move_contacts(lp, item, client, sources) {
                 return (false, true);
             }
         }

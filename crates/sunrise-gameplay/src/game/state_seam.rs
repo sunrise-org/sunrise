@@ -120,8 +120,8 @@ impl ActorInLevel {
     }
 
     #[inline(always)]
-    pub(super) fn resume_connection(self, game: &ServerGame<'_>, legacy: u32) -> u32 {
-        let slot = self.live_slot(game);
+    pub(super) fn resume_connection(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: u32) -> u32 {
+        let slot = self.live_slot(lp, game);
         #[cfg(test)]
         tests::record_resume(self, slot.is_some());
         slot.and_then(|index| {
@@ -132,9 +132,9 @@ impl ActorInLevel {
     }
 
     #[inline(always)]
-    pub(super) fn resume_slot(self, game: &ServerGame<'_>, legacy: usize) -> usize {
+    pub(super) fn resume_slot(self, lp: &mut crate::game::server_side::ServerTurn, game: &ServerGame<'_>, legacy: usize) -> usize {
         // A row change still takes the parent adapter's slot and outcome.
-        let slot = self.live_slot(game).filter(|&slot| slot == legacy);
+        let slot = self.live_slot(lp, game).filter(|&slot| slot == legacy);
         #[cfg(test)]
         tests::record_resume(self, slot.is_some());
         slot.unwrap_or(legacy)
@@ -158,7 +158,7 @@ impl ActorInLevel {
 
     #[inline(always)]
     pub(super) fn resume_level<'a>(self, lp: &mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>) -> LevelView<'a> {
-        let slot = self.live_slot(game);
+        let slot = self.live_slot(lp, game);
         #[cfg(test)]
         tests::record_resume(self, slot.is_some());
         LevelView::resume(lp, game, slot.map(|_| self.level))
@@ -203,7 +203,7 @@ impl<'a> CommandOrigin<'a> {
 }
 
 #[inline(always)]
-pub(super) fn active_views<'a>(lp: &crate::game::server_side::ServerTurn, 
+pub(super) fn active_views<'a>(lp: &mut crate::game::server_side::ServerTurn, 
     game: &'a ServerGame<'_>,
     level: Option<LevelId>,
     index: usize,
@@ -232,7 +232,7 @@ impl<'a> LevelView<'a> {
     }
 
     #[inline(always)]
-    pub(super) fn resume(lp: &mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>, level: Option<LevelId>) -> Self {
+    pub(super) fn resume(lp: &'a mut crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>, level: Option<LevelId>) -> Self {
         level
             .and_then(|id| id.view(lp, game))
             .unwrap_or_else(|| Self::active(lp, game))

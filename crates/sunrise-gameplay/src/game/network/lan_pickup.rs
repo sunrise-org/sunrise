@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut found = None;
         let mut copy = menu.clone();
-        let planned = self.guest_menu_op(gi, &mut copy, |menu, env| {
+        let planned = self.guest_menu_op(lp, gi, &mut copy, |menu, env| {
             if let Some(prepare) = prepare {
                 prepare(menu, env);
             }
@@ -121,7 +121,7 @@ impl crate::game::ServerGame<'_> {
                 (now == carried).then(|| same.clone())
             },
             move |game, lp, carried, clicked| {
-                game.guest_menu_op(gi, &mut probe, |menu, env| {
+                game.guest_menu_op(lp, gi, &mut probe, |menu, env| {
                     menu.probe_carried_vanilla_override(
                         env,
                         resolved_slot,
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
     /// it, and say which menu slots the click changed (`None` when the guest is gone or the click
     /// was refused).
     pub(in crate::game::server_side) fn guest_menu_click(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
         menu: &mut Menu,
         p: &play::ContainerClick,
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Vec<usize>> {
         let (slot, button, mode) = click_of(p);
         let prepare: &dyn Fn(&mut Menu, &Env) = &prepare;
-        self.guest_menu_op_decided(
+        self.guest_menu_op_decided(lp, 
             gi,
             menu,
             Some((slot, button, mode)),

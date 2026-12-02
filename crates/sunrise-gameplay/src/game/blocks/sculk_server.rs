@@ -1461,7 +1461,7 @@ impl crate::game::ServerGame<'_> {
             && ctx.stepping_carefully
             && sculk::ignored_when_sneaking(&tags, event)
         {
-            self.trigger_player("minecraft:avoid_vibration");
+            self.trigger_player(lp, "minecraft:avoid_vibration");
         }
         if !sculk::valid_vibration(&tags, listens, event, ctx) {
             return;
@@ -1567,7 +1567,7 @@ impl crate::game::ServerGame<'_> {
             },
         );
         if avoided {
-            self.trigger_player("minecraft:avoid_vibration");
+            self.trigger_player(lp, "minecraft:avoid_vibration");
         }
     }
 
@@ -1786,7 +1786,7 @@ impl crate::game::ServerGame<'_> {
         }
         let ctx = self.event_source_context(lp, source, None);
         self.post_game_event(lp, sculk::TENDRILS_CLICKING, center(key), ctx);
-        self.with_level(|b, level, ticks| b.sculk_sensor_click(level, ticks, pos));
+        self.with_level(lp, |b, level, ticks| b.sculk_sensor_click(level, ticks, pos));
         self.server_process_level_events(lp)
     }
     /// `SculkSensorBlock.stepOn` and `SculkShriekerBlock.stepOn`: standing on

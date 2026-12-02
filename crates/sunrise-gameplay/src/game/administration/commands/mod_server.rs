@@ -506,7 +506,7 @@ impl crate::game::ServerGame<'_> {
             extra,
         };
         let count = Self::int(ctx, "count").unwrap_or(1);
-        let targets = self.entities(ctx, "targets", true)?;
+        let targets = self.entities(lp, ctx, "targets", true)?;
         let max_stack = self.items().get(&id).map_or(64, |i| i.max_stack) as i32;
         // A native mod's item can stack far past vanilla's 99: saturate rather
         // than overflow on a size near i32::MAX.
@@ -600,7 +600,7 @@ impl crate::game::ServerGame<'_> {
                 let sender = match self.source_entity(lp) {
                     Some(Target::Player) => lp.pl
                         .lan_acting_uuid
-                        .unwrap_or_else(|| self.own_uuid()),
+                        .unwrap_or_else(|| self.own_uuid(lp)),
                     Some(Target::Guest(conn)) => {
                         self.command_guest(conn).map_or(0, |guest| guest.uuid)
                     }
@@ -614,7 +614,7 @@ impl crate::game::ServerGame<'_> {
             _ => {
                 let message = self.expand_selectors(lp, &raw);
                 let name = self.source_display_name(lp);
-                let targets = self.entities(ctx, "targets", true)?;
+                let targets = self.entities(lp, ctx, "targets", true)?;
                 let count = targets.len() as i32;
                 // ChatType.bind throws for a missing type before anything is sent.
                 let incoming_type = match &self.server.lan {
@@ -772,7 +772,7 @@ impl crate::game::ServerGame<'_> {
             // air was unnecessary. The unchanged air has no analog output or
             // removal side effects, so only its neighbours need notification.
             let remaining = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-            self.with_level(|b, level, ticks| {
+            self.with_level(lp, |b, level, ticks| {
                 b.update_neighbors_at(
                     level,
                     ticks,
@@ -792,7 +792,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn cmd_setworldspawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<i32> {
         // SetWorldSpawnCommand: BlockPosArgument.getSpawnablePos, in the source's level.
         let pos = if ctx.get("pos").is_some() {
-            self.spawnable_pos_arg(ctx, "pos")?
+            self.spawnable_pos_arg(lp, ctx, "pos")?
         } else {
             let p = self.source_position(lp);
             [
@@ -836,7 +836,7 @@ impl crate::game::ServerGame<'_> {
             return Err(err("entity.not_summonable", &[&kind]));
         }
         let pos = self
-            .position_arg(ctx, "pos")
+            .position_arg(lp, ctx, "pos")
             .unwrap_or(self.source_position(lp));
         Self::check_summon_bounds(pos)?;
         let mob_type = self.common.res.mob_types().get(&kind);
@@ -860,7 +860,7 @@ impl crate::game::ServerGame<'_> {
         let name;
         if kind == "minecraft:ender_dragon" || mob_type.is_some() {
             let id = self
-                .spawn_mob_spawned(
+                .spawn_mob_spawned(lp, 
                     &short,
                     pos,
                     sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
@@ -963,7 +963,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_teleport(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: &str, ctx: &Context) -> R<i32> {
         let targets = if id.starts_with("teleport.targets") {
-            without_knots(self.entities(ctx, "targets", false)?)?
+            without_knots(self.entities(lp, ctx, "targets", false)?)?
         } else {
             vec![
                 self.source_entity(lp)
@@ -971,7 +971,7 @@ impl crate::game::ServerGame<'_> {
             ]
         };
         if id.ends_with("destination") {
-            let dest = self.entities(ctx, "destination", false)?[0];
+            let dest = self.entities(lp, ctx, "destination", false)?[0];
             let (pos, level, rotation, destination_name) = self
                 .in_target_level(lp, dest, |game, lp| {
                     (
@@ -1012,7 +1012,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(targets.len() as i32);
         }
         let pos = self
-            .position_arg(ctx, "location")
+            .position_arg(lp, ctx, "location")
             .unwrap_or(self.source_position(lp));
         if !(-30_000_000.0..30_000_000.0).contains(&pos[0])
             || !(-30_000_000.0..30_000_000.0).contains(&pos[2])
@@ -1033,7 +1033,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         // facing: look from the new position at a location or entity.
-        let facing = self.position_arg(ctx, "facingLocation").or_else(|| {
+        let facing = self.position_arg(lp, ctx, "facingLocation").or_else(|| {
             let Some(Arg::Entity(_)) = ctx.get("facingEntity") else {
                 return None;
             };
@@ -1043,7 +1043,7 @@ impl crate::game::ServerGame<'_> {
         let facing = match (facing, ctx.get("facingEntity")) {
             (Some(f), _) => Some(f),
             (None, Some(_)) => {
-                let e = self.entities(ctx, "facingEntity", false)?[0];
+                let e = self.entities(lp, ctx, "facingEntity", false)?[0];
                 // EntityAnchorArgument.Anchor.apply: the feet, or the eyes.
                 let eyes = matches!(ctx.get("facingAnchor"), Some(Arg::Anchor(true)));
                 facing_entity = Some((e, eyes));
@@ -1168,7 +1168,7 @@ impl crate::game::ServerGame<'_> {
     ) -> R<i32> {
         match id {
             "native_mod_command" => self.run_native_command(lp, ctx.clone()),
-            "help" => self.cmd_help(ctx),
+            "help" => self.cmd_help(lp, ctx),
             "gamemode" => self.cmd_gamemode(lp, ctx),
             "defaultgamemode" => {
                 let Some(Arg::GameMode(m)) = ctx.get("gamemode") else {
@@ -1226,19 +1226,19 @@ impl crate::game::ServerGame<'_> {
             "kick" => self.cmd_kick(lp, ctx),
             "op" | "deop" | "ban" | "pardon" => self.cmd_profiles(lp, id, ctx),
             "ban-ip" | "pardon-ip" => self.cmd_ip_bans(lp, id, ctx),
-            id if id.starts_with("banlist") => self.cmd_banlist(id),
+            id if id.starts_with("banlist") => self.cmd_banlist(lp, id),
             id if id.starts_with("whitelist.") => self.cmd_whitelist(lp, id, ctx),
-            "setidletimeout" => self.cmd_setidle_timeout(ctx),
-            "stop" => self.cmd_stop(),
+            "setidletimeout" => self.cmd_setidle_timeout(lp, ctx),
+            "stop" => self.cmd_stop(lp),
             "save-all" => self.cmd_save_all(lp),
-            "save-off" | "save-on" => self.cmd_auto_save(id == "save-on"),
+            "save-off" | "save-on" => self.cmd_auto_save(lp, id == "save-on"),
             "transfer" => self.cmd_transfer(lp, ctx),
             "fetchprofile" => self.cmd_fetchprofile(lp, ctx),
-            "publish" => self.cmd_publish(ctx),
-            "unpublish" => self.cmd_unpublish(),
-            id if id.starts_with("modprofile.") => self.cmd_modprofile(id),
-            "debug" => self.cmd_debug(ctx),
-            "jfr" => self.cmd_jfr(ctx),
+            "publish" => self.cmd_publish(lp, ctx),
+            "unpublish" => self.cmd_unpublish(lp),
+            id if id.starts_with("modprofile.") => self.cmd_modprofile(lp, id),
+            "debug" => self.cmd_debug(lp, ctx),
+            "jfr" => self.cmd_jfr(lp, ctx),
             "version" => self.cmd_version(lp),
             id if id.starts_with("test.") => self.cmd_test(lp, id, ctx),
             "compute" => self.cmd_compute(lp, ctx),
@@ -1251,7 +1251,7 @@ impl crate::game::ServerGame<'_> {
             "rotate" => self.cmd_rotate(lp, ctx),
             "swing" => self.cmd_swing(lp, ctx),
             "playsound" => self.cmd_playsound(lp, ctx),
-            "stopsound" => self.cmd_stopsound(ctx),
+            "stopsound" => self.cmd_stopsound(lp, ctx),
             "particle" => self.cmd_particle(lp, ctx),
             id if id.starts_with("attribute.") => {
                 let result = self.cmd_attribute(lp, id, ctx);
@@ -1259,7 +1259,7 @@ impl crate::game::ServerGame<'_> {
                 if result.is_ok()
                     && matches!(ctx.get("attribute"), Some(Arg::Resource(a)) if a == "minecraft:waypoint_transmit_range")
                     && !id.ends_with("get")
-                    && let Ok(t) = self.entities(ctx, "target", false)
+                    && let Ok(t) = self.entities(lp, ctx, "target", false)
                 {
                     // Players already have a live attribute dirty callback.
                     if !matches!(t[0], Target::Player | Target::Guest(_)) {
@@ -1276,22 +1276,22 @@ impl crate::game::ServerGame<'_> {
             id if id.starts_with("worldborder.") => self.cmd_worldborder(lp, id, ctx),
             id if id.starts_with("loot.") => self.cmd_loot(lp, id, ctx),
             "teammsg" => self.cmd_teammsg(lp, ctx),
-            id if id.starts_with("stopwatch.") => self.cmd_stopwatch(id, ctx),
-            id if id.starts_with("tick.") => self.cmd_tick(id, ctx),
+            id if id.starts_with("stopwatch.") => self.cmd_stopwatch(lp, id, ctx),
+            id if id.starts_with("tick.") => self.cmd_tick(lp, id, ctx),
             id if id.starts_with("random.") => self.cmd_random(lp, id, ctx),
             "function" => self.cmd_function(lp, ctx),
             "return.value" | "return.fail" => self.cmd_return(id, ctx),
             "schedule.function" | "schedule.clear" => self.cmd_schedule(lp, id, ctx),
-            "reload" => self.cmd_reload(),
+            "reload" => self.cmd_reload(lp),
             id if id.starts_with("datapack.") => self.cmd_datapack(lp, id, ctx),
-            id if id.starts_with("bossbar.") => self.cmd_bossbar(id, ctx),
+            id if id.starts_with("bossbar.") => self.cmd_bossbar(lp, id, ctx),
             id if id.starts_with("data.") => self.cmd_data(lp, id, ctx),
             id if id.starts_with("tag.") => self.cmd_tag(lp, id, ctx),
             id if id.starts_with("scoreboard.")
                 || id.starts_with("team.")
                 || id.starts_with("trigger") =>
             {
-                self.cmd_scoreboard(id, ctx)
+                self.cmd_scoreboard(lp, id, ctx)
             }
             "locate.structure" | "locate.biome" => self.cmd_locate(lp, id, ctx),
             "locate.poi" => self.cmd_locate_poi(lp, ctx),
@@ -1301,7 +1301,7 @@ impl crate::game::ServerGame<'_> {
                 Ok(1)
             }
             "say" | "me" | "msg" => self.cmd_say(lp, id, ctx),
-            "list" => self.cmd_list(ctx),
+            "list" => self.cmd_list(lp, ctx),
             _ => Err(err("command.failed", &[])),
         }
     }
@@ -1887,7 +1887,7 @@ impl crate::game::ServerGame<'_> {
         let parse = d.parse(command, &self.common.ui.registries);
         let result = match parse.executable() {
             Err(e) => {
-                self.syntax_failure(&e, command);
+                self.syntax_failure(lp, &e, command);
                 return false;
             }
             Ok((ctx, _)) => {
@@ -1900,7 +1900,7 @@ impl crate::game::ServerGame<'_> {
         let ok = result.is_ok();
         if let Err(e) = result {
             if e.input.is_some() {
-                self.syntax_failure(&e, command);
+                self.syntax_failure(lp, &e, command);
             } else {
                 self.command_failure(lp, e.message);
             }
@@ -2155,7 +2155,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(true);
         }
         // A canceled travel keeps the player where they are.
-        if !self.server_player_travel_allowed(
+        if !self.server_player_travel_allowed(lp, 
             conn,
             level,
             super::server_travel::TravelCause::Teleport,
@@ -2251,7 +2251,7 @@ impl crate::game::ServerGame<'_> {
         let (mut amount, mut cancel) = (amount, false);
         let player_entity_id = lp.pl
             .lan_acting_entity
-            .map_or_else(|| self.own_entity_id(), |id| id as i32);
+            .map_or_else(|| self.own_entity_id(lp), |id| id as i32);
         self.native_player_xp_change(player, player_entity_id, &name, &mut amount, &mut cancel);
         (!cancel).then_some(amount)
     }

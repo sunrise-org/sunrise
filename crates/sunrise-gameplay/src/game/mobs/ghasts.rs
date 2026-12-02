@@ -58,7 +58,7 @@ impl ServerGame<'_> {
             Some("west") => 90.0,
             _ => 0.0,
         };
-        if let Some(id) = self.spawn_mob_raw("minecraft:happy_ghast", at, false)
+        if let Some(id) = self.spawn_mob_raw(lp, "minecraft:happy_ghast", at, false)
             && let Some(m) = lp.common.lv
                 .entities
                 .mobs

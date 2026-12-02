@@ -420,7 +420,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn load_general_passenger(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         tag: &Tag,
         mount: Option<u32>,
         transferred: Option<TransferredEntityState>,
@@ -435,7 +435,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(None);
             }
         };
-        self.admit_general_record_with_mount(record, tag, mount, transferred)
+        self.admit_general_record_with_mount(lp, record, tag, mount, transferred)
     }
 
     /// Admit one general record tree: every check, then its rows inserted
@@ -444,12 +444,12 @@ impl crate::game::ServerGame<'_> {
     /// a UUID a live level entity already owns), `Err` for a sound tree of
     /// types the frozen registry doesn't hold.
     pub(in crate::game::server_side) fn admit_general_record(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         record: GeneralEntityRecord,
         tag: &Tag,
         transferred: Option<TransferredEntityState>,
     ) -> Result<Option<u32>, ()> {
-        self.admit_general_record_with_mount(record, tag, None, transferred)
+        self.admit_general_record_with_mount(lp, record, tag, None, transferred)
     }
 
     fn admit_general_record_with_mount(
@@ -529,7 +529,7 @@ impl crate::game::ServerGame<'_> {
             let mut general = riders.into_iter();
             for rider in list {
                 if self.loads_as_mob_passenger(rider) {
-                    self.load_mob(rider.clone(), Some(id));
+                    self.load_mob(lp, rider.clone(), Some(id));
                 } else if let Some(record) = general.next() {
                     self.insert_general_record(lp, record, rider, Some(id), None);
                 }
@@ -608,15 +608,15 @@ fn mod_namespace_loaded(namespace: &str) -> bool {
 
 /// Whether any UUID of the record tree names a live entity of the level
 /// (`uuid_admission_refused` over the whole tree, in preorder).
-fn general_tree_uuid_admission_refused(
+fn general_tree_uuid_admission_refused(lp: &crate::game::server_side::ServerTurn, 
     game: &crate::game::ServerGame<'_>,
     record: &GeneralEntityRecord,
 ) -> bool {
     fn refused(lp: &crate::game::server_side::ServerTurn, game: &crate::game::ServerGame<'_>, record: &GeneralEntityRecord) -> bool {
         game.uuid_admission_refused(lp, Some(record.uuid))
-            || record.passengers.iter().any(|rider| refused(game, rider))
+            || record.passengers.iter().any(|rider| refused(lp, game, rider))
     }
-    refused(game, record)
+    refused(lp, game, record)
 }
 
 impl ServerEntity for GeneralRow {
@@ -641,7 +641,7 @@ impl ServerEntity for GeneralRow {
         if !keys.contains(&key) {
             return None;
         }
-        Some((key, game.general_tree_nbt(row.core.id, false)?))
+        Some((key, game.general_tree_nbt(lp, row.core.id, false)?))
     }
     fn load_nbt(
         game: &mut crate::game::ServerGame<'_>,

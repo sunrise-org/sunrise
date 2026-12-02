@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .general_row(&lp.common, vehicle)
             .and_then(|row| {
-                self.rider_position_override(lp, row.type_slot, vehicle, self.own_entity_id() as u32)
+                self.rider_position_override(lp, row.type_slot, vehicle, self.own_entity_id(lp) as u32)
             })
             .unwrap_or_else(|| seat.player_seat());
         if let Some(p) = lp.common.pl.player.as_mut() {

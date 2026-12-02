@@ -1041,7 +1041,7 @@ impl crate::game::ServerGame<'_> {
         // ExperienceOrb.playerTouch repairs with the signed value, whatever it is.
         let rest = self.mending(lp, value);
         if rest > 0 {
-            self.give_experience_points(rest);
+            self.give_experience_points(lp, rest);
         }
         if !live(self) {
             return false;
@@ -1225,24 +1225,24 @@ impl crate::game::ServerGame<'_> {
 
     /// `new ItemEntity(level, x, y, z, stack, dx, dy, dz)`.
     pub fn spawn_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         position: [f64; 3],
         velocity: [f64; 3],
         pickup_delay: i32,
     ) {
-        self.add_item_entity(stack, position, Some(velocity), pickup_delay);
+        self.add_item_entity(lp, stack, position, Some(velocity), pickup_delay);
     }
 
     /// `new ItemEntity(level, x, y, z, stack)`: the item leaves with its own
     /// random's motion, which this returns.
     pub fn spawn_item_own(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         stack: ItemStack,
         position: [f64; 3],
         pickup_delay: i32,
     ) -> [f64; 3] {
-        self.add_item_entity(stack, position, None, pickup_delay)
+        self.add_item_entity(lp, stack, position, None, pickup_delay)
     }
 
     /// The dispenser constructs default motion before replacing it with the throw.
@@ -1297,7 +1297,7 @@ impl crate::game::ServerGame<'_> {
             at,
             count,
         ) {
-            self.spawn_item_thrown(
+            self.spawn_item_thrown(lp, 
                 ItemStack {
                     count: piece.count,
                     ..stack.clone()

@@ -940,7 +940,7 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                 }
-                Request::Delete(owner, id) => self.apply_runtime_delete(owner, &id),
+                Request::Delete(owner, id) => self.apply_runtime_delete(lp, owner, &id),
             }
         }
     }

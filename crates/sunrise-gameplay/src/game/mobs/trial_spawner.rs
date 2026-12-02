@@ -208,7 +208,7 @@ impl crate::game::ServerGame<'_> {
         let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
         let extras: (Vec<Mob>, Vec<(u32, u32)>);
         let next = {
-            let level = self.natural_level();
+            let level = self.natural_level(lp);
             let loot = self.server.server_loot.0.get();
             let seed = self.common.level.seed;
             let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {
@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
         // Vec3.atBottomCenterOf(pos).relative(UP, 1.2), lowered by spawnItem.
         let above = [center[0], center[1] + 0.7 - 0.125, center[2]];
         for (stack, v) in ejected {
-            self.spawn_item_thrown(stack, above, v);
+            self.spawn_item_thrown(lp, stack, above, v);
         }
         if next != current || ominous != spawner.is_ominous {
             self.set_trial_spawner_state(lp, key, next, spawner.is_ominous)?;
@@ -356,7 +356,7 @@ impl crate::game::ServerGame<'_> {
             .properties
             .insert("ominous".into(), ominous.to_string());
         let id = self.common.pack.assets.registry.resolve(&block)?;
-        self.level_set([key.0, key.1, key.2], id)
+        self.level_set(lp, [key.0, key.1, key.2], id)
     }
     /// `transformBadOmenIntoTrialOmen`: Bad Omen becomes Trial Omen, 15
     /// minutes per level, with Trial Omen's sound when it is new. `uuid` is

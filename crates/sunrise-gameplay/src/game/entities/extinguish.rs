@@ -109,7 +109,7 @@ impl ServerGame<'_> {
         if lp.common.lv.world.block(at[0], at[1], at[2]) != judged {
             return;
         }
-        if self.level_set(at, new).is_ok() {
+        if self.level_set(lp, at, new).is_ok() {
             self.post_block_game_event(lp, "minecraft:block_change", at, None, Some(new));
         }
     }

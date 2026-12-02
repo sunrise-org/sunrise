@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
                 Ok(count as i32)
             }
             "forceload.query" => {
-                let [x, z] = self.column_arg(ctx, "pos")?;
+                let [x, z] = self.column_arg(lp, ctx, "pos")?;
                 let key = (x >> 4, z >> 4);
                 if lp.lv.streaming.commanded().contains(&key) {
                     self.feedback(lp, Text::translate(
@@ -106,9 +106,9 @@ impl crate::game::ServerGame<'_> {
             }
             _ => {
                 let add = id == "forceload.add";
-                let from = self.column_arg(ctx, "from")?;
+                let from = self.column_arg(lp, ctx, "from")?;
                 let to = if ctx.get("to").is_some() {
-                    self.column_arg(ctx, "to")?
+                    self.column_arg(lp, ctx, "to")?
                 } else {
                     from
                 };
@@ -405,7 +405,7 @@ impl crate::game::ServerGame<'_> {
             }
             "worldborder.center" => {
                 let p = self
-                    .position_arg(ctx, "pos")
+                    .position_arg(lp, ctx, "pos")
                     .unwrap_or_else(|| self.source_position(lp));
                 let (x, z) = (p[0], p[2]);
                 if lp.common.lv.border.center() == [x, z] {

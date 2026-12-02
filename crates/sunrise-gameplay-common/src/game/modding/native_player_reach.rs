@@ -33,9 +33,9 @@ pub trait NativePlayerReachGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             EntityReach::Interact => within(3.0),
             EntityReach::Container => within(4.0),
             EntityReach::Attack => {
-                let creative = self.player_is_creative(player)?;
+                let creative = self.player_is_creative(lp, player)?;
                 let held = self
-                    .living_equipment_stack(living, EquipmentSlot::MainHand)
+                    .living_equipment_stack(lp, living, EquipmentSlot::MainHand)
                     .map(|stack| stack.base());
                 self.stack_attack_range(held, true, creative, range)
                     .contains(distance_squared.sqrt(), 3.0)

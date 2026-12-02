@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
         slot: u32,
         stack: Option<ItemStack>,
     ) -> Result<(), PlayerDataRefusal> {
-        let turn = self.native_resident_player_turn(player)?;
+        let turn = self.native_resident_player_turn(lp, player)?;
         let target = inventory_slot(slot).ok_or(PlayerDataRefusal::SlotOutOfRange {
             slot,
             last: SLOTS - 1,

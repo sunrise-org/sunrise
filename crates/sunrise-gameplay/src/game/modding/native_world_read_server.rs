@@ -9,8 +9,8 @@ impl crate::game::ServerGame<'_> {
     /// The fluid state at `pos` of the level `level` names (`BlockGetter.getFluidState`). None
     /// for a stale handle, a chunk that isn't loaded or a `y` outside the world: a read never
     /// loads a chunk.
-    pub fn level_fluid_state(&self, level: LevelRef, pos: [i32; 3]) -> Option<FluidState> {
-        let state = self.level_block_state(level, pos)?;
+    pub fn level_fluid_state(&self, lp: &crate::game::server_side::ServerTurn, level: LevelRef, pos: [i32; 3]) -> Option<FluidState> {
+        let state = self.level_block_state(lp, level, pos)?;
         super::native_block_tables::BlockTables::of(self)
             .block_state_fluid_state(state)
             .ok()

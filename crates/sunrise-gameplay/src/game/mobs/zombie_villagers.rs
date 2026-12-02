@@ -110,7 +110,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if old.extra.mount.is_some() {
-            self.position_riders();
+            self.position_riders(lp);
         }
         if !lp.common.lv.entities.mobs[k].silent {
             let at = lp.common.lv.entities.mobs[k].core.position;
@@ -162,7 +162,7 @@ impl crate::game::ServerGame<'_> {
             event: 16,
             at,
         }]);
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
 
@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if old.extra.mount.is_some() {
-            self.position_riders();
+            self.position_riders(lp);
         }
         for stack in drops {
             self.spawn_item(
@@ -256,7 +256,7 @@ impl crate::game::ServerGame<'_> {
         let zombie_view = self.mob_entity(lp, &old);
         if let Some((_, who)) = curer {
             self.for_player(lp, who, |g, lp| {
-                g.trigger_cured_zombie_villager(&zombie_view, &villager_view)
+                g.trigger_cured_zombie_villager(lp, &zombie_view, &villager_view)
             });
         }
         // The nausea comes after the advancement criterion (finishConversion).

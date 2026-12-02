@@ -61,7 +61,7 @@ impl ServerGame<'_> {
             // The player whose turn runs now.
             Some(Target::Player) => return Err(AttackRefused::Busy),
             Some(_) => return Err(AttackRefused::Unsupported),
-            None if self.entity_level(target).is_some() => return Err(AttackRefused::OtherLevel),
+            None if self.entity_level(lp, target).is_some() => return Err(AttackRefused::OtherLevel),
             None => return Err(AttackRefused::Stale),
         };
         // Players are server-wide records: the guest must stand in the mob's level.

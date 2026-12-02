@@ -392,10 +392,10 @@ impl crate::game::ServerGame<'_> {
         }
         match root.literals.first().map(String::as_str) {
             Some("execute") => self.run_execute(lp, root),
-            Some("return") if root.child.is_some() => self.run_return_run(root),
+            Some("return") if root.child.is_some() => self.run_return_run(lp, root),
             _ => {
                 let id = ctx.command.unwrap_or("");
-                self.run_leaf(id, ctx)
+                self.run_leaf(lp, id, ctx)
             }
         }
     }
@@ -420,7 +420,7 @@ impl crate::game::ServerGame<'_> {
             let (keep, count) = match self.with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want)) {
                 Ok(v) => v,
                 Err(e) => {
-                    self.deliver(s.store, false, 0);
+                    self.deliver(lp, s.store, false, 0);
                     if !forked {
                         if many {
                             self.command_failure(lp, e.message);
@@ -443,10 +443,10 @@ impl crate::game::ServerGame<'_> {
                 };
                 let store = s.store;
                 self.with_source(lp, s, |g, lp| g.feedback(lp, message));
-                self.deliver(store, true, n);
+                self.deliver(lp, store, true, n);
                 total += n;
             } else {
-                self.deliver(s.store, false, 0);
+                self.deliver(lp, s.store, false, 0);
                 let e = if !want && numeric {
                     err("commands.execute.conditional.fail_count", &[&count])
                 } else {
@@ -626,7 +626,7 @@ impl crate::game::ServerGame<'_> {
             (Err(_), None) => Some((false, 0)),
         };
         if let Some((success, value)) = outcome {
-            self.deliver(store, success, value);
+            self.deliver(lp, store, success, value);
         }
         result
     }
@@ -657,7 +657,7 @@ impl crate::game::ServerGame<'_> {
     ) -> R<Source> {
         let result = c.has("result");
         let target = if c.has("score") {
-            let holders = self.score_holder_names(c, "targets", true)?;
+            let holders = self.score_holder_names(lp, c, "targets", true)?;
             let Some(Arg::Str(objective)) = c.get("objective") else {
                 return Err(err("command.failed", &[]));
             };

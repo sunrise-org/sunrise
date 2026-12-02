@@ -183,7 +183,7 @@ impl crate::game::ServerGame<'_> {
                 wake_immediately = !keep_sleeping;
             }
             if !keep_sleeping {
-                self.wake_guest(gi, wake_immediately, true);
+                self.wake_guest(lp, gi, wake_immediately, true);
             } else if let Some(host) = self.server.lan.as_mut() {
                 // LivingEntity.tick: a sleeper's xRot is 0.
                 host.hub.guests.update(gi, |g| {
@@ -318,13 +318,13 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `ServerLevel.wakeUpAllPlayers` for the guests.
-    pub fn wake_guests(&mut self) {
+    pub fn wake_guests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let count = host.hub.guests.len();
         for i in 0..count {
-            self.wake_guest(i, false, false);
+            self.wake_guest(lp, i, false, false);
         }
     }
     pub fn wake_woken_guests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {

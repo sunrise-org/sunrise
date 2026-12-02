@@ -245,7 +245,7 @@ impl ServerGame<'_> {
                 tag.remove(&"lock".into());
             }
         }
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         lp.common.lv
             .world
             .set_block_lock(key, &Tag::Compound(tag));
@@ -344,7 +344,7 @@ impl ServerGame<'_> {
         key: (i32, i32, i32),
         edit: impl FnOnce(&mut ModBlockEntity),
     ) {
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         self.edit_mod_block_entity(lp, key, edit);
     }
 
@@ -500,7 +500,7 @@ impl ServerGame<'_> {
         if merged == old {
             return Ok(false);
         }
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         let cleared = matches!(
             lp.common.lv.world.block_entities.get(&key),
             Some(BlockEntity::Mod(current)) if current.shapes_cleared()
@@ -563,7 +563,7 @@ impl ServerGame<'_> {
         }) {
             return Ok(false);
         }
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         lp.common.lv.world.with_chunk_extras(key, |extras| {
             extras.pending_loot.insert(key, pending);
         });
@@ -587,7 +587,7 @@ impl ServerGame<'_> {
         if !self.block_loot_pending(lp, key) {
             return Ok(false);
         }
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         self.unpack_loot(lp, LootTarget::Block(key), None);
         Ok(true)
     }
@@ -732,7 +732,7 @@ impl ServerGame<'_> {
         ) {
             return Err(mod_api::ContentsWatchError::NotSubscribed);
         }
-        self.journal_block_entity((x, y, z));
+        self.journal_block_entity(lp, (x, y, z));
         let observer = lp.common.lv
             .world
             .block_entities
@@ -801,7 +801,7 @@ impl ServerGame<'_> {
         // Fluids and other neighbours read the shape: tell them it changed (the shulker lid's
         // `doNeighborUpdates`, without its shape updates).
         let at = BlockPos::new(key.0, key.1, key.2);
-        self.with_level(|b, level, ticks| {
+        self.with_level(lp, |b, level, ticks| {
             let block = b.block(state);
             b.update_neighbors_at(level, ticks, at, block);
         });
@@ -903,7 +903,7 @@ impl ServerGame<'_> {
         if !nameable {
             return Ok(false);
         }
-        self.journal_block_entity(key);
+        self.journal_block_entity(lp, key);
         match lp.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Banner(banner)) => banner.name = name.map(str::to_owned),
             _ => {

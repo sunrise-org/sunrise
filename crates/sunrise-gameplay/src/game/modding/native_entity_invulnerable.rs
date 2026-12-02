@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether a named causing entity is a creative player.
     pub(in crate::game::server_side) fn creative_damage_source_id(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> bool {
         id != 0
-            && ((id == self.own_entity_id() && lp.common.pl.creative)
+            && ((id == self.own_entity_id(lp) && lp.common.pl.creative)
                 || self.server.lan.as_ref().is_some_and(|host| {
                     host.hub
                         .guests
@@ -359,7 +359,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         kind: &str,
     ) -> bool {
-        let attacker = self.own_entity_id();
+        let attacker = self.own_entity_id(lp);
         let source = sunrise_sim::health::HurtSource {
             damage_type: "minecraft:player_attack",
             causing: attacker,
@@ -395,7 +395,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<Option<&sunrise_game_data::scoreboard::Team>> {
         Some(match t {
-            Target::Player => self.player_team(),
+            Target::Player => self.player_team(lp),
             Target::Guest(conn) => self
                 .common
                 .score

@@ -783,7 +783,7 @@ impl crate::game::ServerGame<'_> {
     /// Players sit in the order they got in, this window's player among them
     /// (`seated_passengers`).
     pub(in crate::game::server_side) fn guest_controls_vehicle(
-        &self,
+        &self, lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         vehicle: u32,
     ) -> bool {
@@ -796,7 +796,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        self.first_seated_passenger(vehicle)
+        self.first_seated_passenger(lp, vehicle)
             .is_some_and(|(_, id, player)| player && id == me)
     }
 

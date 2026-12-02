@@ -8,6 +8,6 @@ impl ServerGame<'_> {
             let keys: Vec<_> = lp.common.lv.world.chunks.keys().copied().collect();
             lp.common.lv.world.modified.extend(keys);
         }
-        self.save_game()
+        self.save_game(lp)
     }
 }

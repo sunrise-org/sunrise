@@ -81,7 +81,7 @@ pub(in crate::game) fn teleport_player(lp: &mut crate::game::server_side::Server
         player.teleported_delta = [false; 3];
     }
     game.previous_position = to;
-    if let (Some(from), Ok(id)) = (from, u32::try_from(game.own_entity_id())) {
+    if let (Some(from), Ok(id)) = (from, u32::try_from(game.own_entity_id(lp))) {
         game.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
     }
 }

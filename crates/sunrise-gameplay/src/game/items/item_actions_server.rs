@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             let location = match target {
                 Some(t) => Some(t.location),
                 None => distance
-                    .zip(self.aim())
+                    .zip(self.aim(lp))
                     .zip(self.target_position(lp, entity))
                     .map(|((d, (eye, dir)), at)| {
                         std::array::from_fn(|k| eye[k] + dir[k] * d - at[k])
@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             if claimed {
-                self.swing_arm();
+                self.swing_arm(lp);
                 return Ok(true);
             }
             let mut result = None;
@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
                     mod_api::InteractionResult::Pass | mod_api::InteractionResult::TryWithEmptyHand
                 )
             {
-                return Ok(self.interaction_consumed(answer));
+                return Ok(self.interaction_consumed(lp, answer));
             }
             if matches!(entity, commands::Target::General(_)) {
                 // A plain Entity has no default interaction. A pass stays on this row.
@@ -122,7 +122,7 @@ impl crate::game::ServerGame<'_> {
         PlayerContext {
             yaw: lp.common.pl.yaw,
             pitch: lp.common.pl.pitch,
-            may_build: self.may_build(),
+            may_build: self.may_build(lp),
             can_eat: lp.common.pl.creative
                 || lp.common.pl
                     .player
@@ -233,7 +233,7 @@ impl crate::game::ServerGame<'_> {
         self.player(uuid)
     }
     pub(in crate::game) fn server_current_level_ref(&self, lp: &crate::game::server_side::ServerTurn) -> Option<mod_api::LevelRef> {
-        self.level(lp.common.lv.dim.id())
+        self.level(lp, lp.common.lv.dim.id())
     }
 }
 

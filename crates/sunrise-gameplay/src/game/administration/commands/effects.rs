@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
     /// The executing entity for argument-less forms (the player).
     pub(in crate::game::server_side) fn living_targets(&mut self, lp: &mut crate::game::server_side::ServerTurn, ctx: &Context) -> R<Vec<Target>> {
         if ctx.get("targets").is_some() {
-            self.entities(ctx, "targets", false)
+            self.entities(lp, ctx, "targets", false)
         } else {
             Ok(vec![self.implied_player(lp)])
         }
@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
             None
         };
         let mut tracker = Tracker::default();
-        for t in self.living_targets(ctx)? {
+        for t in self.living_targets(lp, ctx)? {
             let changed = match (t, effect) {
                 (Target::Player | Target::Guest(_), None) => self
                     .for_player(lp, t, |g, lp| g.remove_player_effects(lp, None))
@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
             ));
         };
         let max = def.max_level as i32;
-        let targets = self.entities(ctx, "targets", false)?;
+        let targets = self.entities(lp, ctx, "targets", false)?;
         if level > max {
             return Err(err("commands.enchant.failed.level", &[&level, &max]));
         }
@@ -279,13 +279,13 @@ impl crate::game::ServerGame<'_> {
         };
         let source = self.source_entity(lp).and_then(|t| {
             let id = match t {
-                Target::Player => self.own_entity_id() as u32,
+                Target::Player => self.own_entity_id(lp) as u32,
                 other => self.network_entity_id(lp, other)? as u32,
             };
             self.entity(lp, id)
         });
         let mut tracker = Tracker::default();
-        for t in self.living_targets(ctx)? {
+        for t in self.living_targets(lp, ctx)? {
             let changed = match t {
                 Target::Player | Target::Guest(_) => {
                     // `new MobEffectInstance(effect, duration, amplifier, false, particles)`.

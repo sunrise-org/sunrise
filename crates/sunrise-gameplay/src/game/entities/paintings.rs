@@ -134,7 +134,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.award_stat(lp, "used", &stack.item, 1);
         // HangingEntityItem.useOn returns SUCCESS: the hand swings.
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// `BlockAttachedEntity.hurtServer` -> `kill` and `dropItem`. False when a mod kept it

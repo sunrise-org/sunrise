@@ -238,7 +238,7 @@ impl ServerGame<'_> {
             vehicle.width(),
             vehicle.bounds(),
         );
-        let children = self.seated_passengers(root);
+        let children = self.seated_passengers(lp, root);
         for (seat, &(_, id, player)) in children.iter().enumerate() {
             if player {
                 continue;
@@ -487,7 +487,7 @@ impl ServerGame<'_> {
                 return Ok(false);
             }
             // Refused passengers are dismounted and remain in the source level.
-            if !game.tree_may_travel(root, destination) {
+            if !game.tree_may_travel(lp, root, destination) {
                 return Ok(true);
             }
             // Open the destination before changing or removing any entity.
@@ -835,7 +835,7 @@ impl ServerGame<'_> {
             p.teleported = true;
             p.teleported_delta = transition.delta;
             self.common.previous_position = p.position;
-            let (to, own) = (p.position, self.own_entity_id());
+            let (to, own) = (p.position, self.own_entity_id(lp));
             if let Ok(own) = u32::try_from(own) {
                 self.entity_section_step(lp, own, [before.x, before.y, before.z], [to.x, to.y, to.z]);
             }

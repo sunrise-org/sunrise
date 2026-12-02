@@ -28,7 +28,7 @@ impl HiveHost for GameHive<'_, '_> {
     fn set_honey_level(&mut self, at: [i32; 3], level: i32) {
         let state = self.lp.common.lv.world.block(at[0], at[1], at[2]);
         if let Some(state) = self.game.hive_with_honey(state, level) {
-            let _ = self.game.level_set(at, state);
+            let _ = self.game.level_set(&mut *self.lp, at, state);
         }
     }
     fn load(&mut self, tag: &Tag) -> Option<Mob> {
@@ -39,7 +39,7 @@ impl HiveHost for GameHive<'_, '_> {
         ) {
             return None;
         }
-        let id = self.game.load_mob(tag.clone(), None)?;
+        let id = self.game.load_mob(&mut *self.lp, tag.clone(), None)?;
         let i = self.lp.common.lv
             .entities
             .mobs

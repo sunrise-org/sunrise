@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
         let mut filled = state;
         filled.properties.insert("eye".into(), "true".into());
         let id = registry.resolve(&filled)?;
-        self.level_set(hit.pos, id)?;
+        self.level_set(lp, hit.pos, id)?;
         // Block.pushEntitiesUp: the eye raises the frame's top from 13/16 to a full block.
         if let Some(p) = lp.common.pl.player.as_mut() {
             let top = f64::from(hit.pos[1]) + 1.0;
@@ -140,7 +140,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.award_stat(lp, "used", "minecraft:ender_eye", 1);
         self.consume_held(lp);
-        self.swing_arm();
+        self.swing_arm(lp);
         // EnderEyeItem.useOn emits this event for all nearby players.
         self.server_level_event_at(lp, 1503, hit.pos, 0);
         if let Some(c) = self.portal_ring_center(lp, hit.pos) {
@@ -393,7 +393,7 @@ impl crate::game::ServerGame<'_> {
     /// location: a podium that is later broken stays broken.
     pub(in crate::game::server_side) fn ensure_exit_portal(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         if !(-1..=0).all(|cz| (-1..=0).all(|cx| lp.lv.streaming.is_lit(cx, cz)))
-            || !self.fight_ready()
+            || !self.fight_ready(lp)
         {
             return Ok(());
         }
@@ -556,7 +556,7 @@ impl crate::game::ServerGame<'_> {
             let mut state = registry.state(default).cloned().ok_or("wall torch")?;
             state.properties.insert("facing".into(), facing.into());
             let id = registry.resolve(&state)?;
-            self.level_set([origin[0] + d[0], origin[1] + 2, origin[2] + d[1]], id)?;
+            self.level_set(lp, [origin[0] + d[0], origin[1] + 2, origin[2] + d[1]], id)?;
         }
         Ok(())
     }
@@ -973,10 +973,10 @@ impl crate::game::ServerGame<'_> {
     ) {
         let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let Some(conn) = guest else {
-            self.trigger_enter_block(state);
+            self.trigger_enter_block(lp, state);
             return;
         };
-        self.as_guest(lp, conn, |g, lp| g.trigger_enter_block(state));
+        self.as_guest(lp, conn, |g, lp| g.trigger_enter_block(lp, state));
     }
 
     /// `Entity.getPortalCooldown` of an ender pearl: only an End gateway gives

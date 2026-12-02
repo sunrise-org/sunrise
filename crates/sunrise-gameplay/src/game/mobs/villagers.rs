@@ -265,7 +265,7 @@ impl ServerGame<'_> {
             spawning::villager_type(&facts)
         });
         lp.common.lv.entities.mobs[ib].extra.age = 6000;
-        let Some(id) = self.spawn_mob_raw("minecraft:villager", [from.x, from.y, from.z], true)
+        let Some(id) = self.spawn_mob_raw(lp, "minecraft:villager", [from.x, from.y, from.z], true)
         else {
             // `VillagerMakeLove.tryToGiveBirth` releases the child's bed when
             // `breed` fails. Here POI tickets derive from resident villagers'
