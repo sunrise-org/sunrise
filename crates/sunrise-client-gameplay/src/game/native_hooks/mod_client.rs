@@ -158,13 +158,13 @@ use sunrise_sim::first_person_sim::Hand;
 use sunrise_world::registry::BlockStateId;
 use winit::{event::MouseButton, keyboard::KeyCode};
 
-impl mod_api::PackDiscoveryContext for crate::game::ClientGame<'_> {
+impl mod_api::PackDiscoveryContext for crate::game::client_side::ClientAt<'_, '_> {
     fn live_host(&mut self) -> Option<mod_api::HostSide<'_>> {
-        Some(mod_api::HostSide::Client(self))
+        Some(mod_api::HostSide::Client(self.g))
     }
 
     fn client_text(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {
-        Some(self)
+        Some(self.g)
     }
 }
 

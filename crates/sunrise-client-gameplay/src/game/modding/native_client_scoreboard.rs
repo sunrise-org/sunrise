@@ -86,19 +86,19 @@ impl ClientGame<'_> {
 }
 
 // Lend the state already resident on ClientGame; only the nested views need stack wrappers.
-impl ClientScoreboard for ClientGame<'_> {
+impl ClientScoreboard for crate::game::client_side::ClientAt<'_, '_> {
     fn visit_objectives(
         &self,
         visit: &mut dyn FnMut(&dyn ClientObjective) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
-        ScoreboardView(&self.common.score).visit_objectives(visit)
+        ScoreboardView(&self.g.common.score).visit_objectives(visit)
     }
 
     fn visit_teams(
         &self,
         visit: &mut dyn FnMut(&dyn ClientTeam) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
-        ScoreboardView(&self.common.score).visit_teams(visit)
+        ScoreboardView(&self.g.common.score).visit_teams(visit)
     }
 
     fn with_slot(
@@ -106,7 +106,7 @@ impl ClientScoreboard for ClientGame<'_> {
         slot: DisplaySlot,
         visit: &mut dyn FnMut(&dyn ClientObjective),
     ) -> Option<()> {
-        ScoreboardView(&self.common.score).with_slot(slot, visit)
+        ScoreboardView(&self.g.common.score).with_slot(slot, visit)
     }
 }
 

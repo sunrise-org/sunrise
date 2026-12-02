@@ -3910,28 +3910,28 @@ impl crate::game::ClientGame<'_> {
 }
 
 #[cfg(feature = "client")]
-impl ScreenWidgets for crate::game::ClientGame<'_> {
+impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
     fn children(&self) -> &[ScreenChild] {
-        &self.client.screen_state.0.widgets.children_cache
+        &self.g.client.screen_state.0.widgets.children_cache
     }
 
     fn add_button(&mut self, button: Button) -> ScreenWidgetId {
-        self.stage_live_mounted(button_to_kind(button))
+        self.g.stage_live_mounted(button_to_kind(button))
     }
 
     fn add_text_field(&mut self, field: TextField) -> ScreenWidgetId {
-        self.stage_live_mounted(text_field_to_kind(field))
+        self.g.stage_live_mounted(text_field_to_kind(field))
     }
 
     fn add_widget(&mut self, widget: Box<dyn ScreenWidget>) -> ScreenWidgetId {
-        self.stage_live_mounted(MountedWidgetKind::Custom(widget))
+        self.g.stage_live_mounted(MountedWidgetKind::Custom(widget))
     }
 
     fn set_initial_focus(&mut self, id: ScreenWidgetId) -> bool {
-        let Some(idx) = self.client.screen_state.0.widgets.index_of(id) else {
+        let Some(idx) = self.g.client.screen_state.0.widgets.index_of(id) else {
             return false;
         };
-        let can = self
+        let can = self.g
             .client
             .screen_state
             .0
@@ -3945,13 +3945,13 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
         if !can {
             return false;
         }
-        self.set_mounted_widget_focus(Some(idx));
+        self.g.set_mounted_widget_focus(Some(idx));
         true
     }
 
     fn remove(&mut self, id: ScreenWidgetId) -> bool {
         let (removed_mounted, was_focused) = {
-            let mut inner = self.client.screen_state.0.widgets.inner.borrow_mut();
+            let mut inner = self.g.client.screen_state.0.widgets.inner.borrow_mut();
             let Some(order_pos) = inner.order.iter().position(|&cid| cid == id) else {
                 return false;
             };
@@ -3992,17 +3992,17 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
             if was_focused {
                 entry.apply_focus(false);
                 sunrise_client::preedit::reset();
-                self.client.ime_area = None;
+                self.g.client.ime_area = None;
             }
             entry.dispose();
         }
-        self.sync_children_cache();
+        self.g.sync_children_cache();
         true
     }
 
     fn clear(&mut self) {
         let (entries, focused) = {
-            let mut inner = self.client.screen_state.0.widgets.inner.borrow_mut();
+            let mut inner = self.g.client.screen_state.0.widgets.inner.borrow_mut();
             let MountedWidgetsInner {
                 order,
                 engine_children,
@@ -4029,7 +4029,7 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
         };
         if focused.is_some() {
             sunrise_client::preedit::reset();
-            self.client.ime_area = None;
+            self.g.client.ime_area = None;
         }
         for (idx, mut entry) in entries
             .into_iter()
@@ -4041,59 +4041,59 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
             }
             entry.dispose();
         }
-        self.sync_children_cache();
+        self.g.sync_children_cache();
     }
 
     fn set_bounds(&mut self, id: ScreenWidgetId, rect: [f32; 4]) -> bool {
         if !valid_widget_rect(rect) || rect[2] < 0.0 || rect[3] < 0.0 {
             return false;
         }
-        self.apply_live_widget_op(id, WidgetOp::Bounds(rect))
+        self.g.apply_live_widget_op(id, WidgetOp::Bounds(rect))
     }
 
     fn set_message(&mut self, id: ScreenWidgetId, message: ApiText) -> bool {
         let Ok(engine_text): std::result::Result<Text, _> = message.try_into_engine(&()) else {
             return false;
         };
-        self.apply_live_widget_op(id, WidgetOp::Message(message, engine_text))
+        self.g.apply_live_widget_op(id, WidgetOp::Message(message, engine_text))
     }
 
     fn set_active(&mut self, id: ScreenWidgetId, active: bool) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::Active(active))
+        self.g.apply_live_widget_op(id, WidgetOp::Active(active))
     }
 
     fn set_visible(&mut self, id: ScreenWidgetId, visible: bool) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::Visible(visible))
+        self.g.apply_live_widget_op(id, WidgetOp::Visible(visible))
     }
 
     fn set_alpha(&mut self, id: ScreenWidgetId, alpha: f32) -> bool {
         if !alpha.is_finite() {
             return false;
         }
-        self.apply_live_widget_op(id, WidgetOp::Alpha(alpha))
+        self.g.apply_live_widget_op(id, WidgetOp::Alpha(alpha))
     }
 
     fn set_label_text_color(&mut self, id: ScreenWidgetId, color: Option<u32>) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::LabelTextColor(color))
+        self.g.apply_live_widget_op(id, WidgetOp::LabelTextColor(color))
     }
 
     fn set_tooltip(&mut self, id: ScreenWidgetId, tooltip: Option<WidgetTooltip>) -> bool {
         let Some(engine_tip) = convert_widget_tooltip(tooltip.clone()) else {
             return false;
         };
-        self.apply_live_widget_op(id, WidgetOp::Tooltip(tooltip, engine_tip))
+        self.g.apply_live_widget_op(id, WidgetOp::Tooltip(tooltip, engine_tip))
     }
 
     fn set_tooltip_delay(&mut self, id: ScreenWidgetId, delay: Duration) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::TooltipDelay(delay))
+        self.g.apply_live_widget_op(id, WidgetOp::TooltipDelay(delay))
     }
 
     fn set_tab_order_group(&mut self, id: ScreenWidgetId, group: i32) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::TabOrderGroup(group))
+        self.g.apply_live_widget_op(id, WidgetOp::TabOrderGroup(group))
     }
 
     fn set_sprites(&mut self, id: ScreenWidgetId, sprites: Option<ButtonSprites>) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::Sprites(sprites))
+        self.g.apply_live_widget_op(id, WidgetOp::Sprites(sprites))
     }
 
     fn set_override_render_highlighted_sprite(
@@ -4101,17 +4101,17 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
         id: ScreenWidgetId,
         highlighted: Option<bool>,
     ) -> bool {
-        self.apply_live_widget_op(id, WidgetOp::OverrideHighlighted(highlighted))
+        self.g.apply_live_widget_op(id, WidgetOp::OverrideHighlighted(highlighted))
     }
 
     fn press(&mut self, id: ScreenWidgetId) -> bool {
-        let generation = self.client.screen_state.0.widgets.generation();
+        let generation = self.g.client.screen_state.0.widgets.generation();
         enum TargetKind {
             MountedButton(usize),
             Engine(widgets::EngineWidgetKey, Option<u64>, [f32; 4]),
         }
         let target = {
-            let inner = self.client.screen_state.0.widgets.inner.borrow();
+            let inner = self.g.client.screen_state.0.widgets.inner.borrow();
             if !inner.order.contains(&id) {
                 return false;
             }
@@ -4143,11 +4143,11 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
                 if removed || !visible || !active {
                     return false;
                 }
-                let direct_override_screen = self.title_input_active()
-                    || (self.observed_overlay_now().is_none()
-                        && ((self.client.screen == super::Screen::Paused
-                            && self.client.pause_menu)
-                            || self.client.screen == super::Screen::Options));
+                let direct_override_screen = self.g.title_input_active()
+                    || (self.g.observed_overlay_now().is_none()
+                        && ((self.g.client.screen == super::Screen::Paused
+                            && self.g.client.pause_menu)
+                            || self.g.client.screen == super::Screen::Options));
                 let target_rect = if direct_override_screen {
                     ov.and_then(|o| o.rect).unwrap_or(slot.default_rect)
                 } else {
@@ -4170,11 +4170,11 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
         match target {
             None => false,
             Some(TargetKind::MountedButton(idx)) => {
-                self.play_audio_button_click();
+                self.g.play_audio_button_click();
                 let accepted =
-                    self.with_mounted_widget(idx, |game, entry| entry.press_button(game));
-                if self.client.screen_state.0.widgets.generation() == generation {
-                    self.sync_children_cache();
+                    self.g.with_mounted_widget(idx, |game, entry| entry.press_button(game));
+                if self.g.client.screen_state.0.widgets.generation() == generation {
+                    self.g.sync_children_cache();
                 }
                 accepted == Some(true)
             }
@@ -4185,36 +4185,36 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
                 let center = (ox + ow * 0.5, oy + oh * 0.5);
                 let handled = widgets::with_programmatic_widget_press(|| {
                     if let Some(tag) = native_action {
-                        self.dispatch_selected_child_press(tag, MouseButton::Left, center, rect)
+                        self.g.dispatch_selected_child_press(tag, MouseButton::Left, center, rect)
                             .unwrap_or(false)
                     } else {
-                        let prev_cursor = self.client.cursor;
-                        self.client.cursor = center;
+                        let prev_cursor = self.g.client.cursor;
+                        self.g.client.cursor = center;
                         let handled = widgets::with_selected_engine_widget(&key, || {
-                            self.with_redirecting_engine_click(|game| {
+                            self.g.with_redirecting_engine_click(|game| {
                                 game.with_screen_input_overrides(|game| {
                                     game.route_screen_button(MouseButton::Left, 0, true, false)
                                 })
                             })
                         })
                         .unwrap_or(false);
-                        self.client.cursor = prev_cursor;
+                        self.g.client.cursor = prev_cursor;
                         handled
                     }
                 });
-                self.settle_title_mode();
-                if self.client.screen_state.0.widgets.generation() == generation {
+                self.g.settle_title_mode();
+                if self.g.client.screen_state.0.widgets.generation() == generation {
                     if handled {
                         let discovered =
-                            self.client.screen_state.0.widgets.inner.borrow().discovered;
+                            self.g.client.screen_state.0.widgets.inner.borrow().discovered;
                         if discovered && !widgets::in_override_pass() {
-                            let collected = self.discover_screen_widgets();
-                            self.reconcile_engine_children(collected);
-                            let mut inner = self.client.screen_state.0.widgets.inner.borrow_mut();
+                            let collected = self.g.discover_screen_widgets();
+                            self.g.reconcile_engine_children(collected);
+                            let mut inner = self.g.client.screen_state.0.widgets.inner.borrow_mut();
                             inner.engine_hits =
                                 build_engine_hits(&inner.engine_children, &inner.engine_overrides);
                         } else if discovered {
-                            self.client
+                            self.g.client
                                 .screen_state
                                 .0
                                 .widgets
@@ -4223,7 +4223,7 @@ impl ScreenWidgets for crate::game::ClientGame<'_> {
                                 .needs_engine_resync = true;
                         }
                     }
-                    self.sync_children_cache();
+                    self.g.sync_children_cache();
                 }
                 handled
             }

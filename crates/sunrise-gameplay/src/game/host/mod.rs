@@ -6,13 +6,13 @@ use sunrise_gameplay_common::game::item_snapshot::ItemSnapshotGameExt1 as _;
 
 sunrise_gameplay_common::impl_shared_phase_contexts!(ServerGame<'_>);
 
-impl Host for ServerGame<'_> {
+impl Host for crate::game::server_side::ServerAt<'_, '_> {
     fn backend(&self) -> Option<BackendRef<'_>> {
         Some(BackendRef::of(self))
     }
 }
 
-impl ServerHost for ServerGame<'_> {
+impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
     fn backend_mut(&mut self) -> Option<BackendMutRef<'_>> {
         Some(BackendMutRef::of(self))
     }
@@ -21,8 +21,8 @@ impl ServerHost for ServerGame<'_> {
         &mut self,
         callback: &mut dyn for<'loan> FnMut(&'loan mut dyn ServerHost, &'loan TransactionContext),
     ) -> Result<(), TransactionUnavailable> {
-        let frame = self.current_storage_frame().ok_or(TransactionUnavailable)?;
-        frame.lend(|tx| callback(self, tx));
+        let frame = self.g.current_storage_frame().ok_or(TransactionUnavailable)?;
+        frame.lend(|tx| callback(self.g, tx));
         Ok(())
     }
 
@@ -33,7 +33,7 @@ impl ServerHost for ServerGame<'_> {
             &'loan TransactionContext,
         ) -> bool,
     ) -> Result<bool, TransactionScopeError> {
-        self.scoped_storage(|game, tx| callback(game, tx).then_some(()))
+        self.g.scoped_storage(|game, tx| callback(game, tx).then_some(()))
             .map(|settled| settled.is_some())
     }
 
@@ -46,12 +46,12 @@ impl ServerHost for ServerGame<'_> {
             &'loan ItemPlace,
         ) -> bool,
     ) -> Result<Option<Option<ItemStack>>, ScratchScopeError> {
-        let engine_stack = self
+        let engine_stack = self.g
             .stack_boundary_items()
             .ok_or(StackWriteError::Unavailable)
             .and_then(|items| stack.try_into_engine_preserving_count(&items))
             .map_err(ScratchScopeError::Stack)?;
-        let taken = self
+        let taken = self.g
             .scratch_scope(
                 Some(engine_stack.item.clone()),
                 engine_stack,
@@ -70,12 +70,12 @@ impl ServerHost for ServerGame<'_> {
             &'loan ItemPlace,
         ) -> bool,
     ) -> Result<Option<(Option<ItemStack>, Option<ItemStack>)>, ScratchScopeError> {
-        let engine_stack = self
+        let engine_stack = self.g
             .stack_boundary_items()
             .ok_or(StackWriteError::Unavailable)
             .and_then(|items| stack.try_into_engine_preserving_count(&items))
             .map_err(ScratchScopeError::Stack)?;
-        let taken = self
+        let taken = self.g
             .scratch_scope(None, engine_stack, |game, tx, place| {
                 callback(game, tx, place)
             })
@@ -89,7 +89,7 @@ impl ServerHost for ServerGame<'_> {
     }
 
     fn transaction_matches(&self, expected: Option<&TransactionContext>) -> bool {
-        match (self.current_storage_frame(), expected) {
+        match (self.g.current_storage_frame(), expected) {
             (Some(frame), Some(tx)) => frame.matches(tx),
             (None, None) => true,
             _ => false,
@@ -102,10 +102,10 @@ impl ServerHost for ServerGame<'_> {
         id: mod_api::__private::SnapshotJournalId,
         capture: &mut dyn FnMut() -> mod_api::__private::SnapshotEntry,
     ) -> Result<(), InvalidTransactionContext> {
-        if !self.transaction_context_is_current(tx) {
+        if !self.g.transaction_context_is_current(tx) {
             return Err(InvalidTransactionContext);
         }
-        let Some(level) = self.common.transactions.last_mut() else {
+        let Some(level) = self.g.common.transactions.last_mut() else {
             return Err(InvalidTransactionContext);
         };
         level.snapshot_journals.enlist(id, capture);
@@ -113,8 +113,8 @@ impl ServerHost for ServerGame<'_> {
     }
 }
 
-impl Backend for ServerGame<'_> {}
-impl BackendMut for ServerGame<'_> {}
+impl Backend for crate::game::server_side::ServerAt<'_, '_> {}
+impl BackendMut for crate::game::server_side::ServerAt<'_, '_> {}
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::transactions::scratch::ScratchGameExt1 as _;

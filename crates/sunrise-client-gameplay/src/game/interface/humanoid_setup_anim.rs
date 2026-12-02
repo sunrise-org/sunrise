@@ -2,23 +2,23 @@ use super::{stock_layer_mask::StockLayerMask, *};
 use sunrise_client::mobs::render;
 use sunrise_sim::mobs::anim;
 
-impl render::RenderDataSource for crate::game::ClientGame<'_> {
+impl render::RenderDataSource for crate::game::client_side::ClientAt<'_, '_> {
     fn mob_tables(&self) -> sunrise_client::mobs_render::ClientMobRender<'_> {
         sunrise_client::mobs_render::ClientMobRender {
-            models: self.client_res().client_mob_models(),
-            data: self.client_res().client_mob_data(),
+            models: self.g.client_res().client_mob_models(),
+            data: self.g.client_res().client_mob_data(),
         }
     }
 
     fn synced_flags(&self, id: u32) -> sunrise_client::mobs::cem_anim::SyncedFlags {
         sunrise_client::mobs::cem_anim::SyncedFlags {
-            on_fire: self.tracked_entity_on_fire(id),
-            glowing: self.remote_glowing(id),
+            on_fire: self.g.tracked_entity_on_fire(id),
+            glowing: self.g.remote_glowing(id),
         }
     }
 
     fn equipment_layers(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.mob_equipment_layers(
+        self.g.mob_equipment_layers(
             mob,
             super::equipment_piece::EquipmentPass::Draw,
             StockLayerMask::EMPTY,
@@ -26,7 +26,7 @@ impl render::RenderDataSource for crate::game::ClientGame<'_> {
     }
 
     fn equipment_inventory(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.mob_equipment_layers(
+        self.g.mob_equipment_layers(
             mob,
             super::equipment_piece::EquipmentPass::TextureInventory,
             StockLayerMask::EMPTY,
@@ -35,21 +35,21 @@ impl render::RenderDataSource for crate::game::ClientGame<'_> {
 
     fn humanoid_setup(&self) -> Option<&dyn anim::HumanoidSetup> {
         mod_api::__private::listened(mod_api::HookId::HumanoidSetupAnim)
-            .then_some(self as &dyn anim::HumanoidSetup)
+            .then_some(self.g as &dyn anim::HumanoidSetup)
     }
 
     fn variants(&self) -> Option<&sunrise_sim::mobs::variants::VariantTables> {
-        Some(self.world_variants())
+        Some(self.g.world_variants())
     }
 
     fn model_posed(&self) -> Option<&dyn render::ModelPosed> {
         mod_api::__private::listened(mod_api::HookId::LivingModelPosed)
-            .then_some(self as &dyn render::ModelPosed)
+            .then_some(self.g as &dyn render::ModelPosed)
     }
 
     fn piglin_loves(&self, item: &str) -> bool {
         const TAG: &str = "minecraft:piglin_loved";
-        if let Some(remote) = self.client.remote.as_ref()
+        if let Some(remote) = self.g.client.remote.as_ref()
             && let Some(tags) = remote.registries.tags.get("minecraft:item")
             && let Some(ids) = remote.builtin.get("minecraft:item")
         {
@@ -57,14 +57,14 @@ impl render::RenderDataSource for crate::game::ClientGame<'_> {
                 .get(TAG)
                 .is_some_and(|members| members.iter().any(|&id| ids.name(id) == Some(item)));
         }
-        self.items()
+        self.g.items()
             .item_tags
             .get(TAG)
             .is_some_and(|members| members.contains(item))
     }
 
     fn has_tool(&self, stack: &sunrise_items::items::ItemStack) -> bool {
-        self.items().has_tool(stack)
+        self.g.items().has_tool(stack)
     }
 }
 
@@ -119,7 +119,7 @@ impl render::RenderDataSource for HiddenLayersData<'_, '_> {
 #[path = "tests/hidden_layers_variants_tests.rs"]
 mod hidden_layers_variants_tests;
 
-impl anim::HumanoidSetup for crate::game::ClientGame<'_> {
+impl anim::HumanoidSetup for crate::game::client_side::ClientAt<'_, '_> {
     fn before_arm_pose(&self, mob: &Mob, state: &anim::State<'_>, poses: &mut anim::Poses) {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         let stacks = [false, true].map(|off| {
@@ -142,7 +142,7 @@ impl anim::HumanoidSetup for crate::game::ClientGame<'_> {
             main_arm_pose: main.try_into_api().unwrap(),
             off_arm_pose: off.try_into_api().unwrap(),
         };
-        self.setup_humanoid_parts(mob.core.id, &mob.kind.id, &humanoid, state.partial, poses);
+        self.g.setup_humanoid_parts(mob.core.id, &mob.kind.id, &humanoid, state.partial, poses);
     }
 }
 

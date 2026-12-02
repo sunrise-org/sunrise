@@ -22,26 +22,26 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-impl MobLevel for ServerGame<'_> {
+impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn parts(&mut self) -> MobParts<'_> {
         MobParts {
-            mobs: &mut self.common.lv.entities.mobs,
-            dropped: &mut self.common.lv.entities.dropped,
-            next_entity: self.server.next_entity,
-            ticked: &self.common.creatures.ticked,
-            items: server_world_items!(self),
-            facts: self.common.res.facts(),
-            world: &mut self.common.lv.world,
+            mobs: &mut self.g.common.lv.entities.mobs,
+            dropped: &mut self.g.common.lv.entities.dropped,
+            next_entity: self.g.server.next_entity,
+            ticked: &self.g.common.creatures.ticked,
+            items: server_world_items!(self.g),
+            facts: self.g.common.res.facts(),
+            world: &mut self.g.common.lv.world,
         }
     }
     fn mob_griefing(&self) -> bool {
-        self.common
+        self.g.common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
     }
     fn entity_grief(&self, entity: u32, rule: bool) -> bool {
-        crate::game::ServerGame::entity_grief(self, entity, rule)
+        crate::game::ServerGame::entity_grief(self.g, entity, rule)
     }
     fn spawn_item_own(
         &mut self,
@@ -49,24 +49,24 @@ impl MobLevel for ServerGame<'_> {
         position: [f64; 3],
         pickup_delay: i32,
     ) -> [f64; 3] {
-        crate::game::ServerGame::spawn_item_own(self, stack, position, pickup_delay)
+        crate::game::ServerGame::spawn_item_own(self.g, stack, position, pickup_delay)
     }
     fn just_spawned_item(&mut self) -> Option<&mut ItemEntity> {
-        crate::game::ServerGame::just_spawned_item(self)
+        crate::game::ServerGame::just_spawned_item(self.g)
     }
     fn mob_uuid(&mut self, id: u32) -> [i32; 4] {
-        crate::game::ServerGame::mob_uuid(self, id)
+        crate::game::ServerGame::mob_uuid(self.g, id)
     }
     fn play_sound(&mut self, event: &str, at: [f64; 3], volume: f32, pitch: f32) {
-        self.server_play_sound(event, at, volume, pitch);
+        self.g.server_play_sound(event, at, volume, pitch);
     }
     fn on_item_pickup(&mut self, mob_index: usize, item: &ItemEntity) {
-        self.mob_item_pickup_trigger(mob_index, item);
+        self.g.mob_item_pickup_trigger(mob_index, item);
     }
     fn take(&mut self, collector: u32, item: ItemEntity) {
-        self.server_mob_take_item(&item, collector);
+        self.g.server_mob_take_item(&item, collector);
     }
     fn discard_item(&mut self, index: usize) -> ItemEntity {
-        self.remove_dropped(index)
+        self.g.remove_dropped(index)
     }
 }

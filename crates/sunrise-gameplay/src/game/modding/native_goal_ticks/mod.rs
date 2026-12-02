@@ -614,27 +614,27 @@ impl BehaviorCxBackend for GoalCx<'_, '_> {
     }
 }
 
-impl mobs::part_goals::GoalHost for ServerGame<'_> {
+impl mobs::part_goals::GoalHost for crate::game::server_side::ServerAt<'_, '_> {
     fn epoch(&self) -> Option<mod_api::WorldEpoch> {
-        self.common.native_lifecycle.epoch()
+        self.g.common.native_lifecycle.epoch()
     }
 
     fn merchant_is_live(&self, mob: &Mob) -> bool {
-        self.common.is_logical_server() && !mob.removed
+        self.g.common.is_logical_server() && !mob.removed
     }
 
     fn merchant_offers_lent(&self, mob: &Mob) -> Option<Vec<mod_api::MerchantOffer>> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
-        self.merchant_read_lent(mob, |offers, _, _| offers.try_into_api().ok())
+        self.g.merchant_read_lent(mob, |offers, _, _| offers.try_into_api().ok())
     }
 
     fn merchant_trading_player_lent(&self, mob: &Mob) -> Option<mod_api::PlayerRef> {
-        let conn = self.lan_trade_conn(mob.core.id)?;
-        self.player(self.lan_trade_player(conn)?)
+        let conn = self.g.lan_trade_conn(mob.core.id)?;
+        self.g.player(self.g.lan_trade_player(conn)?)
     }
 
     fn merchant_trade_state_lent(&self, mob: &Mob) -> (i32, i32) {
-        self.merchant_read_lent(mob, |_, xp, level| (xp, level))
+        self.g.merchant_read_lent(mob, |_, xp, level| (xp, level))
     }
 
     fn visit_player_passenger_seats(
@@ -642,15 +642,15 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
         vehicle: u32,
         visit: &mut dyn FnMut(i64, u32) -> bool,
     ) -> bool {
-        self.any_player_passenger_seat(vehicle, visit)
+        self.g.any_player_passenger_seat(vehicle, visit)
     }
 
     fn next_passenger_seat(&self, vehicle: u32, after: Option<u32>) -> Option<u32> {
-        ServerGame::next_passenger_seat(self, vehicle, after)
+        ServerGame::next_passenger_seat(self.g, vehicle, after)
     }
 
     fn passenger_vehicle(&self, rider: u32) -> Option<u32> {
-        self.seated_passenger_vehicle(rider)
+        self.g.seated_passenger_vehicle(rider)
     }
 
     fn mob_dismount_location(
@@ -660,28 +660,28 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
         rider: Option<&Mob>,
         passenger: EntityRef,
     ) -> Option<[f64; 3]> {
-        self.scoped_mob_dismount_location(vehicle, vehicle_id, rider, passenger)
+        self.g.scoped_mob_dismount_location(vehicle, vehicle_id, rider, passenger)
     }
 
     fn mob_player_controls(&self, mob: &Mob, player: u32) -> bool {
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
+        let Some(epoch) = self.g.common.native_lifecycle.epoch() else {
             return false;
         };
-        let Some(target) = self.native_entity_target(EntityRef::new(epoch, player)) else {
+        let Some(target) = self.g.native_entity_target(EntityRef::new(epoch, player)) else {
             return false;
         };
         matches!(
             target,
             super::commands::Target::Player | super::commands::Target::Guest(_)
-        ) && self.native_player_controls(mob, target)
+        ) && self.g.native_player_controls(mob, target)
     }
 
     fn mob_tags(&self, mob: &Mob) -> Option<EntityTags<'_>> {
-        Some(self.saved_entity_tags(super::commands::Target::Mob(mob.core.id)))
+        Some(self.g.saved_entity_tags(super::commands::Target::Mob(mob.core.id)))
     }
 
     fn mob_name(&self, mob: &Mob, actor: &Mob, world: &MobWorld<'_>) -> String {
-        let name = match self.mob_team_scoped(mob, actor, world) {
+        let name = match self.g.mob_team_scoped(mob, actor, world) {
             Some(team) => team.formatted_name(mob.command_name()),
             None => mob.command_name(),
         };
@@ -689,7 +689,7 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
     }
 
     fn mob_added_to_level(&self, mob: &Mob) -> bool {
-        self.common
+        self.g.common
             .lv
             .persist
             .live
@@ -698,7 +698,7 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
     }
 
     fn mob_portal_cooldown(&self, mob: &Mob) -> i32 {
-        self.server
+        self.g.server
             .lv
             .portal_states
             .entities
@@ -707,44 +707,44 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
     }
 
     fn mob_invulnerable_to_damage(&self, mob: &Mob, damage_type: &str) -> bool {
-        self.mob_query_invulnerable(mob, damage_type)
+        self.g.mob_query_invulnerable(mob, damage_type)
     }
 
     fn mob_can_use_portal(&self, mob: &Mob) -> bool {
-        self.mob_portal_eligible(mob)
+        self.g.mob_portal_eligible(mob)
     }
 
     fn mob_is_climbing(&self, mob: &Mob) -> bool {
-        self.native_mob_is_climbing(mob)
+        self.g.native_mob_is_climbing(mob)
     }
 
     fn mob_attacker_elsewhere(&self, attacker: u32) -> Option<EntityRef> {
-        self.credited_elsewhere(attacker)
+        self.g.credited_elsewhere(attacker)
     }
 
     fn mob_in_other_level(&self, entity: EntityRef) -> bool {
-        self.common.native_lifecycle.epoch() == Some(entity.epoch())
-            && NativeEntityRefsCommonGameExt5::mob_in_other_level(self, entity.id()).is_some()
+        self.g.common.native_lifecycle.epoch() == Some(entity.epoch())
+            && NativeEntityRefsCommonGameExt5::mob_in_other_level(self.g, entity.id()).is_some()
     }
 
     fn living_last_hurt_record(&self, living: LivingRef) -> Option<(u32, i32)> {
-        crate::game::ServerGame::living_last_hurt_record(self, living)
+        crate::game::ServerGame::living_last_hurt_record(self.g, living)
     }
 
     fn mob_player_credit(&self, mob: &Mob) -> Option<Option<u32>> {
-        let credit = *self.server.last_hurt_by_player.get(&mob.core.id)?;
+        let credit = *self.g.server.last_hurt_by_player.get(&mob.core.id)?;
         Some(
-            self.resolve_player_credit(credit)
-                .and_then(|conn| self.player_entity_id_by_connection(conn))
+            self.g.resolve_player_credit(credit)
+                .and_then(|conn| self.g.player_entity_id_by_connection(conn))
                 .and_then(|id| u32::try_from(id).ok()),
         )
     }
 
     fn mob_target(&self, mob: &Mob, actor: &Mob, world: &MobWorld<'_>) -> Option<LivingRef> {
         if mob.species() == mobs::Species::Warden {
-            let (id, _) = self.warden_attack_target(mob, Some((actor, world)))?;
+            let (id, _) = self.g.warden_attack_target(mob, Some((actor, world)))?;
             return Some(LivingRef::new(EntityRef::new(
-                self.common.native_lifecycle.epoch()?,
+                self.g.common.native_lifecycle.epoch()?,
                 id,
             )));
         }
@@ -763,16 +763,16 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
                 let id = match redirected {
                     Some(id) => id,
                     None => {
-                        let host = self.server.lan.as_ref()?;
+                        let host = self.g.server.lan.as_ref()?;
                         let conn = host.mob_players.get(&mob.core.id)?;
                         sunrise_gameplay_common::game::entity_ids::entity_id_bits(
                             host.hub.guest(*conn)?.entity_id,
                         )
                     }
                 };
-                let entity = self.entity(id)?;
-                self.native_mob_valid_target(mob, self.native_entity_target(entity)?)
-                    .then(|| self.living(entity))?
+                let entity = self.g.entity(id)?;
+                self.g.native_mob_valid_target(mob, self.g.native_entity_target(entity)?)
+                    .then(|| self.g.living(entity))?
             }
             Who::Mob(id) => {
                 // Mob tick temporarily lends the list, so the regular game
@@ -795,7 +795,7 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
                         baby: other.is_baby(),
                     },
                 );
-                let epoch = self.common.native_lifecycle.epoch()?;
+                let epoch = self.g.common.native_lifecycle.epoch()?;
                 valid.then(|| LivingRef::new(EntityRef::new(epoch, id)))
             }
         }
@@ -818,12 +818,12 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
         world: &MobWorld<'_>,
     ) -> Option<bool> {
         let own = match entity_mob {
-            Some(mob) => self.mob_team_scoped(mob, actor, world),
-            None => self.native_target_team(self.native_entity_target(entity)?)?,
+            Some(mob) => self.g.mob_team_scoped(mob, actor, world),
+            None => self.g.native_target_team(self.g.native_entity_target(entity)?)?,
         };
         let other = match source_mob {
-            Some(mob) => self.mob_team_scoped(mob, actor, world),
-            None => self.native_target_team(self.native_entity_target(source)?)?,
+            Some(mob) => self.g.mob_team_scoped(mob, actor, world),
+            None => self.g.native_target_team(self.g.native_entity_target(source)?)?,
         };
         Some(sunrise_game_data::scoreboard::teams_allow_damage(
             own, other,
@@ -846,7 +846,7 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
             GoalOp::Stop => "goal_stop",
             GoalOp::Tick => "goal_tick",
         };
-        let mut gcx = GoalCx { m, w, host: self };
+        let mut gcx = GoalCx { m, w, host: self.g };
         let mut context = mod_api::GoalContext::new(&mut gcx);
         let _guard = enter_native_mod(ModCall {
             id: mod_id,
@@ -889,7 +889,7 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
         };
         // The same view a goal runs on (#824): one boundary, the brain's
         // memories typed on top.
-        let mut gcx = GoalCx { m, w, host: self };
+        let mut gcx = GoalCx { m, w, host: self.g };
         let mut context = mod_api::BehaviorCx::new(&mut gcx);
         let _guard = enter_native_mod(ModCall {
             id: mod_id,

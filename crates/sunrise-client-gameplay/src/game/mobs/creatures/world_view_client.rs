@@ -18,33 +18,33 @@ use sunrise_world::registry::BlockRegistry;
 
 static EMPTY_LID_OPENERS: OnceLock<HashMap<(i32, i32, i32), i32>> = OnceLock::new();
 
-impl SideLevel for crate::game::ClientGame<'_> {
+impl SideLevel for crate::game::client_side::ClientAt<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        client_game_side!(self, self.side_game_side_meta()).is_raining_at(world, pos)
+        client_game_side!(self.g, self.g.side_game_side_meta()).is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        client_game_side!(self, self.side_game_side_meta()).features
+        client_game_side!(self.g, self.g.side_game_side_meta()).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        client_game_side!(self, self.side_game_side_meta()).tag_items
+        client_game_side!(self.g, self.g.side_game_side_meta()).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
-        sunrise_gameplay_common::acting_equipment!(self.pl)
+        sunrise_gameplay_common::acting_equipment!(self.g.pl)
     }
 
     fn living_target_alive(&self, id: u32) -> bool {
-        self.side_living_target_alive(id)
+        self.g.side_living_target_alive(id)
     }
 
     fn damage_types(&self) -> &sunrise_world::damage_source::Catalog {
-        &self.common.health_resources.damage
+        &self.g.common.health_resources.damage
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        client_game_side!(self, self.side_game_side_meta()).block_entity(world, pos)
+        client_game_side!(self.g, self.g.side_game_side_meta()).block_entity(world, pos)
     }
 
     fn block_entity_data(
@@ -53,12 +53,12 @@ impl SideLevel for crate::game::ClientGame<'_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        client_game_side!(self, self.side_game_side_meta())
+        client_game_side!(self.g, self.g.side_game_side_meta())
             .block_entity_data(world, registry, entity)
     }
 
     fn world_epoch(&self) -> Option<mod_api::WorldEpoch> {
-        self.common.native_lifecycle.epoch()
+        self.g.common.native_lifecycle.epoch()
     }
 
     fn block_states(&self) -> Option<mod_api::BlockStates<'_>> {

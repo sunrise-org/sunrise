@@ -11,9 +11,9 @@ use {
     sunrise_level::containers::ModFluidTanks, sunrise_sim::merchant::MerchantOffer,
 };
 
-impl mod_api::PackDiscoveryContext for ServerGame<'_> {
+impl mod_api::PackDiscoveryContext for crate::game::server_side::ServerAt<'_, '_> {
     fn live_host(&mut self) -> Option<mod_api::HostSide<'_>> {
-        Some(mod_api::HostSide::Server(self))
+        Some(mod_api::HostSide::Server(self.g))
     }
 
     fn client_text(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {

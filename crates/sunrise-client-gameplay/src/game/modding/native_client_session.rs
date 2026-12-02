@@ -241,23 +241,23 @@ impl crate::game::ClientGame<'_> {
     }
 }
 
-impl ClientTabList for crate::game::ClientGame<'_> {
+impl ClientTabList for crate::game::client_side::ClientAt<'_, '_> {
     fn visit_entries(
         &self,
         visit: &mut dyn FnMut(&dyn ClientTabListEntry) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
         visit_tab_entries(
-            self.client
+            self.g.client
                 .remote
                 .iter()
                 .flat_map(Remote::listed_tab_player_refs),
-            &self.common.score.board,
+            &self.g.common.score.board,
             visit,
         )
     }
 
     fn copy_header(&self) -> Result<Option<Text>, TextFormError> {
-        self.client
+        self.g.client
             .tab_list
             .0
             .header
@@ -267,7 +267,7 @@ impl ClientTabList for crate::game::ClientGame<'_> {
     }
 
     fn copy_footer(&self) -> Result<Option<Text>, TextFormError> {
-        self.client
+        self.g.client
             .tab_list
             .0
             .footer

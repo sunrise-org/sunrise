@@ -51,24 +51,24 @@ impl crate::game::ServerGame<'_> {
         }
     }
 }
-impl TraderLevel for ServerGame<'_> {
+impl TraderLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn motion_top(&self, x: i32, z: i32) -> i32 {
-        sunrise_gameplay_common::game::CommonGame::motion_top(self, x, z)
+        sunrise_gameplay_common::game::CommonGame::motion_top(self.g, x, z)
     }
     fn chunk_biome_has(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.common
+        self.g.common
             .lv
             .world
             .chunks
             .get(&(pos[0] >> 4, pos[2] >> 4))
             .map(|c| {
-                self.common
+                self.g.common
                     .res
                     .biomes()
                     .get(c.biome(pos[0], pos[1], pos[2]))
                     .name
                     .clone()
             })
-            .is_some_and(|b| self.common.res.mob_data().biome_has(tag, &b))
+            .is_some_and(|b| self.g.common.res.mob_data().biome_has(tag, &b))
     }
 }

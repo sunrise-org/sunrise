@@ -17,12 +17,12 @@ use sunrise_sim::{
     },
 };
 
-impl LootingLevel for ServerGame<'_> {
+impl LootingLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn grief_hooked(&self) -> bool {
-        crate::game::ServerGame::grief_hooked(self)
+        crate::game::ServerGame::grief_hooked(self.g)
     }
     fn equippable_in_slot(&self, stack: &ItemStack, slot: &str, kind: &str) -> bool {
-        equip::equippable_in_slot(self.items(), stack, slot, kind)
+        equip::equippable_in_slot(self.g.items(), stack, slot, kind)
     }
     fn can_equip(
         &self,
@@ -32,16 +32,16 @@ impl LootingLevel for ServerGame<'_> {
         kind: &str,
         data: bool,
     ) -> bool {
-        let prepared = sunrise_gameplay_common::game::CommonGame::equip_stack(self, stack);
-        EquipAnswersGameExt1::can_equip(self, &prepared, slot, entity, kind, data)
+        let prepared = sunrise_gameplay_common::game::CommonGame::equip_stack(self.g, stack);
+        EquipAnswersGameExt1::can_equip(self.g, &prepared, slot, entity, kind, data)
     }
     fn mob_equip_event(&mut self, id: u32, at: [f64; 3], equip: bool) {
-        crate::game::ServerGame::mob_equip_event(self, id, at, equip);
+        crate::game::ServerGame::mob_equip_event(self.g, id, at, equip);
     }
     fn stack_facts(&self, index: usize, stack: &ItemStack, slot: Slot) -> Facts {
         crate::game::ServerGame::stack_facts(
-            self,
-            &self.common.lv.entities.mobs[index],
+            self.g,
+            &self.g.common.lv.entities.mobs[index],
             stack,
             slot,
         )

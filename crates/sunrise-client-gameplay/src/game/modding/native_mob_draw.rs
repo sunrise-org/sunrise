@@ -547,7 +547,7 @@ impl crate::game::ClientGame<'_> {
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
-impl render::ModelPosed for crate::game::ClientGame<'_> {
+impl render::ModelPosed for crate::game::client_side::ClientAt<'_, '_> {
     fn posed(
         &self,
         mob: &Mob,
@@ -557,7 +557,7 @@ impl render::ModelPosed for crate::game::ClientGame<'_> {
         model: &mut dyn mod_api::FrameModelPoseEdit,
     ) {
         let camera = camera.unwrap_or_else(|| {
-            self.common.eye_position().map_or_else(
+            self.g.common.eye_position().map_or_else(
                 || {
                     DVec3::new(
                         mob.core.position.x,
@@ -568,9 +568,9 @@ impl render::ModelPosed for crate::game::ClientGame<'_> {
                 DVec3::from,
             )
         });
-        let id = render_id(mob.core.id, mob.core.id == 0, self.own_entity_id());
+        let id = render_id(mob.core.id, mob.core.id == 0, self.g.own_entity_id());
         let entity = entity_render_state(mob, id, partial, camera);
-        render::native_living_model_posed(&self.common.loop_context, &entity, layer, model);
+        render::native_living_model_posed(&self.g.common.loop_context, &entity, layer, model);
     }
 }
 

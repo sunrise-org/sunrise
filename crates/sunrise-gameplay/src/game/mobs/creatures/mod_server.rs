@@ -10086,9 +10086,9 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-impl sunrise_sim::entities::arrows::OwnerLookup for ServerGame<'_> {
+impl sunrise_sim::entities::arrows::OwnerLookup for crate::game::server_side::ServerAt<'_, '_> {
     fn non_player_entity(&self, uuid: [i32; 4]) -> bool {
-        let found = self.target_by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid));
+        let found = self.g.target_by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid));
         !matches!(
             found,
             None | Some(

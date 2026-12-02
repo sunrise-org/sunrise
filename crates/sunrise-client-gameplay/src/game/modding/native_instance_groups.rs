@@ -121,19 +121,19 @@ impl InstanceGroupStorage {
     }
 }
 
-impl InstanceGroups for ClientGame<'_> {
+impl InstanceGroups for crate::game::client_side::ClientAt<'_, '_> {
     fn create_group(&self, model: ModelRef, capacity: u32) -> Result<InstanceGroupRef, GroupError> {
         let fields = model.fields();
-        if fields.generation != self.client.standalone_geometry.generation() {
+        if fields.generation != self.g.client.standalone_geometry.generation() {
             return Err(GroupError::Model(mod_api::ModelError::StaleModel));
         }
-        self.client
+        self.g.client
             .standalone_geometry
             .instance_slot(fields.slot)
             .ok_or(GroupError::Model(mod_api::ModelError::UnknownModel))?;
         let owner = mod_api::content::crash::current_native_mod();
-        let mut storage = self.client.instance_groups.borrow_mut();
-        self.client
+        let mut storage = self.g.client.instance_groups.borrow_mut();
+        self.g.client
             .prepared_model_draws
             .borrow_mut()
             .reserve((capacity as usize).min(16_384));

@@ -14,22 +14,22 @@ use sunrise_sim::{
 pub(in crate::game::server_side) fn block_of(p: Vec3) -> [i32; 3] {
     [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32]
 }
-impl villager_brain::TradingPlayers for ServerGame<'_> {
+impl villager_brain::TradingPlayers for crate::game::server_side::ServerAt<'_, '_> {
     fn trading_player(&self, villager: u32) -> Option<villager_brain::TradingPlayer> {
-        if let Some(station) = &self.common.pl.station
+        if let Some(station) = &self.g.common.pl.station
             && station
                 .merchant
                 .as_ref()
                 .is_some_and(|merchant| merchant.mob == Some(villager))
         {
             return Some(villager_brain::TradingPlayer {
-                uuid: self.common.level.player_uuid,
-                hero: self.hero_amplifier(),
+                uuid: self.g.common.level.player_uuid,
+                hero: self.g.hero_amplifier(),
                 paying: station.inputs.iter().any(Option::is_some),
             });
         }
-        let host = self.server.lan.as_ref()?;
-        let (conn, screen) = self.lan_trade_screen(villager)?;
+        let host = self.g.server.lan.as_ref()?;
+        let (conn, screen) = self.g.lan_trade_screen(villager)?;
         let guest = host.hub.guest(conn)?;
         Some(villager_brain::TradingPlayer {
             uuid: Some(sunrise_sim::lan::playerdata::uuid_ints(guest.uuid)),

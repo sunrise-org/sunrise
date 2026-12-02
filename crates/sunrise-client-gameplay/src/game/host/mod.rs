@@ -4,22 +4,22 @@ use mod_api::__private::game::*;
 use mod_api::*;
 
 #[cfg(feature = "client")]
-impl Host for ClientGame<'_> {
+impl Host for crate::game::client_side::ClientAt<'_, '_> {
     fn backend(&self) -> Option<BackendRef<'_>> {
         Some(BackendRef::of(self))
     }
 }
 
 #[cfg(feature = "client")]
-impl ClientHost for ClientGame<'_> {
+impl ClientHost for crate::game::client_side::ClientAt<'_, '_> {
     fn client_backend_mut(&mut self) -> Option<ClientBackendMutRef<'_>> {
         Some(ClientBackendMutRef::of(self))
     }
 }
 #[cfg(feature = "client")]
-impl Backend for ClientGame<'_> {}
+impl Backend for crate::game::client_side::ClientAt<'_, '_> {}
 #[cfg(feature = "client")]
-impl ClientBackendMut for ClientGame<'_> {}
+impl ClientBackendMut for crate::game::client_side::ClientAt<'_, '_> {}
 #[cfg(feature = "client")]
 sunrise_gameplay_common::game::native_tags::impl_tags!(
     ClientGame<'_>,

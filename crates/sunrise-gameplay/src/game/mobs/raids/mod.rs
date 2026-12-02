@@ -1670,25 +1670,25 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-impl SiegeLevel for ServerGame<'_> {
+impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn sky_darken(&self) -> i32 {
-        WeatherGameExt::sky_darken(self)
+        WeatherGameExt::sky_darken(self.g)
     }
     fn surface_height(&self, x: i32, z: i32) -> i32 {
-        crate::game::ServerGame::surface_height(self, x, z)
+        crate::game::ServerGame::surface_height(self.g, x, z)
     }
     fn biome_tag(&self, tag: &str, pos: [i32; 3]) -> bool {
-        self.natural_level().biome_tag(tag, pos[0], pos[1], pos[2])
+        self.g.natural_level().biome_tag(tag, pos[0], pos[1], pos[2])
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(
-            &mut self.common.lv.world.random,
+            &mut self.g.common.lv.world.random,
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let ok = spawn_rules::monster_rules(
             Species::Zombie,
-            &self.mob_world_base(&[]),
+            &self.g.mob_world_base(&[]),
             spawn_rules::Reason::Event,
             &mut random,
             x,
@@ -1696,12 +1696,12 @@ impl SiegeLevel for ServerGame<'_> {
             z,
         );
         drop(lent);
-        self.common.lv.world.random = random;
+        self.g.common.lv.world.random = random;
         ok
     }
     fn village_siege_cancelled(&mut self, player: u128, attempted: [f64; 3]) -> bool {
         let mut canceled = false;
-        self.native_village_siege(self.common.lv.dim.id(), player, attempted, &mut canceled);
+        self.g.native_village_siege(self.g.common.lv.dim.id(), player, attempted, &mut canceled);
         canceled
     }
 }

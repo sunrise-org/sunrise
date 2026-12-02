@@ -109,19 +109,19 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-impl AllayLevel for ServerGame<'_> {
+impl AllayLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn level_player_uuid(&self) -> Option<[i32; 4]> {
-        self.common.level.player_uuid
+        self.g.common.level.player_uuid
     }
     fn host_player(&self) -> Option<AllayPlayer> {
-        self.player_view().map(|p| AllayPlayer {
+        self.g.player_view().map(|p| AllayPlayer {
             position: p.position,
             eye: p.eye,
             spectator: p.spectator,
         })
     }
     fn guest_player(&self, uuid: [i32; 4]) -> Option<AllayPlayer> {
-        self.lan_present()
+        self.g.lan_present()
             .into_iter()
             .find(|p| p.uuid == uuid && !p.spectator)
             .map(|p| AllayPlayer {
@@ -135,7 +135,7 @@ impl AllayLevel for ServerGame<'_> {
             })
     }
     fn dimension_id(&self) -> &'static str {
-        self.common.lv.dim.id()
+        self.g.common.lv.dim.id()
     }
     fn play_mob_bound_sound(
         &mut self,
@@ -147,7 +147,7 @@ impl AllayLevel for ServerGame<'_> {
         except_actor: bool,
     ) {
         crate::game::ServerGame::play_mob_bound_sound(
-            self,
+            self.g,
             index,
             event,
             source,
@@ -157,15 +157,15 @@ impl AllayLevel for ServerGame<'_> {
         );
     }
     fn with_sight_view<R>(&self, scan: impl FnOnce(SightView<'_>) -> R) -> R {
-        let w = self.mob_world_base(&[]);
+        let w = self.g.mob_world_base(&[]);
         scan(SightView {
-            mobs: &self.common.lv.entities.mobs,
-            dropped: &self.common.lv.entities.dropped,
+            mobs: &self.g.common.lv.entities.mobs,
+            dropped: &self.g.common.lv.entities.dropped,
             line_of_sight: &|from_eye, to| w.line_of_sight(from_eye, to),
         })
     }
     fn trigger_block(&mut self, uuid: [i32; 4], name: &str, pos: [i32; 3], stack: &ItemStack) {
-        self.for_each_player(|g, lp| {
+        self.g.for_each_player(|g, lp| {
             if g.acting_uuid() == uuid && !g.spectator() {
                 g.trigger_block(name, pos, stack);
             }
@@ -178,7 +178,7 @@ impl AllayLevel for ServerGame<'_> {
         velocity: [f64; 3],
         pickup_delay: i32,
     ) {
-        crate::game::ServerGame::spawn_item(self, stack, position, velocity, pickup_delay);
+        crate::game::ServerGame::spawn_item(self.g, stack, position, velocity, pickup_delay);
     }
 }
 

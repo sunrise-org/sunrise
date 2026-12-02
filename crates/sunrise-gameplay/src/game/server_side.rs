@@ -967,6 +967,12 @@ impl sunrise_gameplay_common::game::HasTurn for ServerState {
 /// The level and the acting player of a server turn.
 pub type ServerTurn = sunrise_gameplay_common::game::Turn<ServerSide>;
 
+/// The game and its turn together, for the traits of lower crates that the game answers (family B2).
+pub struct ServerAt<'a, 'g> {
+    pub g: &'a mut crate::game::ServerGame<'g>,
+    pub lp: &'a mut ServerTurn,
+}
+
 pub struct ServerState {
     /// Wind bursts from a guest's turn, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<crate::game::wind::Burst>,
