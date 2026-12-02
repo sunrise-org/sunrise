@@ -572,7 +572,7 @@ pub(crate) mod interact_vibration_tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    let cake = game.with_level(|b, level, _| {
+                    let cake = game.with_level(lp, |b, level, _| {
                         let cake = b
                             .table
                             .default_state(b.table.block_by_name("minecraft:cake").unwrap());
@@ -606,7 +606,7 @@ pub(crate) mod interact_vibration_tests {
                         Some(sunrise_world::level::InteractionResult::Success)
                     );
                     assert_eq!(changes.len(), 1, "the client predicts a bitten cake");
-                    let bitten = game.with_level(|b, _, _| {
+                    let bitten = game.with_level(lp, |b, _, _| {
                         let cake = b
                             .table
                             .default_state(b.table.block_by_name("minecraft:cake").unwrap());

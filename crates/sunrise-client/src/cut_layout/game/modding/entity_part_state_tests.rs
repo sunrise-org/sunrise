@@ -762,8 +762,8 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
 
             // A nested removal committed into its parent still waits; the root commit retires it.
             game.storage_scope(lp, |game, lp, _| {
-                game.storage_scope(lp, |game, _, _| {
-                    assert!(game.entity_discard(cow));
+                game.storage_scope(lp, |game, lp, _| {
+                    assert!(game.entity_discard(lp, cow));
                     ((), true)
                 });
                 assert_eq!(indexed(game, Dim::Overworld), [(cow.id(), 7)]);

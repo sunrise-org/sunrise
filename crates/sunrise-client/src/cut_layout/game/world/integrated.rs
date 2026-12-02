@@ -1141,6 +1141,7 @@ pub(crate) mod tests {
             let victim_entity = EntitiesHost::entity(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap();
             let living = game.living(lp, victim_entity).unwrap();
             let attacker_level = {
+                use sunrise_gameplay_common::game::SideGame as _;
                 let at = game.at_ref(lp);
                 living.last_attacker(&at).unwrap().level(&at)
             };

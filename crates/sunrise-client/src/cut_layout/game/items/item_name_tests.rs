@@ -1,5 +1,6 @@
 //! `ItemPart::item_name` (`Item.getName(ItemStack)`) behind every place the game names a stack.
 use super::integrated_pair::{IntegratedPair, with_integrated_pair_at};
+use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::{Hooks, ItemNameEvent, ItemPart, LoopContext, Registrar, RegistrationContext};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::ServerGame;

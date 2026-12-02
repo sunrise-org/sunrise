@@ -99,7 +99,7 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
                 lp.common.lv.world.set(4, 64, z, liquid).unwrap();
                 lp.common.lv.world.set(5, 64, z, beside).unwrap();
                 let at = BlockPos::new(5, 64, z);
-                game.with_level(|b: &Behaviours, level: &mut GameLevel<'_>, ticks: &mut Ticks| {
+                game.with_level(lp, |b: &Behaviours, level: &mut GameLevel<'_>, ticks: &mut Ticks| {
                     b.update_neighbours_on_block_set(level, ticks, at, air)
                 });
                 lp.common.lv.world.block(4, 64, z)
@@ -335,7 +335,7 @@ fn a_native_handler_tests_and_acts_in_its_place_and_a_panicking_one_does_not_app
                 lp.common.lv.world.set(4, 64, z, lava).unwrap();
                 lp.common.lv.world.set(5, 64, z, beside).unwrap();
                 let at = BlockPos::new(5, 64, z);
-                game.with_level(|b: &Behaviours, level: &mut GameLevel<'_>, ticks: &mut Ticks| {
+                game.with_level(lp, |b: &Behaviours, level: &mut GameLevel<'_>, ticks: &mut Ticks| {
                     b.update_neighbours_on_block_set(level, ticks, at, air)
                 });
                 lp.common.lv.world.block(4, 64, z)

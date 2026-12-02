@@ -988,9 +988,9 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
             assert_eq!(indexed(game, lp, tentative, progress), None);
 
             // A nested removal committed into its parent is still not published.
-            game.storage_scope(|game, _| {
-                game.storage_scope(|game, _| {
-                    game.journal_remove_block_entity(pos);
+            game.storage_scope(lp, |game, lp, _| {
+                game.storage_scope(lp, |game, lp, _| {
+                    game.journal_remove_block_entity(lp, pos);
                     ((), true)
                 });
                 assert_eq!(indexed(game, lp, a, progress), Some(7));

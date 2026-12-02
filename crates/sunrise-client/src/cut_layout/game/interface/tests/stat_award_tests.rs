@@ -185,8 +185,8 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                 .insert(12, Default::default());
             game.with_turn(|game, lp| {
                 game.storage_scope(lp, |game, lp, _| {
-                    game.storage_scope(lp, |game, _, _| {
-                        game.defer_effect(DeferredEffect::CustomStat {
+                    game.storage_scope(lp, |game, lp, _| {
+                        game.defer_effect(lp, DeferredEffect::CustomStat {
                             player: 12,
                             key: "jump",
                             amount: 1,
@@ -213,8 +213,8 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                 );
                 mode.store(0, Ordering::Relaxed);
                 game.storage_scope(lp, |game, lp, _| {
-                    game.storage_scope(lp, |game, _, _| {
-                        game.defer_effect(DeferredEffect::CustomStat {
+                    game.storage_scope(lp, |game, lp, _| {
+                        game.defer_effect(lp, DeferredEffect::CustomStat {
                             player: 12,
                             key: "jump",
                             amount: 1,
@@ -230,8 +230,8 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                         .get("custom", "minecraft:jump"),
                     0
                 );
-                game.storage_scope(lp, |game, _, _| {
-                    game.defer_effect(DeferredEffect::CustomStat {
+                game.storage_scope(lp, |game, lp, _| {
+                    game.defer_effect(lp, DeferredEffect::CustomStat {
                         player: 12,
                         key: "jump",
                         amount: 1,

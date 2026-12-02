@@ -1,3 +1,4 @@
+use mod_api::prelude::ScreensClientHost as _;
 use sunrise_gameplay_common::game::SideGame as _;
 use crate::game::native_hooks::base::screen_widgets_tests::DropCounter;
 use crate::game::native_hooks::base::screen_widgets_tests::NoLoop;
@@ -4945,15 +4946,16 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
                 assert_eq!(pre_count.load(Ordering::SeqCst), 2);
                 assert_eq!(post_count.load(Ordering::SeqCst), 2);
                 // Old id is stale and message reverted to vanilla translation key.
-                let rebuilt_opt = game
+                let rebuilt_opt_id = game
                     .at(lp)
                     .screen_widgets()
                     .unwrap()
                     .children()
                     .iter()
                     .find(|c| c.message.as_ref() == Some(&options_key))
-                    .expect("rebuilt pause screen restores menu.options");
-                assert_ne!(rebuilt_opt.id, pause_opt_id);
+                    .expect("rebuilt pause screen restores menu.options")
+                    .id;
+                assert_ne!(rebuilt_opt_id, pause_opt_id);
 
                 // 2) OptionsScreen overrides repositionElements(): clears only engine bounds overrides.
                 game.open_options(lp, false);

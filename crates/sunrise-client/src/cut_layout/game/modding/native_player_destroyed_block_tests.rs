@@ -1244,14 +1244,28 @@ fn the_breaking_client_hears_its_predicted_break_with_a_client_host() {
                     .set(torch_pos[0], torch_pos[1], torch_pos[2], torch)
                     .unwrap();
                 game.remote_start_attack(lp);
-                assert_eq!(block(game, lp,torch_pos), "minecraft:torch");
+                assert_eq!(
+                    game.res
+                        .facts()
+                        .get(lp.common.lv.world.block(torch_pos[0], torch_pos[1], torch_pos[2]))
+                        .name
+                        .as_ref(),
+                    "minecraft:torch"
+                );
                 assert!(heard.lock().unwrap().is_empty());
 
                 // Survival: the predicted removal succeeds and is heard once, by the client's host,
                 // with the state that was there and no block entity.
                 game.set_local_mode(lp, GameMode::Survival);
                 game.remote_start_attack(lp);
-                assert_eq!(block(game, lp,torch_pos), "minecraft:air");
+                assert_eq!(
+                    game.res
+                        .facts()
+                        .get(lp.common.lv.world.block(torch_pos[0], torch_pos[1], torch_pos[2]))
+                        .name
+                        .as_ref(),
+                    "minecraft:air"
+                );
                 assert_eq!(
                     *heard.lock().unwrap(),
                     [(true, torch_pos, "minecraft:torch".to_owned(), false)],

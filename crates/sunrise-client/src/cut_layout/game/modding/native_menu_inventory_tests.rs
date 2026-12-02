@@ -521,7 +521,12 @@ mod owner {
                         });
                 assert!(aborted.is_err());
                 player
-                    .with_inventory(game, |view| {
+                    .with_inventory(
+                        &sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        },
+                        |view| {
                         let mut slots = view.iter();
                         let (slot, stack) = slots.next().unwrap();
                         assert_eq!(slot, 0);

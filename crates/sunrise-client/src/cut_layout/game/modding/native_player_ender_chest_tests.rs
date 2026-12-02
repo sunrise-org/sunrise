@@ -27,47 +27,90 @@ const BOOK: &str = r#"{id:"minecraft:written_book",count:1,components:{"minecraf
 fn ender_chest_slots_are_read_and_written() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef {
-                g: &*game,
-                lp: &*lp,
-            };
-            let players = host.players().server_players();
+            let players = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                .players()
+                .server_players();
             let (a, b) = (players[0], players[1]);
             let book = api_item(game, lp, BOOK).unwrap();
             let pearls = api_item(game, lp, r#"{id:"minecraft:ender_pearl",count:16}"#).unwrap();
             assert_eq!(
-                b.with_ender_chest(game, |view| view.iter().next().is_none()),
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    |view| view.iter().next().is_none()
+                ),
                 Some(true)
             );
-            assert_eq!(b.set_ender_chest_slot(game, 26, Some(book.clone())), Ok(()));
+            assert_eq!(
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    26,
+                    Some(book.clone())
+                ),
+                Ok(())
+            );
             game.as_guest(lp, 12, |game, lp| {
                 assert_eq!(
-                    a.set_ender_chest_slot(game, 0, Some(pearls.clone())),
+                    a.set_ender_chest_slot(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        0,
+                        Some(pearls.clone())
+                    ),
                     Ok(())
                 );
                 assert_eq!(
-                    a.with_ender_chest(game, contents),
+                    a.with_ender_chest(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                        contents
+                    ),
                     Some(vec![(0, pearls.clone())])
                 );
                 assert_eq!(
-                    b.with_ender_chest(game, contents),
+                    b.with_ender_chest(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                        contents
+                    ),
                     Some(vec![(26, book.clone())])
                 );
 
                 game.open_ender_chest(lp, (1, 64, 1));
                 lp.pl.ender_items[0] = None; // Only the open copy is authoritative now.
                 assert_eq!(
-                    a.with_ender_chest(game, contents),
+                    a.with_ender_chest(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                        contents
+                    ),
                     Some(vec![(0, pearls.clone())])
                 );
                 game.close_ender_chest(lp);
             })
             .unwrap();
-            assert_eq!(b.with_ender_chest(game, contents), Some(vec![(26, book)]));
-            assert_eq!(a.with_ender_chest(game, contents), Some(vec![(0, pearls)]));
-            assert_eq!(b.set_ender_chest_slot(game, 26, None), Ok(()));
             assert_eq!(
-                b.with_ender_chest(game, |view| view.iter().next().is_none()),
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    contents
+                ),
+                Some(vec![(26, book)])
+            );
+            assert_eq!(
+                a.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    contents
+                ),
+                Some(vec![(0, pearls)])
+            );
+            assert_eq!(
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    26,
+                    None
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    |view| view.iter().next().is_none()
+                ),
                 Some(true)
             );
         });
@@ -81,18 +124,24 @@ fn ender_chest_slots_are_read_and_written() {
 fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef {
-                g: &*game,
-                lp: &*lp,
-            };
-            let b = host.players().server_players()[1];
+            let b = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                .players()
+                .server_players()[1];
             let book = api_item(game, lp, BOOK).unwrap();
             assert_eq!(
-                b.set_ender_chest_slot(game, 27, Some(book.clone())),
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    27,
+                    Some(book.clone())
+                ),
                 Err(PlayerDataRefusal::SlotOutOfRange { slot: 27, last: 26 })
             );
             assert_eq!(
-                b.set_ender_chest_slot(game, u32::MAX, None),
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    u32::MAX,
+                    None
+                ),
                 Err(PlayerDataRefusal::SlotOutOfRange {
                     slot: u32::MAX,
                     last: 26
@@ -101,13 +150,20 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
             let mut too_many = api_item(game, lp, r#"{id:"minecraft:diamond_sword"}"#).unwrap();
             too_many.set_count(2).unwrap();
             assert_eq!(
-                b.set_ender_chest_slot(game, 0, Some(too_many)),
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    0,
+                    Some(too_many)
+                ),
                 Err(PlayerDataRefusal::Stack(StackWriteError::CountExceeded {
                     maximum: 1
                 }))
             );
             assert_eq!(
-                b.with_ender_chest(game, |view| view.iter().next().is_none()),
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    |view| view.iter().next().is_none()
+                ),
                 Some(true)
             );
             game.server
@@ -120,9 +176,19 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
                     g.dead = true;
                     g.health = 0.0;
                 });
-            assert_eq!(b.set_ender_chest_slot(game, 0, Some(book.clone())), Ok(()));
             assert_eq!(
-                b.with_ender_chest(game, |view| view.get(0).map(|s| s.count())),
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    0,
+                    Some(book.clone())
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    |view| view.get(0).map(|s| s.count())
+                ),
                 Some(Some(1))
             );
             let index = game
@@ -136,10 +202,20 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
                 .unwrap();
             game.server.lan.as_mut().unwrap().hub.guests.remove(index);
             assert_eq!(
-                b.set_ender_chest_slot(game, 0, Some(book)),
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    0,
+                    Some(book)
+                ),
                 Err(PlayerDataRefusal::Stale)
             );
-            assert_eq!(b.with_ender_chest(game, |_| ()), None);
+            assert_eq!(
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    |_| ()
+                ),
+                None
+            );
         });
     });
 }
@@ -153,11 +229,9 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
     use sunrise_sim::lan::menu::Slots;
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef {
-                g: &*game,
-                lp: &*lp,
-            };
-            let b = host.players().server_players()[1];
+            let b = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                .players()
+                .server_players()[1];
             let old = api_item(game, lp, r#"{id:"minecraft:ender_pearl",count:5}"#).unwrap();
             let new = api_item(game, lp, BOOK).unwrap();
             lp.common.lv.world.block_entities.insert(
@@ -176,17 +250,34 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
                 None,
             );
             let window = hub.guest(13).unwrap().menu.as_ref().unwrap().window;
-            assert_eq!(b.set_ender_chest_slot(game, 3, Some(old)), Ok(()));
-            assert_eq!(b.set_ender_chest_slot(game, 3, Some(new)), Ok(()));
+            assert_eq!(
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    3,
+                    Some(old)
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                b.set_ender_chest_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    3,
+                    Some(new)
+                ),
+                Ok(())
+            );
             let hub = &game.server.lan.as_ref().unwrap().hub;
             let guest = hub.guest(13).unwrap();
             let shown = Slots::Ender.get(&lp.common.lv.world, guest, 3).unwrap();
             assert_eq!(shown.item.as_ref(), "minecraft:written_book");
             assert_eq!(
-                b.with_ender_chest(game, |view| {
-                    let stack = view.get(3).unwrap();
-                    stack.item()
-                }),
+                b.with_ender_chest(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp },
+                    |view| {
+                        let stack = view.get(3).unwrap();
+                        stack.item()
+                    }
+                ),
                 mod_api::__private::item_key("minecraft:written_book")
             );
             game.lan_guest_packet(

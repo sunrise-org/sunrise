@@ -405,7 +405,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 lp.common.lv.world.chunks.insert((0, 0), Arc::new(loaded));
                 game.build_registries();
                 for _ in 0..2 {
-                    assert!(game.as_console(|g|g.run_command("execute if items block 4 64 2 container.* minecraft:diamond run say carried")));
+                    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "execute if items block 4 64 2 container.* minecraft:diamond run say carried")));
                     assert!(lp.common.lv.world.block_entity_extras(to).pending_loot.is_none());
                     let count: u32 = lp.common.lv
                         .world

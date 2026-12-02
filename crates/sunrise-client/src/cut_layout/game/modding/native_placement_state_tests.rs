@@ -777,7 +777,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                     );
                     let (writes, tick_count, random) = (
                         game.transactions.writes(),
-                        lp.lv.block_ticks.blocks.count(),
+                        lp.common.lv.block_ticks.blocks.count(),
                         lp.common.lv.world.random.state(),
                     );
                     let candidate_before = lp.common.lv.world.block(POS.x, POS.y, POS.z);
@@ -791,7 +791,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                         "the query sees the caller's tentative support block"
                     );
                     assert_eq!(game.transactions.writes(), writes);
-                    assert_eq!(lp.lv.block_ticks.blocks.count(), tick_count);
+                    assert_eq!(lp.common.lv.block_ticks.blocks.count(), tick_count);
                     assert_eq!(lp.common.lv.world.random.state(), random);
                     assert_eq!(
                         lp.common.lv.world.block(POS.x, POS.y, POS.z),

@@ -158,7 +158,7 @@ pub(crate) mod tests {
 
                 let mut placed = Vec::new();
                 for acting in [Some(7), None] {
-                    placed.extend(game.with_level(|_, level, _| {
+                    placed.extend(game.with_level(lp2, |_, level, _| {
                         let place = |state| {
                             let pos = BlockPos::new(5, 64, 5);
                             level.override_place_sound(pos, state, acting).map(|sound| {

@@ -585,8 +585,9 @@ fn a_container_move_keeps_one_slot_not_the_entity() {
                         None,
                     )
                     .unwrap();
-                game.storage_scope(lp, |game, _, _| {
-                    (game as &mut dyn ServerHost)
+                game.storage_scope(lp, |game, lp, _| {
+                    (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                        as &mut dyn ServerHost)
                         .transaction(|host, tx| hopper.insert_at(host, tx, 0, &dirt(), 1))
                         .unwrap();
                     assert_eq!(game.journal_kept(), (1, 0));

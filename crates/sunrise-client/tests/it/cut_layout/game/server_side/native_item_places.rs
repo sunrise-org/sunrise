@@ -5030,8 +5030,25 @@ pub(crate) mod tests {
                         })
                         .unwrap();
                     assert_eq!(published, Some(api("minecraft:bucket", 4)));
-                    assert_eq!(escaped.amount(game), 0);
-                    assert_eq!(escaped.insert(game, outer_tx, &buckets, 1), Ok(0));
+                    assert_eq!(
+                        escaped.amount(&mut sunrise_gameplay::game::server_side::ServerAt {
+                            g: game,
+                            lp: &mut *lp
+                        }),
+                        0
+                    );
+                    assert_eq!(
+                        escaped.insert(
+                            &mut sunrise_gameplay::game::server_side::ServerAt {
+                                g: game,
+                                lp: &mut *lp
+                            },
+                            outer_tx,
+                            &buckets,
+                            1
+                        ),
+                        Ok(0)
+                    );
                     assert_eq!(game.live_scratch_count(), 0);
                     assert_eq!(game.current_scratch_kept_count(), 0);
 
@@ -5044,8 +5061,25 @@ pub(crate) mod tests {
                         Err(ScratchError::Aborted(place)) => place,
                         other => panic!("expected aborted nested scratch stack, got {other:?}"),
                     };
-                    assert_eq!(aborted_escaped.amount(game), 0);
-                    assert_eq!(aborted_escaped.insert(game, outer_tx, &buckets, 1), Ok(0));
+                    assert_eq!(
+                        aborted_escaped.amount(&mut sunrise_gameplay::game::server_side::ServerAt {
+                            g: game,
+                            lp: &mut *lp
+                        }),
+                        0
+                    );
+                    assert_eq!(
+                        aborted_escaped.insert(
+                            &mut sunrise_gameplay::game::server_side::ServerAt {
+                                g: game,
+                                lp: &mut *lp
+                            },
+                            outer_tx,
+                            &buckets,
+                            1
+                        ),
+                        Ok(0)
+                    );
                     assert_eq!(game.live_scratch_count(), 0);
                     assert_eq!(game.current_scratch_kept_count(), 0);
                     Ok::<_, ()>(())

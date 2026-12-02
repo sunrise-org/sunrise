@@ -1,3 +1,4 @@
+use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::__private::reload::ReloadStageError;
 use mod_api::ClientReloadListenerContext;
 use mod_api::HookId;

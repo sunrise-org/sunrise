@@ -1,3 +1,4 @@
+use sunrise_gameplay_common::game::SideGame as _;
 use mod_api::{
     Flow, Hand, Hooks, HostTransaction, ItemPlace, ItemResource, MenuClickedEvent, MenuContainer,
     MenuItemsRefusal, MenuKey, MenuPart, MenuRef, MenuRemovedEvent, MenuReplace,

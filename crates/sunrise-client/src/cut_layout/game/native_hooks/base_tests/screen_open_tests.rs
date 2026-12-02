@@ -1,3 +1,4 @@
+use mod_api::prelude::ScreensClientHost as _;
 use sunrise_gameplay_common::game::SideGame as _;
 #[allow(unused_imports)]
 use crate::game::native_hooks::base::*;

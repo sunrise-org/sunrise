@@ -98,7 +98,7 @@ fn cauldron_outer_abort_discards_effects_and_drops() {
                 assert!(game.server.pending_sounds.is_empty());
                 ((), false)
             });
-            unchanged(game, seen);
+            unchanged(game, lp, seen);
             assert_eq!(events(), 0);
             assert!(game.server.pending_native_sounds.is_empty());
             assert!(game.server.pending_sounds.is_empty());

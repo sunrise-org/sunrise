@@ -52,10 +52,29 @@ fn placement<'g>(
     host: &GameHost<'_, 'g, sunrise_gameplay::game::ServerGame<'g>>,
     menu: &EngineMenu,
 ) -> EnginePlan {
+    use sunrise_gameplay_common::game::tables::GameItems as _;
     let mut preview = menu.clone();
-    preview
-        .click(&host.game.menu_env(), 9, 0, Input::Pickup)
-        .unwrap();
+    let env = sunrise_sim::menu::Env {
+        crafting_remainder: None,
+        player: None,
+        player_entity_id: None,
+        loop_context: &host.game.loop_context,
+        items: host.game.res.items(),
+        recipes: host.game.res.recipes(),
+        brewing: &host.game.res.stations().brewing,
+        banners: &host.game.res.stations().banners,
+        station_recipes: host.game.station_recipes(),
+        enchantments: host.game.item_enchantments(),
+        names: &host.game.pack.names,
+        trade: None,
+        maps: None,
+        limited_crafting: host.game.limited_crafting(),
+        can_equip: None,
+        known_recipes: Some(&host.game.level.recipe_book),
+        slot_rules: None,
+        stacked: None,
+    };
+    preview.click(&env, 9, 0, Input::Pickup).unwrap();
     EnginePlan(Some(preview.snapshot()))
 }
 

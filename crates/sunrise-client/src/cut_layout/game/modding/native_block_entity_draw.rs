@@ -2,6 +2,7 @@
 #[cfg(test)]
 pub(crate) mod tests {
 
+    use mod_api::prelude::ServicesClientHost as _;
     use sunrise_client_gameplay::game::client_side::native_block_entity_draw::tests::draw;
     use sunrise_gameplay_common::game::SideGame as _;
 

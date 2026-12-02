@@ -203,7 +203,7 @@ fn spawn(
         .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
-    lp.common.lv.entities.mobs.len() - 1
+    lp.lv.entities.mobs.len() - 1
 }
 
 fn target(id: u32) -> Option<InteractTarget> {
