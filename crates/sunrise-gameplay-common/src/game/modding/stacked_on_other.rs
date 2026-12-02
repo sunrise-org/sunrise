@@ -32,14 +32,14 @@ pub enum Pickup {
 }
 
 /// The click, run with the mods' answer (`None`: no listener, the plain click).
-type Perform<'p, S> = Box<dyn FnOnce(&mut S, Option<&StackedOutcome>) + 'p>;
+type Perform<'p, S, L> = Box<dyn FnOnce(&mut S, &mut L, Option<&StackedOutcome>) + 'p>;
 /// What a click reads now, to compare with what it froze.
-type Current<'p, S> = Box<dyn Fn(&S) -> Option<StackedClick> + 'p>;
+type Current<'p, S, L> = Box<dyn Fn(&S, &L) -> Option<StackedClick> + 'p>;
 
-struct Shared<'p, S> {
+struct Shared<'p, S, L> {
     frozen: StackedClick,
-    current: Current<'p, S>,
-    perform: RefCell<Option<Perform<'p, S>>>,
+    current: Current<'p, S, L>,
+    perform: RefCell<Option<Perform<'p, S, L>>>,
     answer: RefCell<Option<StackedOutcome>>,
     /// A slot rule or a stale input refused the mods' edit (`StackedOutcome::refused`).
     refused: Cell<bool>,
@@ -47,12 +47,12 @@ struct Shared<'p, S> {
 
 /// The decision's target: an id that names the route's menu (a second click on it while this one
 /// is active is refused as busy), and what the click froze.
-struct PickupTarget<'p, S> {
+struct PickupTarget<'p, S, L> {
     id: MenuId,
-    shared: Rc<Shared<'p, S>>,
+    shared: Rc<Shared<'p, S, L>>,
 }
 
-impl<S> Clone for PickupTarget<'_, S> {
+impl<S, L> Clone for PickupTarget<'_, S, L> {
     fn clone(&self) -> Self {
         Self {
             id: self.id,
@@ -70,7 +70,7 @@ pub struct PickupReads {
 struct PickupPlan;
 
 impl<'a, 'g, S: crate::game::SideGame<'g>> ActionTarget<GameHost<'a, 'g, S>>
-    for PickupTarget<'_, S>
+    for PickupTarget<'_, S, crate::game::Turn<S::TurnSide>>
 {
     type Reads = PickupReads;
     type View = PickupReads;
@@ -103,21 +103,22 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> ActionTarget<GameHost<'a, 'g, S>>
     /// click would read now must still be what it froze.
     fn validate(
         &self,
+        lp: &crate::game::Turn<S::TurnSide>,
         host: &GameHost<'a, 'g, S>,
         reads: &PickupReads,
     ) -> std::result::Result<(), Outcome> {
         if host.game.transactions.writes() != reads.writes {
             return Err(Outcome::Stale(StaleReason::Mutation));
         }
-        match (self.shared.current)(host.game) {
+        match (self.shared.current)(host.game, lp) {
             Some(now) if now == self.shared.frozen => Ok(()),
             _ => Err(Outcome::Stale(StaleReason::Snapshot)),
         }
     }
-    fn apply(&self, host: &mut GameHost<'a, 'g, S>, _: PickupPlan) {
+    fn apply(&self, lp: &mut crate::game::Turn<S::TurnSide>, host: &mut GameHost<'a, 'g, S>, _: PickupPlan) {
         let perform = self.shared.perform.take().expect("a pickup runs once");
         let answer = self.shared.answer.take();
-        perform(host.game, answer.as_ref());
+        perform(host.game, lp, answer.as_ref());
         self.shared
             .refused
             .set(answer.is_some_and(|a| a.refused.get()));
@@ -168,13 +169,13 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         route: MenuId,
         frozen: StackedClick,
-        current: impl Fn(&Self) -> Option<StackedClick> + 'p,
+        current: impl Fn(&Self, &crate::game::Turn<Self::TurnSide>) -> Option<StackedClick> + 'p,
         probe_carried: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, Option<ItemStack>, Option<ItemStack>) -> bool,
-        perform: impl FnOnce(&mut Self, Option<&StackedOutcome>) + 'p,
+        perform: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, Option<&StackedOutcome>) + 'p,
     ) -> Pickup {
         let server = self.is_logical_server();
         if !stacked_listened_for_side(server) {
-            perform(self, None);
+            perform(self, lp, None);
             return Pickup::Ran;
         }
         let Some(epoch) = self.native_lifecycle.epoch() else {
@@ -330,7 +331,7 @@ impl Working {
 /// any bad answer refuses it.
 fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     game: &mut __Side,
-    shared: &Shared<'_, __Side>,
+    shared: &Shared<'_, __Side, crate::game::Turn<__Side::TurnSide>>,
     lp: &mut crate::game::Turn<__Side::TurnSide>,
     probe_carried: impl FnOnce(&mut __Side, &mut crate::game::Turn<__Side::TurnSide>, Option<ItemStack>, Option<ItemStack>) -> bool,
 ) -> Reply {

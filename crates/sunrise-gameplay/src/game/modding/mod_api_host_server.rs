@@ -95,7 +95,7 @@ impl ServerGame<'_> {
     /// its server synced.
     #[allow(dead_code)]
     pub(in crate::game::server_side) fn attachment_map<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {

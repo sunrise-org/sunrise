@@ -1763,7 +1763,7 @@ impl crate::game::ServerGame<'_> {
             let view = crate::game::server_side::ServerAtRef { g: self, lp };
             let w = view.mob_world_base(&[]);
             sunrise_sim::mobs::villager_brain::poi_at(&w, pos[0], pos[1], pos[2])
-                .and_then(|poi| w.professions.pois.name(poi))
+                .and_then(|poi| w.professions.pois.name(poi).map(|name| name.to_string()))
         } else {
             None
         };

@@ -323,7 +323,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The player as predicates see it.
     /// The predicate view of a command target.
-    pub fn entity_view_of(&self, lp: &mut crate::game::server_side::ServerTurn, t: super::commands::Target) -> EntityView {
+    pub fn entity_view_of(&self, lp: &crate::game::server_side::ServerTurn, t: super::commands::Target) -> EntityView {
         use super::commands::Target;
         match t {
             Target::Player => self.player_entity(lp),
@@ -417,7 +417,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
     /// The player as a command's predicates see it: with what it looks at.
-    pub(in crate::game::server_side) fn player_entity(&self, lp: &mut crate::game::server_side::ServerTurn) -> EntityView {
+    pub(in crate::game::server_side) fn player_entity(&self, lp: &crate::game::server_side::ServerTurn) -> EntityView {
         self.player_entity_looking(lp, true)
     }
     /// [`Self::entity_view_of`] for testing `predicate` (a predicate, a list

@@ -32,7 +32,7 @@ pub trait GameAttachmentHost<'g>: crate::game::SideGame<'g> {
     }
 
     fn attachments<'a>(
-        &mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>,
+        &'a mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {

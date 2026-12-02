@@ -128,7 +128,8 @@ impl crate::game::ServerGame<'_> {
         // Spawn data of a type outside the mob table, whose attempts join one at a time.
         let mut entity_data = None;
         let mut plan = |game: &Self| {
-            let mut level = game.natural_level(lp);
+            let view = crate::game::server_side::ServerAtRef { g: game, lp: &*lp };
+            let mut level = view.natural_level();
             level.spawner = source;
             level.spawner_active = Some(active);
             let data = spawner.begin_server_tick(&level, &mut random, pos, &mut events)?;
@@ -195,7 +196,8 @@ impl crate::game::ServerGame<'_> {
             );
             let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
             let mut try_one = |game: &Self| {
-                let mut level = game.natural_level(lp);
+                let view = crate::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                let mut level = view.natural_level();
                 level.spawner = source;
                 level.spawner_active = Some(active);
                 let mut spawn = |l: &super::natural_spawning::GameLevel,

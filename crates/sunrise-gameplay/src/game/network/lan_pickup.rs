@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
         let pickup = self.stacked_pickup(lp, 
             route,
             frozen,
-            move |game| {
+            move |game, _| {
                 let now = game
                     .server
                     .lan

@@ -5,7 +5,7 @@ use sunrise_mod_runtime::attachments::SharedCodecContext;
 
 pub trait ModapiSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     fn side_attachment_map<'__side_g>(
-        &mut self, lp: &'__side_g mut crate::game::Turn<Self::TurnSide>,
+        &'__side_g mut self, lp: &'__side_g mut crate::game::Turn<Self::TurnSide>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> std::result::Result<&'__side_g mut mod_api::Attachments, mod_api::AttachmentError> {
@@ -27,7 +27,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
     fn side_attachment_map<'__side_g>(lp: &'__side_g mut crate::game::Turn<Self::TurnSide>, 
-        game: &mut Self::Game<'_>,
+        game: &'__side_g mut Self::Game<'_>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> std::result::Result<&'__side_g mut mod_api::Attachments, mod_api::AttachmentError>;

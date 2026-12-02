@@ -1545,7 +1545,7 @@ impl<'a> crate::game::ServerGame<'a> {
     /// of it (`LevelRandomLent`).
     #[inline(always)]
     pub(in crate::game) fn check_spawn_rules_with_light(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         kind: &str,
         reason: Reason,
         at: [i32; 3],

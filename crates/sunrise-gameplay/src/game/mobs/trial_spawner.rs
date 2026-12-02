@@ -208,7 +208,8 @@ impl crate::game::ServerGame<'_> {
         let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
         let extras: (Vec<Mob>, Vec<(u32, u32)>);
         let next = {
-            let level = self.natural_level(lp);
+            let view = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
+            let level = view.natural_level();
             let loot = self.server.server_loot.0.get();
             let seed = self.common.level.seed;
             let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {

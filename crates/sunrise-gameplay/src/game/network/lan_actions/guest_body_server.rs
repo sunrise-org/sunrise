@@ -329,9 +329,9 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| (g.entity_id as u32, "minecraft:player"));
-                    let side = self.at_ref(lp);
+                    let side = crate::game::server_side::ServerAtRef { g: &*self, lp: &*lp };
                     let sound = self.selected_block_sound(
-                        lp,
+                        &*lp,
                         &side,
                         [position.x, position.y, position.z],
                         state,

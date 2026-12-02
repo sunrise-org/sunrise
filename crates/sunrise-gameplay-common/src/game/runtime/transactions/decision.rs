@@ -190,8 +190,8 @@ pub trait ActionTarget<H: ActionHost>: Clone {
     fn view(reads: &Self::Reads) -> &Self::View;
     fn freeze(&self, reads: &Self::Reads, plan: Self::Plan) -> Result<Self::Frozen, InvalidReason>;
     fn empty(plan: &Self::Frozen) -> bool;
-    fn validate(&self, host: &H, reads: &Self::Reads) -> Result<(), Outcome>;
-    fn apply(&self, host: &mut H, plan: Self::Frozen);
+    fn validate(&self, lp: &H::Turn, host: &H, reads: &Self::Reads) -> Result<(), Outcome>;
+    fn apply(&self, lp: &mut H::Turn, host: &mut H, plan: Self::Frozen);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,7 +309,7 @@ impl<T, R, P> Proposed<T, R, P> {
         {
             return Err(Outcome::Stale(StaleReason::Target));
         }
-        self.target.validate(host, &self.reads)
+        self.target.validate(lp, host, &self.reads)
     }
 }
 
@@ -368,7 +368,7 @@ fn apply<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn,
         return outcome;
     }
     // No callbacks or reentrant admission between validation and writes.
-    proposed.target.apply(host, proposed.plan);
+    proposed.target.apply(lp, host, proposed.plan);
     host.applied();
     Outcome::Applied
 }
@@ -403,7 +403,7 @@ impl<H: ActionHost> ActionTarget<H> for Menu {
         plan.steps.is_empty()
     }
 
-    fn validate(&self, _host: &H, reads: &Reads) -> Result<(), Outcome> {
+    fn validate(&self, _lp: &H::Turn, _host: &H, reads: &Reads) -> Result<(), Outcome> {
         let inner = self.inner.borrow();
         validate_state(&inner.state).map_err(Outcome::InvalidInput)?;
         if inner.state.instance != reads.menu.instance {
@@ -418,7 +418,7 @@ impl<H: ActionHost> ActionTarget<H> for Menu {
         Ok(())
     }
 
-    fn apply(&self, host: &mut H, plan: FrozenPlan) {
+    fn apply(&self, _lp: &mut H::Turn, host: &mut H, plan: FrozenPlan) {
         for step in plan.steps {
             match step {
                 Step::Write(write) => self.edit(host, |state| {

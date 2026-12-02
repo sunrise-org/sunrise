@@ -7,6 +7,6 @@ impl crate::game::ServerGame<'_> {
         if lp.common.lv.dim != Dim::Overworld || !self.server.cat.due() {
             return;
         }
-        sunrise_gameplay::cat_spawner::spawn_near_player(lp, &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp });
+        sunrise_gameplay::cat_spawner::spawn_near_player(&mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp });
     }
 }

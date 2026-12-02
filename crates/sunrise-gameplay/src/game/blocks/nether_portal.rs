@@ -2161,7 +2161,7 @@ impl crate::game::ServerGame<'_> {
                         if item.core.id == id {
                             arrival = Some(i);
                         }
-                        game.common
+                        lp.common
                             .lv
                             .persist
                             .removals
@@ -2184,7 +2184,7 @@ impl crate::game::ServerGame<'_> {
                 // this merge's structural retirement.
                 items.retain(|item| {
                     !removed.next().unwrap()
-                        || game
+                        || lp
                             .common
                             .lv
                             .persist

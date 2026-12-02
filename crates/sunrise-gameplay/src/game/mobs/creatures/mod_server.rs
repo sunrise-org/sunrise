@@ -9309,8 +9309,8 @@ impl crate::game::ServerGame<'_> {
                         })
             }
             None => {
-                let at = sunrise_gameplay_common::game::SideGame::at(self, lp);
-                !p.owner_uuid.is_some_and(|u| at.non_player_entity(u))
+                let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
+                !p.owner_uuid.is_some_and(|u| sunrise_sim::entities::arrows::OwnerLookup::non_player_entity(&at, u))
             }
         };
         if !impact

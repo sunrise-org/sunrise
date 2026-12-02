@@ -406,7 +406,8 @@ impl ServerGame<'_> {
             again.owner != Some(Who::Player) || super::lan_pvp::meets_players(&again.kind);
         let query = sunrise_gameplay_common::game::creatures::projectile_targets::TargetQuery::for_projectile(&again, include_guests);
         let (keep, hit) = {
-            let live = self.live_proj_world(lp, query, &[]);
+            let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
+            let live = view.live_proj_world(query, &[]);
             again.tick(&live)
         };
         // The first run of this tick already gave these.

@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
                 if self.stacked_pickup(lp, 
                     route,
                     frozen,
-                    |game| {
+                    |game, _| {
                         let host = game.server.lan.as_ref()?;
                         let guest = host.hub.guest(conn)?;
                         let gm = host.menus.get(&conn)?.merchant.as_ref()?;
@@ -338,8 +338,8 @@ impl crate::game::ServerGame<'_> {
                 "trade_with_villager",
                 DecidedTarget { route, identity },
                 Epoch::Player,
-                |game| reads.fresh(lp, game),
-                |game| {
+                |game, lp| reads.fresh(lp, game),
+                |game, lp| {
                     let mut slot = plan.borrow_mut();
                     let plan = slot.as_mut().expect("frozen trade");
                     let crafted = std::mem::take(&mut plan.menu.crafted_counts);
@@ -384,7 +384,7 @@ impl crate::game::ServerGame<'_> {
                         Err(reason) => Reply::Invalid(reason),
                     }
                 },
-                |game| game.apply_merchant_take(lp, &reads, plan.take().expect("one frozen take")),
+                |game, lp| game.apply_merchant_take(lp, &reads, plan.take().expect("one frozen take")),
             );
             if !accepted {
                 return false;

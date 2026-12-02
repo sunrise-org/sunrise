@@ -151,7 +151,7 @@ impl crate::game::ServerGame<'_> {
         key: &str,
         n: i32,
         identity: impl FnOnce(&Self) -> Option<(u128, String)>,
-        stats: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> &mut Stats,
+        stats: impl for<'a> FnOnce(&'a mut Self, &'a mut crate::game::server_side::ServerTurn) -> &'a mut Stats,
     ) {
         // No listener, no player name copied: per-tick counters come through here.
         if mod_api::__private::listened(mod_api::HookId::PlayerStatAward)

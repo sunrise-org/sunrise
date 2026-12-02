@@ -136,7 +136,8 @@ impl ServerGame<'_> {
         own: &mut LegacyRandom,
         rules: &mut LegacyRandom,
     ) -> Option<[i32; 3]> {
-        let level = self.natural_level(lp);
+        let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
+        let level = view.natural_level();
         let (width, height) = (kind.width as f32, kind.height as f32);
         for _ in 0..ATTEMPTS {
             let [x, y, z] = from.map(|v| v + offset(own));

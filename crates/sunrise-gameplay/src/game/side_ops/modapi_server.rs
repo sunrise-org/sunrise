@@ -5,7 +5,7 @@ use sunrise_gameplay_common::game::transactions::decision::Residence;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_attachment_map<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {

@@ -342,7 +342,7 @@ impl Parked {
             .any(obstructs)
     }
 
-    resident_owners!(define_resident_access, self, (lv.entities), server.others.0);
+    resident_owners!(define_resident_access, self, (lv.entities), server.lv.others.0);
 }
 
 impl crate::game::ServerGame<'_> {

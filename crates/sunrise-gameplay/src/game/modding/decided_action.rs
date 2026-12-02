@@ -35,21 +35,21 @@ thread_local! {
     pub static DECIDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-type Fresh<'p, G> = Box<dyn Fn(&G) -> bool + 'p>;
-type Perform<'p, G> = Box<dyn FnOnce(&mut G) + 'p>;
+type Fresh<'p, G, L> = Box<dyn Fn(&G, &L) -> bool + 'p>;
+type Perform<'p, G, L> = Box<dyn FnOnce(&mut G, &mut L) + 'p>;
 
-struct Shared<'p, S> {
+struct Shared<'p, S, L> {
     epoch: Epoch,
-    fresh: Fresh<'p, S>,
-    perform: RefCell<Option<Perform<'p, S>>>,
+    fresh: Fresh<'p, S, L>,
+    perform: RefCell<Option<Perform<'p, S, L>>>,
 }
 
-struct Action<'p, S> {
+struct Action<'p, S, L> {
     id: MenuId,
-    shared: Rc<Shared<'p, S>>,
+    shared: Rc<Shared<'p, S, L>>,
 }
 
-impl<S> Clone for Action<'_, S> {
+impl<S, L> Clone for Action<'_, S, L> {
     fn clone(&self) -> Self {
         Self {
             id: self.id,
@@ -65,7 +65,7 @@ pub struct Reads {
 struct Plan;
 
 impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHost<'a, 'g, G>>
-    for Action<'_, G>
+    for Action<'_, G, sunrise_gameplay_common::game::Turn<G::TurnSide>>
 {
     type Reads = Reads;
     type View = Reads;
@@ -91,6 +91,7 @@ impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHo
     }
     fn validate(
         &self,
+        lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
         host: &GameHost<'a, 'g, G>,
         reads: &Reads,
     ) -> std::result::Result<(), Outcome> {
@@ -98,15 +99,15 @@ impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHo
         if host.game.transactions.player_writes() != reads.player_writes {
             return Err(Outcome::Stale(StaleReason::Mutation));
         }
-        if (self.shared.fresh)(host.game) {
+        if (self.shared.fresh)(host.game, lp) {
             Ok(())
         } else {
             Err(Outcome::Stale(StaleReason::Snapshot))
         }
     }
-    fn apply(&self, host: &mut GameHost<'a, 'g, G>, _: Plan) {
+    fn apply(&self, lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>, host: &mut GameHost<'a, 'g, G>, _: Plan) {
         let perform = self.shared.perform.take().expect("an action runs once");
-        perform(host.game);
+        perform(host.game, lp);
     }
 }
 
@@ -117,9 +118,9 @@ impl crate::game::ServerGame<'_> {
         name: &'static str,
         target: DecidedTarget,
         epoch: Epoch,
-        fresh: impl Fn(&crate::game::ServerGame<'_>) -> bool + 'p,
-        fire: impl FnOnce(&mut crate::game::ServerGame<'_>) -> Reply,
-        perform: impl FnOnce(&mut crate::game::ServerGame<'_>) + 'p,
+        fresh: impl Fn(&crate::game::ServerGame<'_>, &crate::game::server_side::ServerTurn) -> bool + 'p,
+        fire: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn) -> Reply,
+        perform: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn) + 'p,
     ) -> bool {
         let DecidedTarget { route, identity } = target;
         #[cfg(any(test, feature = "test-support"))]
@@ -135,7 +136,7 @@ impl crate::game::ServerGame<'_> {
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
         let outcome = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
-            let outcome = decision::run(lp, &mut host, &target, |_, _| Plan, |host, _| fire(host.game));
+            let outcome = decision::run(lp, &mut host, &target, |_, _| Plan, |host, lp| fire(host.game, lp));
             let commit = matches!(outcome, Ok(Outcome::Applied));
             (outcome, commit)
         });

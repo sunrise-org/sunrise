@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
         Ok(true)
     }
 
-    pub fn native_menu_guest(&self, lp: &crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<&Guest> {
+    pub fn native_menu_guest<'a>(&'a self, lp: &'a crate::game::server_side::ServerTurn, menu: MenuRef) -> Option<&'a Guest> {
         let guest = self.native_menu_player(lp, menu.fields().player)?;
         let host = self.server.lan.as_ref()?;
         (host

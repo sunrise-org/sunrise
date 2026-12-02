@@ -310,7 +310,7 @@ impl ServerGame<'_> {
         // A write outside any transaction (a hopper, `/item replace`): committed writes are
         // reported once at their root commit instead.
         if self.transaction_lifecycle() == mod_api::TransactionLifecycle::None {
-            self.notify_block_menu_slot_changed(lp, pos, |_| None);
+            self.notify_block_menu_slot_changed(lp, pos, |_, _| None);
         }
     }
     /// `HopperBlockEntity.tryMoveInItem`.
