@@ -645,22 +645,24 @@ impl crate::game::ServerGame<'_> {
                 .filter(|_| guest_vehicle.is_none())
                 .map(|v| (v, g.entity_id as u32))
         });
-        // It reads who acts and what they ride: the outer player's, with the guest's body still in.
-        std::mem::swap(&mut outer.common, &mut self.common.pl);
-        std::mem::swap(&mut outer.server, &mut self.server.pl);
-        std::mem::swap(&mut outer.common.player, &mut self.common.pl.player);
         let still_aboard: Vec<i32> = leaving
             .map(|(v, me)| {
-                self.seated_passengers(v)
+                // It reads who acts and what they ride: the outer player's, with the guest's body still in.
+                std::mem::swap(&mut outer.common, &mut self.common.pl);
+                std::mem::swap(&mut outer.server, &mut self.server.pl);
+                std::mem::swap(&mut outer.common.player, &mut self.common.pl.player);
+                let aboard = self
+                    .seated_passengers(v)
                     .into_iter()
                     .filter(|&(_, id, _)| id != me)
                     .map(|(_, id, _)| id as i32)
-                    .collect()
+                    .collect();
+                std::mem::swap(&mut outer.common.player, &mut self.common.pl.player);
+                std::mem::swap(&mut outer.common, &mut self.common.pl);
+                std::mem::swap(&mut outer.server, &mut self.server.pl);
+                aboard
             })
             .unwrap_or_default();
-        std::mem::swap(&mut outer.common.player, &mut self.common.pl.player);
-        std::mem::swap(&mut outer.common, &mut self.common.pl);
-        std::mem::swap(&mut outer.server, &mut self.server.pl);
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
