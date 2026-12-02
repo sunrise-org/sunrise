@@ -12,7 +12,7 @@ use sunrise_world::{
 impl crate::game::ClientGame<'_> {
     /// Client-side `FallingBlockEntity.tick` motion prediction (no landing, dropping,
     /// impact, portal transfer, lava-hurt, or server-broadcast particles).
-    pub(in crate::game) fn client_fall_step(&mut self, f: &mut FallingBlock) -> Result<()> {
+    pub(in crate::game) fn client_fall_step(&mut self, lp: &mut crate::game::ClientTurn, f: &mut FallingBlock) -> Result<()> {
         if self.common.res.facts().is_air(f.state) {
             return Ok(());
         }
@@ -34,7 +34,7 @@ impl crate::game::ClientGame<'_> {
             f.core.velocity = Vec3::ZERO;
         }
         let scene = collisions::SceneCollisions {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             binding: self.common.collision,
             subject: Some(collisions::PowderSnowSubject {
                 fall_distance: f.fall_distance,
@@ -56,7 +56,7 @@ impl crate::game::ClientGame<'_> {
             blocks: scene,
             entities: &[],
             border: Some((
-                self.common.lv.border.geometry(),
+                lp.common.lv.border.geometry(),
                 [f.core.position.x, f.core.position.z],
             )),
         };
@@ -80,7 +80,7 @@ impl crate::game::ClientGame<'_> {
         let from = f.core.position;
         f.core.position = next;
         let body = sunrise_sim::motion::BodyMotion {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             collision: self.common.collision,
             facts: self.common.res.facts(),
             blocks: Some(&self.common.res.motion().blocks),
@@ -105,10 +105,10 @@ impl crate::game::ClientGame<'_> {
         }
         let effect = body.legacy_contact(f.core.position, &f.ground);
         let entity = (f.core.id, "minecraft:falling_block");
-        let side_server = self.game_side_client();
+        let side_server = self.game_side_client(lp);
         let response = self
             .common
-            .body_motion(&client_game_side!(self, side_server))
+            .body_motion(&lp.common, &client_game_side!(lp; self, side_server))
             .restitute(
                 entity,
                 sunrise_sim::motion::BodyMove {
@@ -122,10 +122,10 @@ impl crate::game::ClientGame<'_> {
                 f.fall_distance,
             );
         f.core.velocity = response.velocity;
-        let side = client_game_side!(self, side_server);
-        let body = self.common.body_motion(&side);
+        let side = client_game_side!(lp; self, side_server);
+        let body = self.common.body_motion(&lp.common, &side);
         body.apply_block_speed(f.core.position, &mut f.core.velocity);
-        let _ = self.body_step_on(
+        let _ = self.body_step_on(lp, 
             entity,
             (f.core.position, f.bounds()),
             &f.ground,
@@ -133,7 +133,7 @@ impl crate::game::ClientGame<'_> {
         );
         let moved = movement.length_squared();
         let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
-        let world = &self.common.lv.world;
+        let world = &lp.common.lv.world;
         let facts = self.common.res.facts();
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
         let mut tops = Vec::new();

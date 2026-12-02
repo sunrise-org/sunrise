@@ -74,7 +74,7 @@ fn parse(args: &str) -> Result<(u32, f64, PathBuf)> {
 
 impl crate::game::ClientGame<'_> {
     /// Why a sequence can't start (or go on) now, if it can't.
-    fn sequence_refusal(&self) -> Option<&'static str> {
+    fn sequence_refusal(&self, lp: &crate::game::ClientTurn) -> Option<&'static str> {
         let g = &self.client.settings.sunrise;
         if !self.common.clock.still() {
             Some("screenshot-sequence needs SUNRISE_STILL=1")
@@ -85,7 +85,7 @@ impl crate::game::ClientGame<'_> {
             Some("screenshot-sequence needs the world frozen (/tick freeze), not stepping")
         } else if self.client.title.0.is_some()
             || self.client.screen != Screen::Playing
-            || self.common.pl.player.is_none()
+            || lp.common.pl.player.is_none()
             || self.client.integrated_starting.is_some()
             || self.client.pending_entry.0.is_some()
             || self.client.reload_overlay.is_some()
@@ -96,12 +96,12 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|r| r.level_load.is_active())
             || self.client.flight.0.is_some()
-            || self.common.lv.world.chunks.is_empty()
+            || lp.common.lv.world.chunks.is_empty()
             || self.client.streaming.pending() != 0
             || !self.client.pending_uploads.0.is_empty()
             || self.remote_backlog() != 0
-            || !self.common.lv.world.dirty_light.is_empty()
-            || !self.common.lv.world.dirty_sections.is_empty()
+            || !lp.common.lv.world.dirty_light.is_empty()
+            || !lp.common.lv.world.dirty_sections.is_empty()
         {
             Some("screenshot-sequence needs a loaded world in play, with nothing left to load")
         } else if self.client.settings.chunk_fade != 0.0 || g.shadow_cache {
@@ -115,17 +115,17 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// What a sequence's frames must share apart from the extracted camera.
-    fn sequence_scene(&self, renderer: &sunrise_client::gfx::Renderer) -> String {
+    fn sequence_scene(&self, lp: &crate::game::ClientTurn, renderer: &sunrise_client::gfx::Renderer) -> String {
         format!(
             "{:?}",
             (
                 (
-                    self.lv.dim.id(),
-                    self.lv.world.game_time,
-                    self.lv.world.day_time
+                    lp.common.lv.dim.id(),
+                    lp.common.lv.world.game_time,
+                    lp.common.lv.world.day_time
                 ),
-                (self.lv.world.revision, self.lv.world.chunks.len()),
-                self.lv.world.chunks.membership_revision(),
+                (lp.common.lv.world.revision, lp.common.lv.world.chunks.len()),
+                lp.common.lv.world.chunks.membership_revision(),
                 &self.client.settings,
                 (
                     &self.client.native_shaders.picked,
@@ -162,7 +162,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `screenshot-sequence ...`; `None` while the reply waits for the PNG.
     pub(in crate::game::client_side) fn screenshot_sequence_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         line: &str,
         reply: &Sender<String>,
     ) -> Result<Option<Value>> {
@@ -183,7 +183,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.pending_screenshot.0.is_some() || renderer.screenshot.is_some() {
             return Err("a screenshot is already pending".into());
         }
-        if let Some(refusal) = self.sequence_refusal() {
+        if let Some(refusal) = self.sequence_refusal(lp) {
             return Err(refusal.into());
         }
         let picked = self.client.native_shaders.picked.clone();
@@ -192,7 +192,7 @@ impl crate::game::ClientGame<'_> {
         if !picked.is_empty() && kind.is_none() {
             return Err("the shader pack isn't running (still loading, or it failed)".into());
         }
-        let scene = self.sequence_scene(renderer);
+        let scene = self.sequence_scene(lp, renderer);
         let renderer = self.client.renderer.0.as_mut().ok_or("no renderer yet")?;
         renderer.reset_shader_pack_history();
         self.client.screenshot_sequence.0 = Some(Sequence {
@@ -250,23 +250,23 @@ impl crate::game::ClientGame<'_> {
 
     /// One frame of the running sequence: the next one, on its clock. A frame the surface
     /// refused is drawn again; the last is saved, and the reply sent.
-    pub(in crate::game::client_side) fn render_sequence_frame(&mut self) -> Result<bool> {
+    pub(in crate::game::client_side) fn render_sequence_frame(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
         let sequence = self
             .client
             .screenshot_sequence
             .0
             .as_ref()
             .expect("a running sequence");
-        let refusal = self.sequence_refusal().or_else(|| {
+        let refusal = self.sequence_refusal(lp).or_else(|| {
             let Some(renderer) = &self.client.renderer.0 else {
                 return Some("no renderer");
             };
-            (self.sequence_scene(renderer) != sequence.scene)
+            (self.sequence_scene(lp, renderer) != sequence.scene)
                 .then_some("the world, settings, shader pack or window size changed while it ran")
         });
         if let Some(reason) = refusal {
             self.end_screenshot_sequence(Err(reason.into()));
-            return self.render_frame();
+            return self.render_frame(lp);
         }
         let last = sequence.next == sequence.frames;
         if last && let Some(renderer) = &mut self.client.renderer.0 {
@@ -278,7 +278,7 @@ impl crate::game::ClientGame<'_> {
             });
             renderer.screenshot_result = None;
         }
-        let drawn = self.render_frame();
+        let drawn = self.render_frame(lp);
         if self.client.screenshot_sequence.0.is_none() {
             // The extracted camera changed; its frame was drawn outside the sequence.
             return drawn;

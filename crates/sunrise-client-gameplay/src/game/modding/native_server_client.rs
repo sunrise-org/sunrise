@@ -143,9 +143,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Reads live `Remote::abilities` with predicted `flying` and `flying_speed` from the body.
-    pub(in crate::game) fn client_abilities(&self) -> Option<PlayerAbilities> {
+    pub(in crate::game) fn client_abilities(&self, lp: &crate::game::ClientTurn) -> Option<PlayerAbilities> {
         let mut a = *self.remote_abilities()?;
-        if let Some(body) = self.common.pl.player.as_ref() {
+        if let Some(body) = lp.common.pl.player.as_ref() {
             a.flying = body.flying;
             a.flying_speed = body.flying_speed;
         }
@@ -165,36 +165,36 @@ impl crate::game::ClientGame<'_> {
         ))
     }
 
-    pub(in crate::game) fn client_player_read_both(
-        &self,
+    pub(in crate::game) fn client_player_read_both<'a>(
+        &self, lp: &'a crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<PlayerRead<'_>> {
         (self.local_player()? == player).then(|| PlayerRead::Acting {
             mode: self
-                .player_info_game_mode()
+                .player_info_game_mode(lp)
                 .map(sunrise_command::args::GameMode::id),
-            body: self.common.pl.player.as_deref(),
-            abilities: self.client_abilities(),
+            body: lp.common.pl.player.as_deref(),
+            abilities: self.client_abilities(lp),
             last_death: self.common.level.last_death.as_ref(),
         })
     }
 
     pub(in crate::game) fn client_player_dimension_key(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<mod_api::DimensionKey> {
         let epoch = self.common.native_lifecycle.epoch()?;
         if epoch != player.fields().entity.epoch() {
             return None;
         }
-        (self.local_player()? == player).then(|| self.native_level_key())
+        (self.local_player()? == player).then(|| self.native_level_key(lp))
     }
 
     pub(in crate::game) fn client_player_collision_flags(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Result<Option<mod_api::CollisionFlags>, mod_api::LevelReadError> {
-        Ok(self.client_player_read_both(player).and_then(|read| {
+        Ok(self.client_player_read_both(lp, player).and_then(|read| {
             let PlayerRead::Acting {
                 body: Some(body), ..
             } = read
@@ -250,7 +250,7 @@ impl crate::game::ClientGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn client_level_containers<'w>(
-        &'w self,
+        &'w self, lp: &'w crate::game::ClientTurn,
         world: &'w World,
     ) -> Containers<'w> {
         Containers {
@@ -259,42 +259,42 @@ impl crate::game::ClientGame<'_> {
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: None,
-            mobs: &self.common.lv.entities.mobs,
+            mobs: &lp.common.lv.entities.mobs,
         }
     }
 
     pub(in crate::game) fn client_signal_container_size(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         world: &World,
         at: mod_api::BlockSide,
     ) -> Option<usize> {
-        (at.level.dimension() == self.native_level_key()).then_some(())?;
-        self.client_level_containers(world).capability_size(at)
+        (at.level.dimension() == self.native_level_key(lp)).then_some(())?;
+        self.client_level_containers(lp, world).capability_size(at)
     }
 
     pub(in crate::game) fn client_signal_lend_container_stack(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         world: &World,
         at: mod_api::BlockSide,
         slot: usize,
         read: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>),
     ) {
-        if at.level.dimension() != self.native_level_key() {
+        if at.level.dimension() != self.native_level_key(lp) {
             return;
         }
-        self.client_level_containers(world)
+        self.client_level_containers(lp, world)
             .lend_capability_stack(at, slot, read);
     }
 
     pub(in crate::game) fn client_level_block_face_sturdy(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
         face: mod_api::BlockFace,
         support: mod_api::SupportType,
     ) -> Option<bool> {
         sunrise_gameplay_common::game::native_world_read_common::block_face_sturdy(
-            self.client_level_view_world(level)?,
+            self.client_level_view_world(lp, level)?,
             self.common.res.behaviours(),
             self.common.res.collision(),
             pos,
@@ -304,21 +304,21 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_signal_block_entity(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<mod_api::BlockEntityRef> {
-        let world = self.client_level_view_world(level)?;
+        let world = self.client_level_view_world(lp, level)?;
         sunrise_gameplay_common::game::native_block_entity_read::world_block_entity(
             world, level, pos,
         )
     }
 
     pub(in crate::game) fn client_signal_block_entity_data(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: mod_api::BlockEntityRef,
     ) -> Option<mod_api::Compound> {
-        let world = self.client_level_view_world(entity.fields().level)?;
+        let world = self.client_level_view_world(lp, entity.fields().level)?;
         sunrise_gameplay_common::game::native_block_entity_read::world_block_entity_data(
             world,
             self.common.pack.assets.registry,
@@ -328,11 +328,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_level_is_raining_at(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        let world = self.client_level_view_world(level)?;
+        let world = self.client_level_view_world(lp, level)?;
         if !world.is_loaded_at(pos[0], pos[1], pos[2]) {
             return None;
         }
@@ -358,28 +358,28 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn level_is_raining_at(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool> {
-        self.client_level_is_raining_at(level, pos)
+        self.client_level_is_raining_at(lp, level, pos)
     }
 
     /// `ItemCooldowns.isOnCooldown`: on a client, answers for the local player alone from its
     /// synced cooldown table.
     pub(in crate::game) fn player_has_item_cooldown(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
         group: &str,
     ) -> Option<bool> {
         (self.local_player() == Some(player))
-            .then(|| self.common.pl.cooldowns.is_on_cooldown(group))
+            .then(|| lp.common.pl.cooldowns.is_on_cooldown(group))
     }
 
     /// `Player.mayUseItemAt(pos, face, stack)`: on a client, answers for the local player alone
     /// against the loaded local level.
     pub(in crate::game) fn player_may_use_item_at(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
         pos: [i32; 3],
         face: mod_api::BlockFace,
@@ -390,32 +390,32 @@ impl crate::game::ClientGame<'_> {
         }
         let may_build =
             sunrise_gameplay_common::game::native_server::NativeServerGameExt1::player_may_build(
-                self, player,
+                self,lp,  player,
             )?;
         let dir =
             sunrise_gameplay_common::game::native_world_read_common::block_face_direction(face);
-        Some(self.may_use_item_at(may_build, pos, dir, stack))
+        Some(self.may_use_item_at(lp, may_build, pos, dir, stack))
     }
 
     /// `BlockState.getCloneItemStack(level, pos, include_data)`: on a client, answers the pure
     /// vanilla/common clone stack for the local player without firing the server-only
     /// `clone_item_stack` block Part hook.
     pub(in crate::game) fn player_clone_item_stack(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
         level: LevelRef,
         pos: [i32; 3],
         include_data: bool,
     ) -> Option<ItemStack> {
-        let world = self.client_level_view_world(level)?;
-        if level.dimension() != self.common.lv.dim.key()
+        let world = self.client_level_view_world(lp, level)?;
+        if level.dimension() != lp.common.lv.dim.key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
             || self.local_player() != Some(player)
         {
             return None;
         }
         sunrise_gameplay_common::game::block_items::BlockItemsGameExt1::clone_stack(
-            self,
+            self,lp, 
             pos,
             include_data,
         )
@@ -541,22 +541,22 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    fn client_command_position(&self) -> [f64; 3] {
-        match &self.common.pl.player {
+    fn client_command_position(&self, lp: &crate::game::ClientTurn) -> [f64; 3] {
+        match &lp.common.pl.player {
             Some(p) => [p.position.x, p.position.y, p.position.z],
-            None => self.common.pl.spawn.map_or([0.0, 64.0, 0.0], |s| {
+            None => lp.common.pl.spawn.map_or([0.0, 64.0, 0.0], |s| {
                 [s.x.floor(), s.y.floor(), s.z.floor()]
             }),
         }
     }
 
     fn resolve_client_native_command(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         context: Context,
     ) -> Result<mod_api::CommandInvocation, sunrise_command::CommandError> {
         use mod_api::CommandArgument;
-        let position = self.client_command_position();
-        let rotation = [self.common.pl.yaw, self.common.pl.pitch];
+        let position = self.client_command_position(lp);
+        let rotation = [lp.common.pl.yaw, lp.common.pl.pitch];
         let mut arguments = Vec::with_capacity(context.args.len());
         for argument in context.args {
             let ty = parsed_type(
@@ -575,38 +575,38 @@ impl crate::game::ClientGame<'_> {
         Ok(mod_api::CommandInvocation::new(
             context.literals,
             arguments,
-            self.native_level_key(),
+            self.native_level_key(lp),
             position,
             rotation,
         ))
     }
 
-    fn client_command_failure(&mut self, message: Text) {
-        self.chat_line(Text::empty().append(message).with_color(RED));
+    fn client_command_failure(&mut self, lp: &mut crate::game::ClientTurn, message: Text) {
+        self.chat_line(lp, Text::empty().append(message).with_color(RED));
     }
 
     fn client_command_syntax_failure(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         error: &sunrise_command::CommandError,
         command: &str,
     ) {
-        self.client_command_failure(error.message.clone());
+        self.client_command_failure(lp, error.message.clone());
         if let Some(context) = format_syntax_failure_context(error, command) {
-            self.client_command_failure(context);
+            self.client_command_failure(lp, context);
         }
     }
 
     /// `ClientCommandHandler.runCommand`: only Brigadier's unknown command and unknown argument
     /// outcomes leave the line to the server. All other failures stay on this client.
     pub(in crate::game) fn run_client_native_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         line: &str,
     ) -> Option<ClientCommandOutcome> {
-        self.run_client_native_command_in_chain(line, None)
+        self.run_client_native_command_in_chain(lp, line, None)
     }
 
     pub(in crate::game) fn run_client_native_command_in_chain(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         line: &str,
         ancestors: Option<Arc<ClientCommandChain>>,
     ) -> Option<ClientCommandOutcome> {
@@ -614,7 +614,7 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         if !self.client.native_client_commands.populated {
-            let _ = self.chat_tree_for(None);
+            let _ = self.chat_tree_for(lp, None);
         }
         let parse = self
             .client
@@ -630,7 +630,7 @@ impl crate::game::ClientGame<'_> {
                 ) {
                     return None;
                 }
-                self.client_command_syntax_failure(&error, line);
+                self.client_command_syntax_failure(lp, &error, line);
                 return Some(ClientCommandOutcome::Failed);
             }
         };
@@ -647,20 +647,20 @@ impl crate::game::ClientGame<'_> {
             .cloned()
         else {
             log::error!("client command has no executor in its dispatcher generation: {line}");
-            self.client_command_failure(Text::translate("command.failed", &[]));
+            self.client_command_failure(lp, Text::translate("command.failed", &[]));
             return Some(ClientCommandOutcome::Failed);
         };
         if std::iter::successors(ancestors.as_deref(), |link| link.parent.as_deref())
             .any(|link| link.executor == executor.callback)
         {
             log::warn!("recursive client command refused: {line}");
-            self.client_command_failure(Text::translate("command.failed", &[]));
+            self.client_command_failure(lp, Text::translate("command.failed", &[]));
             return Some(ClientCommandOutcome::Failed);
         }
-        let invocation = match self.resolve_client_native_command(context) {
+        let invocation = match self.resolve_client_native_command(lp, context) {
             Ok(invocation) => invocation,
             Err(error) => {
-                self.client_command_syntax_failure(&error, line);
+                self.client_command_syntax_failure(lp, &error, line);
                 return Some(ClientCommandOutcome::Failed);
             }
         };
@@ -668,7 +668,7 @@ impl crate::game::ClientGame<'_> {
             executor: executor.callback.clone(),
             parent: ancestors,
         }));
-        let executed = executor.execute(self, &invocation);
+        let executed = executor.execute(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &invocation);
         self.client.native_client_commands.active_chain = None;
         match executed {
             Ok(Some(result)) => Some(ClientCommandOutcome::Success(result)),
@@ -680,7 +680,7 @@ impl crate::game::ClientGame<'_> {
                         executor.callback.owner()
                     ),
                 }
-                self.client_command_failure(Text::translate("command.failed", &[]));
+                self.client_command_failure(lp, Text::translate("command.failed", &[]));
                 Some(ClientCommandOutcome::Failed)
             }
         }
@@ -688,7 +688,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Dispatch one event-loop wave. The next submissions retain this wave's executor
     /// ancestry but cannot run until the event loop returns again.
-    pub fn drain_pending_client_commands(&mut self) {
+    pub fn drain_pending_client_commands(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.client.native_client_commands.active_chain.is_some()
             || self.client.native_client_commands.chat_dispatching
         {
@@ -698,14 +698,14 @@ impl crate::game::ClientGame<'_> {
             if self.client.remote.is_none() {
                 break;
             }
-            let _ = self.send_chat(&message);
+            let _ = self.send_chat(lp, &message);
         }
         let pending = std::mem::take(&mut self.client.native_client_commands.pending_commands);
         for item in pending {
             if self.client.remote.is_none() {
                 break;
             }
-            let _ = self.submit_client_command(&item.command, item.kind, Some(item.chain));
+            let _ = self.submit_client_command(lp, &item.command, item.kind, Some(item.chain));
         }
     }
 }

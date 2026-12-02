@@ -7,7 +7,7 @@ use sunrise_gameplay_common::game::tnt_common::PrimedTnt;
 impl ClientGame<'_> {
     /// `TntRenderer`: swelling over the last 10 ticks and flashing white every 5 ticks.
     pub fn tnt_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -21,9 +21,9 @@ impl ClientGame<'_> {
             glam::DVec3::splat(PrimedTnt::SIZE),
             self.view_scale(),
         );
-        for t in &self.common.lv.entities.tnts[run] {
+        for t in &lp.common.lv.entities.tnts[run] {
             // LevelExtractor: the camera entity is not drawn from its own eyes.
-            if self.hides_as_camera(t.core.id) {
+            if self.hides_as_camera(lp, t.core.id) {
                 continue;
             }
             // EntityRenderer.shouldRender.
@@ -80,14 +80,14 @@ impl ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(
+                self.apply_render_state_modifiers(lp, 
                     "minecraft:tnt",
                     None,
                     (t.core.id != 0).then_some(t.core.id),
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
-                    let light = self.common.lv.world.light(
+                    let light = lp.common.lv.world.light(
                         t.core.position.x.floor() as i32,
                         (t.core.position.y + 0.5).floor() as i32,
                         t.core.position.z.floor() as i32,
@@ -98,7 +98,7 @@ impl ClientGame<'_> {
                         at.y.floor() as i32,
                         at.z.floor() as i32,
                     ];
-                    if self.mod_entity_renderer_geometry_prepared(
+                    if self.mod_entity_renderer_geometry_prepared(lp, 
                         &resolved,
                         &entity,
                         "minecraft:tnt",
@@ -127,7 +127,7 @@ impl ClientGame<'_> {
                 t.previous.z + (t.core.position.z - t.previous.z) * alpha,
             ) - camera;
             let o = base.as_vec3();
-            let light = self.common.lv.world.light(
+            let light = lp.common.lv.world.light(
                 t.core.position.x.floor() as i32,
                 (t.core.position.y + 0.5).floor() as i32,
                 t.core.position.z.floor() as i32,

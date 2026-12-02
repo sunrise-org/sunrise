@@ -603,8 +603,8 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `Entity.canSimulateMovement`: for a boat (`AUTHORITATIVE_SIDE`).
-    fn boat_can_simulate_movement(&self, id: u32) -> bool {
-        self.side_boat_can_simulate_movement(id)
+    fn boat_can_simulate_movement(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> bool {
+        self.side_boat_can_simulate_movement(lp, id)
     }
 
     /// `AbstractBoat.canAddPassenger`: a seat is free and the boat is not under water.
@@ -619,7 +619,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.handleOnInsideBubbleColumn`.
     fn boat_inside_bubble_column(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, i: usize, column: BubbleColumn) {
-        if !self.boat_can_simulate_movement(lp.common.lv.entities.boats[i].core.id) {
+        if !self.boat_can_simulate_movement(lp, lp.common.lv.entities.boats[i].core.id) {
             return;
         }
         lp.common.lv
@@ -630,7 +630,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `AbstractBoat.handleBubbleColumnEffect`: up at 0.6, down by -0.7.
     fn handle_bubble_column_effect(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, i: usize, drag_down: bool) {
-        if !self.boat_can_simulate_movement(lp.common.lv.entities.boats[i].core.id) {
+        if !self.boat_can_simulate_movement(lp, lp.common.lv.entities.boats[i].core.id) {
             return;
         }
         lp.common.lv.entities.boats.update(i, |b| {

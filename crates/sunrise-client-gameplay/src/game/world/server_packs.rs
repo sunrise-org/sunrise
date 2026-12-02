@@ -268,15 +268,15 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `Minecraft.clearDownloadedResourcePacks`: every server pack goes at once.
-    pub(in crate::game::client_side) fn server_packs_disconnect(&mut self) {
+    pub(in crate::game::client_side) fn server_packs_disconnect(&mut self, lp: &mut crate::game::ClientTurn) {
         self.client.server_packs.0.prompt = None;
         self.client.server_packs.0.notifiers.clear();
         self.client.server_packs.0.packs.disconnect();
-        self.tick_server_packs();
+        self.tick_server_packs(lp);
     }
 
     /// `handleResourcePackPush`.
-    pub fn handle_pack_push(&mut self, p: ResourcePackPush) {
+    pub fn handle_pack_push(&mut self, lp: &mut crate::game::ClientTurn, p: ResourcePackPush) {
         if !valid_url(&p.url) {
             self.send_pack_status(p.id, action::INVALID_URL);
             return;
@@ -299,7 +299,7 @@ impl crate::game::ClientGame<'_> {
         // A new prompt opens as a screen (a mod may keep it shut, and then
         // nothing answers the pack); an open one only takes the pack.
         if self.client.server_packs.0.prompt.is_none()
-            && !self.open_screen_overlay("server_pack_prompt", |game| {
+            && !self.open_screen_overlay(lp, "server_pack_prompt", |game| {
                 game.client.server_packs.0.prompt = Some(PackPrompt {
                     requests: Vec::new(),
                     required: p.required,
@@ -320,7 +320,7 @@ impl crate::game::ClientGame<'_> {
         open.prompt = text;
         // Gui.setScreen: KeyMapping.releaseAll, so no walking behind the prompt.
         self.clear_device_keys();
-        self.capture(false);
+        self.capture(lp, false);
     }
     /// `handleResourcePackPop`: one pack, or all of them.
     pub(in crate::game::client_side) fn handle_pack_pop(&mut self, id: Option<u128>) {
@@ -356,12 +356,12 @@ impl crate::game::ClientGame<'_> {
 
     /// `PackConfirmScreen`'s callback: push every pending pack and save the server list.
     /// Declining a required pack closes the connection without changing its stored policy.
-    pub fn answer_pack_prompt(&mut self, yes: bool) -> Result<()> {
+    pub fn answer_pack_prompt(&mut self, lp: &mut crate::game::ClientTurn, yes: bool) -> Result<()> {
         let Some(prompt) = self.client.server_packs.0.prompt.take() else {
             return Ok(());
         };
-        if self.common.pl.player.is_some() && self.client.screen == super::Screen::Playing {
-            self.capture(true);
+        if lp.common.pl.player.is_some() && self.client.screen == super::Screen::Playing {
+            self.capture(lp, true);
         }
         if yes {
             self.client.server_packs.0.packs.allow();
@@ -371,12 +371,12 @@ impl crate::game::ClientGame<'_> {
                 let reason = Text::translate("multiplayer.requiredTexturePrompt.disconnect", &[]);
                 // The requests still get local DECLINED feedback. The transport is already
                 // closed, so cleanup drops the replies without sending them.
-                return self.close_server_session(Some(reason), |state| {
+                return self.close_server_session(lp, Some(reason), |state| {
                     state.complete_prompt(prompt, None);
                 });
             }
         }
-        self.refresh_screen_widgets();
+        self.refresh_screen_widgets(lp);
         self.client
             .server_packs
             .0
@@ -388,11 +388,11 @@ impl crate::game::ClientGame<'_> {
     /// Runs what the packs need (`createUpdateScheduler`): the downloads
     /// that finished, the ones to start, a resource reload when the active
     /// packs change, and the statuses for the server.
-    pub fn tick_server_packs(&mut self) {
+    pub fn tick_server_packs(&mut self, lp: &mut crate::game::ClientTurn) {
         let mut notifiers = std::mem::take(&mut self.client.server_packs.0.notifiers);
         notifiers.retain_mut(|n| {
             let id = SystemToastId::PackDownload(n.id);
-            let (keep, hide) = n.poll(|new| self.add_or_update_system_toast(id, new));
+            let (keep, hide) = n.poll(|new| self.add_or_update_system_toast(lp, id, new));
             if hide && let Some(toast) = self.client.toast_manager.system_mut(id) {
                 toast.force_hide();
             }
@@ -403,7 +403,7 @@ impl crate::game::ClientGame<'_> {
         if self.common.rest_loader.is_some() {
             return;
         }
-        self.drive_pack_reload();
+        self.drive_pack_reload(lp);
         // One reload at a time: the player's own waits under its overlay
         // before the server's packs can ask for theirs (`ServerPacks` keeps
         // its own reload from overlapping).
@@ -501,14 +501,14 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn draw_pack_prompt(&self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_pack_prompt(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         let Some(prompt) = &self.client.server_packs.0.prompt else {
             return;
         };
         sunrise_client::widgets::cover_frame();
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
-        if self.common.pl.player.is_none() {
+        if lp.common.pl.player.is_none() {
             // In place of the connecting screen, on its background.
             batch.fill(
                 atlas,
@@ -526,7 +526,7 @@ impl crate::game::ClientGame<'_> {
             0.0,
             w,
             h,
-            self.common.pl.player.is_some(),
+            lp.common.pl.player.is_some(),
         );
         let (title, message, [yes, no]) = prompt.texts();
         // PackConfirmScreen is a ConfirmScreen.
@@ -535,12 +535,12 @@ impl crate::game::ClientGame<'_> {
         });
         let layout = prompt.layout(atlas, (w, h));
         layout.draw(batch, atlas, self.client.cursor, [&yes, &no]);
-        self.draw_overlay_mounted_widgets(batch, "server_pack_prompt");
+        self.draw_overlay_mounted_widgets(lp, batch, "server_pack_prompt");
     }
 
     /// Admit new server reports in the receiving window. `SystemToast.addOrUpdate`
     /// resets an existing chunk toast instead of admitting a second one.
-    pub(in crate::game::client_side) fn add_server_report_toasts(&mut self) {
+    pub(in crate::game::client_side) fn add_server_report_toasts(&mut self, lp: &mut crate::game::ClientTurn) {
         let pending = self.client.client_reports.0.take();
         let toasts = [
             pending
@@ -555,7 +555,7 @@ impl crate::game::ClientGame<'_> {
         ];
         for (index, new) in toasts.into_iter().enumerate() {
             let Some(new) = new else { continue };
-            self.add_or_update_system_toast(SystemToastId::ChunkIo(index), new);
+            self.add_or_update_system_toast(lp, SystemToastId::ChunkIo(index), new);
         }
         for mod_id in pending.scheduled_task_failures {
             let notice = SystemToast::new(
@@ -566,7 +566,7 @@ impl crate::game::ClientGame<'_> {
                 )),
             )
             .with_title_color(rgba(255, 85, 85, 255));
-            self.add_system_toast(None, notice);
+            self.add_system_toast(lp, None, notice);
         }
     }
 
@@ -601,17 +601,17 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn pack_prompt_press_child(&mut self, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn pack_prompt_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
         if self.client.server_packs.0.prompt.is_none() || tag > 1 {
             return Ok(false);
         }
         self.play_audio_button_click();
-        self.answer_pack_prompt(tag == 0)?;
+        self.answer_pack_prompt(lp, tag == 0)?;
         Ok(true)
     }
 
     /// A left click on the prompt: its answer when it hit a button.
-    pub(in crate::game::client_side) fn pack_prompt_click(&mut self) -> Result<bool> {
+    pub(in crate::game::client_side) fn pack_prompt_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
         let Some(prompt) = &self.client.server_packs.0.prompt else {
             return Ok(false);
         };
@@ -621,7 +621,7 @@ impl crate::game::ClientGame<'_> {
         match answer {
             Some(yes) => {
                 self.play_audio_button_click();
-                self.answer_pack_prompt(yes)?;
+                self.answer_pack_prompt(lp, yes)?;
                 Ok(true)
             }
             None => Ok(false),

@@ -33,7 +33,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn remote_rider_position_override(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         vehicle: u32,
         rider: u32,
     ) -> Option<Vec3> {
@@ -45,20 +45,18 @@ impl ClientGame<'_> {
             .rows
             .get(&(vehicle as i32))?
             .type_slot;
-        self.rider_position_override(slot, vehicle, rider)
+        self.rider_position_override(lp, slot, vehicle, rider)
     }
 
     /// Client-side non-steerable seat lookup (remote general row, armor stand, or kept entity).
     pub(in crate::game::client_side) fn client_seat(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: u32,
     ) -> Option<sunrise_gameplay_common::game::seats_common::Seat> {
         if let Some(seat) = self.client_general_seat(id, false) {
             return Some(seat);
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -103,21 +101,21 @@ impl ClientGame<'_> {
         (index, order.len().max(1))
     }
 
-    pub(in crate::game::client_side) fn client_seat_boat_mobs(&mut self, riding: &Riders) {
-        self.seat_boat_mobs_with_order(riding, |game, id| game.client_passenger_order(id));
+    pub(in crate::game::client_side) fn client_seat_boat_mobs(&mut self, lp: &mut crate::game::ClientTurn, riding: &Riders) {
+        self.seat_boat_mobs_with_order(lp, riding, |game, id| game.client_passenger_order(id));
     }
 
-    pub(in crate::game::client_side) fn client_seat_static_mobs(&mut self, riding: &Riders) {
+    pub(in crate::game::client_side) fn client_seat_static_mobs(&mut self, lp: &mut crate::game::ClientTurn, riding: &Riders) {
         for (&vehicle, js) in riding {
-            let Some(seat) = self.client_seat(vehicle) else {
+            let Some(seat) = self.client_seat(lp, vehicle) else {
                 continue;
             };
             for &j in js {
-                let position = self.remote_rider_position_override(
+                let position = self.remote_rider_position_override(lp, 
                     vehicle,
-                    self.common.lv.entities.mobs[j].core.id,
+                    lp.common.lv.entities.mobs[j].core.id,
                 );
-                let mob = &mut self.common.lv.entities.mobs[j];
+                let mob = &mut lp.common.lv.entities.mobs[j];
                 match position {
                     Some(position) => Seat::place_mob(mob, position),
                     None => seat.position_mob(mob),
@@ -128,19 +126,17 @@ impl ClientGame<'_> {
 
     /// Client-side `Entity.positionRider` for a general passenger, whose own vehicle attachment is zero.
     pub(in crate::game) fn client_general_passenger_position(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         vehicle: u32,
         rider: u32,
     ) -> Option<Vec3> {
-        if let Some(seat) = self.client_seat(vehicle) {
+        if let Some(seat) = self.client_seat(lp, vehicle) {
             return Some(
-                self.remote_rider_position_override(vehicle, rider)
+                self.remote_rider_position_override(lp, vehicle, rider)
                     .unwrap_or_else(|| seat.passenger_position(0.0)),
             );
         }
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -149,9 +145,7 @@ impl ClientGame<'_> {
             let (index, count) = self.client_passenger_place(vehicle, rider);
             return Some(b.seat(index, count, false, 0.0, false));
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -159,9 +153,7 @@ impl ClientGame<'_> {
         {
             return Some(super::minecarts::cart_general_seat(c.core.position));
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -171,9 +163,7 @@ impl ClientGame<'_> {
                 t.core.position,
             ));
         }
-        if let Some(v) = self
-            .common
-            .lv
+        if let Some(v) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -185,23 +175,23 @@ impl ClientGame<'_> {
             );
             return Some(riders::seat(attachment, 0.0, v.core.position, v.yaw));
         }
-        let at = self.client_passenger_riding_position(vehicle, None, None, &HashMap::new())?;
+        let at = self.client_passenger_riding_position(lp, vehicle, None, None, &HashMap::new())?;
         Some(Vec3::new(at.x, at.y, at.z))
     }
 
     /// Client-side `Entity.getPassengerRidingPosition`.
     pub(in crate::game) fn client_passenger_riding_position(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
         index: &HashMap<u32, usize>,
     ) -> Option<glam::DVec3> {
-        self.client_passenger_riding_position_inner(vehicle, me, own_seat, index, &mut Vec::new())
+        self.client_passenger_riding_position_inner(lp, vehicle, me, own_seat, index, &mut Vec::new())
     }
 
     pub(in crate::game::client_side) fn client_passenger_riding_position_inner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
@@ -218,10 +208,9 @@ impl ClientGame<'_> {
         }
         if let Some(v) = index
             .get(&vehicle)
-            .map(|&j| &self.common.lv.entities.mobs[j])
+            .map(|&j| &lp.common.lv.entities.mobs[j])
             .or_else(|| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -243,7 +232,7 @@ impl ClientGame<'_> {
         }
         if let Some(d) = self.client.text_displays.0.get(&(vehicle as i32)) {
             return if let Some(parent) = d.vehicle {
-                self.client_passenger_riding_position_inner(parent, me, own_seat, index, path)
+                self.client_passenger_riding_position_inner(lp, parent, me, own_seat, index, path)
             } else {
                 Some(d.position())
             };
@@ -251,14 +240,12 @@ impl ClientGame<'_> {
         if let Some(i) = self.client.interactions.get(&(vehicle as i32)) {
             if let Some(parent) = i.vehicle {
                 return self
-                    .client_passenger_riding_position_inner(parent, me, own_seat, index, path);
+                    .client_passenger_riding_position_inner(lp, parent, me, own_seat, index, path);
             }
             let at = i.position;
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -268,9 +255,7 @@ impl ClientGame<'_> {
             let at = b.seat(0, count, false, 0.0, false);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -279,9 +264,7 @@ impl ClientGame<'_> {
             let at = sunrise_gameplay_common::game::minecarts::player_cart_seat(c.core.position);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -295,7 +278,7 @@ impl ClientGame<'_> {
                 f64::from(1.975_f32)
             };
             let at = if let Some(parent) = a.vehicle {
-                self.client_passenger_riding_position_inner(parent, me, own_seat, index, path)?
+                self.client_passenger_riding_position_inner(lp, parent, me, own_seat, index, path)?
             } else {
                 glam::DVec3::new(a.core.position.x, a.core.position.y, a.core.position.z)
             };
@@ -312,7 +295,7 @@ impl ClientGame<'_> {
         let (kind, position) = remote.tracked(vehicle as i32)?;
         let position = if let Some(parent) = remote.passenger_vehicle(vehicle) {
             let at =
-                self.client_passenger_riding_position_inner(parent, me, own_seat, index, path)?;
+                self.client_passenger_riding_position_inner(lp, parent, me, own_seat, index, path)?;
             [at.x, at.y, at.z]
         } else {
             position
@@ -333,20 +316,18 @@ impl ClientGame<'_> {
     }
 
     /// Client-side `Entity.positionRider` for mobs, displays, interactions, and stands.
-    pub(in crate::game) fn client_position_riders(&mut self) {
+    pub(in crate::game) fn client_position_riders(&mut self, lp: &mut crate::game::ClientTurn) {
         let mut riders = Riders::default();
-        for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
+        for (j, m) in lp.common.lv.entities.mobs.iter().enumerate() {
             if let Some(v) = m.extra.mount {
                 riders.entry(v).or_default().push(j);
             }
         }
-        self.client_seat_boat_mobs(&riders);
-        self.common.seat_cart_mobs(&riders);
-        self.common.seat_tnt_mobs(&riders);
-        self.common.seat_cushion_mobs(&riders);
-        let index: HashMap<u32, usize> = self
-            .common
-            .lv
+        self.client_seat_boat_mobs(lp, &riders);
+        self.common.seat_cart_mobs(&mut lp.common, &riders);
+        self.common.seat_tnt_mobs(&mut lp.common, &riders);
+        self.common.seat_cushion_mobs(&mut lp.common, &riders);
+        let index: HashMap<u32, usize> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -354,26 +335,26 @@ impl ClientGame<'_> {
             .map(|(i, m)| (m.core.id, i))
             .collect();
         // Seat non-mob-backed rows before mobs use them as vehicles.
-        self.position_remote_general_passengers(&index, false);
-        self.client_seat_static_mobs(&riders);
+        self.position_remote_general_passengers(lp, &index, false);
+        self.client_seat_static_mobs(lp, &riders);
         // Riders of riders settle over a few passes.
         for _ in 0..3 {
-            for i in 0..self.common.lv.entities.mobs.len() {
-                let Some(v) = self.common.lv.entities.mobs[i].extra.mount else {
+            for i in 0..lp.common.lv.entities.mobs.len() {
+                let Some(v) = lp.common.lv.entities.mobs[i].extra.mount else {
                     continue;
                 };
                 let Some(&j) = index.get(&v) else {
-                    if self.common.seats_own_riders(v)
+                    if self.common.seats_own_riders(&lp.common, v)
                         || self.client_general_seat(v, false).is_some()
                     {
                         continue;
                     }
                     let me = self.client.remote.as_ref().map(|r| r.entity_id as u32);
-                    let own_seat = self.common.pl.player.as_ref().map(|p| {
+                    let own_seat = lp.common.pl.player.as_ref().map(|p| {
                         p.position
                             .add_vector(Vec3::new(0.0, f64::from(p.dimensions.height), 0.0))
                     });
-                    let Some(at) = self.client_passenger_riding_position(v, me, own_seat, &index)
+                    let Some(at) = self.client_passenger_riding_position(lp, v, me, own_seat, &index)
                     else {
                         continue;
                     };
@@ -384,18 +365,18 @@ impl ClientGame<'_> {
                         .get(&(v as i32))
                         .map(|d| d.seat().1)
                         .unwrap_or_else(|| {
-                            let old = self.common.lv.entities.mobs[i].previous;
+                            let old = lp.common.lv.entities.mobs[i].previous;
                             glam::DVec3::new(
                                 old.x,
                                 old.y
                                     + riders::vehicle_attachment(
-                                        &self.common.lv.entities.mobs[i],
+                                        &lp.common.lv.entities.mobs[i],
                                         0.0,
                                     ),
                                 old.z,
                             )
                         });
-                    let m = &mut self.common.lv.entities.mobs[i];
+                    let m = &mut lp.common.lv.entities.mobs[i];
                     let offset = riders::vehicle_attachment(m, 0.0);
                     let seat = Vec3::new(at.x, at.y, at.z);
                     m.seated(v, offset, Aabb::new(seat, seat));
@@ -411,29 +392,29 @@ impl ClientGame<'_> {
                     m.ai.nav.stop();
                     continue;
                 };
-                let vehicle = &self.common.lv.entities.mobs[j];
+                let vehicle = &lp.common.lv.entities.mobs[j];
                 let place = if sunrise_sim::mobs::camel::is_camel(vehicle.species())
                     || vehicle.species() == sunrise_sim::mobs::Species::HappyGhast
                     || vehicle.kind.passenger_attachments.len() > 1
                 {
-                    self.client_passenger_place(v, self.common.lv.entities.mobs[i].core.id)
+                    self.client_passenger_place(v, lp.common.lv.entities.mobs[i].core.id)
                 } else {
                     (0, 1)
                 };
                 let attach = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
                     vehicle,
-                    sunrise_sim::mobs::drops::is_animal(self.common.lv.entities.mobs[i].species()),
+                    sunrise_sim::mobs::drops::is_animal(lp.common.lv.entities.mobs[i].species()),
                     place.0,
                     place.1,
                 );
                 let (pos, prev) = (vehicle.core.position, vehicle.previous);
                 let (yaw, prev_yaw) = (vehicle.yaw, vehicle.previous_yaw);
                 let (body, prev_body) = (vehicle.body_yaw, vehicle.previous_body_yaw);
-                let rider = &self.common.lv.entities.mobs[i];
+                let rider = &lp.common.lv.entities.mobs[i];
                 let controlling = riders::controls_vehicle(
                     vehicle,
                     rider,
-                    vehicle.rider.is_some() || self.common.pl.riding == Some(v),
+                    vehicle.rider.is_some() || lp.common.pl.riding == Some(v),
                     self.items().entity_type_tags.has_bit(
                         rider.kind.flags.entity_tag_slot,
                         sunrise_items::items::EntityTypeTags::NON_CONTROLLING_RIDER,
@@ -442,7 +423,7 @@ impl ClientGame<'_> {
                 let takes_body = riders::takes_vehicle_body(vehicle, rider, controlling);
                 let vehicle_width = vehicle.width();
                 let vehicle_box = vehicle.bounds();
-                let m = &mut self.common.lv.entities.mobs[i];
+                let m = &mut lp.common.lv.entities.mobs[i];
                 let offset = riders::vehicle_attachment(m, vehicle_width);
                 m.seated(v, offset, vehicle_box);
                 m.extra.passenger = true;
@@ -463,9 +444,9 @@ impl ClientGame<'_> {
             }
         }
         // Seat mob-backed rows only after the mobs have reached their seats.
-        self.position_remote_general_passengers(&index, true);
+        self.position_remote_general_passengers(lp, &index, true);
         let me = self.client.remote.as_ref().map(|r| r.entity_id as u32);
-        let own_seat = self.common.pl.player.as_ref().map(|p| {
+        let own_seat = lp.common.pl.player.as_ref().map(|p| {
             p.position
                 .add_vector(Vec3::new(0.0, f64::from(p.dimensions.height), 0.0))
         });
@@ -483,7 +464,7 @@ impl ClientGame<'_> {
             let seats: HashMap<u32, glam::DVec3> = vehicles
                 .into_iter()
                 .filter_map(|v| {
-                    self.client_passenger_riding_position(v, me, own_seat, &index)
+                    self.client_passenger_riding_position(lp, v, me, own_seat, &index)
                         .map(|at| (v, at))
                 })
                 .collect();
@@ -500,18 +481,18 @@ impl ClientGame<'_> {
                 }
             }
         }
-        for i in 0..self.common.lv.entities.armor_stands.len() {
-            let Some(vehicle) = self.common.lv.entities.armor_stands[i].vehicle else {
+        for i in 0..lp.common.lv.entities.armor_stands.len() {
+            let Some(vehicle) = lp.common.lv.entities.armor_stands[i].vehicle else {
                 continue;
             };
-            let Some(at) = self.client_passenger_riding_position(vehicle, me, own_seat, &index)
+            let Some(at) = self.client_passenger_riding_position(lp, vehicle, me, own_seat, &index)
             else {
                 continue;
             };
             let before = index
                 .get(&vehicle)
                 .map(|&j| {
-                    let v = &self.common.lv.entities.mobs[j];
+                    let v = &lp.common.lv.entities.mobs[j];
                     riders::seat(
                         riders::passenger_attachment(v),
                         0.0,
@@ -519,21 +500,21 @@ impl ClientGame<'_> {
                         v.previous_yaw,
                     )
                 })
-                .unwrap_or(self.common.lv.entities.armor_stands[i].previous);
+                .unwrap_or(lp.common.lv.entities.armor_stands[i].previous);
             let at = Vec3::new(at.x, at.y, at.z);
-            let stand = &mut self.common.lv.entities.armor_stands[i];
+            let stand = &mut lp.common.lv.entities.armor_stands[i];
             stand.core.position = at;
             stand.previous = before;
             stand.core.velocity = Vec3::ZERO;
         }
-        self.sync_seated_pick_sections();
+        self.sync_seated_pick_sections(lp);
     }
 
     /// Armor stands riding the local player, on the top of its box.
-    pub(in crate::game::client_side) fn seat_own_stands(&mut self) {
+    pub(in crate::game::client_side) fn seat_own_stands(&mut self, lp: &mut crate::game::ClientTurn) {
         let (Some(me), Some(p)) = (
             self.client.remote.as_ref().map(|r| r.entity_id as u32),
-            self.common.pl.player.as_ref(),
+            lp.common.pl.player.as_ref(),
         ) else {
             return;
         };
@@ -542,9 +523,7 @@ impl ClientGame<'_> {
             p.position.add_vector(up),
             self.common.previous_position.add_vector(up),
         );
-        for stand in self
-            .common
-            .lv
+        for stand in lp.common.lv
             .entities
             .armor_stands
             .iter_mut()

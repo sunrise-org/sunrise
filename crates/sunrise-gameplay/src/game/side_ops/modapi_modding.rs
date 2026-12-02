@@ -96,6 +96,7 @@ impl SideOps for crate::game::server_side::ServerState {
     }
 
     fn side_native_client_entity_body_target(
+        lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
         entity: EntityRef,
     ) -> Result<Target, EntityReadError> {
@@ -251,6 +252,7 @@ impl SideOps for crate::game::server_side::ServerState {
         game.server_level_is_raining_at(lp, level, pos)
     }
     fn side_client_view_world_result<'a>(
+        lp: &crate::game::server_side::ServerTurn,
         game: &'a Self::Game<'_>,
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError> {
@@ -345,12 +347,12 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_pick_section_move(id, to);
         }
     }
-    fn side_pick_section_remove(game: &mut Self::Game<'_>, id: u32) {
+    fn side_pick_section_remove(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, id: u32) {
         {
             game.server_pick_section_remove(id);
         }
     }
-    fn side_pick_section_sync_moved_id(game: &mut Self::Game<'_>, id: u32) {
+    fn side_pick_section_sync_moved_id(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, id: u32) {
         {
             game.server_pick_section_sync_moved_id(id);
         }

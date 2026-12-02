@@ -9,7 +9,7 @@ use sunrise_world::registry::BlockStateId;
 impl ClientGame<'_> {
     /// The block at `pos` went from `previous` to `state` in the client's world.
     pub(in crate::game) fn client_block_written(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         previous: BlockStateId,
         state: BlockStateId,
@@ -22,7 +22,7 @@ impl ClientGame<'_> {
         let facts = self.common.res.facts();
         let moving = |s: BlockStateId| &*facts.get(s).name == "minecraft:moving_piston";
         if moving(previous) && !moving(state) {
-            self.forget_moving_piston(at);
+            self.forget_moving_piston(lp, at);
             self.client.moving_pistons_stale = true;
         }
         if previous == state {
@@ -38,7 +38,7 @@ impl ClientGame<'_> {
         if mod_api::__private::has_scoped_hook(mod_api::HookId::OnBlockStateChange)
             && (listens(previous) || listens(state))
         {
-            self.with_level(|_, level, _| level.block_state_change(at, previous, state, predicted));
+            self.with_level(lp, |_, level, _| level.block_state_change(at, previous, state, predicted));
         }
         // Then the client-wide listeners, a map's invalidation among them.
         if mod_api::__private::listened(mod_api::HookId::ClientBlockChanged)
@@ -48,7 +48,7 @@ impl ClientGame<'_> {
                 .as_ref()
                 .and_then(|r| r.heard_level.as_deref())
         {
-            self.native_client_block_changed(dimension, at, previous, state, predicted);
+            self.native_client_block_changed(lp, dimension, at, previous, state, predicted);
         }
     }
 }

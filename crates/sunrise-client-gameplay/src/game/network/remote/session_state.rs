@@ -766,11 +766,9 @@ impl crate::game::ClientGame<'_> {
     /// server id `id` that an attack reaches `Player.attack`'s sweep check on,
     /// and whether it is living. A painting or item frame is not: on this
     /// client `skipAttackInteraction` hurts it and stops the attack there.
-    pub fn remote_attacked_object(&self, id: i32) -> Option<(String, bool)> {
+    pub fn remote_attacked_object(&self, lp: &crate::game::ClientTurn, id: i32) -> Option<(String, bool)> {
         let id = id as u32;
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -778,9 +776,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some((b.entity_type(), false));
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -788,9 +784,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some((c.kind.id().to_owned(), false));
         }
-        if self
-            .common
-            .lv
+        if lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -798,8 +792,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(("minecraft:armor_stand".to_owned(), true));
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .crystals
             .iter()
@@ -808,8 +801,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// An attribute's value on this client's player, if its map has the attribute.
-    pub(in crate::game) fn own_attribute(&mut self, id: &str) -> Option<f64> {
-        let p = self.common.pl.player.as_mut()?;
+    pub(in crate::game) fn own_attribute(&mut self, lp: &mut crate::game::ClientTurn, id: &str) -> Option<f64> {
+        let p = lp.common.pl.player.as_mut()?;
         let key = p.attributes.key(id)?;
         p.attributes.lookup(Some(&key))?;
         p.attributes
@@ -819,14 +812,14 @@ impl crate::game::ClientGame<'_> {
 
     /// Connected or connecting with no player yet: `ConnectScreen`, then
     /// `LevelLoadingScreen`, over the panorama with its blur.
-    pub fn remote_loading(&self) -> bool {
+    pub fn remote_loading(&self, lp: &crate::game::ClientTurn) -> bool {
         use sunrise_client_render::level_loading::Reason;
         self.client.remote.as_ref().is_some_and(|r| {
             if r.level_load.is_active() {
                 // The portal screens have no panorama, so no blur.
                 r.level_load.reason == Reason::Other
             } else {
-                self.common.pl.player.is_none()
+                lp.common.pl.player.is_none()
             }
         })
     }

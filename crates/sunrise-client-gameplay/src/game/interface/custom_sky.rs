@@ -15,7 +15,7 @@ impl crate::game::ClientGame<'_> {
     /// Fills the renderer's custom sky layers for this frame; `camera` is the eye's position.
     /// Nothing for the title screen, the Nether (it has no sky) or a sky a shader pack draws.
     pub(in crate::game::client_side) fn custom_sky_frame(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         camera: [f64; 3],
         sky: &sunrise_level::environment::Sky,
         (rain, thunder): (f32, f32),
@@ -32,7 +32,7 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         draws.clear();
-        let world = match self.common.lv.dim {
+        let world = match lp.common.lv.dim {
             Dim::Overworld | Dim::Extra(_) => Some(0),
             Dim::End => Some(1),
             Dim::Nether => None,
@@ -57,9 +57,9 @@ impl crate::game::ClientGame<'_> {
                 Weather::Clear
             };
             let conditions = Conditions {
-                day_time: self.common.lv.world.day_time,
+                day_time: lp.common.lv.world.day_time,
                 weather,
-                biome: self.biome_at(camera),
+                biome: self.biome_at(lp, camera),
                 y: camera[1].floor() as i32,
             };
             self.client.client_pack.custom_sky.draws(
@@ -78,7 +78,7 @@ impl crate::game::ClientGame<'_> {
             // texture is for, only when the pack has some. The Nether has one too; another
             // world takes the Overworld's.
             if !title && renderer.has_custom_lightmap() {
-                let world = match self.common.lv.dim {
+                let world = match lp.common.lv.dim {
                     Dim::Overworld | Dim::Extra(_) => 0,
                     Dim::Nether => -1,
                     Dim::End => 1,

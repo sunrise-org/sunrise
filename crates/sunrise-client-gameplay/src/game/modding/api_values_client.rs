@@ -7,7 +7,7 @@ pub mod aggregates;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn api_block_entity_submit(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         block: &str,
         state: sunrise_world::registry::BlockStateId,
@@ -18,7 +18,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let data = ResidentReadBlockEntity::stored(entity);
-        self.native_block_entity_submit(
+        self.native_block_entity_submit(lp, 
             pos,
             block,
             state,

@@ -103,7 +103,7 @@ pub trait NativeStateShapesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let cached = self.collision.cached_shapes();
         let kind = if player_context {
-            self.outline_context_kind()
+            self.outline_context_kind(lp)
         } else {
             EntityContextKind::Other
         };

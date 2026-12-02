@@ -4,14 +4,14 @@
 
 impl crate::game::ClientGame<'_> {
     /// `ClientLevel.destroyBlockProgress`: any stage outside 0..10 clears the breaker.
-    pub fn destroy_block_progress(&mut self, breaker: i32, pos: [i32; 3], progress: i32) {
+    pub fn destroy_block_progress(&mut self, lp: &mut crate::game::ClientTurn, breaker: i32, pos: [i32; 3], progress: i32) {
         if (0..10).contains(&progress) {
             let stage = progress as u8;
             if let Some(crack) = self.client.destroying.get_mut(&breaker)
                 && crack.pos == pos
                 && crack.stage == stage
             {
-                crack.updated_at = self.common.lv.world.game_time;
+                crack.updated_at = lp.common.lv.world.game_time;
                 return;
             }
             // Publish the stage before dispatch: a same-stage client setter
@@ -21,11 +21,11 @@ impl crate::game::ClientGame<'_> {
                 crate::game::client_cracks::ClientCrack {
                     pos,
                     stage,
-                    updated_at: self.common.lv.world.game_time,
+                    updated_at: lp.common.lv.world.game_time,
                     positions: Vec::new(),
                 },
             );
-            self.with_break_progress_positions(pos, stage, |game, positions| {
+            self.with_break_progress_positions(lp, pos, stage, |game, positions| {
                 if let Some(crack) = game.client.destroying.get_mut(&breaker)
                     && crack.pos == pos
                     && crack.stage == stage

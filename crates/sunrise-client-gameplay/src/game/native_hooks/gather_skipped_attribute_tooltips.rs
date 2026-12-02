@@ -10,9 +10,9 @@ impl crate::game::ClientGame<'_> {
     /// display, recipe book search or `ItemResource::tooltip`, except during reentrant line
     /// queries. Client-side, only while a mod listens.
     pub(in crate::game) fn native_gather_skipped_attribute_tooltips(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         call: mod_api::__private::GatherSkippedAttributeTooltipsCall<'_>,
     ) {
-        self.fire_gather_skipped_attribute_tooltips(call);
+        self.fire_gather_skipped_attribute_tooltips(lp, call);
     }
 }

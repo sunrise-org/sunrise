@@ -7,7 +7,7 @@ impl crate::game::ClientGame<'_> {
     /// packet's type, loads the tag (`loadWithComponents`). An empty compound
     /// leaves stored fields unchanged; update packets still send a notice.
     pub fn remote_block_entity_data(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         kind: i32,
         source: BlockEntityDataSource,
@@ -33,13 +33,13 @@ impl crate::game::ClientGame<'_> {
                     full.insert(k.into(), Tag::Int(v));
                 }
                 sunrise_gameplay_common::game::spill_common::put_saved_entity(
-                    &mut self.common.lv.world,
+                    &mut lp.common.lv.world,
                     pos,
                     Tag::Compound(full),
                 );
                 // The section is drawn again with the pot's sherds.
-                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-                let _ = self.common.lv.world.set(pos[0], pos[1], pos[2], state);
+                let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+                let _ = lp.common.lv.world.set(pos[0], pos[1], pos[2], state);
             }
             return;
         }
@@ -48,8 +48,8 @@ impl crate::game::ClientGame<'_> {
         };
         // Only the declared type on one of its valid blocks accepts an update tag.
         // Nothing is drawn from it yet, so its section stays as it is.
-        let block = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&key) {
+        let block = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&key) {
             if m.id() == name
                 && sunrise_game_data::block_entity_types::valid(
                     &self.common.res.facts().get(block).name,
@@ -58,12 +58,12 @@ impl crate::game::ClientGame<'_> {
             {
                 m.merge_update_tag(fields);
                 if source == BlockEntityDataSource::UpdatePacket || !fields.is_empty() {
-                    self.notify_block_entity_data_received(pos, source, fields);
+                    self.notify_block_entity_data_received(lp, pos, source, fields);
                 }
             }
             return;
         }
-        let Some(entity) = self.common.lv.world.block_entities.get(&key) else {
+        let Some(entity) = lp.common.lv.world.block_entities.get(&key) else {
             return;
         };
         if entity.id() != name {
@@ -72,12 +72,12 @@ impl crate::game::ClientGame<'_> {
         if fields.is_empty() && !matches!(entity, BlockEntity::Conduit(_)) {
             if source == BlockEntityDataSource::UpdatePacket
                 && let Some(BlockEntity::TrialSpawner(s)) =
-                    self.common.lv.world.block_entities.get_mut(&key)
+                    lp.common.lv.world.block_entities.get_mut(&key)
             {
                 s.next_spawn_data = None;
-                self.side_update_spawner_display(key);
-                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-                let _ = self.common.lv.world.set(pos[0], pos[1], pos[2], state);
+                self.side_update_spawner_display(lp, key);
+                let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+                let _ = lp.common.lv.world.set(pos[0], pos[1], pos[2], state);
             }
             return;
         }
@@ -88,28 +88,28 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some((_, mut loaded)) = sunrise_sim::save::decode_block_entity(&Tag::Compound(full))
         {
-            keep_client_state(self.common.lv.world.block_entities.get(&key), &mut loaded);
+            keep_client_state(lp.common.lv.world.block_entities.get(&key), &mut loaded);
             let command_block = matches!(loaded, BlockEntity::CommandBlock(_));
-            self.common.lv.world.block_entities.insert(key, loaded);
+            lp.common.lv.world.block_entities.insert(key, loaded);
             if source == BlockEntityDataSource::Chunk {
                 sunrise_level::spans::note_block_entity_loads(1);
             }
-            self.side_update_spawner_display(key);
+            self.side_update_spawner_display(lp, key);
             // The section is drawn again with what the block entity shows.
-            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
-            let _ = self.common.lv.world.set(pos[0], pos[1], pos[2], state);
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let _ = lp.common.lv.world.set(pos[0], pos[1], pos[2], state);
             if command_block {
-                self.command_block_data_arrived(key);
+                self.command_block_data_arrived(lp, key);
             }
         }
     }
     pub(in crate::game) fn remote_block_entity_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: sunrise_protocol::packets::play::BlockEntityData,
     ) {
-        self.remote_block_entity_data(p.pos, p.kind, BlockEntityDataSource::UpdatePacket, &p.tag);
+        self.remote_block_entity_data(lp, p.pos, p.kind, BlockEntityDataSource::UpdatePacket, &p.tag);
     }
-    pub(in crate::game) fn remote_open_command_block(&mut self, data: &[u8]) {
+    pub(in crate::game) fn remote_open_command_block(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
         assert!(
             !self.is_logical_server(),
             "remote_open_command_block called on Server role"
@@ -118,9 +118,9 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         if self.command_block_open_at(pos) {
-            self.command_block_data_arrived(pos);
+            self.command_block_data_arrived(lp, pos);
         } else {
-            self.open_command_block(pos);
+            self.open_command_block(lp, pos);
         }
     }
     /// Keep the renderable block entities (chests, furnaces) in step with blocks.
@@ -128,7 +128,7 @@ impl crate::game::ClientGame<'_> {
     /// none, and keeps its block entities' synced attachments: the server does not send
     /// them again (`remote_chunk` drops those of block entities the column lost).
     pub fn sync_block_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: (i32, i32, i32),
         previous: Option<BlockStateId>,
         state: BlockStateId,
@@ -137,29 +137,27 @@ impl crate::game::ClientGame<'_> {
         // LevelChunk.setBlockState: another block's block entity goes, even
         // one of the same type (a mod's blocks may share one).
         let other_block = previous.is_some_and(|p| self.common.res.facts().get(p).name != name);
-        self.ensure_stateful_entity_table();
+        self.ensure_stateful_entity_table(lp);
         // State-aware factories decide creation only. A valid same-block
         // instance survives even when the new state would create none.
         if !other_block
-            && self.common.lv.world.block_entities.stateful_entity(state.0)
+            && lp.common.lv.world.block_entities.stateful_entity(state.0)
             && matches!(
-                self.lv.world.block_entities.get(&pos),
+                lp.common.lv.world.block_entities.get(&pos),
                 Some(BlockEntity::Mod(_))
             )
         {
             return;
         }
         // A mod block's is the mod's own, as on the server.
-        let removed = match self.new_block_entity_for_state(state) {
+        let removed = match self.new_block_entity_for_state(lp, state) {
             Some(mut entity) => {
                 // PotentSulfurBlockEntity.setLevel: the eruption clock starts as it joins the
                 // level, not at its first tick.
                 if let BlockEntity::PotentSulfur(sulfur) = &mut entity {
-                    sulfur.eruption_tick = self.common.lv.world.game_time;
+                    sulfur.eruption_tick = lp.common.lv.world.game_time;
                 }
-                let same = self
-                    .common
-                    .lv
+                let same = lp.common.lv
                     .world
                     .block_entities
                     .get(&pos)
@@ -173,9 +171,9 @@ impl crate::game::ClientGame<'_> {
                 if previous.is_none() {
                     sunrise_level::spans::note_block_entity_loads(1);
                 }
-                self.common.lv.world.block_entities.replace(pos, entity)
+                lp.common.lv.world.block_entities.replace(pos, entity)
             }
-            None => self.common.lv.world.block_entities.remove(&pos),
+            None => lp.common.lv.world.block_entities.remove(&pos),
         };
         if let Some(previous) = previous {
             self.retire_client_block_entity([pos.0, pos.1, pos.2], previous, removed);

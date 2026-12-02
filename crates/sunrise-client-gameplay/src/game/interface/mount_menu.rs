@@ -50,17 +50,16 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn mount_active(&self) -> bool {
         self.client.screen == Screen::Inventory && self.client.mount_menu.open.is_some()
     }
-    pub(in crate::game::client_side) fn mount_mob_index(&self, id: u32) -> Option<usize> {
-        self.common
-            .lv
+    pub(in crate::game::client_side) fn mount_mob_index(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<usize> {
+        lp.common.lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id)
     }
     /// `AbstractHorse.openCustomInventoryScreen` for a tamed adult mount.
-    pub fn open_mount_menu(&mut self, index: usize) {
-        let m = &self.common.lv.entities.mobs[index];
+    pub fn open_mount_menu(&mut self, lp: &mut crate::game::ClientTurn, index: usize) {
+        let m = &lp.common.lv.entities.mobs[index];
         let species = m.species();
         if !has_mount_menu(species) {
             return;
@@ -80,12 +79,12 @@ impl crate::game::ClientGame<'_> {
             show_saddle: shows_saddle(species),
             show_armor,
         });
-        self.show_mount_menu();
+        self.show_mount_menu(lp);
     }
     /// Open the screen for the server's already installed mount window. Its
     /// equipment and chest stacks arrive in the menu's content packets.
     pub(in crate::game::client_side) fn open_remote_mount_menu(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: u32,
         species: Species,
         items: Vec<Option<ItemStack>>,
@@ -101,36 +100,33 @@ impl crate::game::ClientGame<'_> {
             show_saddle: shows_saddle(species),
             show_armor: shows_body(species),
         });
-        self.show_mount_menu();
+        self.show_mount_menu(lp);
     }
-    pub(in crate::game::client_side) fn show_mount_menu(&mut self) {
+    pub(in crate::game::client_side) fn show_mount_menu(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.common.is_logical_server() {
-            self.common.pl.carried = None;
+            lp.common.pl.carried = None;
         }
-        self.clear_station_client();
-        self.common.pl.container = None;
-        self.common.pl.craft_size = 2;
-        self.set_screen(Screen::Inventory);
-        self.capture(false);
+        self.clear_station_client(lp);
+        lp.common.pl.container = None;
+        lp.common.pl.craft_size = 2;
+        self.set_screen(lp, Screen::Inventory);
+        self.capture(lp, false);
     }
     /// Riding a mount that has a horse inventory (`HasCustomInventoryScreen`).
-    pub(in crate::game::client_side) fn riding_mount_with_menu(&self) -> bool {
-        self.common
-            .pl
+    pub(in crate::game::client_side) fn riding_mount_with_menu(&self, lp: &crate::game::ClientTurn) -> bool {
+        lp.common.pl
             .riding
-            .and_then(|id| self.mount_mob_index(id))
-            .is_some_and(|i| has_mount_menu(self.common.lv.entities.mobs[i].species()))
+            .and_then(|id| self.mount_mob_index(lp, id))
+            .is_some_and(|i| has_mount_menu(lp.common.lv.entities.mobs[i].species()))
     }
     /// A server closed its window: the screen's copy goes.
     pub(in crate::game::client_side) fn mount_menu_reset(&mut self) {
         self.client.mount_menu.open = None;
     }
     /// The entity type of the open mount menu's mount (`minecraft:horse`).
-    pub(in crate::game::client_side) fn mount_menu_entity(&self) -> Option<String> {
+    pub(in crate::game::client_side) fn mount_menu_entity(&self, lp: &crate::game::ClientTurn) -> Option<String> {
         let open = self.client.mount_menu.open.as_ref()?;
-        let m = self
-            .common
-            .lv
+        let m = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -147,7 +143,7 @@ impl crate::game::ClientGame<'_> {
     /// `Player.isWithinEntityInteractionRange(mount, 4.0)`: 7 blocks away, 9
     /// in creative).
     #[allow(dead_code)]
-    pub fn tick_mount_menu(&mut self) {
+    pub fn tick_mount_menu(&mut self, lp: &mut crate::game::ClientTurn) {
         // A server's menu ends when the server closes it.
         if self.client.remote.is_some() {
             return;
@@ -156,20 +152,20 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let mob = open.mob;
-        let mount = self.mount_mob_index(mob).map(|i| {
+        let mount = self.mount_mob_index(lp, mob).map(|i| {
             (
-                self.common.lv.entities.mobs[i].alive(),
-                self.common.lv.entities.mobs[i].bounds(),
+                lp.common.lv.entities.mobs[i].alive(),
+                lp.common.lv.entities.mobs[i].bounds(),
             )
         });
         let valid = match mount {
-            Some((true, bounds)) => self.common.within_entity_interaction_range(&bounds, 4.0),
+            Some((true, bounds)) => self.common.within_entity_interaction_range(&mut lp.common, &bounds, 4.0),
             _ => false,
         };
         if !valid {
-            self.close_container_client();
-            self.set_screen(Screen::Playing);
-            self.capture(true);
+            self.close_container_client(lp);
+            self.set_screen(lp, Screen::Playing);
+            self.capture(lp, true);
         }
     }
     /// Closing the screen clears the client's open mount menu copy.
@@ -276,7 +272,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// A click in the mount menu before the generic handling.
-    pub(in crate::game::client_side) fn mount_click(&mut self, right: bool) -> bool {
+    pub(in crate::game::client_side) fn mount_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
         // A server's menu: the click goes out like any container click.
         if !self.mount_active() || self.client.remote.is_some() {
             return false;
@@ -288,14 +284,14 @@ impl crate::game::ClientGame<'_> {
             [r.config.width, r.config.height],
             self.client.settings.gui_scale_inputs(),
         );
-        let Some(slot) = self.slot_at(&batch, self.client.cursor.0, self.client.cursor.1) else {
+        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1) else {
             return true;
         };
         let shift = self.has_shift_down();
         if shift {
-            self.mount_quick_move(slot);
+            self.mount_quick_move(lp, slot);
         } else if slot >= SADDLE {
-            self.click_filtered(slot, right);
+            self.click_filtered(lp, slot, right);
         } else {
             return false;
         }
@@ -306,29 +302,29 @@ impl crate::game::ClientGame<'_> {
         (9..36).chain(0..9).collect()
     }
     /// `AbstractMountInventoryMenu.quickMoveStack`.
-    pub(in crate::game::client_side) fn mount_quick_move(&mut self, slot: usize) {
+    pub(in crate::game::client_side) fn mount_quick_move(&mut self, lp: &mut crate::game::ClientTurn, slot: usize) {
         let Some(open) = self.client.mount_menu.open.as_ref() else {
             return;
         };
         let (columns, show_saddle, show_armor) = (open.columns, open.show_saddle, open.show_armor);
-        let Some(mut stack) = self.slot_mut(slot).take() else {
+        let Some(mut stack) = self.slot_mut(lp, slot).take() else {
             return;
         };
         if slot >= SADDLE {
             let player = Self::mount_player_slots();
-            self.move_to(&mut stack, &player, true);
+            self.move_to(lp, &mut stack, &player, true);
         } else {
             let armor_free = self.mount_slot_mut(ARMOR).is_none();
             let saddle_free = self.mount_slot_mut(SADDLE).is_none();
             let armor_ok = show_armor && self.mount_slot_rules(ARMOR, &stack).0 && armor_free;
             let saddle_ok = show_saddle && self.mount_slot_rules(SADDLE, &stack).0 && saddle_free;
             if armor_ok {
-                self.move_to(&mut stack, &[ARMOR], false);
+                self.move_to(lp, &mut stack, &[ARMOR], false);
             } else if saddle_ok {
-                self.move_to(&mut stack, &[SADDLE], false);
+                self.move_to(lp, &mut stack, &[SADDLE], false);
             } else {
                 let chest: Vec<usize> = (0..columns * 3).map(|i| CHEST + i).collect();
-                let moved = columns > 0 && self.move_to(&mut stack, &chest, false);
+                let moved = columns > 0 && self.move_to(lp, &mut stack, &chest, false);
                 if !moved {
                     // Between the hotbar and the main inventory.
                     let other: Vec<usize> = if slot < 9 {
@@ -336,17 +332,17 @@ impl crate::game::ClientGame<'_> {
                     } else {
                         (0..9).collect()
                     };
-                    self.move_to(&mut stack, &other, false);
+                    self.move_to(lp, &mut stack, &other, false);
                 }
             }
         }
         if stack.count > 0 {
-            *self.slot_mut(slot) = Some(stack);
+            *self.slot_mut(lp, slot) = Some(stack);
         }
     }
     /// `HorseInventoryScreen`'s background, slot frames and the mount.
     pub(in crate::game::client_side) fn draw_mount_background(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         ox: f32,
         oy: f32,
@@ -377,7 +373,7 @@ impl crate::game::ClientGame<'_> {
         if open.show_armor {
             batch.sprite(atlas, "container/slot", ox + 7.0, oy + 35.0);
         }
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
         if open.show_saddle && open.saddle.is_none() {
             batch.sprite(atlas, "container/slot/saddle", ox + 8.0, oy + 18.0);
         }
@@ -392,9 +388,7 @@ impl crate::game::ClientGame<'_> {
             batch.sprite(atlas, sprite, ox + 8.0, oy + 36.0);
         }
         let grey = rgba(64, 64, 64, 255);
-        let title = match self
-            .common
-            .lv
+        let title = match lp.common.lv
             .entities
             .mobs
             .iter()
@@ -413,15 +407,13 @@ impl crate::game::ClientGame<'_> {
         batch.text(atlas, &title, ox + 8.0, oy + 6.0, grey, false);
         let inventory = self.translate_with_fallback("container.inventory", "Inventory");
         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
-        if let Some(m) = self
-            .common
-            .lv
+        if let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
             .find(|m| m.core.id == open.mob)
         {
-            self.draw_mob_preview(
+            self.draw_mob_preview(lp, 
                 batch,
                 m,
                 ox + 26.0,
@@ -437,7 +429,7 @@ impl crate::game::ClientGame<'_> {
     /// back-face-culled quads turned toward the cursor.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn draw_mob_preview(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         mob: &Mob,
         x0: f32,
@@ -472,7 +464,7 @@ impl crate::game::ClientGame<'_> {
                 camera,
                 &lookup,
                 240 | 240 << 8,
-                self,
+                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
                 &[],
                 &mut verts,
             );

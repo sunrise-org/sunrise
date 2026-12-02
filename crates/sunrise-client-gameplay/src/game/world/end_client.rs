@@ -95,7 +95,7 @@ impl crate::game::ClientGame<'_> {
     /// current dimension's, when a pack has some. Gameplay keeps `dim_environment`. A client of a
     /// server draws the type its server sent, with the packs' layers over it where they have a
     /// stack of that type.
-    pub fn view_environment(&self) -> &Environment {
+    pub fn view_environment(&self, lp: &crate::game::ClientTurn) -> &Environment {
         if let Some(own) = self.client.remote.as_ref().and_then(|r| {
             r.level_pack_environment
                 .as_deref()
@@ -103,11 +103,11 @@ impl crate::game::ClientGame<'_> {
         }) {
             return own;
         }
-        match (&self.client.client_pack.environments, self.common.lv.dim) {
+        match (&self.client.client_pack.environments, lp.common.lv.dim) {
             (Some(e), Dim::Overworld) => &e[0],
             (Some(e), Dim::Nether) => &e[1],
             (Some(e), Dim::End) => &e[2],
-            (None, _) | (_, Dim::Extra(_)) => self.dim_environment(),
+            (None, _) | (_, Dim::Extra(_)) => self.dim_environment(lp),
         }
     }
 
@@ -140,8 +140,8 @@ impl crate::game::ClientGame<'_> {
 
     /// Iris's `endFlashIntensity` and the flash's direction (camera-relative, length 100: the
     /// sprite's centre), for shader packs; no flash outside the End.
-    pub(in crate::game) fn end_flash_for_pack(&self, partial: f32) -> (f32, glam::Vec3) {
-        if self.dimension_type().skybox != sunrise_world::dimension_type::Skybox::End {
+    pub(in crate::game) fn end_flash_for_pack(&self, lp: &crate::game::ClientTurn, partial: f32) -> (f32, glam::Vec3) {
+        if self.dimension_type(lp).skybox != sunrise_world::dimension_type::Skybox::End {
             return (0.0, glam::Vec3::ZERO);
         }
         let flash = &self.common.end.flash;
@@ -155,13 +155,13 @@ impl crate::game::ClientGame<'_> {
 
     /// `EndCrystalRenderer.submit`: the crystal and its beam to the respawn target.
     pub(in crate::game) fn end_crystal_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         crystal: &sunrise_gameplay_common::game::dragon_common::Crystal,
         frame: &CrystalDrawFrame<'_>,
         camera: glam::DVec3,
         out: &mut Vec<Vertex>,
     ) {
-        if self.hides_as_camera(crystal.id) {
+        if self.hides_as_camera(lp, crystal.id) {
             return;
         }
         let feet = glam::DVec3::new(crystal.position.x, crystal.position.y, crystal.position.z);
@@ -170,7 +170,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let age = crystal.time as f32 + frame.partial;
-        self.run_stock_render_state_modifiers("minecraft:end_crystal", crystal.id, || {
+        self.run_stock_render_state_modifiers(lp, "minecraft:end_crystal", crystal.id, || {
             super::native_render_state_modifiers::basic_entity_render_state(
                 crystal.id,
                 frame.partial,
@@ -183,7 +183,7 @@ impl crate::game::ClientGame<'_> {
                 camera,
             )
         });
-        let light = self.common.lv.world.light(
+        let light = lp.common.lv.world.light(
             feet.x.floor() as i32,
             feet.y.floor() as i32,
             feet.z.floor() as i32,
@@ -227,14 +227,14 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// ThrownItemRenderer: the ender eye item facing the camera.
-    pub(in crate::game) fn eye_geometry(&self, camera: glam::DVec3, out: &mut Vec<Vertex>) {
+    pub(in crate::game) fn eye_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, out: &mut Vec<Vertex>) {
         let Some(r) = self.client.gui.atlas.sprites.get("item/ender_eye").copied() else {
             return;
         };
         let alpha = self.common.clock.fraction();
         let (yaw, pitch) = (
-            self.common.pl.yaw.to_radians(),
-            self.common.pl.pitch.to_radians(),
+            lp.common.pl.yaw.to_radians(),
+            lp.common.pl.pitch.to_radians(),
         );
         let right = glam::Vec3::new(-yaw.cos(), 0.0, -yaw.sin()) * 0.25;
         let up = glam::Vec3::new(
@@ -243,7 +243,7 @@ impl crate::game::ClientGame<'_> {
             yaw.cos() * pitch.sin(),
         ) * 0.25;
         for eye in &self.common.end.eyes {
-            if self.hides_as_camera(eye.id) {
+            if self.hides_as_camera(lp, eye.id) {
                 continue;
             }
             let p = eye.previous + (eye.position - eye.previous) * alpha - camera;
@@ -252,9 +252,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn begin_crystal_geometry(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
     ) -> Option<CrystalDrawFrame<'_>> {
-        if self.common.lv.entities.crystals.is_empty() {
+        if lp.common.lv.entities.crystals.is_empty() {
             return None;
         }
         let model = self.client.crystal_model.as_ref()?;
@@ -274,11 +274,11 @@ impl crate::game::ClientGame<'_> {
     /// unless Hide Lightning Flashes is on (the sky sprite is not gated), a
     /// third of it under a boss bar's world fog.
     pub(in crate::game::client_side) fn end_flash_sky(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         sky: &mut sunrise_level::environment::Sky,
         partial: f64,
     ) {
-        if self.dimension_type().skybox == sunrise_world::dimension_type::Skybox::End
+        if self.dimension_type(lp).skybox == sunrise_world::dimension_type::Skybox::End
             && !self.client.settings.file.bool("hideLightningFlashes")
         {
             let intensity = self.common.end.flash.intensity(partial as f32);
@@ -291,13 +291,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// `LevelEventHandler` 2003: a shattered eye's item crumbs and two rings
     /// of portal particles drawn in towards it.
-    pub(in crate::game) fn eye_break_particles(&mut self, pos: [i32; 3]) {
+    pub(in crate::game) fn eye_break_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
         let (x, y, z) = (
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         );
-        let crumbs = self.item_particle(&ItemStack::new("minecraft:ender_eye", 1));
+        let crumbs = self.item_particle(lp, &ItemStack::new("minecraft:ender_eye", 1));
         for _ in 0..8 {
             let r = self.client.particles.0.random();
             let v = [
@@ -325,7 +325,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `EyeOfEnder.tick` on a client: behind each eye (a quarter of its last
     /// move back), four bubbles in water, else a portal particle.
-    pub(in crate::game::client_side) fn eye_particles(&mut self) {
+    pub(in crate::game::client_side) fn eye_particles(&mut self, lp: &mut crate::game::ClientTurn) {
         for i in 0..self.common.end.eyes.len() {
             let e = &self.common.end.eyes[i];
             let movement = (e.position - e.previous).to_array();
@@ -335,7 +335,7 @@ impl crate::game::ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(block[0], block[1], block[2]))
+                .get(lp.common.lv.world.block(block[0], block[1], block[2]))
                 .fluid
                 == sunrise_items::blocks::Fluid::Water;
             if water {
@@ -359,13 +359,13 @@ impl crate::game::ClientGame<'_> {
     /// `EndFlashState.tick`, and when a flash starts (not under the credits)
     /// its `DirectionalSoundInstance`, played 30 ticks later from the camera
     /// toward the flash.
-    pub(in crate::game::client_side) fn tick_end_flash(&mut self) {
-        if self.dimension_type().skybox != sunrise_world::dimension_type::Skybox::End {
+    pub(in crate::game::client_side) fn tick_end_flash(&mut self, lp: &mut crate::game::ClientTurn) {
+        if self.dimension_type(lp).skybox != sunrise_world::dimension_type::Skybox::End {
             return;
         }
         // getDefaultClockTime: the End's own clock (the client keeps the
         // dimension's default clock in day_time), not the game time.
-        self.common.end.flash.tick(self.common.lv.world.day_time);
+        self.common.end.flash.tick(lp.common.lv.world.day_time);
         if self.common.end.flash.started_this_tick() && self.client.win.is_none() {
             let flash = &self.common.end.flash;
             let instance = sunrise_client::sound_engine::SoundInstance::directional(

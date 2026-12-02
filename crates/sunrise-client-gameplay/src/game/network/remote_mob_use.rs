@@ -25,26 +25,26 @@ fn important_interaction(m: &Mob, stack: Option<&ItemStack>) -> bool {
 impl ClientGame<'_> {
     /// Whether mob `i` takes a right click with `hand`'s item on this
     /// client (`Mob.interact`'s result consumes the action).
-    pub fn remote_mob_takes(&mut self, i: usize, hand: Hand) -> bool {
-        self.remote_mob_answers(i, hand, true)
+    pub fn remote_mob_takes(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand) -> bool {
+        self.remote_mob_answers(lp, i, hand, true)
     }
 
     /// The same answer, changing nothing: an allay's and a dyed sheep's answer is the
     /// interaction itself, and the controller's guide asks every frame.
-    pub fn remote_mob_would_take(&mut self, i: usize, hand: Hand) -> bool {
-        self.remote_mob_answers(i, hand, false)
+    pub fn remote_mob_would_take(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand) -> bool {
+        self.remote_mob_answers(lp, i, hand, false)
     }
 
-    fn remote_mob_answers(&mut self, i: usize, hand: Hand, act: bool) -> bool {
-        let Some(m) = self.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
+    fn remote_mob_answers(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand, act: bool) -> bool {
+        let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
             return false;
         };
         let stack = match hand {
-            Hand::Main => self.common.stack_in(self.common.pl.selected),
-            Hand::Off => self.common.pl.offhand.as_ref(),
+            Hand::Main => self.common.stack_in(&lp.common, lp.common.pl.selected),
+            Hand::Off => lp.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
-        let shears = stack.is_some_and(|s| self.stack_shears(s, ability::SHEARS_HARVEST));
+        let shears = stack.is_some_and(|s| self.stack_shears(lp, s, ability::SHEARS_HARVEST));
         let baby = m.is_baby();
         if important_interaction(m, stack) {
             return true;
@@ -103,10 +103,8 @@ impl ClientGame<'_> {
             Species::Pig | Species::Strider => {
                 m.extra.saddled()
                     && !sneaking
-                    && self.common.pl.riding != Some(m.core.id)
-                    && !self
-                        .common
-                        .lv
+                    && lp.common.pl.riding != Some(m.core.id)
+                    && !lp.common.lv
                         .entities
                         .mobs
                         .iter()
@@ -117,8 +115,8 @@ impl ClientGame<'_> {
             // TamableAnimal (wolf, cat, parrot) on a client: CONSUME once tame.
             Species::Wolf | Species::Cat | Species::Parrot => m.extra.tame,
             // Allay.mobInteract: gives an item or takes it back.
-            Species::Allay if !act => self.allay_would_take(i, hand, stack.cloned()),
-            Species::Allay => self.predict_allay_interaction(i, hand, stack.cloned()),
+            Species::Allay if !act => self.allay_would_take(lp, i, hand, stack.cloned()),
+            Species::Allay => self.predict_allay_interaction(lp, i, hand, stack.cloned()),
             Species::Cow | Species::Goat => item == "minecraft:bucket" && !baby,
             Species::Mooshroom => {
                 !baby
@@ -127,8 +125,8 @@ impl ClientGame<'_> {
                         || m.extra.variant == 1
                             && self.items().suspicious_stew_effects(item).is_some())
             }
-            Species::Sheep if !act => shears || self.sheep_would_take_dye(i, hand),
-            Species::Sheep => shears || self.client_interact_sheep_dye(i, hand),
+            Species::Sheep if !act => shears || self.sheep_would_take_dye(lp, i, hand),
+            Species::Sheep => shears || self.client_interact_sheep_dye(lp, i, hand),
             // SnowGolem.mobInteract: shears take the pumpkin off.
             Species::SnowGolem => shears && !m.extra.sheared,
             // AbstractNautilus.mobInteract: an untamed adult only answers its
@@ -160,7 +158,7 @@ impl ClientGame<'_> {
                 item,
                 shears,
                 m.extra.main_hand_stack().is_some(),
-                self.common.golem_shearable(i),
+                self.common.golem_shearable(&lp.common, i),
             ),
             // Bucketable.bucketMobPickup.
             Species::Cod
@@ -187,7 +185,7 @@ impl ClientGame<'_> {
             Species::Armadillo => {
                 !baby
                     && stack.is_some_and(|s| {
-                        self.stack_can_perform(s, ability::BRUSH_BRUSH, item == "minecraft:brush")
+                        self.stack_can_perform(lp, s, ability::BRUSH_BRUSH, item == "minecraft:brush")
                     })
             }
             // ZombieVillager.mobInteract: CONSUME for a golden apple.
@@ -202,7 +200,7 @@ impl ClientGame<'_> {
             // not dancing).
             Species::Piglin => {
                 !baby
-                    && stack.is_some_and(|s| self.piglin_currency(s))
+                    && stack.is_some_and(|s| self.piglin_currency(lp, s))
                     && (m.extra.scratch[0] > 0
                         || !m.extra.off_hand_id().is_some_and(|o| self.piglin_loved(o)))
             }
@@ -215,13 +213,13 @@ impl ClientGame<'_> {
     /// sheep's shears (the server alone checks `readyForShearing`) answer
     /// CONSUME on a client, and a horse's or panda's food SUCCESS_SERVER
     /// (#9437). A tame wolf, cat or parrot sitting down is SUCCESS.
-    pub(in crate::game::client_side) fn remote_mob_swings(&self, i: usize, hand: Hand) -> bool {
-        let Some(m) = self.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
+    pub(in crate::game::client_side) fn remote_mob_swings(&self, lp: &crate::game::ClientTurn, i: usize, hand: Hand) -> bool {
+        let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
             return false;
         };
         let stack = match hand {
-            Hand::Main => self.common.stack_in(self.common.pl.selected),
-            Hand::Off => self.common.pl.offhand.as_ref(),
+            Hand::Main => self.common.stack_in(&lp.common, lp.common.pl.selected),
+            Hand::Off => lp.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
         // NameTagItem.interactLivingEntity: only a named tag answers (SUCCESS);
@@ -241,7 +239,7 @@ impl ClientGame<'_> {
         // answer CONSUME on a client.
         if m.species() == Species::Sheep
             && !important_interaction(m, stack)
-            && stack.is_some_and(|s| self.stack_shears(s, ability::SHEARS_HARVEST))
+            && stack.is_some_and(|s| self.stack_shears(lp, s, ability::SHEARS_HARVEST))
         {
             return false;
         }
@@ -251,13 +249,13 @@ impl ClientGame<'_> {
     /// client's copy: a baby fed something that ages it draws one happy
     /// villager particle. The server draws it on its own level only, so no
     /// packet brings it.
-    pub(in crate::game::client_side) fn remote_feed_particles(&mut self, i: usize, hand: Hand) {
-        let Some(m) = self.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
+    pub(in crate::game::client_side) fn remote_feed_particles(&mut self, lp: &mut crate::game::ClientTurn, i: usize, hand: Hand) {
+        let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
             return;
         };
         let stack = match hand {
-            Hand::Main => self.common.stack_in(self.common.pl.selected),
-            Hand::Off => self.common.pl.offhand.as_ref(),
+            Hand::Main => self.common.stack_in(&lp.common, lp.common.pl.selected),
+            Hand::Off => lp.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
         if !ages_on_food(m, item) {

@@ -28,24 +28,25 @@ pub(in crate::game) struct GameGuiCanvas<'a, 'g> {
     scissor: Option<[f32; 4]>,
     /// A decorator may paint the standard suffix, but never enter the decorator walk again.
     decorating: bool,
+    pub lp: &'a mut crate::game::ClientTurn,
 }
 
 impl ClientGame<'_> {
     pub(in crate::game) fn draw_item_decorator(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &EngineStack,
         x: f32,
         y: f32,
     ) {
-        let _ = GameGuiCanvas::draw_root(
+        let _ = GameGuiCanvas::draw_root(lp, 
             batch,
             &self.client.gui.atlas,
             Some(self),
             None,
             true,
             &mut |draw| {
-                self.native_item_decorations(stack, x, y, draw);
+                self.native_item_decorations(lp, stack, x, y, draw);
                 Ok(())
             },
         );
@@ -53,17 +54,17 @@ impl ClientGame<'_> {
 }
 
 impl GameGuiCanvas<'_, '_> {
-    pub(in crate::game) fn draw(
+    pub(in crate::game) fn draw(lp: &mut crate::game::ClientTurn, 
         batch: &mut HudBatch,
         atlas: &HudAtlas,
         game: Option<&ClientGame<'_>>,
         scissor: Option<[f32; 4]>,
         draw: &mut dyn FnMut(&mut dyn GuiCanvas) -> Result<(), GuiDrawError>,
     ) -> Result<(), GuiDrawError> {
-        Self::draw_root(batch, atlas, game, scissor, false, draw)
+        Self::draw_root(lp, batch, atlas, game, scissor, false, draw)
     }
 
-    fn draw_root(
+    fn draw_root(lp: &mut crate::game::ClientTurn, 
         batch: &mut HudBatch,
         atlas: &HudAtlas,
         game: Option<&ClientGame<'_>>,
@@ -79,7 +80,7 @@ impl GameGuiCanvas<'_, '_> {
             head_skins: &head_skins,
             pose: IDENTITY,
             scissor,
-            decorating,
+            decorating, lp: &mut *lp
         }
         .group(draw)?;
         if let Some(game) = game
@@ -113,7 +114,7 @@ impl GameGuiCanvas<'_, '_> {
                     head_skins,
                     pose,
                     scissor,
-                    decorating,
+                    decorating, lp: &mut *self.lp
                 })?;
                 if let Some([left, top, right, bottom]) = scissor {
                     batch.clip_since(start, left, top, right, bottom);
@@ -586,7 +587,7 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
         let head_skins = self.head_skins;
         head_skins.scope(|| {
             self.paint(|batch, _| {
-                game.draw_item_model_with_skins(batch, &stack, at, seed, Some(head_skins));
+                game.draw_item_model_with_skins(self.lp, batch, &stack, at, seed, Some(head_skins));
             })
         })
     }
@@ -622,12 +623,12 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
         self.check_item_geometry(at)?;
         let game = self.game.ok_or(GuiDrawError::Unavailable)?;
         self.paint(|batch, _| {
-            game.draw_vanilla_item_decorations(batch, &stack, x, y, count);
+            game.draw_vanilla_item_decorations(self.lp, batch, &stack, x, y, count);
         })?;
         // Its draws already use this pose and scissor. Only the vanilla suffix above needs
         // transforming, not the whole decorator call.
         if !self.decorating {
-            game.native_item_decorations(
+            game.native_item_decorations(self.lp, 
                 &stack,
                 x,
                 y,
@@ -794,7 +795,7 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
         let clip = posed_bounds(pose, view.rect)?;
         self.paint_in_pose(pose, |batch, _| {
             let start = batch.vertices.len();
-            game.native_draw_entity_clipped(batch, entity, view, clip)
+            game.native_draw_entity_clipped(self.lp, batch, entity, view, clip)
                 .map_err(entity_error)?;
             // The depth pass's cut is an axis-aligned rectangle of the screen: exact for a pose
             // that keeps the axes, but a turned one would let the model spill from the box into

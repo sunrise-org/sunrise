@@ -458,9 +458,8 @@ pub(in crate::game::client_side) fn entity_post_effect(kind: &str) -> Option<&'s
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
     /// True if this client holds a live entity with `id` in any runtime list or slot.
-    fn holds_camera_entity(&self, id: u32) -> bool {
-        self.common
-            .lv
+    fn holds_camera_entity(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+        lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -468,88 +467,70 @@ impl ClientGame<'_> {
             || self
                 .common
                 .mob_index
-                .find_ref(&self.common.lv.entities.mobs, id)
+                .find_ref(&lp.common.lv.entities.mobs, id)
                 .is_some()
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|a| a.core.id == id)
             || self.client.interactions.contains_key(&(id as i32))
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .boats
                 .iter()
                 .any(|b| b.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .carts
                 .iter()
                 .any(|c| c.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .item_frames
                 .iter()
                 .any(|f| f.id == id)
-            || self.common.lv.entities.paintings.iter().any(|p| p.id == id)
-            || self.common.lv.entities.tnts.iter().any(|t| t.core.id == id)
-            || self.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv.entities.paintings.iter().any(|p| p.id == id)
+            || lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id)
+            || lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
+            || lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .rockets
                 .iter()
                 .any(|r| r.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .any(|d| d.core.id == id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .falling
                 .iter()
                 .any(|f| f.core.id == id)
-            || self.common.lv.entities.crystals.iter().any(|c| c.id == id)
+            || lp.common.lv.entities.crystals.iter().any(|c| c.id == id)
             || self.client.text_displays.0.contains_key(&(id as i32))
-            || self.common.pl.hook.as_ref().is_some_and(|h| h.id() == id)
+            || lp.common.pl.hook.as_ref().is_some_and(|h| h.id() == id)
             || self.client.remote_hooks.iter().any(|h| h.id() == id)
             || self.common.potions.remote_thrown_pose(id).is_some()
             || self.common.end.remote_eye_pose(id).is_some()
     }
 
     /// `ClientPacketListener.handleSetCamera`.
-    pub fn remote_set_camera(&mut self, camera_id: i32) {
+    pub fn remote_set_camera(&mut self, lp: &mut crate::game::ClientTurn, camera_id: i32) {
         let id = camera_id as u32;
         let in_level = self.client.remote.as_ref().is_some_and(|r| {
-            self.holds_camera_entity(id)
+            self.holds_camera_entity(lp, id)
                 || r.general.rows.contains_key(&camera_id)
                 || r.tracked_entity(camera_id).is_some()
         });
@@ -570,8 +551,8 @@ impl ClientGame<'_> {
             let _ = self
                 .common
                 .mob_index
-                .find(&self.common.lv.entities.mobs, id);
-            self.check_entity_post_effect(true);
+                .find(&lp.common.lv.entities.mobs, id);
+            self.check_entity_post_effect(lp, true);
         }
     }
 
@@ -588,9 +569,9 @@ impl ClientGame<'_> {
 
     /// `GameRenderer.checkEntityPostEffect` for the camera entity, or for none
     /// (`first_person` false: the third-person view clears it).
-    pub(in crate::game::client_side) fn check_entity_post_effect(&mut self, first_person: bool) {
+    pub(in crate::game::client_side) fn check_entity_post_effect(&mut self, lp: &mut crate::game::ClientTurn, first_person: bool) {
         self.client.spectated_post_effect = self
-            .camera_subject()
+            .camera_subject(lp)
             .filter(|_| first_person)
             .and_then(|c| c.post_effect);
         self.client.spectated_post_effect_active = self.client.spectated_post_effect.is_some();
@@ -618,9 +599,9 @@ impl ClientGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn client_outline_camera_kind(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
     ) -> sunrise_world::collision_context::EntityContextKind {
-        self.camera_subject().map_or(
+        self.camera_subject(lp).map_or(
             sunrise_world::collision_context::EntityContextKind::Player,
             |c| c.collision_kind,
         )
@@ -639,7 +620,7 @@ impl ClientGame<'_> {
 
     /// Snapshot and detach the live camera entity before it is removed or replaced in the level.
     pub(in crate::game::client_side) fn detach_camera_if_matching(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         matches: impl FnOnce(i32) -> bool,
     ) {
         let Some(cam_id) = self
@@ -652,7 +633,7 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(mut detached) = self.camera_subject() else {
+        let Some(mut detached) = self.camera_subject(lp) else {
             return;
         };
         if detached.entity_id != cam_id as u32 {
@@ -663,18 +644,18 @@ impl ClientGame<'_> {
         detached.camera.mount = None;
         settle_detached_fog(&mut detached.fog_effects);
         if detached.is_player {
-            detached.detached_hud = self.snapshot_remote_player_hud(detached.entity_id);
+            detached.detached_hud = self.snapshot_remote_player_hud(lp, detached.entity_id);
         }
         if let Some(r) = self.client.remote.as_mut() {
             r.detached_camera = Some(Box::new(detached));
         }
     }
 
-    fn snapshot_remote_player_hud(&self, uid: u32) -> Option<DetachedPlayerHud> {
+    fn snapshot_remote_player_hud(&self, lp: &crate::game::ClientTurn, uid: u32) -> Option<DetachedPlayerHud> {
         let m = self
             .common
             .mob_index
-            .get_ref(&self.common.lv.entities.mobs, uid)?;
+            .get_ref(&lp.common.lv.entities.mobs, uid)?;
         let mob_id = m.core.id as i32;
         let max_health = self
             .common
@@ -717,7 +698,7 @@ impl ClientGame<'_> {
     /// Camera entity's UUID and feet position (`Minecraft.getCameraEntity`), borrowing
     /// any detached snapshot instead of cloning it.
     pub(in crate::game::client_side) fn camera_identity_and_position(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
     ) -> Option<(Option<u128>, [f64; 3])> {
         if let Some(r) = self.client.remote.as_ref()
             && let Some(id) = r.camera
@@ -730,18 +711,18 @@ impl ClientGame<'_> {
                 return Some((detached.uuid, detached.camera.position));
             }
             return self
-                .live_entity_camera_subject(r, id)
+                .live_entity_camera_subject(lp, r, id)
                 .map(|c| (c.uuid, c.camera.position));
         }
-        let p = self.common.pl.player.as_ref()?;
+        let p = lp.common.pl.player.as_ref()?;
         Some((
-            self.own_profile_uuid(),
+            self.own_profile_uuid(lp),
             [p.position.x, p.position.y, p.position.z],
         ))
     }
 
     /// `Minecraft.getCameraEntity`: local player, live tracked entity, or detached snapshot.
-    pub fn camera_subject(&self) -> Option<ResolvedCameraEntity> {
+    pub fn camera_subject(&self, lp: &crate::game::ClientTurn) -> Option<ResolvedCameraEntity> {
         if let Some(r) = self.client.remote.as_ref()
             && let Some(id) = r.camera
         {
@@ -752,9 +733,9 @@ impl ClientGame<'_> {
             {
                 return Some(detached.clone());
             }
-            return self.live_entity_camera_subject(r, id);
+            return self.live_entity_camera_subject(lp, r, id);
         }
-        self.local_player_camera_subject()
+        self.local_player_camera_subject(lp)
     }
 
     /// `camera.entity().isSpectator()`: for lava and powdered-snow fog (`setupFog`).
@@ -765,10 +746,10 @@ impl ClientGame<'_> {
     }
 
     /// `Camera.getCameraEntityPartialTicks`: `1.0` when frozen unless player or player-ridden.
-    pub fn camera_partial_tick(&self) -> f64 {
+    pub fn camera_partial_tick(&self, lp: &crate::game::ClientTurn) -> f64 {
         let entity_frozen = !self.common.clock.runs_normally()
             && self
-                .camera_subject()
+                .camera_subject(lp)
                 .is_some_and(|c| !c.is_player && !c.has_player_passenger);
         self.common.clock.camera_fraction_for(entity_frozen)
     }
@@ -781,22 +762,22 @@ impl ClientGame<'_> {
     }
 
     /// Block hit eligible for outline rendering before mod highlight cancellation.
-    pub(in crate::game::client_side) fn block_outline_hit(&self) -> Option<super::Hit> {
-        let hit = (!self.entity_targeted()).then(|| self.pick()).flatten()?;
-        self.should_render_block_outline_for_hit(Some(&hit))
+    pub(in crate::game::client_side) fn block_outline_hit(&self, lp: &mut crate::game::ClientTurn) -> Option<super::Hit> {
+        let hit = (!self.entity_targeted(lp)).then(|| self.pick(lp)).flatten()?;
+        self.should_render_block_outline_for_hit(lp, Some(&hit))
             .then_some(hit)
     }
 
     /// `GameRenderer.shouldRenderBlockOutline` evaluated against an optional targeted block hit.
-    pub fn should_render_block_outline_for_hit(&self, hit: Option<&super::Hit>) -> bool {
-        let Some(cam) = self.camera_subject().filter(|c| c.is_player) else {
+    pub fn should_render_block_outline_for_hit(&self, lp: &crate::game::ClientTurn, hit: Option<&super::Hit>) -> bool {
+        let Some(cam) = self.camera_subject(lp).filter(|c| c.is_player) else {
             return false;
         };
         if !sunrise_client_gameplay::hud_gates::block_outline_drawn(
             self.client.chat_ui.hide_gui,
             false,
             true,
-            self.shows_panorama(),
+            self.shows_panorama(lp),
         ) {
             return false;
         }
@@ -806,39 +787,39 @@ impl ClientGame<'_> {
         let Some(hit) = hit else {
             return true;
         };
-        if self.common.spectator() {
-            return self.block_interactable_for_spectator(hit);
+        if self.common.spectator(&lp.common) {
+            return self.block_interactable_for_spectator(lp, hit);
         }
         let main_hand = if cam.is_local_player {
-            self.common.held()
+            self.common.held(&lp.common)
         } else if let Some(hud) = cam.detached_hud.as_ref() {
             hud.main_hand.as_ref()
         } else {
             self.common
                 .mob_index
-                .find_ref(&self.common.lv.entities.mobs, cam.entity_id)
+                .find_ref(&lp.common.lv.entities.mobs, cam.entity_id)
                 .and_then(|i| {
-                    self.common.lv.entities.mobs[i]
+                    lp.common.lv.entities.mobs[i]
                         .extra
                         .slot_stack(sunrise_items::equipment::MAINHAND)
                 })
         };
         main_hand.is_some_and(|stack| {
-            self.stack_adventure_predicate(stack, "minecraft:can_break", hit.pos)
-                || self.stack_adventure_predicate(stack, "minecraft:can_place_on", hit.pos)
+            self.stack_adventure_predicate(lp, stack, "minecraft:can_break", hit.pos)
+                || self.stack_adventure_predicate(lp, stack, "minecraft:can_place_on", hit.pos)
         })
     }
 
     /// `mainCamera().position()` once aligned, or the camera entity's position before first align.
     /// This is the placement before a mod's `camera_position` overrides, which are render-only:
     /// streaming and the level-entry readiness never follow them.
-    pub(in crate::game::client_side) fn visual_camera_position(&self) -> Option<[f64; 3]> {
+    pub(in crate::game::client_side) fn visual_camera_position(&self, lp: &crate::game::ClientTurn) -> Option<[f64; 3]> {
         if self.client.view.initialized {
             Some(self.client.view.placed_position)
         } else if self.client.remote.is_some() {
-            self.camera_eye_position()
+            self.camera_eye_position(lp)
         } else {
-            self.camera_entity_position()
+            self.camera_entity_position(lp)
         }
     }
 
@@ -849,21 +830,21 @@ impl ClientGame<'_> {
     }
 
     /// Camera entity feet position (`cameraEntity.position()`).
-    pub(in crate::game::client_side) fn camera_entity_position(&self) -> Option<[f64; 3]> {
-        self.camera_subject().map(|c| c.camera.position)
+    pub(in crate::game::client_side) fn camera_entity_position(&self, lp: &crate::game::ClientTurn) -> Option<[f64; 3]> {
+        self.camera_subject(lp).map(|c| c.camera.position)
     }
 
     /// Camera entity eye position (`cameraEntity.getEyePosition()`).
-    pub(in crate::game::client_side) fn camera_eye_position(&self) -> Option<[f64; 3]> {
-        self.camera_subject().map(|c| {
+    pub(in crate::game::client_side) fn camera_eye_position(&self, lp: &crate::game::ClientTurn) -> Option<[f64; 3]> {
+        self.camera_subject(lp).map(|c| {
             let [x, y, z] = c.camera.position;
             [x, y + f64::from(c.camera.eye_height), z]
         })
     }
 
     /// `AbstractBedBlock.getBedOrientation` as its `toYRot`; `None` for any non-bed block.
-    fn bed_orientation_yaw(&self, head: [i32; 3]) -> Option<f32> {
-        let state = self.common.lv.world.block(head[0], head[1], head[2]);
+    fn bed_orientation_yaw(&self, lp: &crate::game::ClientTurn, head: [i32; 3]) -> Option<f32> {
+        let state = lp.common.lv.world.block(head[0], head[1], head[2]);
         let entry = self.common.pack.assets.registry.state(state)?;
         if !entry.name.ends_with("_bed") || !entry.properties.contains_key("part") {
             return None;
@@ -878,15 +859,15 @@ impl ClientGame<'_> {
     }
 
     /// `LivingEntity.isSleeping` + `getBedOrientation` for any live mob or remote player.
-    fn mob_sleeping_view(&self, m: &Mob) -> Option<Option<f32>> {
+    fn mob_sleeping_view(&self, lp: &crate::game::ClientTurn, m: &Mob) -> Option<Option<f32>> {
         if let Some(head) = m.extra.sleeping_pos {
-            return Some(self.bed_orientation_yaw(head));
+            return Some(self.bed_orientation_yaw(lp, head));
         }
         sleeping_view(m)
     }
 
     /// `AbstractClientPlayer.getFieldOfViewModifier` inputs for a spectated remote player.
-    fn remote_fov_player(&self, m: &Mob) -> FovPlayer {
+    fn remote_fov_player(&self, lp: &crate::game::ClientTurn, m: &Mob) -> FovPlayer {
         let movement_speed = self
             .common
             .motion
@@ -906,7 +887,7 @@ impl ClientGame<'_> {
             };
             let item = match m.extra.slot_stack(slot) {
                 Some(s) if &*s.item == "minecraft:bow" => UseItem::Bow,
-                Some(s) if self.stack_scopes(s) => UseItem::Spyglass,
+                Some(s) if self.stack_scopes(lp, s) => UseItem::Spyglass,
                 _ => UseItem::Other,
             };
             (item, (m.extra.using_item - 1).max(0))
@@ -919,8 +900,8 @@ impl ClientGame<'_> {
         }
     }
 
-    fn local_player_camera_subject(&self) -> Option<ResolvedCameraEntity> {
-        let p = self.common.pl.player.as_ref()?;
+    fn local_player_camera_subject(&self, lp: &crate::game::ClientTurn) -> Option<ResolvedCameraEntity> {
+        let p = lp.common.pl.player.as_ref()?;
         let scale = p
             .attributes
             .computed_value_of("minecraft:scale")
@@ -929,28 +910,21 @@ impl ClientGame<'_> {
             .attributes
             .computed_value_of("minecraft:camera_distance")
             .unwrap_or(4.0);
-        let sleeping = self
-            .common
-            .pl
+        let sleeping = lp.common.pl
             .sleeping
-            .map(|head| self.bed_orientation_yaw(head));
-        let mount = self
-            .common
-            .pl
+            .map(|head| self.bed_orientation_yaw(lp, head));
+        let mount = lp.common.pl
             .riding
             .and_then(|id| {
                 self.common
                     .mob_index
-                    .get_ref(&self.common.lv.entities.mobs, id)
+                    .get_ref(&lp.common.lv.entities.mobs, id)
             })
             .map(|m| self.living_camera_values(m));
-        let ride_turn = self
-            .common
-            .pl
+        let ride_turn = lp.common.pl
             .riding
             .and_then(|id| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .iter()
@@ -958,12 +932,10 @@ impl ClientGame<'_> {
             })
             .map_or_else(
                 || {
-                    self.common
-                        .pl
+                    lp.common.pl
                         .riding
                         .and_then(|id| {
-                            self.common
-                                .lv
+                            lp.common.lv
                                 .entities
                                 .carts
                                 .iter()
@@ -973,9 +945,9 @@ impl ClientGame<'_> {
                 },
                 |b| b.delta_rotation,
             );
-        let dead = self.death_time();
+        let dead = self.death_time(lp);
         let fog_effects = CameraFogEffects::from_effects(
-            &self.common.pl.potion_effects,
+            &lp.common.pl.potion_effects,
             self.client.darkness_blend,
         );
         let camera = CameraEntity {
@@ -985,10 +957,10 @@ impl ClientGame<'_> {
                 self.common.previous_position.y,
                 self.common.previous_position.z,
             ],
-            x_rot: self.common.pl.pitch,
-            y_rot: self.common.pl.yaw,
-            x_rot_o: self.common.pl.pitch,
-            y_rot_o: self.common.pl.yaw - ride_turn,
+            x_rot: lp.common.pl.pitch,
+            y_rot: lp.common.pl.yaw,
+            x_rot_o: lp.common.pl.pitch,
+            y_rot_o: lp.common.pl.yaw - ride_turn,
             eye_height: p.dimensions.eye_height,
             living: Some(LivingCamera {
                 scale,
@@ -999,14 +971,14 @@ impl ClientGame<'_> {
             mount,
         };
         Some(ResolvedCameraEntity {
-            entity_id: self.own_entity_id() as u32,
-            uuid: self.own_profile_uuid(),
+            entity_id: self.own_entity_id(lp) as u32,
+            uuid: self.own_profile_uuid(lp),
             camera,
             is_local_player: true,
             is_player: true,
-            may_build: self.may_build(),
-            is_spectator: self.own_player_is_spectator(),
-            is_sleeping: self.common.pl.sleeping.is_some(),
+            may_build: self.may_build(lp),
+            is_spectator: self.own_player_is_spectator(lp),
+            is_sleeping: lp.common.pl.sleeping.is_some(),
             blocks_sky: fog_effects.blindness.is_some() || fog_effects.darkness_blend.is_some(),
             fog_effects,
             hurt: Some(CameraHurt {
@@ -1016,7 +988,7 @@ impl ClientGame<'_> {
                 death_time: dead,
             }),
             avatar_bob: Some(self.client.avatar),
-            fov_player: self.fov_player(),
+            fov_player: self.fov_player(lp),
             has_player_passenger: false,
             collision_kind: EntityContextKind::Player,
             post_effect: None,
@@ -1025,11 +997,9 @@ impl ClientGame<'_> {
     }
 
     /// `Camera.alignWithEntity`: living vehicle's scale and camera distance without allocating closures.
-    fn living_vehicle_for(&self, remote: &Remote, id: u32) -> Option<(f32, f64)> {
+    fn living_vehicle_for(&self, lp: &crate::game::ClientTurn, remote: &Remote, id: u32) -> Option<(f32, f64)> {
         let vehicle = remote.passenger_vehicles.get(&id)?.vehicle;
-        if let Some(d) = self
-            .common
-            .lv
+        if let Some(d) = lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -1040,13 +1010,11 @@ impl ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.lv.entities.mobs, vehicle)
+            .get_ref(&lp.common.lv.entities.mobs, vehicle)
         {
             return Some(self.living_camera_values(m));
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -1055,7 +1023,7 @@ impl ClientGame<'_> {
             return Some(self.stand_camera_values(a));
         }
         if vehicle == remote.entity_id as u32
-            && let Some(p) = self.common.pl.player.as_ref()
+            && let Some(p) = lp.common.pl.player.as_ref()
         {
             let scale = p
                 .attributes
@@ -1072,11 +1040,11 @@ impl ClientGame<'_> {
 
     /// `Entity.countPlayerPassengers() > 0` without a fixed depth cutoff.
     pub(in crate::game::client_side) fn entity_has_player_passenger(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         remote: &Remote,
         target: u32,
     ) -> bool {
-        if self.common.pl.player.is_some() && self.common.pl.riding == Some(target) {
+        if lp.common.pl.player.is_some() && lp.common.pl.riding == Some(target) {
             return true;
         }
         if remote.passenger_vehicles.is_empty() {
@@ -1086,8 +1054,7 @@ impl ClientGame<'_> {
         let rides_target = |mut rider: u32| -> bool {
             for _ in 0..limit {
                 let next = if rider == remote.entity_id as u32 {
-                    self.common
-                        .pl
+                    lp.common.pl
                         .riding
                         .or_else(|| remote.passenger_vehicles.get(&rider).map(|s| s.vehicle))
                 } else {
@@ -1101,8 +1068,8 @@ impl ClientGame<'_> {
             }
             false
         };
-        if self.common.pl.player.is_some()
-            && (self.common.pl.riding.is_some()
+        if lp.common.pl.player.is_some()
+            && (lp.common.pl.riding.is_some()
                 || remote
                     .passenger_vehicles
                     .contains_key(&(remote.entity_id as u32)))
@@ -1119,16 +1086,16 @@ impl ClientGame<'_> {
     /// `TickRateManager.isEntityFrozen` + `ClientLevel.tickPassenger`: ticks while frozen when
     /// this entity is a player, carries a player passenger, or rides inside a player-bearing tree.
     pub(in crate::game::client_side) fn entity_ticks_while_frozen(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         remote: &Remote,
         id: u32,
     ) -> bool {
         if remote.level_players.contains_key(&(id as i32))
-            || (self.common.pl.player.is_some() && id == remote.entity_id as u32)
+            || (lp.common.pl.player.is_some() && id == remote.entity_id as u32)
         {
             return true;
         }
-        if self.entity_has_player_passenger(remote, id) {
+        if self.entity_has_player_passenger(lp, remote, id) {
             return true;
         }
         if remote.passenger_vehicles.is_empty() {
@@ -1146,8 +1113,8 @@ impl ClientGame<'_> {
             return false;
         }
         remote.level_players.contains_key(&(root as i32))
-            || (self.common.pl.player.is_some() && root == remote.entity_id as u32)
-            || self.entity_has_player_passenger(remote, root)
+            || (lp.common.pl.player.is_some() && root == remote.entity_id as u32)
+            || self.entity_has_player_passenger(lp, remote, root)
     }
 
     fn tracked_rotation(remote: &Remote, id: i32, fallback: [f32; 2]) -> (f32, f32, f32, f32) {
@@ -1160,22 +1127,21 @@ impl ClientGame<'_> {
 
     /// Resolve a live client entity's pose and camera inputs; never substitutes the detached camera.
     pub(in crate::game::client_side) fn live_entity_camera_subject(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         remote: &Remote,
         id: i32,
     ) -> Option<ResolvedCameraEntity> {
         let uid = id as u32;
         let uuid = remote.level_entity_uuids.get(&id).copied().or_else(|| {
-            self.common
-                .lv
+            lp.common.lv
                 .persist
                 .uuids
                 .get(&uid)
                 .copied()
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
         });
-        let mount = self.living_vehicle_for(remote, uid);
-        let has_player_passenger = self.entity_has_player_passenger(remote, uid);
+        let mount = self.living_vehicle_for(lp, remote, uid);
+        let has_player_passenger = self.entity_has_player_passenger(lp, remote, uid);
         let non_living_subject = |camera, collision_kind, kind: &str| ResolvedCameraEntity {
             entity_id: uid,
             uuid,
@@ -1196,9 +1162,7 @@ impl ClientGame<'_> {
             detached_hud: None,
         };
         // The Ender Dragon's live pose and living state live in `self.entities.dragon` (`self.entities.mobs` only holds metadata).
-        if let Some(d) = self
-            .common
-            .lv
+        if let Some(d) = lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -1209,7 +1173,7 @@ impl ClientGame<'_> {
             let fog_effects = self
                 .common
                 .mob_index
-                .get_ref(&self.common.lv.entities.mobs, uid)
+                .get_ref(&lp.common.lv.entities.mobs, uid)
                 .map(|m| {
                     CameraFogEffects::from_effects(&m.extra.client_effects, m.extra.darkness_blend)
                 })
@@ -1258,12 +1222,12 @@ impl ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.lv.entities.mobs, uid)
+            .get_ref(&lp.common.lv.entities.mobs, uid)
         {
             let is_player = &*m.kind.id == "minecraft:player";
             let mut camera = mob_camera_entity(m, self.living_camera_values(m));
             if let Some(living) = &mut camera.living {
-                living.sleeping = self.mob_sleeping_view(m);
+                living.sleeping = self.mob_sleeping_view(lp, m);
             }
             camera.mount = mount;
             let is_sleeping = camera.living.is_some_and(|l| l.sleeping.is_some());
@@ -1294,7 +1258,7 @@ impl ClientGame<'_> {
                     death_time: dead,
                 }),
                 avatar_bob: is_player.then_some(m.extra.avatar),
-                fov_player: is_player.then(|| self.remote_fov_player(m)),
+                fov_player: is_player.then(|| self.remote_fov_player(lp, m)),
                 has_player_passenger,
                 collision_kind: if is_player {
                     EntityContextKind::Player
@@ -1305,9 +1269,7 @@ impl ClientGame<'_> {
                 detached_hud: None,
             });
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -1345,9 +1307,7 @@ impl ClientGame<'_> {
                 "minecraft:interaction",
             ));
         }
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -1361,9 +1321,7 @@ impl ClientGame<'_> {
             camera.mount = mount;
             return Some(non_living_subject(camera, EntityContextKind::Other, kind));
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -1386,9 +1344,7 @@ impl ClientGame<'_> {
             };
             return Some(non_living_subject(camera, EntityContextKind::Other, kind));
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .item_frames
             .iter()
@@ -1403,9 +1359,7 @@ impl ClientGame<'_> {
             camera.mount = mount;
             return Some(non_living_subject(camera, EntityContextKind::Other, kind));
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .paintings
             .iter()
@@ -1419,9 +1373,7 @@ impl ClientGame<'_> {
                 "minecraft:painting",
             ));
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -1435,9 +1387,7 @@ impl ClientGame<'_> {
                 "minecraft:tnt",
             ));
         }
-        if let Some(o) = self
-            .common
-            .lv
+        if let Some(o) = lp.common.lv
             .entities
             .orbs
             .iter()
@@ -1461,9 +1411,7 @@ impl ClientGame<'_> {
                 "minecraft:experience_orb",
             ));
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -1486,9 +1434,7 @@ impl ClientGame<'_> {
             };
             return Some(non_living_subject(camera, EntityContextKind::Other, kind));
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tridents
             .iter()
@@ -1511,9 +1457,7 @@ impl ClientGame<'_> {
                 "minecraft:trident",
             ));
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .rockets
             .iter()
@@ -1537,9 +1481,7 @@ impl ClientGame<'_> {
                 "minecraft:firework_rocket",
             ));
         }
-        if let Some(d) = self
-            .common
-            .lv
+        if let Some(d) = lp.common.lv
             .entities
             .dropped
             .iter()
@@ -1563,9 +1505,7 @@ impl ClientGame<'_> {
                 "minecraft:item",
             ));
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .falling
             .iter()
@@ -1627,9 +1567,7 @@ impl ClientGame<'_> {
                 "minecraft:eye_of_ender",
             ));
         }
-        if let Some((position, previous)) = self
-            .common
-            .pl
+        if let Some((position, previous)) = lp.common.pl
             .hook
             .as_ref()
             .filter(|h| h.id() == uid)
@@ -1679,9 +1617,7 @@ impl ClientGame<'_> {
                 d.kind(),
             ));
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .crystals
             .iter()
@@ -1741,7 +1677,7 @@ impl ClientGame<'_> {
         Some(non_living_subject(camera, collision_kind, &tracked.kind))
     }
     /// `Hud.getCameraPlayer`: whose hotbar, bars and vehicle the HUD shows.
-    pub fn camera_player(&mut self) -> CameraPlayer {
+    pub fn camera_player(&mut self, lp: &mut crate::game::ClientTurn) -> CameraPlayer {
         let Some(id) = self.remote_camera_id() else {
             return CameraPlayer::Own;
         };
@@ -1768,9 +1704,9 @@ impl ClientGame<'_> {
         match self
             .common
             .mob_index
-            .find(&self.common.lv.entities.mobs, id)
+            .find(&lp.common.lv.entities.mobs, id)
         {
-            Some(i) if &*self.common.lv.entities.mobs[i].kind.id == "minecraft:player" => {
+            Some(i) if &*lp.common.lv.entities.mobs[i].kind.id == "minecraft:player" => {
                 CameraPlayer::Other(i)
             }
             _ => CameraPlayer::Absent,
@@ -1778,8 +1714,8 @@ impl ClientGame<'_> {
     }
 
     /// The view of the entity a server attached the camera to, live or detached.
-    pub fn spectated_camera_snapshot(&self) -> Option<CameraEntity> {
-        self.camera_subject()
+    pub fn spectated_camera_snapshot(&self, lp: &crate::game::ClientTurn) -> Option<CameraEntity> {
+        self.camera_subject(lp)
             .filter(|c| !c.is_local_player)
             .map(|c| c.camera)
     }
@@ -1822,19 +1758,19 @@ impl ClientGame<'_> {
         self.remote_entity_living_values(a.core.id as i32)
     }
     /// The entity under a spectator's crosshair (`Minecraft.hitResult` as an `EntityHitResult`).
-    pub fn spectator_click_target(&self) -> Option<i32> {
-        self.crosshair_entity_hit().map(|hit| hit.id)
+    pub fn spectator_click_target(&self, lp: &mut crate::game::ClientTurn) -> Option<i32> {
+        self.crosshair_entity_hit(lp).map(|hit| hit.id)
     }
 
     /// `LevelRenderer`: the camera entity is not drawn from its own eyes, but a sleeping one is.
-    pub fn hides_as_camera(&self, id: u32) -> bool {
+    pub fn hides_as_camera(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
         self.client.camera_type.is_first_person()
             && self.live_remote_camera_id() == Some(id)
             && !self
                 .common
                 .mob_index
-                .get_ref(&self.common.lv.entities.mobs, id)
-                .is_some_and(|m| self.mob_sleeping_view(m).is_some())
+                .get_ref(&lp.common.lv.entities.mobs, id)
+                .is_some_and(|m| self.mob_sleeping_view(lp, m).is_some())
     }
 }
 

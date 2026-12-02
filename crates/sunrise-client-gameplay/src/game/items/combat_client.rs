@@ -27,7 +27,7 @@ impl ClientGame<'_> {
     }
     /// Entity event 67 from a server, for this client's own player or an
     /// entity it draws.
-    pub(in crate::game::client_side) fn remote_drown(&mut self, id: i32) {
+    pub(in crate::game::client_side) fn remote_drown(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
         assert!(
             !self.is_logical_server(),
             "remote_drown called on Server role"
@@ -38,13 +38,12 @@ impl ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == id);
         let body = if own {
-            self.common.pl.player.as_ref().map(|p| {
+            lp.common.pl.player.as_ref().map(|p| {
                 let (at, v) = (p.position, p.velocity);
                 ([at.x, at.y, at.z], [v.x, v.y, v.z])
             })
         } else {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()

@@ -273,7 +273,7 @@ impl ClientGame<'_> {
     /// The layers of the armour items `worn` (with their stacks when known,
     /// for trims and CIT armour rules), head to feet.
     fn armor_layers(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         worn: [Option<EquipmentRead<'_>>; 4],
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
@@ -294,7 +294,7 @@ impl ClientGame<'_> {
             let Some(part) = assets.player.get(layer) else {
                 continue;
             };
-            for material in self.equipment_materials(
+            for material in self.equipment_materials(lp, 
                 &piece,
                 &stack,
                 super::equipment_piece::EquipmentPass::Draw,
@@ -317,7 +317,7 @@ impl ClientGame<'_> {
     }
     /// ArmorStandRenderer: the stand with its default pose, then armor layers.
     pub(in crate::game::client_side) fn armor_stand_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -325,9 +325,9 @@ impl ClientGame<'_> {
     ) {
         // The stands' models posed on the GPU path (`mobs::skin`), when it runs this frame.
         let skinning = self.skinning();
-        for a in self.common.lv.entities.armor_stands[run]
+        for a in lp.common.lv.entities.armor_stands[run]
             .iter()
-            .filter(|a| !self.hides_as_camera(a.core.id))
+            .filter(|a| !self.hides_as_camera(lp, a.core.id))
         {
             // ArmorStand.shouldRenderAtSqrDistance: 256 times the box's mean
             // edge (4 for a marker's empty box), whatever the entity distance.
@@ -370,7 +370,7 @@ impl ClientGame<'_> {
             // EntityRenderer: drawn between last tick's position and this one's.
             let at = a.render_position(alpha);
             let p = super::entity_culling::at(at) - camera;
-            self.run_stock_render_state_modifiers(TYPE_ID, a.core.id, || {
+            self.run_stock_render_state_modifiers(lp, TYPE_ID, a.core.id, || {
                 let partial = alpha as f32;
                 let eye_height = if a.marker {
                     0.0
@@ -392,7 +392,7 @@ impl ClientGame<'_> {
                 )
             });
             // setupRotations: 180 - body yaw, plus the wobble for 5 ticks after a hit.
-            let wiggle = (self.common.lv.world.game_time - a.last_hit) as f32 + alpha as f32;
+            let wiggle = (lp.common.lv.world.game_time - a.last_hit) as f32 + alpha as f32;
             let wobble = if wiggle < 5.0 {
                 (wiggle / 1.5 * std::f32::consts::PI).sin() * 3.0
             } else {
@@ -408,15 +408,15 @@ impl ClientGame<'_> {
             // `ArmorStand.getLightProbePosition` gives - the brightest cell of a
             // marker's own box, else the stand's eye - at 15 block light while
             // it burns.
-            let probe = a.light_probe(alpha, |x, y, z| self.common.lv.world.light(x, y, z));
-            let light = self.common.lv.world.light(probe[0], probe[1], probe[2]);
+            let probe = a.light_probe(alpha, |x, y, z| lp.common.lv.world.light(x, y, z));
+            let light = lp.common.lv.world.light(probe[0], probe[1], probe[2]);
             let packed = a.render_light(light, self.tracked_entity_on_fire(a.core.id));
             let (skinned, pending_layers) = if skinning {
                 let mut models = self.client.skin_models.0.borrow_mut();
                 let mut frame = self.client.skin_frame.borrow_mut();
                 let mark = frame.mark();
                 let mut skin = sunrise_client::mobs::skin::Skin::new(&mut models, &mut frame);
-                let pending = self.armor_stand_vertices_base(
+                let pending = self.armor_stand_vertices_base(lp, 
                     a,
                     Some(alpha as f32),
                     base,
@@ -427,13 +427,13 @@ impl ClientGame<'_> {
                 (Some((mark, skin.bounds)), pending)
             } else {
                 let pending =
-                    self.armor_stand_vertices_base(a, Some(alpha as f32), base, packed, None, out);
+                    self.armor_stand_vertices_base(lp, a, Some(alpha as f32), base, packed, None, out);
                 (None, pending)
             };
             // Run mod entity layers after `skin_frame.borrow_mut()` is released, because
             // `entity_batch_reserved_quads()` borrows `skin_frame` immutably.
             if let Some((model, posed, resolved)) = pending_layers {
-                self.armor_stand_mod_layers(
+                self.armor_stand_mod_layers(lp, 
                     ArmorStandModLayersArgs {
                         a,
                         model: &model,
@@ -457,7 +457,7 @@ impl ClientGame<'_> {
     /// head (`translateToHead`: down a quarter, turned, 0.625 scale). With
     /// `skin`, items that can are posed on the GPU with the stand.
     pub(in crate::game::client_side) fn armor_stand_items(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         args: ArmorStandItemsArgs<'_>,
         mut skin: Option<&mut sunrise_client::mobs::skin::Skin>,
         out: &mut Vec<Vertex>,
@@ -471,7 +471,7 @@ impl ClientGame<'_> {
             light,
             hidden,
         } = args;
-        let lights = sunrise_client::block_entity_render::diffuse_lights(self.nether_lighting());
+        let lights = sunrise_client::block_entity_render::diffuse_lights(self.nether_lighting(lp));
         let mut submit = |state: &sunrise_client::item_render::ItemRenderState,
                           pose: glam::Mat4,
                           out: &mut Vec<Vertex>| {
@@ -479,7 +479,7 @@ impl ClientGame<'_> {
                 .as_deref_mut()
                 .is_some_and(|skin| self.skin_item(state, pose, light, lights, skin));
             if !on_gpu {
-                self.submit_item_world(state, pose, light, out);
+                self.submit_item_world(lp, state, pose, light, out);
             }
         };
         use sunrise_assets::item_model::DisplayContext;
@@ -528,9 +528,9 @@ impl ClientGame<'_> {
             let seed = a.core.id as i32 + if left { 1 } else { 2 };
             // OptiFine CIT `hand=off` rules: slot 1 is the off hand.
             let mut state = if left {
-                self.resolve_item_in_hand(stack, context, Some(&owner), seed, Hand::Off)
+                self.resolve_item_in_hand(lp, stack, context, Some(&owner), seed, Hand::Off)
             } else {
-                self.resolve_item(stack, context, Some(&owner), seed)
+                self.resolve_item(lp, stack, context, Some(&owner), seed)
             };
             if let Some(partial_tick) = world_partial {
                 let hand = if left {
@@ -538,7 +538,7 @@ impl ClientGame<'_> {
                 } else {
                     mod_api::Hand::Main
                 };
-                self.tint_held_item(&mut state, stack, a.core.id, hand, partial_tick);
+                self.tint_held_item(lp, &mut state, stack, a.core.id, hand, partial_tick);
             }
             submit(&state, pose, out);
         }
@@ -567,7 +567,7 @@ impl ClientGame<'_> {
                 out,
                 light,
                 lights: Some(sunrise_client::block_entity_render::diffuse_lights(
-                    self.nether_lighting(),
+                    self.nether_lighting(lp),
                 )),
                 glint: self.glint(),
                 tier: 0,
@@ -604,7 +604,7 @@ impl ClientGame<'_> {
                 * glam::Mat4::from_rotation_y(std::f32::consts::PI)
                 * glam::Mat4::from_scale(glam::Vec3::new(0.625, -0.625, -0.625));
             // `updateForLiving`: seeded by the entity id plus HEAD's ordinal.
-            let state = self.resolve_item(
+            let state = self.resolve_item(lp, 
                 stack,
                 DisplayContext::Head,
                 Some(&owner),
@@ -618,7 +618,7 @@ impl ClientGame<'_> {
     /// the wings, and any mod entity layers, at packed light `packed`.
     /// `world_partial` is absent in the GUI preview.
     pub(in crate::game::client_side) fn armor_stand_vertices(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         a: &ArmorStand,
         world_partial: Option<f32>,
         base: glam::Mat4,
@@ -626,7 +626,7 @@ impl ClientGame<'_> {
         skin: Option<&mut sunrise_client::mobs::skin::Skin>,
         out: &mut Vec<Vertex>,
     ) {
-        self.armor_stand_vertices_with_camera(
+        self.armor_stand_vertices_with_camera(lp, 
             a,
             world_partial.map(|p| (p, glam::DVec3::ZERO)),
             base,
@@ -637,7 +637,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn armor_stand_vertices_with_camera(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         a: &ArmorStand,
         world: Option<(f32, glam::DVec3)>,
         base: glam::Mat4,
@@ -648,9 +648,9 @@ impl ClientGame<'_> {
         let world_partial = world.map(|(p, _)| p);
         let camera = world.map_or(glam::DVec3::ZERO, |(_, c)| c);
         if let Some((model, posed, resolved)) =
-            self.armor_stand_vertices_base(a, world_partial, base, packed, skin, out)
+            self.armor_stand_vertices_base(lp, a, world_partial, base, packed, skin, out)
         {
-            self.armor_stand_mod_layers(
+            self.armor_stand_mod_layers(lp, 
                 ArmorStandModLayersArgs {
                     a,
                     model: &model,
@@ -670,7 +670,7 @@ impl ClientGame<'_> {
     /// resolved mod layers so the caller can release `skin_frame` before running
     /// [`Self::armor_stand_mod_layers`].
     fn armor_stand_vertices_base(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         a: &ArmorStand,
         world_partial: Option<f32>,
         base: glam::Mat4,
@@ -701,7 +701,7 @@ impl ClientGame<'_> {
         let model = if a.small { &assets.small } else { &assets.main }.as_ref()?;
         let mut poses = Poses::new(model);
         let partial = world_partial.unwrap_or(0.0);
-        self.setup_armor_stand_pose(a, partial, &mut poses);
+        self.setup_armor_stand_pose(lp, a, partial, &mut poses);
         // Item layers pose from the hidden arms too (`visible` only skips drawing).
         let posed = poses.clone();
         let mut hide = |name: &str| {
@@ -751,7 +751,7 @@ impl ClientGame<'_> {
             }
         }
         let resolved = self.armor_stand_layers();
-        self.armor_stand_items(
+        self.armor_stand_items(lp, 
             ArmorStandItemsArgs {
                 a,
                 model,
@@ -764,7 +764,7 @@ impl ClientGame<'_> {
             skin.as_deref_mut(),
             out,
         );
-        self.armor_stand_armor_geometry(a, base, partial, packed, resolved.hidden, skin, out);
+        self.armor_stand_armor_geometry(lp, a, base, partial, packed, resolved.hidden, skin, out);
         // WingsLayer: ArmorStandRenderer adds it after the armour layers. A stand
         // never crouches or glides, so its wings rest folded.
         if !resolved.hidden.contains(mod_api::StockLayer::Wings) {
@@ -786,7 +786,7 @@ impl ClientGame<'_> {
             .is_some()
             .then(|| (Arc::clone(model), posed, resolved))
     }
-    fn armor_stand_mod_layers(&self, args: ArmorStandModLayersArgs<'_>, out: &mut Vec<Vertex>) {
+    fn armor_stand_mod_layers(&self, lp: &mut crate::game::ClientTurn, args: ArmorStandModLayersArgs<'_>, out: &mut Vec<Vertex>) {
         let ArmorStandModLayersArgs {
             a,
             model,
@@ -823,10 +823,10 @@ impl ClientGame<'_> {
                 at,
                 body_rot,
                 partial,
-                self.common.lv.world.game_time,
+                lp.common.lv.world.game_time,
                 camera,
             );
-            self.apply_render_state_modifiers(
+            self.apply_render_state_modifiers(lp, 
                 TYPE_ID,
                 None,
                 (world_partial.is_some() && a.core.id != 0).then_some(a.core.id),
@@ -844,7 +844,7 @@ impl ClientGame<'_> {
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, 1.501, 0.0))
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
                 * glam::Mat4::from_rotation_y(std::f32::consts::PI);
-            self.run_armor_stand_layers(
+            self.run_armor_stand_layers(lp, 
                 super::native_entity_layers::ArmorStandLayerCall {
                     entity: &entity_state,
                     block,
@@ -870,7 +870,7 @@ impl ClientGame<'_> {
                         mod_api::StockLayer::Armor(_, _) => {
                             let only_this = super::stock_layer_mask::StockLayerMask::ALL_ARMOR
                                 .without(stock_layer);
-                            self.armor_stand_armor_geometry(
+                            self.armor_stand_armor_geometry(lp, 
                                 a, base, partial, packed, only_this, None, stock_out,
                             );
                         }
@@ -885,7 +885,7 @@ impl ClientGame<'_> {
                                     mod_api::StockLayer::HeldItem(mod_api::Hand::Main)
                                 }
                             });
-                            self.armor_stand_items(
+                            self.armor_stand_items(lp, 
                                 ArmorStandItemsArgs {
                                     a,
                                     model,
@@ -903,7 +903,7 @@ impl ClientGame<'_> {
                             let mut only_head = super::stock_layer_mask::StockLayerMask::EMPTY;
                             only_head.insert(mod_api::StockLayer::HeldItem(mod_api::Hand::Main));
                             only_head.insert(mod_api::StockLayer::HeldItem(mod_api::Hand::Off));
-                            self.armor_stand_items(
+                            self.armor_stand_items(lp, 
                                 ArmorStandItemsArgs {
                                     a,
                                     model,
@@ -942,7 +942,7 @@ impl ClientGame<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn armor_stand_armor_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         a: &ArmorStand,
         base: glam::Mat4,
         partial: f32,
@@ -973,8 +973,8 @@ impl ClientGame<'_> {
             };
             // ArmorStandArmorModel.setupAnim runs humanoid setup independently.
             layer_poses.reset(part);
-            self.setup_armor_stand_pose(a, partial, &mut layer_poses);
-            for material in self.equipment_materials(
+            self.setup_armor_stand_pose(lp, a, partial, &mut layer_poses);
+            for material in self.equipment_materials(lp, 
                 &piece,
                 &stack,
                 super::equipment_piece::EquipmentPass::Draw,
@@ -1007,7 +1007,7 @@ impl ClientGame<'_> {
     }
     /// `ArmorStandArmorModel.setupAnim`: humanoid preparation and posing first, then saved rotations.
     pub(in crate::game) fn setup_armor_stand_pose(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         a: &ArmorStand,
         partial: f32,
         poses: &mut Poses,
@@ -1016,7 +1016,7 @@ impl ClientGame<'_> {
         let state = anim::State {
             pos: 0.0,
             speed: 0.0,
-            age: self.common.lv.world.game_time as f32 + partial,
+            age: lp.common.lv.world.game_time as f32 + partial,
             y_rot: 0.0,
             x_rot: a.pitch,
             swing: 0.0,
@@ -1049,12 +1049,12 @@ impl ClientGame<'_> {
                 main_arm_pose: mod_api::ArmPose::Empty,
                 off_arm_pose: mod_api::ArmPose::Empty,
             };
-            self.setup_humanoid_parts(a.core.id, TYPE_ID, &view, partial, poses);
+            self.setup_humanoid_parts(lp, a.core.id, TYPE_ID, &view, partial, poses);
         });
         apply_pose(poses, &a.pose);
     }
     /// Client prediction twin of `equip_from_hand`: swaps armor slot without server stats/drops.
-    pub(in crate::game) fn client_equip_from_hand(&mut self, stack: &ItemStack) -> bool {
+    pub(in crate::game) fn client_equip_from_hand(&mut self, lp: &mut crate::game::ClientTurn, stack: &ItemStack) -> bool {
         let Some(info) = self.items().get(&stack.item) else {
             return false;
         };
@@ -1105,21 +1105,21 @@ impl ClientGame<'_> {
         if !swappable {
             return false;
         }
-        let current = self.common.pl.armor[index].clone();
+        let current = lp.common.pl.armor[index].clone();
         if current.as_ref().is_some_and(|c| {
-            (self.stations().enchantments.prevents_armor_change(c) && !self.common.pl.creative)
+            (self.stations().enchantments.prevents_armor_change(c) && !lp.common.pl.creative)
                 || c.same_item_same_components(stack)
         }) {
             return true;
         }
-        let swap = swap_with_equipment_slot(stack, current, self.common.pl.creative);
-        self.common.pl.armor[index] = Some(swap.worn.clone());
-        self.player_equipped(slot, Some(&swap.worn));
-        *self.common.held_mut() = swap.hand;
+        let swap = swap_with_equipment_slot(stack, current, lp.common.pl.creative);
+        lp.common.pl.armor[index] = Some(swap.worn.clone());
+        self.player_equipped(lp, slot, Some(&swap.worn));
+        *self.common.held_mut(&lp.common) = swap.hand;
         if let Some(old) = swap.to_inventory {
-            let _ = self.add_stack_to_inventory(old);
+            let _ = self.add_stack_to_inventory(lp, old);
         }
-        self.swing_arm();
+        self.swing_arm(lp);
         true
     }
     /// OptiFine CIT: the winning armour or elytra rule (`kind`) of the worn `stack`. No lookup
@@ -1139,7 +1139,7 @@ impl ClientGame<'_> {
     /// 210 degrees, and `extractEntityInInventory` draws it at scale 25 in
     /// the box (x0, y0) to (x1, y1), moved up 1 and tilted by `ARMOR_STAND_ANGLE`.
     pub(in crate::game::client_side) fn draw_smithing_armor_stand(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut sunrise_client::hud::HudBatch,
         result: Option<&ItemStack>,
         [x0, y0, x1, y1]: [f32; 4],
@@ -1162,7 +1162,7 @@ impl ClientGame<'_> {
             * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
             * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
         let mut verts = Vec::new();
-        self.armor_stand_vertices(&stand, None, base, 240 | 240 << 8, None, &mut verts);
+        self.armor_stand_vertices(lp, &stand, None, base, 240 | 240 << 8, None, &mut verts);
         // ARMOR_STAND_ANGLE: rotationXYZ(0.43633232, 0, PI).
         let gui =
             glam::Mat4::from_translation(glam::Vec3::new((x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0))
@@ -1183,44 +1183,40 @@ impl ClientGame<'_> {
     /// `HumanoidArmorLayer` for the player: (model, texture rect, colour,
     /// overlay) of each worn piece, head to feet.
     pub(in crate::game::client_side) fn player_armor_layers(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
-        self.stack_armor_layers(&self.common.pl.armor, hidden_layers)
+        self.stack_armor_layers(lp, &lp.common.pl.armor, hidden_layers)
     }
     /// `PalettedTextureManager.getOrPrepare` for the trims drawn this frame
     /// (the player's armour and the armour stands'): each generated texture
     /// goes into an atlas trim slot, a free one, else the least recently
     /// drawn. Reuse the completed preparation while the requests and atlas stay the same.
-    pub(in crate::game::client_side) fn prepare_trims(&mut self) {
+    pub(in crate::game::client_side) fn prepare_trims(&mut self, lp: &mut crate::game::ClientTurn) {
         let assets = &self.client.armor_stand_assets.0;
         let items = self.items();
         let mut wanted: Vec<TrimTexture> = Vec::new();
         use sunrise_core::equipment_slot::EquipmentSlot::{Chest, Feet, Head, Legs};
         let layers = ["helmet", "chestplate", "leggings", "boots"];
-        let stacks = self
-            .common
-            .pl
+        let stacks = lp.common.pl
             .armor
             .iter()
             .map(|s| s.as_ref().map(EquipmentRead::resident))
             .zip(layers.into_iter().cycle())
-            .chain(self.common.lv.entities.mobs.iter().flat_map(|m| {
+            .chain(lp.common.lv.entities.mobs.iter().flat_map(|m| {
                 [Head, Chest, Legs, Feet]
                     .map(|slot| finalize::equipment_slot(m, slot))
                     .into_iter()
                     .zip(layers)
             }))
-            .chain(self.common.lv.entities.armor_stands.iter().flat_map(|a| {
+            .chain(lp.common.lv.entities.armor_stands.iter().flat_map(|a| {
                 [5usize, 4, 3, 2]
                     .map(|slot| a.equipment[slot].as_ref().map(EquipmentRead::resident))
                     .into_iter()
                     .zip(layers)
             }));
         // The smithing screen's preview stand wears the result slot's item.
-        let preview = self
-            .common
-            .pl
+        let preview = lp.common.pl
             .station
             .as_ref()
             .filter(|s| s.kind == super::stations::Kind::Smithing)
@@ -1268,11 +1264,11 @@ impl ClientGame<'_> {
     }
     /// `HumanoidArmorLayer` for worn stacks (head to feet), trims included.
     pub(in crate::game::client_side) fn stack_armor_layers(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         armor: &[Option<ItemStack>; 4],
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
-        self.armor_layers(
+        self.armor_layers(lp, 
             armor
                 .each_ref()
                 .map(|s| s.as_ref().map(EquipmentRead::resident)),
@@ -1282,12 +1278,12 @@ impl ClientGame<'_> {
     /// `HumanoidArmorLayer` for another player's model: the armour it wears
     /// (`extra.equipment`, head to feet).
     pub(in crate::game::client_side) fn worn_armor_layers(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         m: &Mob,
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
         use sunrise_core::equipment_slot::EquipmentSlot::{Chest, Feet, Head, Legs};
-        self.armor_layers(
+        self.armor_layers(lp, 
             [Head, Chest, Legs, Feet].map(|slot| finalize::equipment_slot(m, slot)),
             hidden_layers,
         )

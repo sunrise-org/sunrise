@@ -164,8 +164,8 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The box of a client's copy `id` of a non-mob entity at `position` (`Entity.getBoundingBox`).
-    fn client_copy_box(&self, id: u32, position: Vec3, vanilla: Aabb) -> Aabb {
-        self.side_client_copy_box(id, position, vanilla)
+    fn client_copy_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32, position: Vec3, vanilla: Aabb) -> Aabb {
+        self.side_client_copy_box(lp, id, position, vanilla)
     }
 
     /// The world whose chunks, blocks and light `level` reads on this side.
@@ -814,7 +814,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         if self.is_logical_server() {
             self.native_server_entity_target(lp, entity)
         } else {
-            self.side_native_client_entity_body_target(entity)
+            self.side_native_client_entity_body_target(lp, entity)
         }
     }
 

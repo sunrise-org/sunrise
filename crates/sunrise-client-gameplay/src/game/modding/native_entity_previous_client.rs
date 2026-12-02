@@ -9,43 +9,41 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_sim::join_seq::JoinSeq;
 
 impl ClientGame<'_> {
-    fn native_client_join(&self, target: Target) -> Option<JoinSeq> {
+    fn native_client_join(&self, lp: &crate::game::ClientTurn, target: Target) -> Option<JoinSeq> {
         match target {
-            Target::Mob(id) => list_join_by_id(&self.common.lv.entities.mobs, id),
-            Target::Item(id) => list_join_by_id(&self.common.lv.entities.dropped, id),
-            Target::Orb(id) => list_join_by_id(&self.common.lv.entities.orbs, id),
-            Target::Projectile(id) => list_join_by_id(&self.common.lv.entities.projectiles, id),
-            Target::Stand(id) => list_join_by_id(&self.common.lv.entities.armor_stands, id),
-            Target::Boat(id) => list_join_by_id(&self.common.lv.entities.boats, id),
-            Target::Cart(id) => list_join_by_id(&self.common.lv.entities.carts, id),
-            Target::Tnt(id) => list_join_by_id(&self.common.lv.entities.tnts, id),
-            Target::Falling(id) => list_join_by_id(&self.common.lv.entities.falling, id),
-            Target::Rocket(id) => list_join_by_id(&self.common.lv.entities.rockets, id),
-            Target::Trident(id) => list_join_by_id(&self.common.lv.entities.tridents, id),
-            Target::Crystal(id) => self
-                .common
-                .lv
+            Target::Mob(id) => list_join_by_id(&lp.common.lv.entities.mobs, id),
+            Target::Item(id) => list_join_by_id(&lp.common.lv.entities.dropped, id),
+            Target::Orb(id) => list_join_by_id(&lp.common.lv.entities.orbs, id),
+            Target::Projectile(id) => list_join_by_id(&lp.common.lv.entities.projectiles, id),
+            Target::Stand(id) => list_join_by_id(&lp.common.lv.entities.armor_stands, id),
+            Target::Boat(id) => list_join_by_id(&lp.common.lv.entities.boats, id),
+            Target::Cart(id) => list_join_by_id(&lp.common.lv.entities.carts, id),
+            Target::Tnt(id) => list_join_by_id(&lp.common.lv.entities.tnts, id),
+            Target::Falling(id) => list_join_by_id(&lp.common.lv.entities.falling, id),
+            Target::Rocket(id) => list_join_by_id(&lp.common.lv.entities.rockets, id),
+            Target::Trident(id) => list_join_by_id(&lp.common.lv.entities.tridents, id),
+            Target::Crystal(id) => lp.common.lv
                 .entities
                 .crystals
                 .iter()
                 .find(|crystal| crystal.id == id)
                 .map(|crystal| crystal.join),
-            Target::General(id) => list_join_by_id(&self.common.lv.entities.general.rows, id),
+            Target::General(id) => list_join_by_id(&lp.common.lv.entities.general.rows, id),
             _ => None,
         }
     }
 
-    fn native_entity_read_row(&self, entity: EntityRef) -> Option<(Target, Option<JoinSeq>)> {
-        let target = self.native_client_entity_target(entity)?;
-        let join = self.native_client_join(target);
+    fn native_entity_read_row(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<(Target, Option<JoinSeq>)> {
+        let target = self.native_client_entity_target(lp, entity)?;
+        let join = self.native_client_join(lp, target);
         Some((target, join))
     }
 
-    fn target_old(&self, entity: EntityRef, target: Target, join: Option<JoinSeq>) -> Option<Old> {
+    fn target_old(&self, lp: &crate::game::ClientTurn, entity: EntityRef, target: Target, join: Option<JoinSeq>) -> Option<Old> {
         let current = || {
             Some(Old {
-                position: self.entity_position(entity)?,
-                rotation: self.target_rotation(target),
+                position: self.entity_position(lp, entity)?,
+                rotation: self.target_rotation(lp, target),
             })
         };
         match target {
@@ -56,7 +54,7 @@ impl ClientGame<'_> {
                 rotation: [self.client.rope_rot_old.0, self.client.rope_rot_old.1],
             }),
             Target::General(id) => join
-                .and_then(|join| list_old(&self.common.lv.entities.general.rows, join))
+                .and_then(|join| list_old(&lp.common.lv.entities.general.rows, join))
                 .or_else(|| {
                     // A client's copy of a row its server shows it.
                     let row = self
@@ -82,14 +80,14 @@ impl ClientGame<'_> {
             | Target::Fangs(_)
             | Target::Spawner(_)
             | Target::Knot(_) => current(),
-            _ => self.target_old_resident(target, join),
+            _ => self.target_old_resident(lp, target, join),
         }
     }
 
     /// `Entity.xo`, `yo`, `zo` of the entity a handle names.
-    pub fn entity_previous_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        match self.native_entity_read_row(entity) {
-            Some((target, join)) => Some(self.target_old(entity, target, join)?.position),
+    pub fn entity_previous_position(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<[f64; 3]> {
+        match self.native_entity_read_row(lp, entity) {
+            Some((target, join)) => Some(self.target_old(lp, entity, target, join)?.position),
             // An entity a client tracks without a body of its own, as `entity_position` reads it.
             None => {
                 let (remote, id) = self.native_client_entity_context(entity).ok()?;
@@ -106,14 +104,14 @@ impl ClientGame<'_> {
     }
 
     /// `Entity.yRotO`, `xRotO` of the entity a handle names.
-    pub fn entity_previous_rotation(&self, entity: EntityRef) -> Option<[f32; 2]> {
-        let (target, join) = self.native_entity_read_row(entity)?;
-        Some(self.target_old(entity, target, join)?.rotation)
+    pub fn entity_previous_rotation(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<[f32; 2]> {
+        let (target, join) = self.native_entity_read_row(lp, entity)?;
+        Some(self.target_old(lp, entity, target, join)?.rotation)
     }
 
     /// `Entity.isAlive` of the entity a handle names.
-    pub fn entity_is_alive(&self, entity: EntityRef) -> Option<bool> {
-        let (target, join) = self.native_entity_read_row(entity)?;
-        self.target_alive_common(target, join)
+    pub fn entity_is_alive(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+        let (target, join) = self.native_entity_read_row(lp, entity)?;
+        self.target_alive_common(lp, target, join)
     }
 }

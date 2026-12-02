@@ -19,10 +19,10 @@ impl crate::game::ClientGame<'_> {
             })
     }
 
-    pub(in crate::game::client_side) fn detach_remote_tracking_entity(&mut self, id: i32) {
+    pub(in crate::game::client_side) fn detach_remote_tracking_entity(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
         let target = TrackingTarget::Entity(id);
         if self.client.particles.0.has_tracking_target(target) {
-            let last_body = self.remote_entity_tracking_body(id);
+            let last_body = self.remote_entity_tracking_body(lp, id);
             self.client
                 .particles
                 .0
@@ -32,7 +32,7 @@ impl crate::game::ClientGame<'_> {
     /// The current entity position and dimensions used by `TrackingEmitter.tick`.
     /// Read body copies rather than the network position of an interpolated entity.
     pub(in crate::game::client_side) fn remote_entity_tracking_body(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: i32,
     ) -> Option<TrackingBody> {
         let remote = self.client.remote.as_ref()?;
@@ -53,9 +53,9 @@ impl crate::game::ClientGame<'_> {
             && let Some(i) = self
                 .common
                 .mob_index
-                .find_ref(&self.common.lv.entities.mobs, eid)
+                .find_ref(&lp.common.lv.entities.mobs, eid)
         {
-            return Some(mob_tracking_body(&self.common.lv.entities.mobs[i]));
+            return Some(mob_tracking_body(&lp.common.lv.entities.mobs[i]));
         }
         if let Some(entity) = self.client.interactions.get(&id) {
             let Vec3 { x, y, z } = entity.position;
@@ -74,9 +74,7 @@ impl crate::game::ClientGame<'_> {
             .entity_dimensions();
         let feet = match kind {
             "minecraft:ender_dragon" => {
-                let dragon = self
-                    .common
-                    .lv
+                let dragon = lp.common.lv
                     .entities
                     .dragon
                     .as_ref()
@@ -85,9 +83,7 @@ impl crate::game::ClientGame<'_> {
                 [x, y, z]
             }
             "minecraft:armor_stand" => {
-                let stand = self
-                    .common
-                    .lv
+                let stand = lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -130,7 +126,7 @@ impl crate::game::ClientGame<'_> {
                 .0
                 .get(&id)
                 .map(|display| display.position().to_array())
-                .or_else(|| self.remote_simulated_entity_position(id))
+                .or_else(|| self.remote_simulated_entity_position(lp, id))
                 .unwrap_or(last_position),
         };
         Some(TrackingBody {
@@ -142,7 +138,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Current simulated position of a client-mirrored entity (excluding server-only `others`).
     pub(in crate::game::client_side) fn remote_simulated_entity_position(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: i32,
     ) -> Option<[f64; 3]> {
         if let Some(row) = self
@@ -160,7 +156,7 @@ impl crate::game::ClientGame<'_> {
             return Some(display.position().to_array());
         }
         let eid = u32::try_from(id).ok()?;
-        if let Some(dragon) = self.common.lv.entities.dragon.as_ref() {
+        if let Some(dragon) = lp.common.lv.entities.dragon.as_ref() {
             if dragon.id == eid {
                 return Some([dragon.position.x, dragon.position.y, dragon.position.z]);
             }
@@ -174,13 +170,11 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.lv.entities.mobs, eid)
+            .get_ref(&lp.common.lv.entities.mobs, eid)
         {
             return Some([m.core.position.x, m.core.position.y, m.core.position.z]);
         }
-        if let Some(b) = self
-            .common
-            .lv
+        if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -188,9 +182,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([b.core.position.x, b.core.position.y, b.core.position.z]);
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -198,9 +190,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([c.core.position.x, c.core.position.y, c.core.position.z]);
         }
-        if let Some(d) = self
-            .common
-            .lv
+        if let Some(d) = lp.common.lv
             .entities
             .dropped
             .iter()
@@ -208,9 +198,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([d.core.position.x, d.core.position.y, d.core.position.z]);
         }
-        if let Some(o) = self
-            .common
-            .lv
+        if let Some(o) = lp.common.lv
             .entities
             .orbs
             .iter()
@@ -218,9 +206,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([o.core.position.x, o.core.position.y, o.core.position.z]);
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -228,9 +214,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([p.core.position.x, p.core.position.y, p.core.position.z]);
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tridents
             .iter()
@@ -238,9 +222,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([t.core.position.x, t.core.position.y, t.core.position.z]);
         }
-        if let Some(r) = self
-            .common
-            .lv
+        if let Some(r) = lp.common.lv
             .entities
             .rockets
             .iter()
@@ -248,9 +230,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([r.core.position.x, r.core.position.y, r.core.position.z]);
         }
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -258,9 +238,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([a.core.position.x, a.core.position.y, a.core.position.z]);
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .cushions
             .iter()
@@ -268,9 +246,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([c.position.x, c.position.y, c.position.z]);
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .item_frames
             .iter()
@@ -283,9 +259,7 @@ impl crate::game::ClientGame<'_> {
                 (lo[2] + hi[2]) / 2.0,
             ]);
         }
-        if let Some(p) = self
-            .common
-            .lv
+        if let Some(p) = lp.common.lv
             .entities
             .paintings
             .iter()
@@ -298,9 +272,7 @@ impl crate::game::ClientGame<'_> {
                 (lo[2] + hi[2]) / 2.0,
             ]);
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .crystals
             .iter()
@@ -308,9 +280,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([c.position.x, c.position.y, c.position.z]);
         }
-        if let Some(t) = self
-            .common
-            .lv
+        if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -318,9 +288,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([t.core.position.x, t.core.position.y, t.core.position.z]);
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .falling
             .iter()
@@ -328,9 +296,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([f.core.position.x, f.core.position.y, f.core.position.z]);
         }
-        if let Some(c) = self
-            .common
-            .lv
+        if let Some(c) = lp.common.lv
             .entities
             .breath_clouds
             .iter()
@@ -338,12 +304,10 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(c.at);
         }
-        if let Some(b) = self.common.lv.entities.bolts.iter().find(|b| b.id == eid) {
+        if let Some(b) = lp.common.lv.entities.bolts.iter().find(|b| b.id == eid) {
             return Some(b.at);
         }
-        if let Some(f) = self
-            .common
-            .lv
+        if let Some(f) = lp.common.lv
             .entities
             .fangs
             .list
@@ -352,9 +316,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(f.pos);
         }
-        if let Some(s) = self
-            .common
-            .lv
+        if let Some(s) = lp.common.lv
             .entities
             .ominous_spawners
             .iter()
@@ -390,8 +352,8 @@ impl crate::game::ClientGame<'_> {
         }
         None
     }
-    pub fn spawn_entity(&mut self, id: i32, kind: &str, position: [f64; 3], rotation: [f32; 3]) {
-        self.detach_remote_tracking_entity(id);
+    pub fn spawn_entity(&mut self, lp: &mut crate::game::ClientTurn, id: i32, kind: &str, position: [f64; 3], rotation: [f32; 3]) {
+        self.detach_remote_tracking_entity(lp, id);
         let [yaw, pitch, head] = rotation;
         let at = Vec3::new(position[0], position[1], position[2]);
         let mob_type = if kind == "minecraft:player" {
@@ -403,17 +365,15 @@ impl crate::game::ClientGame<'_> {
             self.common.res.mob_types().get(kind).cloned()
         };
         if kind == "minecraft:ender_dragon" {
-            self.spawn_remote_dragon(id, position, yaw);
+            self.spawn_remote_dragon(lp, id, position, yaw);
         }
         if kind == "minecraft:experience_orb" {
             // Its value (ExperienceOrb.DATA_VALUE) follows in SetEntityData.
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .orbs
                 .retain(|o| o.core.id != id as u32);
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .orbs
                 .push(ExperienceOrb::new(id as u32, at, Vec3::ZERO, 1));
@@ -430,12 +390,11 @@ impl crate::game::ClientGame<'_> {
             }
             (mob.yaw, mob.previous_yaw) = (yaw, yaw);
             (mob.head_pitch, mob.previous_head_pitch) = (pitch, pitch);
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .retain(|m| m.core.id != id as u32);
-            self.common.lv.entities.mobs.push(mob);
+            lp.common.lv.entities.mobs.push(mob);
         }
         if let Some(r) = self.client.remote.as_mut() {
             // A new entity has a new interpolation handler (a mob's or an
@@ -446,8 +405,7 @@ impl crate::game::ClientGame<'_> {
                 .get(&id)
                 .is_some_and(|old| old.kind == "minecraft:item")
             {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .dropped
                     .retain(|item| item.core.id != id as u32);

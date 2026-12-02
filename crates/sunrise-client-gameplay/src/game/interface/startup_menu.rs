@@ -138,7 +138,7 @@ impl StartupMenu {
         }
     }
 
-    pub fn handoff(&mut self, game: &mut crate::game::ClientGame<'_>) {
+    pub fn handoff(&mut self, lp: &mut crate::game::ClientTurn, game: &mut crate::game::ClientGame<'_>) {
         let registry = Arc::new(game_rule_registry());
         if let Some(PendingWorldEntry::Local {
             create: Some(options),
@@ -154,7 +154,7 @@ impl StartupMenu {
         match self.title.take() {
             Some(title) => {
                 let title = title.with_user(|| game.options.player_name());
-                game.show_title_with_registry(title);
+                game.show_title_with_registry(lp, title);
             }
             None if game.client.remote.is_some() => game.client.title.0 = None,
             None => {
@@ -168,7 +168,7 @@ impl StartupMenu {
                 title.last_server = game.client.settings.file.string("lastServer");
                 title.skip_multiplayer_warning =
                     game.client.settings.file.bool("skipMultiplayerWarning");
-                game.show_title(title);
+                game.show_title(lp, title);
             }
         }
         game.client.pending_entry.0 = self.pending.take();
@@ -182,7 +182,7 @@ impl StartupMenu {
         game.client.clipboard.0 = std::mem::take(&mut self.clipboard);
         game.client.text_selection = std::mem::take(&mut self.selection);
         if let Some(toast) = self.pending_narrator_toast.take() {
-            game.add_system_toast(Some(super::toast_manager::SystemToastId::Narrator), toast);
+            game.add_system_toast(lp, Some(super::toast_manager::SystemToastId::Narrator), toast);
         }
         game.client.narration = std::mem::take(&mut self.narration);
         // Preserve an existing resource-error screen opened by start_game.
@@ -196,7 +196,7 @@ impl StartupMenu {
                 .resource_error
                 .take()
                 .or(resource_error);
-            game.set_screen(Screen::Options);
+            game.set_screen(lp, Screen::Options);
             game.client.options_from_title = true;
             if self.dragging {
                 game.client.physical_buttons.insert(MouseButton::Left);

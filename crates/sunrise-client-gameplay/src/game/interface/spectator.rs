@@ -43,9 +43,9 @@ impl ClientGame<'_> {
     }
     /// `TeleportToPlayerMenuCategory` starts from listed players;
     /// `TeleportToTeamMenuCategory.TeamSelectionItem.create` looks up every team member.
-    pub fn new_spectator_menu(&mut self) -> SpectatorMenu {
+    pub fn new_spectator_menu(&mut self, lp: &mut crate::game::ClientTurn) -> SpectatorMenu {
         let tab = self
-            .remote_tab_players()
+            .remote_tab_players(lp)
             .map_or_else(Vec::new, |(players, _, _)| players);
         let players = tab
             .iter()
@@ -103,33 +103,33 @@ impl ClientGame<'_> {
     pub fn spectator_player_infos(&self) -> impl PlayerInfo + '_ {
         LivePlayerInfos(self)
     }
-    pub fn spectator_outcome(&mut self, outcome: Outcome) {
+    pub fn spectator_outcome(&mut self, lp: &mut crate::game::ClientTurn, outcome: Outcome) {
         if let Outcome::Teleport(uuid) = outcome {
             // PlayerMenuItem.selectItem.
-            self.send(S::TeleportToEntity(play::TeleportToEntity { uuid }));
+            self.send(lp, S::TeleportToEntity(play::TeleportToEntity { uuid }));
         }
     }
     /// A hotbar key as a spectator (`SpectatorGui.onHotbarSelected`).
-    pub(in crate::game::client_side) fn spectator_hotbar_key(&mut self, slot: i32) {
+    pub(in crate::game::client_side) fn spectator_hotbar_key(&mut self, lp: &mut crate::game::ClientTurn, slot: i32) {
         let now = self.spectator_now();
-        let menu = self.spectator_menu_if_needed();
+        let menu = self.spectator_menu_if_needed(lp);
         let mut gui = std::mem::take(&mut self.client.spectator_gui);
         let outcome = gui.on_hotbar_selected(slot, now, menu, &LivePlayerInfos(self));
         self.client.spectator_gui = gui;
-        self.spectator_outcome(outcome);
+        self.spectator_outcome(lp, outcome);
     }
     /// `key.spectatorHotbar`: opens the menu, or uses the selected item.
-    pub(in crate::game::client_side) fn spectator_action_key(&mut self) {
+    pub(in crate::game::client_side) fn spectator_action_key(&mut self, lp: &mut crate::game::ClientTurn) {
         let now = self.spectator_now();
-        let menu = self.spectator_menu_if_needed();
+        let menu = self.spectator_menu_if_needed(lp);
         let mut gui = std::mem::take(&mut self.client.spectator_gui);
         let outcome = gui.on_action_key(now, menu, &LivePlayerInfos(self));
         self.client.spectator_gui = gui;
-        self.spectator_outcome(outcome);
+        self.spectator_outcome(lp, outcome);
     }
     /// The menu a press would open, built only when none is up.
-    fn spectator_menu_if_needed(&mut self) -> Option<SpectatorMenu> {
-        (!self.client.spectator_gui.is_menu_active()).then(|| self.new_spectator_menu())
+    fn spectator_menu_if_needed(&mut self, lp: &mut crate::game::ClientTurn) -> Option<SpectatorMenu> {
+        (!self.client.spectator_gui.is_menu_active()).then(|| self.new_spectator_menu(lp))
     }
     /// `MouseHandler.onScroll` in spectator mode with the menu up.
     pub(in crate::game::client_side) fn spectator_scroll(&mut self, wheel: i32) {

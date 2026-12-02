@@ -7,10 +7,8 @@ use sunrise_level::particle_options::{
 impl ClientGame<'_> {
     /// `handleEntityEvent(event)`'s particles about mob `id`.
     #[sunrise_mod_api_macros::replaceable]
-    pub(in crate::game) fn entity_event_particles(&mut self, id: u32, event: i8) {
-        let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game) fn entity_event_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32, event: i8) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -19,15 +17,13 @@ impl ClientGame<'_> {
             return;
         };
         if let Some((kind, burst)) = entity_event_burst(&m.kind.id, event as u8) {
-            self.particles_around_mob(id, kind, burst);
+            self.particles_around_mob(lp, id, kind, burst);
         }
     }
 
     #[sunrise_mod_api_macros::replaceable]
-    fn particles_around_mob(&mut self, id: u32, kind: &'static str, burst: Burst) {
-        let Some(m) = self
-            .common
-            .lv
+    fn particles_around_mob(&mut self, lp: &mut crate::game::ClientTurn, id: u32, kind: &'static str, burst: Burst) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()

@@ -240,7 +240,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let world = if self.is_logical_server() {
             self.native_level_world_result(lp, level)?
         } else {
-            self.side_client_view_world_result(level)?
+            self.side_client_view_world_result(lp, level)?
         };
         let shape = self.block_collision_shape_in(world, pos);
         for bounds in shape.boxes() {

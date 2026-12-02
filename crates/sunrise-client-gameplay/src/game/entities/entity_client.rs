@@ -225,27 +225,25 @@ impl ClientGame<'_> {
     /// The entities of the families `entity_geometry` draws in one ordered pass, as runs in the
     /// order they joined the level.
     pub(in crate::game) fn ordered_draw_runs(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw_general: bool,
         draw_crystals: bool,
         runs: &mut Vec<DrawRun>,
     ) {
         let local_player = self
-            .player_model_shown()
+            .player_model_shown(lp)
             .then(|| self.common.resident_entities.local_player.join());
         draw_runs(
-            sunrise_gameplay_common::game::entity::entity_lists_of!(self),
+            sunrise_gameplay_common::game::entity::entity_lists_of!(lp.common),
             DrawExtras {
                 local_player,
-                dragon: self
-                    .common
-                    .lv
+                dragon: lp.common.lv
                     .entities
                     .dragon
                     .as_ref()
                     .map(|dragon| dragon.join),
                 crystals: if draw_crystals {
-                    &self.common.lv.entities.crystals
+                    &lp.common.lv.entities.crystals
                 } else {
                     &[]
                 },
@@ -269,9 +267,9 @@ impl ClientGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn client_game_side_fields(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        self.game_side_client()
+        self.game_side_client(lp)
     }
 
     pub(in crate::game) fn client_finish_body_restitution(
@@ -284,15 +282,15 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_body_step_on(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: (u32, &str),
         footprint: (Vec3, Aabb),
         ground: &sunrise_world::ground_support::GroundState,
         velocity: &mut Vec3,
     ) -> Vec<mod_api::EntityWrite> {
-        let side = client_game_side!(self, self.game_side_client());
+        let side = client_game_side!(lp; self, self.game_side_client(lp));
         self.common
-            .body_motion(&side)
+            .body_motion(&lp.common, &side)
             .step_on(entity, footprint, ground, velocity);
         Vec::new()
     }
@@ -301,12 +299,12 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_item_post_move_contacts(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         item: &mut ItemEntity,
         _client: bool,
         _sources: sunrise_gameplay_common::game::entity_common::InsideSources<'_>,
     ) -> bool {
-        let _ = self.client_body_step_on(
+        let _ = self.client_body_step_on(lp, 
             (item.core.id, "minecraft:item"),
             (item.core.position, item.bounds()),
             &item.ground,
@@ -327,7 +325,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_vehicle_solids(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         mover: Mover<'_>,
         solids: &sunrise_sim::entity_solids::Solids,
         each: &mut dyn FnMut(&sunrise_sim::entity_solids::Candidate, Option<usize>),
@@ -336,16 +334,15 @@ impl ClientGame<'_> {
         match mover {
             Mover::Cart(c) => {
                 for o in
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .carts
                         .iter()
                         .filter(|o| o.core.id != c.core.id)
-                        .map(|c| cart(|id, p, bounds| self.client_copy_box(id, p, bounds), c))
+                        .map(|c| cart(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), c))
                         .chain(
-                            self.common.lv.entities.boats.iter().map(|b| {
-                                boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b)
+                            lp.common.lv.entities.boats.iter().map(|b| {
+                                boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)
                             }),
                         )
                 {
@@ -354,7 +351,7 @@ impl ClientGame<'_> {
                     }
                 }
                 let reach = cart_reach(c);
-                for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
+                for (j, m) in lp.common.lv.entities.mobs.iter().enumerate() {
                     if m.bounds().intersects(reach) {
                         let cand = m.solid_candidate();
                         if solids.accepts(&cand, || None) {
@@ -362,9 +359,9 @@ impl ClientGame<'_> {
                         }
                     }
                 }
-                if self.common.pl.riding != Some(c.core.id)
-                    && let Some(p) = self.common.pl.player.as_ref()
-                    && !self.common.spectator()
+                if lp.common.pl.riding != Some(c.core.id)
+                    && let Some(p) = lp.common.pl.player.as_ref()
+                    && !self.common.spectator(&lp.common)
                 {
                     let p = player(p.bounds());
                     if solids.accepts(&p, || None) {
@@ -373,7 +370,7 @@ impl ClientGame<'_> {
                 }
             }
             Mover::Boat { id, area } => {
-                for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
+                for (j, m) in lp.common.lv.entities.mobs.iter().enumerate() {
                     if !m.removed && m.bounds().intersects(area) {
                         let cand = m.solid_candidate();
                         if solids.accepts(&cand, || {
@@ -383,21 +380,19 @@ impl ClientGame<'_> {
                         }
                     }
                 }
-                for (c, target) in self
-                    .common
-                    .lv
+                for (c, target) in lp.common.lv
                     .entities
                     .boats
                     .iter()
                     .map(|b| {
                         (
-                            boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b),
+                            boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b),
                             Target::Boat(b.core.id),
                         )
                     })
-                    .chain(self.common.lv.entities.carts.iter().map(|c| {
+                    .chain(lp.common.lv.entities.carts.iter().map(|c| {
                         (
-                            cart(|id, p, bounds| self.client_copy_box(id, p, bounds), c),
+                            cart(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), c),
                             Target::Cart(c.core.id),
                         )
                     }))
@@ -406,9 +401,9 @@ impl ClientGame<'_> {
                         each(&c, None);
                     }
                 }
-                if self.common.pl.riding != Some(id)
-                    && let Some(p) = self.common.pl.player.as_ref()
-                    && !self.common.spectator()
+                if lp.common.pl.riding != Some(id)
+                    && let Some(p) = lp.common.pl.player.as_ref()
+                    && !self.common.spectator(&lp.common)
                     && !p.health.dead_or_dying()
                 {
                     let pid = self

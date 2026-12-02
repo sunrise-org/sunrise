@@ -107,7 +107,7 @@ impl crate::game::ClientGame<'_> {
         r.general.rows.shift_remove(&id);
     }
     /// A `sunrise:general_entity` payload the server sent the window.
-    pub(in crate::game) fn remote_general_entity(&mut self, data: &[u8]) {
+    pub(in crate::game) fn remote_general_entity(&mut self, lp: &mut crate::game::ClientTurn, data: &[u8]) {
         let message = match general_entity::decode(data) {
             Ok(message) => message,
             Err(e) => return log::debug!("Sunrise: a bad general entity spawn: {e}"),
@@ -134,7 +134,7 @@ impl crate::game::ClientGame<'_> {
         };
         let codec_context =
             sunrise_gameplay_common::game::side_ops::modapi::ModapiSideGameExt::side_attachment_codec_context(
-                self,
+                self, lp,
             );
         let Some(r) = self.client.remote.as_mut() else {
             return;
@@ -161,14 +161,13 @@ impl crate::game::ClientGame<'_> {
             ),
         };
         let row = RemoteGeneral::new(type_slot, uuid, position, rotation, render_attachments);
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .uuids
             .insert(id as u32, sunrise_sim::lan::playerdata::uuid_ints(uuid));
         // Tracked: the id-keyed move, position sync, teleport and removal handlers apply.
         // Snapshot any old emitter body before publishing this new row.
-        self.spawn_entity(
+        self.spawn_entity(lp, 
             id,
             &type_key,
             position,
@@ -178,13 +177,13 @@ impl crate::game::ClientGame<'_> {
             r.general.rows.insert(id, row);
             r.lerps.remove(&id);
         }
-        self.pick_section_sync_id(id as u32);
+        self.pick_section_sync_id(lp, id as u32);
     }
 
     /// `ClientLevel.tickPassenger` for the general rows in an applied passenger
     /// list. Seat a nested general vehicle before its own general passengers.
     pub(in crate::game) fn position_remote_general_passengers(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         mob_index: &HashMap<u32, usize>,
         mob_backed: bool,
     ) {
@@ -211,7 +210,7 @@ impl crate::game::ClientGame<'_> {
         }));
         riders.sort_unstable();
         for &(_, id, vehicle, _) in &riders {
-            if let Some(at) = self.general_passenger_position(vehicle, id as u32)
+            if let Some(at) = self.general_passenger_position(lp, vehicle, id as u32)
                 && let Some(remote) = self.client.remote.as_mut()
                 && let Some(row) = remote.general.rows.get_mut(&id)
             {

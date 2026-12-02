@@ -12,20 +12,18 @@ use sunrise_gameplay_common::game::lightning_common::Bolt;
 impl ClientGame<'_> {
     /// `ClientLevel.addEntity` for a server's lightning bolt: on a client it
     /// only flashes, sounds and draws (`LightningBolt.tick` off the server).
-    pub fn spawn_remote_bolt(&mut self, id: u32, at: [f64; 3]) {
-        self.common.lv.entities.bolts.retain(|b| b.id != id);
+    pub fn spawn_remote_bolt(&mut self, lp: &mut crate::game::ClientTurn, id: u32, at: [f64; 3]) {
+        lp.common.lv.entities.bolts.retain(|b| b.id != id);
         let (bolt, _) = Bolt::new(id, at, true);
         self.client.lightning_seen[0] += 1;
-        self.common.lv.entities.bolts.push(bolt);
+        lp.common.lv.entities.bolts.push(bolt);
     }
     /// Client-side `LightningBolt.tick`: thunder/impact sounds and sky flash.
-    pub fn client_tick_bolts(&mut self) {
+    pub fn client_tick_bolts(&mut self, lp: &mut crate::game::ClientTurn) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let ids: Vec<u32> = self.common.lv.entities.bolts.iter().map(|b| b.id).collect();
+        let ids: Vec<u32> = lp.common.lv.entities.bolts.iter().map(|b| b.id).collect();
         for id in ids {
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .bolts
                 .iter()
@@ -34,11 +32,11 @@ impl ClientGame<'_> {
                 continue;
             };
             let (at, life, silent) = {
-                let b = &self.common.lv.entities.bolts[i];
+                let b = &lp.common.lv.entities.bolts[i];
                 (b.at, b.life, b.silent)
             };
             if life == 2 && !silent {
-                let (thunder_pitch, impact_pitch) = self.common.lv.entities.bolts.update(i, |b| {
+                let (thunder_pitch, impact_pitch) = lp.common.lv.entities.bolts.update(i, |b| {
                     (
                         0.8 + b.random.next_float() * 0.2,
                         0.5 + b.random.next_float() * 0.2,
@@ -57,9 +55,7 @@ impl ClientGame<'_> {
                     impact_pitch,
                 );
             }
-            let Some(i) = self
-                .common
-                .lv
+            let Some(i) = lp.common.lv
                 .entities
                 .bolts
                 .iter()
@@ -73,7 +69,7 @@ impl ClientGame<'_> {
                 Active,
                 Idle,
             }
-            let step = self.common.lv.entities.bolts.update(i, |b| {
+            let step = lp.common.lv.entities.bolts.update(i, |b| {
                 b.life -= 1;
                 if b.life < 0 {
                     if b.flashes == 0 {
@@ -93,7 +89,7 @@ impl ClientGame<'_> {
                 }
             });
             if matches!(step, Step::Discard) {
-                self.common.lv.entities.bolts.retain(|b| b.id != id);
+                lp.common.lv.entities.bolts.retain(|b| b.id != id);
                 continue;
             }
             if matches!(step, Step::Reflash | Step::Active) {
@@ -108,15 +104,14 @@ impl ClientGame<'_> {
     /// blocks times the view scale of the camera, and past that only its sky
     /// flash and thunder remain. Simulation-order render inputs; seeded
     /// geometry lives in the renderer.
-    pub fn bolt_instances(&self, camera: glam::DVec3) -> Vec<sunrise_client::gfx::lightning::Bolt> {
+    pub fn bolt_instances(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3) -> Vec<sunrise_client::gfx::lightning::Bolt> {
         let range = 64.0 * self.view_scale();
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .bolts
             .iter()
             .filter(|b| {
-                !self.hides_as_camera(b.id) && {
+                !self.hides_as_camera(lp, b.id) && {
                     let at = glam::DVec3::new(b.at[0], b.at[1], b.at[2]);
                     at.distance_squared(camera) < range * range
                 }

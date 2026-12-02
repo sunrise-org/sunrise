@@ -635,7 +635,7 @@ impl crate::game::ServerGame<'_> {
     /// An entity taken out of the level without leaving it (an item through
     /// an End gateway): forgotten, not told of.
     pub(in crate::game::server_side) fn native_leave_skip(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        self.entity_section_forget(id);
+        self.entity_section_forget(lp, id);
         if let Ok(i) = lp.common.lv
             .persist
             .live
@@ -656,7 +656,7 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::native_entity_left`] told now, though a transaction or a commit holds the rest:
     /// the root commit's own telling.
     pub(in crate::game::server_side) fn entity_left_now(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        self.entity_section_forget(id);
+        self.entity_section_forget(lp, id);
         if let Ok(i) = lp.common.lv
             .persist
             .live
@@ -725,7 +725,7 @@ impl crate::game::ServerGame<'_> {
         }
         while let Some(i) = lp.common.lv.persist.live.iter().position(|l| !l.2) {
             let (id, kind, _) = lp.common.lv.persist.live.remove(i);
-            self.entity_section_forget(id);
+            self.entity_section_forget(lp, id);
             let dimension = lp.common.lv.dim.id();
             self.native_entity_leave_level(lp, dimension, id, &kind);
         }

@@ -20,7 +20,7 @@ impl crate::game::ClientGame<'_> {
     /// The client's `Allay.mobInteract` runs before the server's response.
     /// Whether `predict_allay_interaction` would act, on a copy of the allay.
     pub(in crate::game::client_side) fn allay_would_take(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         index: usize,
         hand: Hand,
         offered: Option<ItemStack>,
@@ -32,7 +32,7 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|tag| tag.contains(&*s.item))
         });
         allay::interaction::predict(
-            &mut self.common.lv.entities.mobs[index].clone(),
+            &mut lp.common.lv.entities.mobs[index].clone(),
             offered.as_ref(),
             hand == Hand::Main,
             duplicates,
@@ -42,7 +42,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn predict_allay_interaction(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         index: usize,
         hand: Hand,
         offered: Option<ItemStack>,
@@ -56,7 +56,7 @@ impl crate::game::ClientGame<'_> {
         });
         let actor = self.client_acting_uuid();
         let Some(result) = predict(
-            &mut self.common.lv.entities.mobs[index],
+            &mut lp.common.lv.entities.mobs[index],
             offered.as_ref(),
             hand == Hand::Main,
             duplicates,
@@ -64,7 +64,7 @@ impl crate::game::ClientGame<'_> {
         ) else {
             return false;
         };
-        let mob = &self.common.lv.entities.mobs[index];
+        let mob = &lp.common.lv.entities.mobs[index];
         if !mob.silent {
             let mut sound = LevelSound::new(
                 result.sound(),
@@ -81,14 +81,14 @@ impl crate::game::ClientGame<'_> {
             // `Allay.mobInteract` calls `Level.playSound(Player, Entity, ...)`, which draws
             // `Level.soundSeedGenerator.nextLong()`, not `ClientLevel.random`.
             let seed = self.client.audio.0.next_sound_seed();
-            self.play_client_level_sound(sound, seed);
+            self.play_client_level_sound(lp, sound, seed);
         }
         match result {
             Interaction::Duplicate | Interaction::Give => {
-                self.with_hand(hand, Self::consume_held);
+                self.with_hand(lp, hand, Self::consume_held);
             }
             Interaction::Take(stack) => {
-                let _ = self.add_stack_to_inventory(stack);
+                let _ = self.add_stack_to_inventory(lp, stack);
             }
         }
         true

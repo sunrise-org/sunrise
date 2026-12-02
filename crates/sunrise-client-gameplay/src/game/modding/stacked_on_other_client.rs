@@ -10,7 +10,7 @@ impl crate::game::ClientGame<'_> {
     /// The clicks `menu_ops` was asked for, when they resolve to a pickup of a slot of the local
     /// or creative menu.
     pub(in crate::game::client_side) fn stacked_menu_ops(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         ops: &[(Option<usize>, i32, Input)],
     ) -> Option<bool> {
         if self.client.remote.is_some() && self.client.screen != Screen::Creative {
@@ -26,14 +26,14 @@ impl crate::game::ClientGame<'_> {
         if !is_single_pickup && !is_quick_craft {
             return None;
         }
-        self.stacked_menu_gesture(ops)
+        self.stacked_menu_gesture(lp, ops)
     }
 
-    fn stacked_menu_gesture(&mut self, ops: &[(Option<usize>, i32, Input)]) -> Option<bool> {
+    fn stacked_menu_gesture(&mut self, lp: &mut crate::game::ClientTurn, ops: &[(Option<usize>, i32, Input)]) -> Option<bool> {
         let server = self.common.is_logical_server();
         let mut found = None;
         let mut mapped = Vec::new();
-        let modeled = self.menu_session(|menu, env, to_menu| {
+        let modeled = self.menu_session(lp, |menu, env, to_menu| {
             let mut clicks = Vec::with_capacity(ops.len());
             for &(slot, button, input) in ops {
                 let menu_slot = match slot {
@@ -78,13 +78,13 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|game_slot| Self::menu_slot_index("inventory", game_slot))?;
         }
         let clicks = mapped;
-        let pickup = self.stacked_pickup(
+        let pickup = self.stacked_pickup(lp, 
             local_pickup_id(),
             frozen.clone(),
-            move |game, lp| (game.pl.carried == carried).then(|| frozen.clone()),
+            move |game, lp| (lp.common.pl.carried == carried).then(|| frozen.clone()),
             |game, lp, carried, clicked| {
                 let mut took = false;
-                let _ = game.menu_session(|menu, env, _| {
+                let _ = game.menu_session(lp, |menu, env, _| {
                     if let Some((_, prefix)) = clicks.split_last() {
                         for &(slot, button, input) in prefix {
                             if menu.click(env, slot, button, input).is_err() {
@@ -104,12 +104,12 @@ impl crate::game::ClientGame<'_> {
                 took
             },
             |game, lp, answer| {
-                let player = game.native_acting_id();
-                game.journal_player(player);
-                if let Some(key) = game.pl.container {
-                    game.journal_block_entity(key);
+                let player = game.native_acting_id(lp);
+                game.journal_player(lp, player);
+                if let Some(key) = lp.common.pl.container {
+                    game.journal_block_entity(lp, key);
                 }
-                result.set(game.menu_session(|menu, env, _| {
+                result.set(game.menu_session(lp, |menu, env, _| {
                     let Some((last, prefix)) = clicks.split_last() else {
                         return Some(false);
                     };

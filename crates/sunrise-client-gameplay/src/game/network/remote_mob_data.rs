@@ -532,7 +532,7 @@ use sunrise_gameplay_common::game::villager_client::villager_data;
 impl ClientGame<'_> {
     /// SetEntityData for a mob of the server's.
     pub(in crate::game::client_side) fn remote_mob_data(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         values: &[(u8, i32, Value)],
     ) {
@@ -545,15 +545,15 @@ impl ClientGame<'_> {
             (14, _, Value::OptPos(bed)) => Some(*bed),
             _ => None,
         });
-        let bed = sleeping_pos.map(|bed| bed.map_or(0, |b| self.common.bed_facing(b)));
+        let bed = sleeping_pos.map(|bed| bed.map_or(0, |b| self.common.bed_facing(&lp.common, b)));
         let sleep_at = sleeping_pos
             .flatten()
-            .and_then(|head| self.sleeping_position(head));
+            .and_then(|head| self.sleeping_position(lp, head));
         let professions = r.professions.clone();
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
         {
             let stare_sound = crate::game::client_side::villager_client_client::receive(
                 m,
@@ -562,7 +562,7 @@ impl ClientGame<'_> {
                 r.entity_id,
                 &professions,
             );
-            apply_registry_data(m, values, self.common.lv.world.game_time);
+            apply_registry_data(m, values, lp.common.lv.world.game_time);
             if let Some(pos) = sleeping_pos {
                 m.extra.sleeping_pos = pos;
                 if pos.is_some()

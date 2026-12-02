@@ -75,23 +75,23 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn general_run_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         frame: &GeneralDrawFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
     ) {
         for (&id, row) in frame.rows[range].iter() {
-            if self.hides_as_camera(id as u32) {
+            if self.hides_as_camera(lp, id as u32) {
                 continue;
             }
-            self.general_entity_geometry(frame, id as u32, row, out);
+            self.general_entity_geometry(lp, frame, id as u32, row, out);
         }
     }
 
     /// Extracts and submits one shown row from the client's immutable frame state, lit at its
     /// interpolated eye (`EntityRenderer.getPackedLightCoords`, at 0.85 of declared height).
     fn general_entity_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         frame: &GeneralDrawFrame<'_>,
         id: u32,
         row: &RemoteGeneral,
@@ -120,7 +120,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let section_block = position.floor().as_ivec3().to_array();
-        if self.common.lv.world.shape.contains_y(section_block[1])
+        if lp.common.lv.world.shape.contains_y(section_block[1])
             && !self.client.renderer.0.as_ref().is_some_and(|renderer| {
                 renderer.entity_section_visible(
                     section_block,
@@ -137,13 +137,13 @@ impl crate::game::ClientGame<'_> {
         let (_, height) = dimensions;
         let entity = render_state(id, row, frame.alpha as f32, at, frame.camera, dimensions);
         let eye = (at.y + height * 0.85).floor() as i32;
-        let light = self.common.lv.world.light(block[0], eye, block[2]);
+        let light = lp.common.lv.world.light(block[0], eye, block[2]);
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let key = catalog.key(row.type_slot);
         let start = out.len();
         self.mark_entity(start, key);
         self.mark_motion(start, 0);
-        self.mod_entity_renderer_geometry(
+        self.mod_entity_renderer_geometry(lp, 
             resolved,
             &entity,
             key,

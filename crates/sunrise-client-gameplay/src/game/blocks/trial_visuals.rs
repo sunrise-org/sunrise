@@ -58,7 +58,7 @@ impl ClientGame<'_> {
         );
     }
     /// `LevelEventHandler.levelEvent` 3011 to 3021.
-    pub(in crate::game) fn trial_level_event(&mut self, id: i32, pos: [i32; 3], data: i32) {
+    pub(in crate::game) fn trial_level_event(&mut self, lp: &mut crate::game::ClientTurn, id: i32, pos: [i32; 3], data: i32) {
         // TrialSpawner.FlameParticle.decode.
         let spawn_flame = if data == 1 {
             T::SoulFireFlame
@@ -90,10 +90,10 @@ impl ClientGame<'_> {
             }
             3015 => {
                 if matches!(
-                    self.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])),
+                    lp.common.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])),
                     Some(BlockEntity::Vault(_))
                 ) {
-                    self.vault_activation_particles(pos, data != 0);
+                    self.vault_activation_particles(lp, pos, data != 0);
                     sound(self, "block.vault.activate", 1.0);
                 }
             }
@@ -172,13 +172,13 @@ impl ClientGame<'_> {
             self.particle(T::Smoke, at, v);
         }
     }
-    fn trial_spawner_block_at(&self, key: Pos) -> Option<(TrialState, bool)> {
+    fn trial_spawner_block_at(&self, lp: &crate::game::ClientTurn, key: Pos) -> Option<(TrialState, bool)> {
         let block = self
             .common
             .pack
             .assets
             .registry
-            .state(self.common.lv.world.block(key.0, key.1, key.2))?;
+            .state(lp.common.lv.world.block(key.0, key.1, key.2))?;
         if sunrise_game_data::block_entity_types::factory_block(&block.name)
             != "minecraft:trial_spawner"
         {
@@ -196,12 +196,12 @@ impl ClientGame<'_> {
     }
     /// `TrialSpawner.tickClient`: the state's particles, the spin of the
     /// mob shown inside and the ambient sound.
-    pub(in crate::game) fn client_tick_trial_spawner(&mut self, key: Pos) {
-        let Some((state, ominous)) = self.trial_spawner_block_at(key) else {
+    pub(in crate::game) fn client_tick_trial_spawner(&mut self, lp: &mut crate::game::ClientTurn, key: Pos) {
+        let Some((state, ominous)) = self.trial_spawner_block_at(lp, key) else {
             return;
         };
         let pos = [key.0, key.1, key.2];
-        let time = self.common.lv.world.game_time;
+        let time = lp.common.lv.world.game_time;
         let c = center(pos);
         let random = self.client.particles.0.level_random();
         // TrialSpawnerState.ParticleEmission.
@@ -239,7 +239,7 @@ impl ClientGame<'_> {
             self.particle(ty, at, [0.0; 3]);
         }
         if let Some(BlockEntity::TrialSpawner(s)) =
-            self.common.lv.world.block_entities.get_mut(&key)
+            lp.common.lv.world.block_entities.get_mut(&key)
             && let Some(speed) = state.spinning_mob_speed()
         {
             let delay = (s.next_mob_spawns_at - time).max(0) as f64;
@@ -254,11 +254,11 @@ impl ClientGame<'_> {
             };
             self.local_sound(name, pos, volume, pitch);
         }
-        self.update_spawner_display(key);
+        self.update_spawner_display(lp, key);
     }
     /// `VaultBlockEntity.Client.tick`.
-    pub(in crate::game) fn client_tick_vault(&mut self, key: Pos) {
-        let state = self.common.lv.world.block(key.0, key.1, key.2);
+    pub(in crate::game) fn client_tick_vault(&mut self, lp: &mut crate::game::ClientTurn, key: Pos) {
+        let state = lp.common.lv.world.block(key.0, key.1, key.2);
         let Some(block) = self.common.pack.assets.registry.state(state) else {
             return;
         };
@@ -266,15 +266,15 @@ impl ClientGame<'_> {
             return;
         }
         let ominous = block.properties.get("ominous").is_some_and(|v| v == "true");
-        let Some(BlockEntity::Vault(vault)) = self.common.lv.world.block_entities.get_mut(&key)
+        let Some(BlockEntity::Vault(vault)) = lp.common.lv.world.block_entities.get_mut(&key)
         else {
             return;
         };
         vault.update_display_item_spin();
         let shows = vault.display_item.is_some();
         let pos = [key.0, key.1, key.2];
-        if self.common.lv.world.game_time % 20 == 0 {
-            self.vault_connection_particles(pos);
+        if lp.common.lv.world.game_time % 20 == 0 {
+            self.vault_connection_particles(lp, pos);
         }
         // emitIdleParticles.
         let random = self.client.particles.0.level_random();
@@ -296,8 +296,8 @@ impl ClientGame<'_> {
         }
     }
     /// `VaultBlockEntity.Client.emitActivationParticles`.
-    fn vault_activation_particles(&mut self, pos: [i32; 3], ominous: bool) {
-        self.vault_connection_particles(pos);
+    fn vault_activation_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], ominous: bool) {
+        self.vault_connection_particles(lp, pos);
         for _ in 0..20 {
             let at = cage_point(pos, self.client.particles.0.level_random());
             self.particle(T::Smoke, at, [0.0; 3]);
@@ -306,9 +306,9 @@ impl ClientGame<'_> {
     }
     /// `emitConnectionParticlesForNearbyPlayers`: from the keyhole towards
     /// each connected player within the particles' range.
-    fn vault_connection_particles(&mut self, pos: [i32; 3]) {
+    fn vault_connection_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
         let key = (pos[0], pos[1], pos[2]);
-        let Some(BlockEntity::Vault(vault)) = self.common.lv.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Vault(vault)) = lp.common.lv.world.block_entities.get(&key) else {
             return;
         };
         let me = self
@@ -322,7 +322,7 @@ impl ClientGame<'_> {
         let mut players = Vec::new();
         for uuid in &vault.connected_players {
             if *uuid == me {
-                if let Some(p) = self.common.pl.player.as_ref() {
+                if let Some(p) = lp.common.pl.player.as_ref() {
                     let at = [p.position.x, p.position.y, p.position.z];
                     players.push((at, p.dimensions.height));
                 }
@@ -330,9 +330,7 @@ impl ClientGame<'_> {
                 && let Some(&id) = remote
                     .level_uuids
                     .get(&sunrise_sim::lan::playerdata::ints_uuid(*uuid))
-                && let Some(m) = self
-                    .common
-                    .lv
+                && let Some(m) = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -352,7 +350,7 @@ impl ClientGame<'_> {
             .pack
             .assets
             .registry
-            .state(self.common.lv.world.block(pos[0], pos[1], pos[2]))
+            .state(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
             .and_then(|b| b.properties.get("facing").cloned());
         let step = match facing.as_deref() {
             Some("south") => [0.0, 1.0],

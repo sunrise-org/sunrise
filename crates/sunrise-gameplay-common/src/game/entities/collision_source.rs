@@ -105,7 +105,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .entities
                     .boats
                     .iter()
-                    .map(|b| boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b))
+                    .map(|b| boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b))
                 {
                     if solids.accepts(&b, || None) {
                         each(&b, None);

@@ -100,7 +100,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_update_chunk_tickets(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
         game.server_update_chunk_tickets(lp)
     }
-    fn side_section_mesh_pending_in(game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool {
+    fn side_section_mesh_pending_in(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool {
         game.server_section_mesh_pending_in(section)
     }
     fn side_landing_change_cancelled(lp: &mut crate::game::server_side::ServerTurn, 

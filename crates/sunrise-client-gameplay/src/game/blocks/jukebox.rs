@@ -11,16 +11,16 @@ use sunrise_level::containers::BlockEntity;
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
     /// Level event 1010: the song from the jukebox, and the "Now Playing" overlay.
-    pub(in crate::game::client_side) fn start_song(&mut self, pos: [i32; 3], song: &str) {
+    pub(in crate::game::client_side) fn start_song(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], song: &str) {
         assert!(
             !self.is_logical_server(),
             "start_song called on server role"
         );
         let definition = self.items().songs.get(song).cloned();
-        self.play_song(pos, definition);
+        self.play_song(lp, pos, definition);
     }
 
-    fn play_song(&mut self, pos: [i32; 3], definition: Option<Song>) {
+    fn play_song(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], definition: Option<Song>) {
         self.stop_sound(pos);
         let Some(s) = definition else {
             return;
@@ -34,11 +34,11 @@ impl ClientGame<'_> {
         let message = Text::translate("record.nowPlaying", &[description]);
         self.say_system_now(&message);
         self.client.titles.set_overlay(message, true);
-        self.common.notify_record_playing(pos, true);
+        self.common.notify_record_playing(&mut lp.common, pos, true);
     }
 
     /// `LevelEventHandler` 1010 on a client of a server.
-    pub(in crate::game) fn jukebox_song_event(&mut self, pos: [i32; 3], data: i32) {
+    pub(in crate::game) fn jukebox_song_event(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3], data: i32) {
         let Some(registries) = self.client.remote.as_ref().map(|r| r.registries.clone()) else {
             return;
         };
@@ -46,19 +46,19 @@ impl ClientGame<'_> {
             return;
         };
         let Some(tag) = tag else {
-            self.start_song(pos, name);
+            self.start_song(lp, pos, name);
             return;
         };
         let definition = Song::decode(&sunrise_game_data::scoreboard::tag_to_json(tag))
             .inspect_err(|error| log::warn!("Sunrise: jukebox_song {name}: {error}"))
             .ok();
-        self.play_song(pos, definition);
+        self.play_song(lp, pos, definition);
     }
 
     /// `LevelEventHandler` 1011: `stopJukeboxSongAndNotifyNearby`.
-    pub(in crate::game) fn jukebox_stop_event(&mut self, pos: [i32; 3]) {
+    pub(in crate::game) fn jukebox_stop_event(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
         self.stop_sound(pos);
-        self.common.notify_record_playing(pos, false);
+        self.common.notify_record_playing(&mut lp.common, pos, false);
     }
 
     pub(in crate::game) fn stop_sound(&mut self, pos: [i32; 3]) {
@@ -72,7 +72,7 @@ impl ClientGame<'_> {
     }
 
     /// Let go of songs that ended or whose jukebox stopped.
-    pub(in crate::game::client_side) fn update_song_volumes(&mut self) {
+    pub(in crate::game::client_side) fn update_song_volumes(&mut self, lp: &mut crate::game::ClientTurn) {
         assert!(
             !self.is_logical_server(),
             "update_song_volumes called on server role"
@@ -84,7 +84,7 @@ impl ClientGame<'_> {
             .map(|(k, id)| (*k, *id))
             .collect();
         for (k, id) in sounds {
-            let playing = matches!(self.lv.world.block_entities.get(&k), Some(BlockEntity::Jukebox(j)) if j.playing);
+            let playing = matches!(lp.common.lv.world.block_entities.get(&k), Some(BlockEntity::Jukebox(j)) if j.playing);
             if !keeps_song(
                 self.client.audio.0.engine.is_active(id),
                 self.client.remote.is_some(),

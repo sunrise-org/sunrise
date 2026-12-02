@@ -19,16 +19,16 @@ impl ClientGame<'_> {
 
     /// Queues section `(cx, section_y, cz)` (vanilla section coordinates) for remeshing when its
     /// column is loaded and the level holds that height. Whether it was queued.
-    fn mark_section_dirty(&mut self, cx: i32, section_y: i32, cz: i32) -> bool {
-        let layout = self.common.lv.world.layout();
+    fn mark_section_dirty(&mut self, lp: &mut crate::game::ClientTurn, cx: i32, section_y: i32, cz: i32) -> bool {
+        let layout = lp.common.lv.world.layout();
         let sy = section_y - (layout.min_y() >> 4);
         if sy < 0
             || sy >= layout.sections() as i32
-            || !self.common.lv.world.chunks.contains_key(&(cx, cz))
+            || !lp.common.lv.world.chunks.contains_key(&(cx, cz))
         {
             return false;
         }
-        self.common.lv.world.dirty_sections.insert((cx, sy, cz));
+        lp.common.lv.world.dirty_sections.insert((cx, sy, cz));
         true
     }
 
@@ -36,12 +36,12 @@ impl ClientGame<'_> {
     /// `ClientLevel.setSectionDirtyWithNeighbors`, which marks each of the 27 sections that is
     /// loaded whether or not the centre is. Whether the centre section was loaded and marked.
     pub(in crate::game) fn set_section_dirty(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         section: [i32; 3],
         with_neighbors: bool,
     ) -> bool {
         let [x, y, z] = section;
-        let centre = self.mark_section_dirty(x, y, z);
+        let centre = self.mark_section_dirty(lp, x, y, z);
         if with_neighbors {
             for dx in -1..=1 {
                 for dy in -1..=1 {
@@ -52,7 +52,7 @@ impl ClientGame<'_> {
                         else {
                             continue;
                         };
-                        self.mark_section_dirty(nx, ny, nz);
+                        self.mark_section_dirty(lp, nx, ny, nz);
                     }
                 }
             }
@@ -63,8 +63,8 @@ impl ClientGame<'_> {
     /// `LevelExtractor.setBlocksDirty`: every loaded section holding a block of the box widened
     /// by one block on each side, so a box that touches a section's edge also marks the section
     /// across it.
-    pub(in crate::game) fn set_blocks_dirty(&mut self, min: [i32; 3], max: [i32; 3]) {
-        let layout = self.common.lv.world.layout();
+    pub(in crate::game) fn set_blocks_dirty(&mut self, lp: &mut crate::game::ClientTurn, min: [i32; 3], max: [i32; 3]) {
+        let layout = lp.common.lv.world.layout();
         let lo = layout.min_y() >> 4;
         let hi = lo + layout.sections() as i32 - 1;
         // `min - 1` and `max + 1` in `i64`, so corners at the ends of `i32` cannot overflow; the
@@ -78,9 +78,7 @@ impl ClientGame<'_> {
         let (y0, y1) = (y0.max(lo), y1.min(hi));
         let (z0, z1) = span(2);
         // The loaded columns, so a box of any size costs what is loaded.
-        let columns: Vec<_> = self
-            .common
-            .lv
+        let columns: Vec<_> = lp.common.lv
             .world
             .chunks
             .keys()
@@ -89,7 +87,7 @@ impl ClientGame<'_> {
             .collect();
         for (cx, cz) in columns {
             for y in y0..=y1 {
-                self.mark_section_dirty(cx, y, cz);
+                self.mark_section_dirty(lp, cx, y, cz);
             }
         }
     }

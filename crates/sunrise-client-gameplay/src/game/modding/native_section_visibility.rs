@@ -7,7 +7,7 @@ use sunrise_client::mesher::SectionPlanBuilder;
 
 impl ClientGame<'_> {
     /// Ask mods about the admitted requests and submit their combined answers to the workers.
-    pub(in crate::game::client_side) fn prepare_section_visibility(&mut self) {
+    pub(in crate::game::client_side) fn prepare_section_visibility(&mut self, lp: &mut crate::game::ClientTurn) {
         let requests = self.client.streaming.take_visibility_requests();
         if requests.is_empty() {
             return;
@@ -15,17 +15,17 @@ impl ClientGame<'_> {
         let Ok(index) = sunrise_gameplay_common::game::api_values::block_state::current() else {
             for request in requests {
                 self.client.streaming.submit_visibility_answer(
-                    &mut self.common.lv.world,
+                    &mut lp.common.lv.world,
                     request,
                     None,
                 );
             }
             return;
         };
-        let Ok(air) = index.to_api(self.common.lv.world.air) else {
+        let Ok(air) = index.to_api(lp.common.lv.world.air) else {
             for request in requests {
                 self.client.streaming.submit_visibility_answer(
-                    &mut self.common.lv.world,
+                    &mut lp.common.lv.world,
                     request,
                     None,
                 );
@@ -41,7 +41,7 @@ impl ClientGame<'_> {
                     .unwrap_or(air)
             });
             let mut plan = SectionPlanBuilder::new();
-            self.native_section_visibility(mod_api::__private::SectionVisibilityCall {
+            self.native_section_visibility(lp, mod_api::__private::SectionVisibilityCall {
                 input: &input,
                 answers: &mut |Answered { answer, mod_id, .. }: Answered<SectionVisibility>| {
                     if let Err(refusal) = plan.apply(&answer)
@@ -66,11 +66,11 @@ impl ClientGame<'_> {
                 );
                 self.client
                     .streaming
-                    .refresh_section_visibility(&mut self.common.lv.world, true);
+                    .refresh_section_visibility(&mut lp.common.lv.world, true);
                 return;
             }
             self.client.streaming.submit_visibility_answer(
-                &mut self.common.lv.world,
+                &mut lp.common.lv.world,
                 request,
                 plan.finish(),
             );

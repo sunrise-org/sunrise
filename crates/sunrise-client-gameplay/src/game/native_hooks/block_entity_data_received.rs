@@ -11,19 +11,20 @@ struct ClientDataReadAccess<'g, 'w> {
     game: &'g crate::game::ClientGame<'w>,
     subject: BlockEntityRef,
     kind: Option<mod_api::BlockEntityTypeKey>,
+    pub lp: &'g crate::game::ClientTurn,
 }
 
 impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
-    fn route_kind(&self) -> Option<&str> {
+    fn route_kind<'a>(&self) -> Option<&'a str> {
         use mod_api::__private::game::Fields;
         let target = self.subject.fields();
         let pos = (target.position[0], target.position[1], target.position[2]);
         if self.game.native_client_level() != Some(target.level)
-            || self.game.lv.world.block_entities.generation(&pos) != Some(target.generation)
+            || self.lp.common.lv.world.block_entities.generation(&pos) != Some(target.generation)
         {
             return None;
         }
-        match self.game.lv.world.block_entities.get(&pos) {
+        match self.lp.common.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Mod(entity)) => Some(entity.id()),
             _ => None,
         }
@@ -39,21 +40,19 @@ impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
         let [x, y, z] = target.position;
         let pos = (x, y, z);
         if self.game.native_client_level() != Some(target.level)
-            || !self.game.lv.world.loaded(x, z)
-            || self.game.lv.world.block_entities.generation(&pos) != Some(target.generation)
+            || !self.lp.common.lv.world.loaded(x, z)
+            || self.lp.common.lv.world.block_entities.generation(&pos) != Some(target.generation)
         {
             return;
         }
-        let Some(BlockEntity::Mod(entity)) = self.game.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.lp.common.lv.world.block_entities.get(&pos) else {
             return;
         };
-        let state_id = self.game.lv.world.block(x, y, z);
+        let state_id = self.lp.common.lv.world.block(x, y, z);
         let Ok(state) = state_id.try_into_api() else {
             return;
         };
-        let slot_count = self
-            .game
-            .lv
+        let slot_count = self.lp.common.lv
             .world
             .block_entities
             .mod_container(state_id.0)
@@ -62,15 +61,15 @@ impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
         call(BlockEntityReadView::new(self.subject, state, &data));
     }
 
-    fn host(&self) -> &dyn ClientHost {
-        self.game
+    fn host<'a>(&self) -> &'a dyn ClientHost {
+        &mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }
     }
 }
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn notify_block_entity_data_received(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         source: BlockEntityDataSource,
         tag: &sunrise_core::nbt::Compound,
@@ -83,8 +82,8 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let (Some(BlockEntity::Mod(entity)), Some(generation)) = (
-            self.common.lv.world.block_entities.get(&key),
-            self.common.lv.world.block_entities.generation(&key),
+            lp.common.lv.world.block_entities.get(&key),
+            lp.common.lv.world.block_entities.generation(&key),
         ) else {
             return;
         };
@@ -93,7 +92,7 @@ impl crate::game::ClientGame<'_> {
         let access = ClientDataReadAccess {
             game: self,
             subject,
-            kind,
+            kind, lp: &*lp
         };
         native_block_entity_data_received(BlockEntityClientReadScope::new(&access), source, tag);
     }

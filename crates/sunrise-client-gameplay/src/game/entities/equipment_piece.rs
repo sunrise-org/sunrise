@@ -156,7 +156,7 @@ fn resolve_piece<'a>(
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn mob_equipment_layers(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         pass: EquipmentPass,
         hidden_layers: StockLayerMask,
@@ -189,7 +189,7 @@ impl crate::game::ClientGame<'_> {
                 // The mob renderer resolves CEM textures before applying their emissive overlay.
                 // Do not submit the default texture's glow a second time here.
                 for material in self
-                    .equipment_materials(&piece, &read, pass)
+                    .equipment_materials(lp, &piece, &read, pass)
                     .into_iter()
                     .filter(|m| !m.glows)
                 {
@@ -317,7 +317,7 @@ pub(in crate::game) struct ResolvedEquipmentLayer<'a> {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn equipment_materials<'a>(
-        &'a self,
+        &'a self, lp: &mut crate::game::ClientTurn,
         piece: &EquipmentPiece<'_>,
         read: &EquipmentRead<'_>,
         pass: EquipmentPass,
@@ -354,7 +354,7 @@ impl crate::game::ClientGame<'_> {
         let glow = |name: &str| emissive.overlay(name).and_then(bind);
         if pass == EquipmentPass::Draw
             && let Some(materials) =
-                self.extended_equipment_materials(piece, read, trim, texture, glow)
+                self.extended_equipment_materials(lp, piece, read, trim, texture, glow)
         {
             return materials;
         }

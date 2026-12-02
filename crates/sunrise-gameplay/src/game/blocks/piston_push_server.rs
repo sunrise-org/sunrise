@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
         self.set_pushed_on_ground(lp, target, movement, moved, None);
         if lid_move && let MoveWho::Entity(EntityHandle::Boat(i)) = target {
             let boat = &lp.common.lv.entities.boats[i];
-            if self.boat_can_simulate_movement(boat.core.id) {
+            if self.boat_can_simulate_movement(lp, boat.core.id) {
                 let fall = self.common.boat_fall(&lp.common, boat, moved.y);
                 lp.common.lv
                     .entities
@@ -1119,7 +1119,7 @@ impl crate::game::ServerGame<'_> {
         }
         let can_simulate = match handle {
             EntityHandle::Boat(i) => {
-                self.boat_can_simulate_movement(lp.common.lv.entities.boats[i].core.id)
+                self.boat_can_simulate_movement(lp, lp.common.lv.entities.boats[i].core.id)
             }
             EntityHandle::Item(_)
             | EntityHandle::Tnt(_)
@@ -1595,7 +1595,7 @@ impl crate::game::ServerGame<'_> {
         }
         let authoritative = match handle {
             EntityHandle::Boat(i) => {
-                self.boat_can_simulate_movement(lp.common.lv.entities.boats[i].core.id)
+                self.boat_can_simulate_movement(lp, lp.common.lv.entities.boats[i].core.id)
             }
             _ => self.common.is_logical_server(),
         };

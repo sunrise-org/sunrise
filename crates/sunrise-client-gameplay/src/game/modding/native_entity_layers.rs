@@ -567,12 +567,13 @@ struct StockDraw<'a, 'g> {
     ctx: &'a StockLayerContext<'a>,
     out: &'a mut Vec<Vertex>,
     wings_range: Option<Range<usize>>,
+    pub lp: &'a crate::game::ClientTurn,
 }
 
 impl<'a> StockDraw<'a, '_> {
-    fn chest(&self) -> Option<&'a str> {
+    fn chest(&self, lp: &'a crate::game::ClientTurn) -> Option<&'a str> {
         if self.ctx.local_player {
-            self.game.common.pl.armor[1].as_ref().map(|s| &*s.item)
+            lp.common.pl.armor[1].as_ref().map(|s| &*s.item)
         } else {
             self.mob.extra.slot_id(sunrise_items::equipment::CHEST)
         }
@@ -600,21 +601,21 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 let mut run = || {
                     if self.ctx.is_player {
                         let extra = if self.ctx.local_player {
-                            self.game.player_armor_layers(only_this)
+                            self.game.player_armor_layers(lp, only_this)
                         } else {
-                            self.game.worn_armor_layers(self.mob, only_this)
+                            self.game.worn_armor_layers(&mut *self.lp, self.mob, only_this)
                         };
                         render::render_extra_layers(
                             self.mob,
                             partial,
                             self.ctx.camera,
                             self.ctx.light,
-                            self.game,
+                            &mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp },
                             &extra,
                             self.out,
                         );
                     } else {
-                        let equipment = self.game.mob_equipment_layers(
+                        let equipment = self.game.mob_equipment_layers(&mut *self.lp, 
                             self.mob,
                             super::equipment_piece::EquipmentPass::Draw,
                             only_this,
@@ -630,7 +631,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                                 light: self.ctx.light,
                             },
                             &lookup,
-                            self.game,
+                            &mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp },
                             equipment,
                             self.out,
                         );
@@ -643,7 +644,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 }
             }
             StockLayer::SnowGolemHead => {
-                self.game.snow_golem_head_geometry(
+                self.game.snow_golem_head_geometry(lp, 
                     self.mob,
                     self.ctx.camera,
                     self.ctx.alpha,
@@ -653,7 +654,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
             }
             StockLayer::CustomHead => {
                 if !self.ctx.is_player {
-                    self.game.captain_banner_geometry(
+                    self.game.captain_banner_geometry(lp, 
                         self.mob,
                         self.ctx.camera,
                         self.ctx.alpha,
@@ -661,7 +662,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                         self.out,
                     );
                 }
-                self.game.head_item_geometry(
+                self.game.head_item_geometry(lp, 
                     self.mob,
                     self.ctx.camera,
                     self.ctx.alpha,
@@ -675,7 +676,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                     Hand::Main => StockLayerMask::only(StockLayer::HeldItem(Hand::Off)),
                     Hand::Off => StockLayerMask::only(StockLayer::HeldItem(Hand::Main)),
                 };
-                self.game.held_item_geometry(
+                self.game.held_item_geometry(lp, 
                     self.mob,
                     MobView {
                         camera: self.ctx.camera,
@@ -690,9 +691,9 @@ impl StockLayerDraw for StockDraw<'_, '_> {
             }
             StockLayer::Cape => {
                 if !self.ctx.invisible {
-                    self.game.player_cape_geometry(
+                    self.game.player_cape_geometry(lp, 
                         self.mob,
-                        self.chest(),
+                        self.chest(lp),
                         self.ctx.camera,
                         partial,
                         self.ctx.light,
@@ -704,7 +705,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 if !self.ctx.invisible
                     && let Some(name) = self.ctx.player_name
                 {
-                    self.game.player_ears_geometry(
+                    self.game.player_ears_geometry(lp, 
                         self.mob,
                         name,
                         self.ctx.camera,
@@ -718,7 +719,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 let start = self.out.len();
                 self.game.player_elytra_geometry(
                     self.mob,
-                    self.chest(),
+                    self.chest(lp),
                     self.ctx.camera,
                     partial,
                     self.ctx.light,
@@ -750,7 +751,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
             }
             StockLayer::Arrow => {
                 if self.ctx.in_world {
-                    self.game.stuck_in_body_geometry(
+                    self.game.stuck_in_body_geometry(lp, 
                         self.mob,
                         self.entity_id as i32,
                         MobView {
@@ -765,7 +766,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
             }
             StockLayer::BeeStinger => {
                 if self.ctx.in_world {
-                    self.game.stuck_in_body_geometry(
+                    self.game.stuck_in_body_geometry(lp, 
                         self.mob,
                         self.entity_id as i32,
                         MobView {
@@ -857,7 +858,7 @@ impl ClientGame<'_> {
     /// Runs registered entity layers on `minecraft:armor_stand`, lending `model` and an
     /// armour-stand [`StockLayerDraw`] that can redraw any hidden stock layer.
     pub(in crate::game) fn run_armor_stand_layers(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         call: ArmorStandLayerCall<'_>,
         mut draw_stock: impl FnMut(StockLayer, &mut Vec<Vertex>) -> Result<(), String>,
         out: &mut Vec<Vertex>,
@@ -875,7 +876,7 @@ impl ClientGame<'_> {
         }
         for layer in call.layers.iter() {
             let mut stock_out = Vec::new();
-            let drew = self.guarded_entity_draw(
+            let drew = self.guarded_entity_draw(lp, 
                 layer.owner.as_ref(),
                 "entity layer",
                 "EntityRenderLayer::submit",
@@ -926,7 +927,7 @@ impl ClientGame<'_> {
     }
 
     fn build_entity_layer_table(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         rows: &EntityTypeRows,
         mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>,
     ) -> LayerTable {
@@ -934,7 +935,7 @@ impl ClientGame<'_> {
         let routed = |id: &str| mob_types.contains_key(id) || id == ARMOR_STAND;
         let mut stock_by_entity: BTreeMap<String, Vec<StockLayer>> = mob_types
             .iter()
-            .map(|(id, kind)| (id.clone(), stock_layers_for_mob(kind, self)))
+            .map(|(id, kind)| (id.clone(), stock_layers_for_mob(kind, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp })))
             .collect();
         stock_by_entity.insert(ARMOR_STAND.into(), ARMOR_STAND_STOCK_LAYERS.to_vec());
         let mut registration =
@@ -949,11 +950,11 @@ impl ClientGame<'_> {
     /// Asks the mods for their layers and stock-layer hides on the renderers this load built
     /// (`rows` its entity types, `mod_renderers` the registered renderers) and resolves them.
     pub(in crate::game::client_side) fn resolve_entity_layers(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         rows: &EntityTypeRows,
         mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>,
     ) {
-        let table = self.build_entity_layer_table(rows, mod_renderers);
+        let table = self.build_entity_layer_table(lp, rows, mod_renderers);
         let any = !table.is_empty();
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(table);
         ANY.store(any, Ordering::Relaxed);
@@ -998,7 +999,7 @@ impl ClientGame<'_> {
     /// [`Self::registered_layer_geometry_with_view`] reading an already-extracted
     /// [`mod_api::EntityRenderState`] when provided, or extracting once otherwise.
     pub(in crate::game) fn registered_layer_geometry_with_state(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         draw: RegisteredLayerDraw<'_>,
         out: &mut Vec<Vertex>,
     ) -> Option<Range<usize>> {
@@ -1019,7 +1020,7 @@ impl ClientGame<'_> {
         let entity = match extracted {
             Some(state) => state,
             None => {
-                owned = self.extract_living_render_state(
+                owned = self.extract_living_render_state(lp, 
                     mob,
                     id,
                     partial,
@@ -1038,7 +1039,7 @@ impl ClientGame<'_> {
         for layer in layers.iter() {
             let mut stock_out = Vec::new();
             let mut layer_wings = None;
-            let drew = self.guarded_entity_draw(
+            let drew = self.guarded_entity_draw(lp, 
                 layer.owner.as_ref(),
                 "entity layer",
                 "EntityRenderLayer::submit",
@@ -1058,7 +1059,7 @@ impl ClientGame<'_> {
                         entity_id: id,
                         ctx: stock_ctx,
                         out: &mut stock_out,
-                        wings_range: None,
+                        wings_range: None, lp: &*lp
                     };
                     let result = layer.layer.submit(entity, model, draw, &mut stock);
                     layer_wings = stock.wings_range;

@@ -569,7 +569,7 @@ pub fn datapack_cell_and_blocker(position: [i32; 3]) -> (Aabb, impl FnMut(Aabb) 
 }
 
 /// Active-world entity obstruction check shared by both sides.
-pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(lp: &crate::game::Turn<G::TurnSide>, 
+pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(lp: & crate::game::Turn<G::TurnSide>, 
     game: &G,
     level: LevelRef,
     cell: Aabb,

@@ -3,7 +3,7 @@ use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `C::AwardStats`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_award_stats_packet(&mut self, p: play::AwardStats) -> Result<()> {
+    pub(in crate::game) fn apply_award_stats_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::AwardStats) -> Result<()> {
         // handleAwardStats: StatsCounter.setValue for each.
         let Some(r) = self.client.remote.as_ref() else {
             return Ok(());
@@ -28,8 +28,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         for (ty, key, count) in known {
-            self.common
-                .pl
+            lp.common.pl
                 .stats
                 .values
                 .entry(ty)
@@ -46,12 +45,12 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::Commands`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_commands_packet(&mut self, p: play::Commands) {
+    pub(in crate::game) fn apply_commands_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::Commands) {
         let tree =
             sunrise_command::network::from_packet(&p, sunrise_command::vanilla::dispatcher());
         // The chat's tree follows the server's now; a mod's commands
         // go into it again (`chat_tree_for`).
-        let chat_tree = self.chat_tree_for(Some(&tree));
+        let chat_tree = self.chat_tree_for(lp, Some(&tree));
         if let Some(r) = self.client.remote.as_mut() {
             r.chat_tree = chat_tree;
             r.server_chat_tree = Some(tree);
@@ -59,7 +58,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ClientPacketListener.handleContainerContent` initializes only the addressed menu.
     pub(in crate::game) fn apply_container_set_content_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::ContainerSetContent,
     ) {
         let open = self
@@ -72,41 +71,39 @@ impl crate::game::ClientGame<'_> {
             self.remote_menu_state(p.container, p.state);
             for (slot, item) in p.items.iter().enumerate() {
                 let stack = self.to_stack(item);
-                self.set_menu_slot(p.container, slot as i32, stack);
+                self.set_menu_slot(lp, p.container, slot as i32, stack);
             }
             let carried = self.to_stack(&p.carried);
             if p.container == open {
-                self.common.pl.carried = carried;
+                lp.common.pl.carried = carried;
             } else if let Some(r) = self.client.remote.as_mut() {
                 r.inventory_carried = carried;
             }
-            self.remote_synced();
+            self.remote_synced(lp);
         }
     }
     /// `C::ContainerSetData`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_container_set_data_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::ContainerSetData,
     ) -> Result<()> {
         if self.open_menu_name(p.container) == "minecraft:lectern" {
             self.remote_lectern_page(i32::from(p.value));
             return Ok(());
         }
-        if self.remote_station_open(p.container) {
-            self.remote_station_data(usize::try_from(p.id).unwrap_or(usize::MAX), p.value);
+        if self.remote_station_open(lp, p.container) {
+            self.remote_station_data(lp, usize::try_from(p.id).unwrap_or(usize::MAX), p.value);
             return Ok(());
         }
         if usize::try_from(p.id)
-            .is_ok_and(|index| self.native_screen_data(p.container, index, i32::from(p.value)))
+            .is_ok_and(|index| self.native_screen_data(lp, p.container, index, i32::from(p.value)))
         {
             return Ok(());
         }
         let v = i32::from(p.value);
-        match self
-            .common
-            .pl
+        match lp.common.pl
             .container
-            .and_then(|key| self.common.lv.world.block_entities.get_mut(&key))
+            .and_then(|key| lp.common.lv.world.block_entities.get_mut(&key))
         {
             Some(BlockEntity::Furnace(f)) => match p.id {
                 0 => f.lit_remaining = v,
@@ -135,12 +132,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::ContainerSetSlot`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_container_set_slot_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::ContainerSetSlot,
     ) {
         self.remote_menu_state(p.container, p.state);
         let stack = self.to_stack(&p.item);
-        self.tutorial_get_item(stack.as_ref());
+        self.tutorial_get_item(lp, stack.as_ref());
         // ClientPacketListener.handleContainerSetSlot: a hotbar slot that
         // gains items squeezes for 5 ticks.
         if p.container == 0
@@ -148,23 +145,23 @@ impl crate::game::ClientGame<'_> {
             && let Some(new) = &stack
         {
             let (pop, old) = match p.slot {
-                45 => (9, self.common.pl.offhand.as_ref()),
+                45 => (9, lp.common.pl.offhand.as_ref()),
                 s => (
                     s as usize - 36,
-                    self.common.pl.inventory[s as usize - 36].as_ref(),
+                    lp.common.pl.inventory[s as usize - 36].as_ref(),
                 ),
             };
             if old.is_none_or(|old| old.count < new.count) {
                 self.client.hotbar_pop[pop] = 5;
             }
         }
-        let before = self.creative_stacks();
-        self.set_menu_slot(p.container, i32::from(p.slot), stack);
-        self.remote_synced_since(&before);
+        let before = self.creative_stacks(lp);
+        self.set_menu_slot(lp, p.container, i32::from(p.slot), stack);
+        self.remote_synced_since(lp, &before);
     }
     /// `C::DisguisedChat`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_disguised_chat_packet(&mut self, p: play::DisguisedChat) {
-        self.enqueue_chat(QueuedChat {
+    pub(in crate::game) fn apply_disguised_chat_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::DisguisedChat) {
+        self.enqueue_chat(lp, QueuedChat {
             signature: None,
             sender: 0,
             kind: QueuedChatKind::Disguised {
@@ -174,20 +171,20 @@ impl crate::game::ClientGame<'_> {
         });
     }
     /// `C::Login`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game::client_side) fn apply_login_packet(&mut self, p: play::Login) {
+    pub(in crate::game::client_side) fn apply_login_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::Login) {
         // A client's parts, from the tags it plays with.
-        if let Err(e) = self.resolve_parts() {
+        if let Err(e) = self.resolve_parts(lp) {
             log::warn!("Sunrise: {e}");
         }
         // Configuration's tags, over the block ids the parts just bound.
-        self.install_remote_tags();
-        self.refresh_tag_meshing();
-        self.refresh_render_visibility();
+        self.install_remote_tags(lp);
+        self.refresh_tag_meshing(lp);
+        self.refresh_render_visibility(lp);
         self.client.test_highlights.clear();
         // handleLogin: `debugSubscriber.clear()`.
         self.client.debug_charts.clear_subscriptions();
         self.client.debug_density.borrow_mut().clear();
-        self.forget_synced_recipes();
+        self.forget_synced_recipes(lp);
         self.common.level.hardcore = p.hardcore;
         // handleLogin: startWaitingForNewLevel with Reason.OTHER, which
         // replaces ServerReconfigScreen.
@@ -198,20 +195,20 @@ impl crate::game::ClientGame<'_> {
             // A new ClientPacketListener owns a fresh clock manager.
             r.clocks.clear();
             r.clock_game_time = 0;
-            self.common.lv.world.game_time = 0;
+            lp.common.lv.world.game_time = 0;
         }
         // handleLogin makes a new MultiPlayerGameMode (carried index 0) and a
         // new LocalPlayer (slot 0, no effects, riding nothing: the server
         // pairs a vehicle again with ClientboundSetPassengersPacket).
-        self.common.pl.selected = 0;
-        self.pl.player_score = 0;
-        self.common.pl.potion_effects.clear();
+        lp.common.pl.selected = 0;
+        lp.common.pl.player_score = 0;
+        lp.common.pl.potion_effects.clear();
         // handleLogin creates a fresh LocalPlayer only when none exists yet.
         if self.client.remote.as_ref().is_none_or(|r| !r.logged_in) {
             self.client.post_effects.clear();
         }
-        self.common.pl.riding = None;
-        if let Some(player) = self.common.pl.player.as_mut() {
+        lp.common.pl.riding = None;
+        if let Some(player) = lp.common.pl.player.as_mut() {
             player.entity_id = p.player_id;
         }
         self.client
@@ -242,7 +239,7 @@ impl crate::game::ClientGame<'_> {
             r.do_limited_crafting = p.limited_crafting;
         }
         self.clear_spectated_entity_post_effect();
-        self.bind_local_player_residency();
+        self.bind_local_player_residency(lp);
         self.refresh_debug_renderers();
         // LocalPlayer.setReducedDebugInfo always rebuilds, also on a second login.
         self.client.debug_entries.0.invalidate();
@@ -253,7 +250,7 @@ impl crate::game::ClientGame<'_> {
             );
 
         // handleLogin: startWaitingForNewLevel(.., Reason.OTHER).
-        self.enter_remote_dimension(
+        self.enter_remote_dimension(lp, 
             &p.spawn,
             RemoteDimensionEntry::Login,
             sunrise_client::level_loading::Reason::Other,
@@ -263,12 +260,12 @@ impl crate::game::ClientGame<'_> {
         // again only when an option changes it.
         self.remote_chat_login();
         if let Some(remote) = &self.client.remote {
-            self.native_client_player_logging_in(p.player_id, remote.profile);
+            self.native_client_player_logging_in(lp, p.player_id, remote.profile);
         }
     }
     /// `C::PlayerAbilities`: mutates `Remote::abilities` in arrival order, preserving `may_build`.
-    pub(in crate::game) fn apply_player_abilities_packet(&mut self, p: play::PlayerAbilities) {
-        self.common.pl.creative = p.flags & 8 != 0;
+    pub(in crate::game) fn apply_player_abilities_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::PlayerAbilities) {
+        lp.common.pl.creative = p.flags & 8 != 0;
         if let Some(r) = self.client.remote.as_mut() {
             r.abilities.invulnerable = p.flags & 1 != 0;
             r.abilities.flying = p.flags & 2 != 0;
@@ -277,10 +274,10 @@ impl crate::game::ClientGame<'_> {
             r.abilities.flying_speed = p.flying_speed;
             r.abilities.walking_speed = p.walking_speed;
         }
-        self.apply_remote_abilities();
+        self.apply_remote_abilities(lp);
     }
     /// `C::PlayerChat`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_player_chat_packet(&mut self, p: play::PlayerChat) -> Result<()> {
+    pub(in crate::game) fn apply_player_chat_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::PlayerChat) -> Result<()> {
         // SignedMessageBody.Packed.unpack: the last seen it names must
         // be in the cache; then the message joins it
         // (MessageSignatureCache.push).
@@ -297,7 +294,7 @@ impl crate::game::ClientGame<'_> {
                 p.global_index
             );
             let reason = Text::translate("multiplayer.disconnect.bad_chat_index", &[]);
-            return self.leave_server(Some(reason));
+            return self.leave_server(lp, Some(reason));
         }
         let last_seen: Option<Vec<Signature>> =
             p.last_seen.iter().map(|s| r.signatures.unpack(s)).collect();
@@ -307,7 +304,7 @@ impl crate::game::ClientGame<'_> {
                 p.sender
             );
             let reason = Text::translate("multiplayer.disconnect.invalid_packet", &[]);
-            return self.leave_server(Some(reason));
+            return self.leave_server(lp, Some(reason));
         };
         let signature = p
             .signature
@@ -322,7 +319,7 @@ impl crate::game::ClientGame<'_> {
                 "Received player chat packet for unknown player with ID: {:032x}",
                 p.sender
             );
-            self.handle_chat_message_error(p.sender, p.chat_type, signature);
+            self.handle_chat_message_error(lp, p.sender, p.chat_type, signature);
             return Ok(());
         }
         let now = std::time::SystemTime::now()
@@ -342,14 +339,14 @@ impl crate::game::ClientGame<'_> {
             filter: &p.filter,
         };
         let Some(validated) = r.validate_chat(&incoming, now) else {
-            self.handle_chat_message_error(p.sender, p.chat_type, signature);
+            self.handle_chat_message_error(lp, p.sender, p.chat_type, signature);
             return Ok(());
         };
         let signature = signature.filter(|_| validated == secure_chat::Validated::Signed);
         if p.filter.0 == 1 {
             // `FilterMask.FULLY_FILTERED` can never display or narrate; keep
             // FIFO ordering and its deletion/ack key without text payloads.
-            self.enqueue_chat(QueuedChat {
+            self.enqueue_chat(lp, QueuedChat {
                 signature,
                 sender: p.sender,
                 kind: QueuedChatKind::Filtered,
@@ -377,7 +374,7 @@ impl crate::game::ClientGame<'_> {
         let received_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as i64);
-        self.enqueue_chat(QueuedChat {
+        self.enqueue_chat(lp, QueuedChat {
             signature,
             sender: p.sender,
             kind: QueuedChatKind::Player {
@@ -397,7 +394,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::PlayerCombatKill`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_player_combat_kill_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::PlayerCombatKill,
     ) -> Result<()> {
         // The component resolves in the client's current language, as
@@ -413,12 +410,12 @@ impl crate::game::ClientGame<'_> {
             r.death_message = Some(message);
         }
         if me {
-            self.reset_client_item_use();
+            self.reset_client_item_use(lp);
         }
         // ClientPacketListener.handlePlayerCombatKill: the death
         // screen, whatever health was last sent, or `respawn()` at
         // once when it is hidden.
-        if me && self.client.screen != Screen::Dead && self.common.pl.player.is_some() {
+        if me && self.client.screen != Screen::Dead && lp.common.pl.player.is_some() {
             if self
                 .client
                 .remote
@@ -426,12 +423,12 @@ impl crate::game::ClientGame<'_> {
                 .is_none_or(|r| r.show_death_screen)
             {
                 self.close_dialogs();
-                self.set_screen(Screen::Dead);
+                self.set_screen(lp, Screen::Dead);
                 self.client.chat_ui.death_time = 0;
                 self.client.chat_ui.death_confirm = None;
-                self.capture(false);
+                self.capture(lp, false);
             } else {
-                self.respawn_player()?;
+                self.respawn_player(lp)?;
             }
         }
         Ok(())
@@ -452,7 +449,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::PlayerInfoUpdate`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_player_info_update_packet(&mut self, p: play::PlayerInfoUpdate) {
+    pub(in crate::game) fn apply_player_info_update_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::PlayerInfoUpdate) {
         if let Some(r) = self.client.remote.as_mut() {
             // handlePlayerInfoUpdate: new entries first, then every
             // action on every known entry.
@@ -494,12 +491,12 @@ impl crate::game::ClientGame<'_> {
                 if mode == 3
                     && self.client.remote.as_ref().is_some_and(|r| {
                         r.profile == e.uuid
-                            && (self.common.pl.player.is_some()
+                            && (lp.common.pl.player.is_some()
                                 || r.has_logical_player
                                 || r.logged_in)
                     })
                 {
-                    if let Some(player) = self.common.pl.player.as_mut() {
+                    if let Some(player) = lp.common.pl.player.as_mut() {
                         player.velocity.y = 0.0;
                     }
                     if let Some(vel) = self
@@ -514,13 +511,13 @@ impl crate::game::ClientGame<'_> {
                 if mod_api::__private::listened(mod_api::HookId::ClientPlayerChangeGameType) {
                     let entity_id = self.client.remote.as_ref().and_then(|r| {
                         if e.uuid == r.profile {
-                            (self.common.pl.player.is_some() || r.has_logical_player || r.logged_in)
+                            (lp.common.pl.player.is_some() || r.has_logical_player || r.logged_in)
                                 .then_some(r.entity_id)
                         } else {
                             r.player_entity(e.uuid).map(|id| id as i32)
                         }
                     });
-                    self.native_client_player_change_game_type(entity_id, e.uuid, current, mode);
+                    self.native_client_player_change_game_type(lp, entity_id, e.uuid, current, mode);
                 }
             }
             if let Some(r) = self.client.remote.as_mut() {
@@ -566,11 +563,10 @@ impl crate::game::ClientGame<'_> {
                     && let Some(index) = self
                         .common
                         .mob_index
-                        .find(&self.common.lv.entities.mobs, id)
+                        .find(&lp.common.lv.entities.mobs, id)
                 {
                     let spectator = r.remote_player_info_game_mode(id as i32) == Some(SPECTATOR);
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .mobs
                         .update(index, |mob| mob.extra.spectator = spectator);
@@ -579,7 +575,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::Respawn`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game::client_side) fn apply_respawn_packet(&mut self, p: play::Respawn) {
+    pub(in crate::game::client_side) fn apply_respawn_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::Respawn) {
         // handleRespawn: `oldPlayer.closeContainer()` when a container is open, before the new
         // player: the `ServerboundContainerClose` for its window, then the client-side close
         // (#6603).
@@ -589,9 +585,9 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.menu.as_ref().is_some_and(|m| m.0 != 0))
         {
-            self.close_container_client();
+            self.close_container_client(lp);
         }
-        self.reset_client_item_use();
+        self.reset_client_item_use(lp);
         // The new LocalPlayer copies reduced debug info through its setter.
         self.client.debug_entries.0.invalidate();
         let old_player = self
@@ -601,14 +597,14 @@ impl crate::game::ClientGame<'_> {
             .map(|r| (r.entity_id, r.profile));
         if let Some((_, uuid)) = old_player {
             self.common
-                .forget_entity_initialization(Holder::Player(uuid));
+                .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
         }
         if let Some(r) = self.client.remote.as_ref() {
             self.client.audio.0.remove_sound_entity(r.entity_id as u32);
         }
         // A new player, without effects (the server sends them
         // again) and with no item in use.
-        self.common.pl.potion_effects.clear();
+        lp.common.pl.potion_effects.clear();
         self.client.post_effects.clear();
         // Every synced attachment but the player's is sent again; the viewed
         // levels go or stay with the level entered (`enter_respawn_level`).
@@ -616,14 +612,14 @@ impl crate::game::ClientGame<'_> {
             r.attachments
                 .retain(|holder, _| matches!(holder, Holder::Player(_)));
         }
-        self.common.pl.using = None;
+        lp.common.pl.using = None;
         // After a death (no KEEP_ENTITY_DATA) the new LocalPlayer
         // rides nothing: the server pairs a vehicle again with its
         // passengers. A dimension change keeps the vehicle it travels in.
         // handleRespawn: KEEP_ENTITY_DATA gives the new player the old
         // one's motion, `resetPos` none.
         let kept_velocity = if p.keep & 2 != 0 {
-            self.common.pl.player.as_ref().map(|pl| pl.velocity)
+            lp.common.pl.player.as_ref().map(|pl| pl.velocity)
         } else {
             None
         };
@@ -631,8 +627,8 @@ impl crate::game::ClientGame<'_> {
             r.respawn_velocity = kept_velocity;
         }
         if p.keep & 2 == 0 {
-            self.reset_remote_player_riding();
-            self.pl.player_score = 0;
+            self.reset_remote_player_riding(lp);
+            lp.common.pl.player_score = 0;
             // KEEP_ENTITY_DATA copies the old player's synched data
             // (its shared flags) to the new one; without it they reset.
             // createPlayer without KEEP_ENTITY_DATA: the new LocalPlayer has sent
@@ -654,16 +650,14 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.level != p.spawn.dimension);
         let died = self.client.screen == Screen::Dead
-            || self
-                .common
-                .pl
+            || lp.common.pl
                 .player
                 .as_ref()
                 .is_some_and(|m| m.health.health() <= 0.0);
         let reason = sunrise_client::level_loading::reason_for_respawn(
             died,
             &p.spawn.dimension,
-            self.common.lv.dim.id(),
+            lp.common.lv.dim.id(),
         );
         if dimension_changed {
             sunrise_level::spans::startup::arm("dimension.change");
@@ -686,17 +680,15 @@ impl crate::game::ClientGame<'_> {
         } else {
             RemoteDimensionEntry::Respawn
         };
-        self.enter_respawn_level(&p, entry, reason);
+        self.enter_respawn_level(lp, &p, entry, reason);
         // handleRespawn adds the new LocalPlayer after what the kept
         // level holds; a new level holds nothing yet.
-        let before: std::collections::HashSet<u32> = self
-            .common
-            .lv
+        let before: std::collections::HashSet<u32> = lp.common.lv
             .entities
             .mobs
             .iter()
             .map(|m| m.core.id)
-            .chain(self.common.lv.entities.boats.iter().map(|b| b.core.id))
+            .chain(lp.common.lv.entities.boats.iter().map(|b| b.core.id))
             .collect();
         if let Some(r) = self.client.remote.as_mut() {
             r.ticked_before_player = before;
@@ -704,12 +696,12 @@ impl crate::game::ClientGame<'_> {
         if dimension_changed {
             // LevelExtractor.setLevel: a new level drops the highlights.
             self.client.test_highlights.clear();
-            let (music, _) = self.situational_music();
+            let (music, _) = self.situational_music(lp);
             self.client
                 .music
                 .stop_playing(music.as_ref(), &mut self.client.audio.0);
         }
-        self.set_screen(Screen::Playing);
+        self.set_screen(lp, Screen::Playing);
         if let Some(r) = self.client.remote.as_mut() {
             r.death_message = None;
             r.health = (20.0, 20, 5.0);
@@ -718,11 +710,11 @@ impl crate::game::ClientGame<'_> {
             r.detached_camera = None;
         }
         self.clear_spectated_entity_post_effect();
-        self.capture(true);
+        self.capture(lp, true);
         if let Some((old_id, uuid)) = old_player {
-            self.native_client_player_clone(
+            self.native_client_player_clone(lp, 
                 old_id,
-                self.own_entity_id(),
+                self.own_entity_id(lp),
                 uuid,
                 died,
                 dimension_changed,
@@ -730,10 +722,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `C::SetCursorItem`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_set_cursor_item_packet(&mut self, p: play::SetCursorItem) {
+    pub(in crate::game) fn apply_set_cursor_item_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetCursorItem) {
         let stack = self.to_stack(&p.item);
-        self.tutorial_get_item(stack.as_ref());
-        self.common.pl.carried = stack;
+        self.tutorial_get_item(lp, stack.as_ref());
+        lp.common.pl.carried = stack;
     }
     /// `C::SetDisplayObjective`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_set_display_objective_packet(
@@ -755,26 +747,26 @@ impl crate::game::ClientGame<'_> {
         board.set_display_objective(&slot, objective.as_deref());
     }
     /// `C::SetExperience`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_set_experience_packet(&mut self, p: play::SetExperience) {
-        self.common.pl.experience = Experience {
+    pub(in crate::game) fn apply_set_experience_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetExperience) {
+        lp.common.pl.experience = Experience {
             level: p.level,
             progress: p.progress,
             total: p.total,
         }
     }
     /// `C::SetHealth`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game::client_side) fn apply_set_health_packet(&mut self, p: play::SetHealth) {
+    pub(in crate::game::client_side) fn apply_set_health_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetHealth) {
         // ClientPacketListener.handleSetHealth: LocalPlayer.hurtTo.
         let flash = self.client.remote.as_mut().is_some_and(|r| {
             r.health = (p.health, p.food, p.saturation);
             std::mem::replace(&mut r.flash_on_set_health, true)
         });
-        if flash && let Some(pl) = self.common.pl.player.as_mut() {
+        if flash && let Some(pl) = lp.common.pl.player.as_mut() {
             pl.health.flash_health_change(p.health);
         }
-        self.apply_remote_health();
+        self.apply_remote_health(lp);
         if p.health <= 0.0 {
-            self.reset_client_item_use();
+            self.reset_client_item_use(lp);
         }
         // The death screen opens (or the respawn is asked for) with the
         // death packet when the rule hides it.
@@ -786,63 +778,61 @@ impl crate::game::ClientGame<'_> {
         if p.health <= 0.0
             && shown
             && self.client.screen != Screen::Dead
-            && self.common.pl.player.is_some()
+            && lp.common.pl.player.is_some()
         {
             self.close_dialogs();
             // Death closes nothing: a stock container screen under it goes as vanilla's
             // `AbstractContainerScreen.removed()` does, sending nothing, and its menu stays
             // open until `handleRespawn` closes it (#6603).
-            self.set_screen(Screen::Dead);
+            self.set_screen(lp, Screen::Dead);
             self.client.chat_ui.death_time = 0;
             self.client.chat_ui.death_confirm = None;
-            self.capture(false);
+            self.capture(lp, false);
         }
     }
     /// `C::SetHeldSlot`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_set_held_slot_packet(&mut self, p: play::SetHeldSlot) {
+    pub(in crate::game) fn apply_set_held_slot_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetHeldSlot) {
         // ClientPacketListener.handleSetHeldSlot: a hotbar slot only, and the
         // carried index stays, so the next tick answers with SetCarriedItem.
         if (0..9).contains(&p.slot) {
-            self.common.pl.selected = p.slot as usize;
+            lp.common.pl.selected = p.slot as usize;
         }
     }
     /// `C::SetPlayerInventory`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_set_player_inventory_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::SetPlayerInventory,
     ) {
         let stack = self.to_stack(&p.item);
-        self.tutorial_get_item(stack.as_ref());
-        let before = self.creative_stacks();
+        self.tutorial_get_item(lp, stack.as_ref());
+        let before = self.creative_stacks(lp);
         let held = match p.slot {
-            0..=35 => self.common.pl.inventory[p.slot as usize].as_ref(),
-            40 => self.common.pl.offhand.as_ref(),
+            0..=35 => lp.common.pl.inventory[p.slot as usize].as_ref(),
+            40 => lp.common.pl.offhand.as_ref(),
             _ => None,
         };
         let changed = !super::super::hand::matches_for_swap(held, stack.as_ref());
         if let Ok(slot) = usize::try_from(p.slot) {
-            self.remote_hand_slot_set(slot, changed);
+            self.remote_hand_slot_set(lp, slot, changed);
         }
         match p.slot {
-            0..=35 => self.common.pl.inventory[p.slot as usize] = stack,
-            36..=39 => self.common.pl.armor[3 - (p.slot - 36) as usize] = stack,
+            0..=35 => lp.common.pl.inventory[p.slot as usize] = stack,
+            36..=39 => lp.common.pl.armor[3 - (p.slot - 36) as usize] = stack,
             // Inventory.EQUIPMENT_SLOT_MAPPING: SLOT_OFFHAND, SLOT_BODY_ARMOR, SLOT_SADDLE.
-            40 => self.common.pl.offhand = stack,
+            40 => lp.common.pl.offhand = stack,
             41 => {
-                self.common
-                    .pl
+                lp.common.pl
                     .equipment
                     .set(sunrise_items::equipment::BODY, stack);
             }
             42 => {
-                self.common
-                    .pl
+                lp.common.pl
                     .equipment
                     .set(sunrise_items::equipment::SADDLE, stack);
             }
             _ => {}
         }
-        self.remote_synced_since(&before);
+        self.remote_synced_since(lp, &before);
     }
     /// `C::SetScore`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_set_score_packet(&mut self, p: play::SetScore) {
@@ -859,20 +849,20 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::SystemChat`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_system_chat_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::SystemChat,
     ) -> Result<()> {
         // The component as sent, translated in the client's own
         // language; mods may change or cancel it. ChatListener.handleOverlay
         // for the action bar.
         let mut text = remote_text(&p.content);
-        if !self.chat_received(true, p.overlay, 0, None, None, &mut text) {
+        if !self.chat_received(lp, true, p.overlay, 0, None, None, &mut text) {
             return Ok(());
         }
         if p.overlay {
             self.say_system_queued(&text);
             self.client.titles.set_overlay(text, false);
-        } else if self.add_chat_line(text.clone(), sunrise_client::chat::ChatSource::Server) {
+        } else if self.add_chat_line(lp, text.clone(), sunrise_client::chat::ChatSource::Server) {
             // handleSystemMessage: said once the chat takes it.
             self.say_system_chat_queued(&text);
         }

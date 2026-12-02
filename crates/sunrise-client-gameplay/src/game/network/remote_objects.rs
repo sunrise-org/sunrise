@@ -68,7 +68,7 @@ impl ClientGame<'_> {
     /// Hanging entities come at their block, with their direction as the
     /// spawn data (`Direction.from3DDataValue`).
     pub fn spawn_remote_object(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         kind: &str,
         position: [f64; 3],
@@ -78,18 +78,18 @@ impl ClientGame<'_> {
         let id = id as u32;
         let at = Vec3::new(position[0], position[1], position[2]);
         let block = position.map(|v| v.floor() as i32);
-        self.remove_remote_object(id);
+        self.remove_remote_object(lp, id);
         if kind == "minecraft:leash_knot" {
             // A lead that came before its knot waits as a mob holder with the
             // knot's id (handleEntityLinkPacket's delayed holder); now it can
             // be tied to the fence.
             self.client.remote_knots.insert(id, block);
-            for m in &mut self.common.lv.entities.mobs {
+            for m in &mut lp.common.lv.entities.mobs {
                 if m.extra.leash == Some(Holder::Mob(id)) {
                     m.extra.leash = Some(Holder::Knot(block));
                 }
             }
-            self.common.lv.entities.boats.for_each_mut(|b| {
+            lp.common.lv.entities.boats.for_each_mut(|b| {
                 if b.leash == Some(Holder::Mob(id)) {
                     b.leash = Some(Holder::Knot(block));
                 }
@@ -101,7 +101,7 @@ impl ClientGame<'_> {
                     .with_pitch(pitch),
             );
         } else if kind == "minecraft:ominous_item_spawner" {
-            self.common.add_remote_ominous_item_spawner(id, position);
+            self.common.add_remote_ominous_item_spawner(&mut lp.common, id, position);
         } else if kind == "minecraft:interaction" {
             // The width, height and response follow in SetEntityData.
             self.client.interactions.insert(
@@ -116,7 +116,7 @@ impl ClientGame<'_> {
             c.previous_yaw = yaw;
             c.pitch = pitch;
             c.previous_pitch = pitch;
-            self.common.lv.entities.carts.push(c);
+            lp.common.lv.entities.carts.push(c);
         } else if let Some((wood, chest)) =
             sunrise_gameplay_common::game::boats_common::any_boat_wood(kind)
             && self.client.boat_models.has(wood, chest)
@@ -130,7 +130,7 @@ impl ClientGame<'_> {
             if chest {
                 b = b.with_chest();
             }
-            self.common.lv.entities.boats.push(b);
+            lp.common.lv.entities.boats.push(b);
         } else if kind == "minecraft:armor_stand" {
             // LivingEntity.recreateFromPacket seeds the body and head from
             // the packet's head yaw, independently of the view yaw.
@@ -142,9 +142,9 @@ impl ClientGame<'_> {
             let clamped = (pitch % 360.0).clamp(-90.0, 90.0);
             stand.pitch = clamped;
             stand.previous_pitch = clamped;
-            self.common.lv.entities.armor_stands.push(stand);
+            lp.common.lv.entities.armor_stands.push(stand);
         } else if kind == "minecraft:item_frame" || kind == "minecraft:glow_item_frame" {
-            self.common.lv.entities.item_frames.push(ItemFrame {
+            lp.common.lv.entities.item_frames.push(ItemFrame {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -163,7 +163,7 @@ impl ClientGame<'_> {
             });
         } else if kind == "minecraft:cushion" {
             // BlockAttachedEntity.pos: `BlockPos.containing` of the spawn.
-            self.common.lv.entities.cushions.push(Cushion {
+            lp.common.lv.entities.cushions.push(Cushion {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -175,7 +175,7 @@ impl ClientGame<'_> {
                 custom_name: None,
             });
         } else if kind == "minecraft:lightning_bolt" {
-            self.spawn_remote_bolt(id, position);
+            self.spawn_remote_bolt(lp, id, position);
         } else if kind == "minecraft:painting" {
             // The variant comes with the entity data; until then the
             // registry's first one (VariantUtils.getAny).
@@ -191,7 +191,7 @@ impl ClientGame<'_> {
                 5 => 3,
                 _ => 0,
             };
-            self.common.lv.entities.paintings.push(Painting {
+            lp.common.lv.entities.paintings.push(Painting {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -225,7 +225,7 @@ impl ClientGame<'_> {
     }
 
     /// `handleSetEntityData` for an object: what changes how it looks.
-    pub fn remote_object_data(&mut self, id: i32, values: &[(u8, i32, Value)]) {
+    pub fn remote_object_data(&mut self, lp: &mut crate::game::ClientTurn, id: i32, values: &[(u8, i32, Value)]) {
         if self.client.text_displays.0.contains_key(&id) {
             // ItemDisplay.DATA_ITEM_STACK, read with the server's registries.
             let item = values
@@ -246,9 +246,7 @@ impl ClientGame<'_> {
         let id = id as u32;
         for (index, _, value) in values {
             if let (8, Value::Item(stack)) = (index, value)
-                && self
-                    .common
-                    .lv
+                && lp.common.lv
                     .entities
                     .ominous_spawners
                     .iter()
@@ -257,22 +255,18 @@ impl ClientGame<'_> {
                 // OminousItemSpawner.DATA_ITEM.
                 if let (Some(item), Some(i)) = (
                     self.to_stack(stack),
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .ominous_spawners
                         .iter()
                         .position(|s| s.id == id),
                 ) {
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .ominous_spawners
                         .update(i, |s| s.item = item);
                 }
-            } else if self
-                .common
-                .lv
+            } else if lp.common.lv
                 .entities
                 .item_frames
                 .iter()
@@ -283,9 +277,7 @@ impl ClientGame<'_> {
                     (9, Value::Item(stack)) => Some(self.to_stack(stack)),
                     _ => None,
                 };
-                let Some(f) = self
-                    .common
-                    .lv
+                let Some(f) = lp.common.lv
                     .entities
                     .item_frames
                     .iter_mut()
@@ -302,9 +294,7 @@ impl ClientGame<'_> {
                 if let Some(item) = item {
                     f.item = item;
                 }
-            } else if let Some(p) = self
-                .common
-                .lv
+            } else if let Some(p) = lp.common.lv
                 .entities
                 .paintings
                 .iter_mut()
@@ -333,25 +323,20 @@ impl ClientGame<'_> {
                     }
                     _ => {}
                 }
-            } else if let Some(a) = self
-                .common
-                .lv
+            } else if let Some(a) = lp.common.lv
                 .entities
                 .armor_stands
                 .iter_mut()
                 .find(|a| a.core.id == id)
             {
                 apply_stand_data(a, *index, value);
-            } else if let Some(i) = self
-                .common
-                .lv
+            } else if let Some(i) = lp.common.lv
                 .entities
                 .bolts
                 .iter()
                 .position(|b| b.id == id)
             {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .bolts
                     .update(i, |b| match (index, value) {
@@ -364,9 +349,7 @@ impl ClientGame<'_> {
                         (7, Value::Int(frozen)) => b.ticks_frozen = *frozen,
                         _ => {}
                     });
-            } else if let Some(c) = self
-                .common
-                .lv
+            } else if let Some(c) = lp.common.lv
                 .entities
                 .cushions
                 .iter_mut()
@@ -376,15 +359,13 @@ impl ClientGame<'_> {
                 if let (8, Value::Id(color)) = (index, value) {
                     c.color = (*color).clamp(0, 15) as u8;
                 }
-            } else if let Some(i) = self
-                .common
-                .lv
+            } else if let Some(i) = lp.common.lv
                 .entities
                 .boats
                 .iter()
                 .position(|b| b.core.id == id)
             {
-                self.common.lv.entities.boats.update(i, |b| {
+                lp.common.lv.entities.boats.update(i, |b| {
                     // VehicleEntity's hurt, direction and damage; the paddles and
                     // the bubble time.
                     match (index, value) {
@@ -400,16 +381,13 @@ impl ClientGame<'_> {
                         _ => {}
                     }
                 });
-            } else if let Some(i) = self
-                .common
-                .lv
+            } else if let Some(i) = lp.common.lv
                 .entities
                 .carts
                 .iter()
                 .position(|c| c.core.id == id)
             {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .carts
                     .update(i, |c| match (index, value) {
@@ -455,13 +433,11 @@ impl ClientGame<'_> {
     /// `handleSetEquipment` for an armor stand (`EquipmentSlot` ordinals,
     /// its storage order).
     pub(in crate::game::client_side) fn remote_object_equipment(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         slots: &[(u8, Option<sunrise_protocol::item::Stack>)],
     ) {
-        if !self
-            .common
-            .lv
+        if !lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -473,9 +449,7 @@ impl ClientGame<'_> {
             .iter()
             .map(|(slot, stack)| (usize::from(*slot), self.to_stack(stack)))
             .collect();
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter_mut()
@@ -489,23 +463,21 @@ impl ClientGame<'_> {
 
     /// A move's rotation and ground state for an object.
     pub(in crate::game) fn turn_remote_object(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         yaw: Option<f32>,
         on_ground: bool,
     ) {
         let id = id as u32;
         // The boat the player drives turns here (isLocalInstanceAuthoritative).
-        let driven = self.common.pl.riding.filter(|&id| self.controls_boat(id));
-        if let Some(i) = self
-            .common
-            .lv
+        let driven = lp.common.pl.riding.filter(|&id| self.controls_boat(lp, id));
+        if let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id)
         {
-            self.common.lv.entities.boats.update(i, |b| {
+            lp.common.lv.entities.boats.update(i, |b| {
                 if Some(id) == driven {
                     return;
                 }
@@ -514,30 +486,26 @@ impl ClientGame<'_> {
                 // the boat's yaw at once, so only its ground state is taken here.
                 b.ground.on_ground = on_ground;
             });
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id)
             && let Some(yaw) = yaw
         {
-            self.common.lv.entities.carts.update(i, |c| c.yaw = yaw);
+            lp.common.lv.entities.carts.update(i, |c| c.yaw = yaw);
         }
     }
 
     /// `MinecartTNT.handleEntityEvent(70)`: the client's fuse starts at 80.
-    pub(in crate::game::client_side) fn remote_cart_primed(&mut self, id: u32) {
-        if let Some(i) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn remote_cart_primed(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+        if let Some(i) = lp.common.lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id && c.kind == super::minecarts::CartKind::Tnt)
         {
-            self.common.lv.entities.carts.update(i, |c| c.fuse = 80);
+            lp.common.lv.entities.carts.update(i, |c| c.fuse = 80);
         }
     }
 
@@ -546,16 +514,16 @@ impl ClientGame<'_> {
     /// on `NewMinecartBehavior` is moved by `lerp_cart` (true when it did)
     /// instead.
     pub fn tick_remote_objects(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         mut step: impl FnMut(u32, Vec3) -> Vec3,
         mut turn: impl FnMut(u32, f32) -> f32,
         mut lerp_cart: impl FnMut(&mut super::minecarts::Minecart) -> bool,
     ) {
         let improved = self.minecart_improvements();
         let mut cart = 0;
-        while cart < self.common.lv.entities.carts.len() {
+        while cart < lp.common.lv.entities.carts.len() {
             let (id, from, to, kind, fuse, fuel) =
-                self.common.lv.entities.carts.update(cart, |c| {
+                lp.common.lv.entities.carts.update(cart, |c| {
                     let from = c.core.position;
                     c.previous = c.core.position;
                     c.previous_yaw = c.yaw;
@@ -574,11 +542,10 @@ impl ClientGame<'_> {
             // NewMinecartBehavior.tick: sample the rail at the interpolated position,
             // even when this tick has no new movement.
             if improved {
-                let [x, y, z] = self.rail_block(to, true);
-                let on_rails = self.is_rail(self.common.lv.world.block(x, y, z));
-                if self.common.lv.entities.carts[cart].on_rails != on_rails {
-                    self.common
-                        .lv
+                let [x, y, z] = self.rail_block(lp, to, true);
+                let on_rails = self.is_rail(lp.common.lv.world.block(x, y, z));
+                if lp.common.lv.entities.carts[cart].on_rails != on_rails {
+                    lp.common.lv
                         .entities
                         .carts
                         .update(cart, |c| c.on_rails = on_rails);
@@ -586,7 +553,7 @@ impl ClientGame<'_> {
             }
             if kind == super::minecarts::CartKind::Furnace
                 && fuel > 0
-                && self.common.lv.world.random.next_int_bound(4).unwrap_or(1) == 0
+                && lp.common.lv.world.random.next_int_bound(4).unwrap_or(1) == 0
             {
                 self.client.particles.0.add(
                     &ParticleOptions::simple(ParticleType::LargeSmoke),
@@ -603,15 +570,15 @@ impl ClientGame<'_> {
                 );
             }
             if from != to {
-                self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
             cart += 1;
         }
         // The boat the player drives moves here, not where the server says.
-        let driven = self.common.pl.riding.filter(|&id| self.controls_boat(id));
+        let driven = lp.common.pl.riding.filter(|&id| self.controls_boat(lp, id));
         let mut boat = 0;
-        while boat < self.common.lv.entities.boats.len() {
-            let (id, from, to) = self.common.lv.entities.boats.update(boat, |b| {
+        while boat < lp.common.lv.entities.boats.len() {
+            let (id, from, to) = lp.common.lv.entities.boats.update(boat, |b| {
                 if Some(b.core.id) == driven {
                     return (b.core.id, b.core.position, b.core.position);
                 }
@@ -625,49 +592,49 @@ impl ClientGame<'_> {
                 (b.core.id, from, b.core.position)
             });
             if from != to {
-                self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
             boat += 1;
         }
         let mut stand = 0;
-        while stand < self.common.lv.entities.armor_stands.len() {
+        while stand < lp.common.lv.entities.armor_stands.len() {
             let (id, from, to) = {
-                let a = &mut self.common.lv.entities.armor_stands[stand];
+                let a = &mut lp.common.lv.entities.armor_stands[stand];
                 let from = a.core.position;
                 a.core.position = step(a.core.id, a.core.position);
                 (a.core.id, from, a.core.position)
             };
             if from != to {
-                self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
             stand += 1;
         }
         // `Entity.tickCount` on the client: a painting's and an item frame's lived ticks, which
         // their renderers read as the age.
-        for painting in &mut self.common.lv.entities.paintings {
+        for painting in &mut lp.common.lv.entities.paintings {
             painting.ticks = painting.ticks.saturating_add(1);
         }
-        for frame in &mut self.common.lv.entities.item_frames {
+        for frame in &mut lp.common.lv.entities.item_frames {
             frame.ticks = frame.ticks.saturating_add(1);
         }
-        self.tick_remote_boat_bubbles();
+        self.tick_remote_boat_bubbles(lp);
     }
 
     /// The boats, minecarts, armor stands, item frames and paintings in the
     /// level (a server's client: the ones it was sent), for `status`.
-    pub(in crate::game::client_side) fn objects_status(&self) -> Vec<serde_json::Value> {
+    pub(in crate::game::client_side) fn objects_status(&self, lp: &crate::game::ClientTurn) -> Vec<serde_json::Value> {
         use serde_json::json;
         let at = |p: Vec3| [p.x, p.y, p.z];
         let mut out = Vec::new();
-        for b in &self.common.lv.entities.boats {
+        for b in &lp.common.lv.entities.boats {
             out.push(json!({"id": b.core.id, "kind": b.entity_type(), "position": at(b.core.position), "yaw": b.yaw}));
         }
-        for c in &self.common.lv.entities.carts {
+        for c in &lp.common.lv.entities.carts {
             out.push(
                 json!({"id": c.core.id, "kind": c.kind.id(), "position": at(c.core.position), "yaw": c.yaw}),
             );
         }
-        for a in &self.common.lv.entities.armor_stands {
+        for a in &lp.common.lv.entities.armor_stands {
             let items: Vec<_> = a
                 .equipment
                 .iter()
@@ -676,7 +643,7 @@ impl ClientGame<'_> {
             out.push(json!({"id": a.core.id, "kind": "minecraft:armor_stand", "position": at(a.core.position), "yaw": a.yaw,
                 "small": a.small, "arms": a.show_arms, "no_base_plate": a.no_base_plate, "equipment": items}));
         }
-        for c in &self.common.lv.entities.cushions {
+        for c in &lp.common.lv.entities.cushions {
             out.push(
                 json!({"id": c.id, "kind": "minecraft:cushion", "position": at(c.position),
                 "yaw": c.yaw, "color": c.color_name()}),
@@ -687,13 +654,13 @@ impl ClientGame<'_> {
                 "position": at(i.position), "width": i.width, "height": i.height,
                 "response": i.response}));
         }
-        for f in &self.common.lv.entities.item_frames {
+        for f in &lp.common.lv.entities.item_frames {
             out.push(
                 json!({"id": f.id, "kind": f.kind(), "position": f.pos, "facing": f.facing,
                 "item": f.item.as_ref().map(|i| &*i.item), "rotation": f.rotation}),
             );
         }
-        for p in &self.common.lv.entities.paintings {
+        for p in &lp.common.lv.entities.paintings {
             out.push(json!({"id": p.id, "kind": "minecraft:painting", "position": p.pos, "facing": p.facing,
                 "variant": p.variant.as_deref()}));
         }
@@ -706,56 +673,52 @@ impl ClientGame<'_> {
     /// remove the old level's entities one by one. An orb kept here follows
     /// the player (`ExperienceOrb.tick` on the client) and is never
     /// `playerTouch`ed.
-    pub(in crate::game) fn clear_remote_objects(&mut self) {
+    pub(in crate::game) fn clear_remote_objects(&mut self, lp: &mut crate::game::ClientTurn) {
         self.client.text_displays.0.clear();
         self.client.interactions.clear();
-        self.common.lv.entities.ominous_spawners.clear();
+        lp.common.lv.entities.ominous_spawners.clear();
         self.client.remote_knots.clear();
-        self.common.lv.entities.carts.clear();
-        self.common.lv.entities.boats.clear();
-        self.common.lv.entities.armor_stands.clear();
-        self.common.lv.entities.cushions.clear();
-        self.common.lv.entities.item_frames.clear();
-        self.common.lv.entities.paintings.clear();
-        self.common.lv.entities.orbs.clear();
+        lp.common.lv.entities.carts.clear();
+        lp.common.lv.entities.boats.clear();
+        lp.common.lv.entities.armor_stands.clear();
+        lp.common.lv.entities.cushions.clear();
+        lp.common.lv.entities.item_frames.clear();
+        lp.common.lv.entities.paintings.clear();
+        lp.common.lv.entities.orbs.clear();
         self.pick_section_clear();
     }
 
-    pub fn remove_remote_object(&mut self, id: u32) {
+    pub fn remove_remote_object(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
         self.client.text_displays.0.shift_remove(&(id as i32));
         self.client.interactions.remove(&(id as i32));
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .ominous_spawners
             .retain(|s| s.id != id);
         self.client.remote_knots.remove(&id);
-        self.common.lv.entities.carts.retain(|c| c.core.id != id);
-        self.common.lv.entities.boats.retain(|b| b.core.id != id);
-        self.common
-            .lv
+        lp.common.lv.entities.carts.retain(|c| c.core.id != id);
+        lp.common.lv.entities.boats.retain(|b| b.core.id != id);
+        lp.common.lv
             .entities
             .armor_stands
             .retain(|a| a.core.id != id);
         // `Entity.setRemoved`: the cushion's rider gets off where it sat
         // (`LivingEntity.dismountVehicle`), not inside the block below.
-        if self.common.pl.riding == Some(id)
-            && let Some(y) = self
-                .common
-                .lv
+        if lp.common.pl.riding == Some(id)
+            && let Some(y) = lp.common.lv
                 .entities
                 .cushions
                 .iter()
                 .find(|c| c.id == id)
                 .map(|c| c.position.y)
         {
-            self.common.dismount_removed_vehicle(y);
+            self.common.dismount_removed_vehicle(&mut lp.common, y);
         }
-        self.common.lv.entities.cushions.retain(|c| c.id != id);
-        self.common.lv.entities.item_frames.retain(|f| f.id != id);
-        self.common.lv.entities.paintings.retain(|p| p.id != id);
-        self.common.lv.entities.bolts.retain(|b| b.id != id);
-        self.pick_section_remove(id);
+        lp.common.lv.entities.cushions.retain(|c| c.id != id);
+        lp.common.lv.entities.item_frames.retain(|f| f.id != id);
+        lp.common.lv.entities.paintings.retain(|p| p.id != id);
+        lp.common.lv.entities.bolts.retain(|b| b.id != id);
+        self.pick_section_remove(lp, id);
     }
 }
 

@@ -118,19 +118,19 @@ fn dragon_preview_from_data(data: &Compound) -> Result<DragonPreview, GuiEntityE
 impl ClientGame<'_> {
     /// `DrawContext::entity` on a screen's `batch`.
     pub fn native_draw_entity(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
     ) -> Result<(), GuiEntityError> {
-        self.native_draw_entity_clipped(batch, entity, view, view.rect)
+        self.native_draw_entity_clipped(lp, batch, entity, view, view.rect)
     }
 
     /// [`Self::native_draw_entity`] with its own depth pass cut at `clip` (`[x0, y0, x1, y1]`,
     /// screen GUI pixels) in place of `view.rect`: a `GuiCanvas` poses the vertices afterwards,
     /// so it passes the posed box's bounds.
     pub(in crate::game) fn native_draw_entity_clipped(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -144,13 +144,13 @@ impl ClientGame<'_> {
             return Err(GuiEntityError::BadView);
         }
         let mut scratch = SCRATCH.with_borrow_mut(std::mem::take);
-        let result = self.draw_entity_with(batch, entity, view, clip, &mut scratch);
+        let result = self.draw_entity_with(lp, batch, entity, view, clip, &mut scratch);
         SCRATCH.with_borrow_mut(|kept| *kept = scratch);
         result
     }
 
     fn draw_entity_with(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -169,7 +169,7 @@ impl ClientGame<'_> {
         let height = match entity {
             GuiEntity::Kind { kind, data } if kind.as_str() == DRAGON => {
                 let preview = dragon_preview_from_data(data)?;
-                self.gui_dragon_geometry(
+                self.gui_dragon_geometry(lp, 
                     preview,
                     dragon_look(turned),
                     &mut scratch.verts,
@@ -181,20 +181,18 @@ impl ClientGame<'_> {
                 let at = self.made_entity(&mut scratch.made, kind, data)?;
                 let mob = &mut scratch.made[at].mob;
                 pose(mob, turned);
-                self.gui_entity_geometry(mob, &mut scratch.verts);
+                self.gui_entity_geometry(lp, mob, &mut scratch.verts);
                 mob.height()
             }
-            GuiEntity::Existing(handle) => match self.native_entity_read_target(*handle) {
+            GuiEntity::Existing(handle) => match self.native_entity_read_target(lp, *handle) {
                 Some(Target::Dragon(id)) => {
-                    let dragon = self
-                        .common
-                        .lv
+                    let dragon = lp.common.lv
                         .entities
                         .dragon
                         .as_ref()
                         .filter(|d| d.id == id)
                         .ok_or(GuiEntityError::NoEntity)?;
-                    self.gui_dragon_geometry(
+                    self.gui_dragon_geometry(lp, 
                         DragonPreview::from_dragon(dragon),
                         dragon_look(turned),
                         &mut scratch.verts,
@@ -203,9 +201,9 @@ impl ClientGame<'_> {
                     DRAGON_HEIGHT
                 }
                 Some(target) => {
-                    let mut existing = self.existing_gui_mob(target)?;
+                    let mut existing = self.existing_gui_mob(lp, target)?;
                     pose(&mut existing, turned);
-                    self.gui_entity_geometry(&existing, &mut scratch.verts);
+                    self.gui_entity_geometry(lp, &existing, &mut scratch.verts);
                     existing.height()
                 }
                 None => return Err(GuiEntityError::NoEntity),
@@ -271,12 +269,12 @@ impl ClientGame<'_> {
     /// entities too): a new entity of a type made for drawing only, or a copy of the
     /// client's entity as it is this frame. Refused by the same named causes.
     pub(in crate::game::client_side) fn prepare_gui_entity(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: &GuiEntity,
     ) -> Result<Mob, GuiEntityError> {
         match entity {
             GuiEntity::Kind { kind, data } => self.new_gui_entity(kind, data),
-            GuiEntity::Existing(handle) => self.existing_gui_entity(*handle),
+            GuiEntity::Existing(handle) => self.existing_gui_entity(lp, *handle),
             // An entity a later API adds is one this game can't name.
             _ => Err(GuiEntityError::UnknownType),
         }
@@ -284,26 +282,24 @@ impl ClientGame<'_> {
 
     /// One copy of the client's entity `handle`, as vanilla's `createRenderState` makes one a
     /// frame.
-    fn existing_gui_entity(&self, handle: mod_api::EntityRef) -> Result<Mob, GuiEntityError> {
+    fn existing_gui_entity(&self, lp: &crate::game::ClientTurn, handle: mod_api::EntityRef) -> Result<Mob, GuiEntityError> {
         let target = self
-            .native_entity_read_target(handle)
+            .native_entity_read_target(lp, handle)
             .ok_or(GuiEntityError::NoEntity)?;
-        self.existing_gui_mob(target)
+        self.existing_gui_mob(lp, target)
     }
 
     #[inline(always)]
-    fn existing_gui_mob(&self, target: Target) -> Result<Mob, GuiEntityError> {
+    fn existing_gui_mob(&self, lp: &crate::game::ClientTurn, target: Target) -> Result<Mob, GuiEntityError> {
         let found = match target {
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id && !m.removed),
             Target::Player => {
                 let model = self.client.player_model.as_ref();
-                return Ok(self.with_player_equipment(model.ok_or(GuiEntityError::NoEntity)?));
+                return Ok(self.with_player_equipment(lp, model.ok_or(GuiEntityError::NoEntity)?));
             }
             _ => None,
         };
@@ -315,14 +311,14 @@ impl ClientGame<'_> {
     /// slots), so without this a screen's copy drew bare-handed and unarmoured, where
     /// `EntityRenderDispatcher.render` gives it `HumanoidArmorLayer` and `ItemInHandLayer`
     /// (#7422).
-    fn with_player_equipment(&self, model: &Mob) -> Mob {
+    fn with_player_equipment(&self, lp: &crate::game::ClientTurn, model: &Mob) -> Mob {
         let mut copy = model.clone();
         use sunrise_items::equipment::{CHEST, FEET, HEAD, LEGS, MAINHAND, OFFHAND};
         // The player's armour slots run head, chest, legs, feet.
-        let [head, chest, legs, feet] = &self.common.pl.armor;
+        let [head, chest, legs, feet] = &lp.common.pl.armor;
         for (slot, stack) in [
-            (MAINHAND, self.common.held()),
-            (OFFHAND, self.common.pl.offhand.as_ref()),
+            (MAINHAND, self.common.held(&lp.common)),
+            (OFFHAND, lp.common.pl.offhand.as_ref()),
             (FEET, feet.as_ref()),
             (LEGS, legs.as_ref()),
             (CHEST, chest.as_ref()),
@@ -366,7 +362,7 @@ impl ClientGame<'_> {
     /// `mob`'s geometry around its feet, as the world draws it: a mod's
     /// renderer for its type in place of its model, else the model; then the
     /// mods' layers. Full bright, seen from its own position.
-    pub fn gui_entity_geometry(&self, mob: &Mob, out: &mut Vec<Vertex>) {
+    pub fn gui_entity_geometry(&self, lp: &mut crate::game::ClientTurn, mob: &Mob, out: &mut Vec<Vertex>) {
         let p = mob.core.position;
         let origin = DVec3::new(p.x, p.y, p.z);
         let camera = mod_api::Camera {
@@ -387,18 +383,18 @@ impl ClientGame<'_> {
             &camera,
             None,
             1.0,
-            self.lv.world.game_time,
+            lp.common.lv.world.game_time,
             self.animation_time(),
             false,
             &[],
         );
-        self.gui_entity_geometry_at(mob, 1.0, origin, Some(&view), out);
+        self.gui_entity_geometry_at(lp, mob, 1.0, origin, Some(&view), out);
     }
 
     /// `gui_entity_geometry` at `partial` into the tick, around `camera`: what a screen
     /// scene's entities submit, in the scene's own coordinates.
     pub(in crate::game::client_side) fn gui_entity_geometry_at(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         partial: f32,
         camera: DVec3,
@@ -414,10 +410,10 @@ impl ClientGame<'_> {
         let extracted = (super::native_entity_renderers::living_renderer(mob).is_some()
             || added.is_some()
             || super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
-        .then(|| self.extract_living_render_state(mob, mob.core.id, partial, view_camera, false));
+        .then(|| self.extract_living_render_state(lp, mob, mob.core.id, partial, view_camera, false));
         // A mod's renderer for the type draws in place of the model only: the mods' layers
         // still follow, as in the world.
-        let modded = self.mod_living_renderer_geometry_with_state(
+        let modded = self.mod_living_renderer_geometry_with_state(lp, 
             mob,
             partial,
             camera,
@@ -437,11 +433,11 @@ impl ClientGame<'_> {
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
         let data = super::humanoid_setup_anim::HiddenLayersData {
             game: self,
-            hidden_layers: hidden,
+            hidden_layers: hidden, lp: &*lp
         };
         // PlayerRenderer's HumanoidArmorLayer, as in the world: the armour the copy wears.
         let armor = if is_player && !modded {
-            self.worn_armor_layers(mob, hidden)
+            self.worn_armor_layers(lp, mob, hidden)
         } else {
             Vec::new()
         };
@@ -468,9 +464,9 @@ impl ClientGame<'_> {
                     alpha: f64::from(partial),
                     light: FULL_BRIGHT,
                 };
-                self.held_item_geometry(mob, view, false, hidden, None, out);
+                self.held_item_geometry(lp, mob, view, false, hidden, None, out);
                 if !hidden.contains(StockLayer::CustomHead) {
-                    self.head_item_geometry(
+                    self.head_item_geometry(lp, 
                         mob,
                         camera,
                         f64::from(partial),
@@ -497,7 +493,7 @@ impl ClientGame<'_> {
             },
             hidden,
         };
-        self.mod_layer_geometry_with_state(
+        self.mod_layer_geometry_with_state(lp, 
             mob,
             None,
             frame_draw.model(),

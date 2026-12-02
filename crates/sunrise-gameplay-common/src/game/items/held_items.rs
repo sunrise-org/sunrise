@@ -478,7 +478,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let before = stack.count;
         let left = self.insert_stack_into_player_slots(&mut lp.common, stack, max);
         if stack.count < before {
-            self.side_on_inventory_item_added(stack);
+            self.side_on_inventory_item_added(lp, stack);
         }
         left
     }

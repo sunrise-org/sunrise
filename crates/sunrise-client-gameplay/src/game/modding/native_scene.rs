@@ -122,7 +122,7 @@ impl ClientGame<'_> {
     /// drawn when `view.scale` isn't finite and positive or a quad seen
     /// through the view isn't finite. API 422.
     pub(in crate::game::client_side) fn draw_scene_quads(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],
@@ -138,7 +138,7 @@ impl ClientGame<'_> {
         }
         let (game_time, partial, animation_time) = clock.unwrap_or_else(|| {
             (
-                self.common.lv.world.game_time,
+                lp.common.lv.world.game_time,
                 self.common.clock.fraction() as f32,
                 self.animation_time(),
             )
@@ -228,7 +228,7 @@ impl ClientGame<'_> {
                     Vec::new(),
                 )
                 .with_quad_budget(self.entity_quad_capacity(), 0);
-                self.native_block_entity_submit(block.pos, name, block.state, entity, &mut draw);
+                self.native_block_entity_submit(lp, block.pos, name, block.state, entity, &mut draw);
                 // Its text's new glyphs upload with this screen's batch.
                 batch
                     .patches

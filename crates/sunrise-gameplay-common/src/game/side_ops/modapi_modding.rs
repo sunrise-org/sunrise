@@ -83,10 +83,10 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     #[inline(always)]
     fn side_native_client_entity_body_target(
-        &self,
+        &self, lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
     ) -> Result<Target, EntityReadError> {
-        <Self::State as SideOps>::side_native_client_entity_body_target(self, entity)
+        <Self::State as SideOps>::side_native_client_entity_body_target(lp, self, entity)
     }
 
     #[inline(always)]
@@ -268,8 +268,8 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_level_is_raining_at(lp, self, level, pos)
     }
 
-    fn side_client_view_world_result(&self, level: LevelRef) -> Result<&World, LevelReadError> {
-        <Self::State as SideOps>::side_client_view_world_result(self, level)
+    fn side_client_view_world_result(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Result<&World, LevelReadError> {
+        <Self::State as SideOps>::side_client_view_world_result(lp, self, level)
     }
 
     fn side_level_view_world<'__side_g>(&'__side_g self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'__side_g World> {
@@ -362,12 +362,12 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_pick_section_move(self, id, to)
     }
 
-    fn side_pick_section_remove(&mut self, id: u32) {
-        <Self::State as SideOps>::side_pick_section_remove(self, id)
+    fn side_pick_section_remove(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
+        <Self::State as SideOps>::side_pick_section_remove(lp, self, id)
     }
 
-    fn side_pick_section_sync_moved_id(&mut self, id: u32) {
-        <Self::State as SideOps>::side_pick_section_sync_moved_id(self, id)
+    fn side_pick_section_sync_moved_id(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
+        <Self::State as SideOps>::side_pick_section_sync_moved_id(lp, self, id)
     }
 
     fn side_player(&self, lp: &crate::game::Turn<Self::TurnSide>, uuid: u128) -> Option<PlayerRef> {
@@ -531,7 +531,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &Self::Game<'_>,
         entity: EntityRef,
     ) -> Option<Option<sunrise_game_data::text::Text>>;
-    fn side_native_client_entity_body_target(
+    fn side_native_client_entity_body_target(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,
         entity: EntityRef,
     ) -> Result<Target, EntityReadError>;
@@ -608,7 +608,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool>;
-    fn side_client_view_world_result<'a>(
+    fn side_client_view_world_result<'a>(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &'a Self::Game<'_>,
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError>;
@@ -655,8 +655,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_menu_state_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, menu: MenuRef) -> Option<i32>;
     fn side_menu_slot_count(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, menu: MenuRef) -> Option<usize>;
     fn side_pick_section_move(game: &mut Self::Game<'_>, id: u32, to: [f64; 3]);
-    fn side_pick_section_remove(game: &mut Self::Game<'_>, id: u32);
-    fn side_pick_section_sync_moved_id(game: &mut Self::Game<'_>, id: u32);
+    fn side_pick_section_remove(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, id: u32);
+    fn side_pick_section_sync_moved_id(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, id: u32);
     fn side_player(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, uuid: u128) -> Option<PlayerRef>;
     fn side_player_client_brand<'__side_g>(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &'__side_g Self::Game<'_>,

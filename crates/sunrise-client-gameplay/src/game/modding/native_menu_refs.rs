@@ -15,30 +15,30 @@ impl ClientGame<'_> {
     /// Refuses stale menus, invalid slots/hotbar indices, spectators, non-client hosts,
     /// the creative inventory screen and empty batches without changing items.
     /// True means submitted, not accepted by the server: its corrections win.
-    pub fn menu_click(&mut self, menu: MenuRef, clicks: &[MenuClick]) -> bool {
+    pub fn menu_click(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef, clicks: &[MenuClick]) -> bool {
         if self.common.is_logical_server()
             || self.client.screen == super::Screen::Creative
-            || self.common.spectator()
+            || self.common.spectator(&lp.common)
         {
             return false;
         }
         let Some(name) = self.native_client_menu_name(menu) else {
             return false;
         };
-        let Some(ops) = client_click_ops(name, clicks, self.instabuild()) else {
+        let Some(ops) = client_click_ops(name, clicks, self.instabuild(lp)) else {
             return false;
         };
-        self.remote_menu_ops(&ops)
+        self.remote_menu_ops(lp, &ops)
     }
 
     /// Clear the creative screen's local cursor without sending a packet.
     pub(in crate::game) fn menu_destroy_carried(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         menu: MenuRef,
     ) -> Result<bool, mod_api::CarriedDestroyError> {
         use mod_api::CarriedDestroyError;
         if self.common.is_logical_server()
-            || self.common.pl.player.is_none()
+            || lp.common.pl.player.is_none()
             || self.common.res.rest.get().is_none()
             || !self.client.remote.as_ref().is_some_and(|r| r.logged_in)
         {
@@ -47,14 +47,14 @@ impl ClientGame<'_> {
         if self.native_client_menu_name(menu).is_none() {
             return Err(CarriedDestroyError::Stale);
         }
-        if !self.common.pl.creative {
+        if !lp.common.pl.creative {
             return Err(CarriedDestroyError::NotCreative);
         }
         // The visible screen can outlive a change to the active menu.
         if self.client.screen != super::Screen::Creative || self.remote_menu_type().is_some() {
             return Err(CarriedDestroyError::ServerOwnedMenu);
         }
-        Ok(self.common.pl.carried.take().is_some())
+        Ok(lp.common.pl.carried.take().is_some())
     }
 
     /// Close the local player's open container screen as Escape does
@@ -62,17 +62,17 @@ impl ClientGame<'_> {
     /// server is told (`ContainerClose`) and the screen goes. Refuses stale
     /// menus, non-client hosts and a menu whose screen is not open, such as
     /// the inventory menu while playing.
-    pub(in crate::game) fn menu_close(&mut self, menu: MenuRef) -> bool {
+    pub(in crate::game) fn menu_close(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef) -> bool {
         if self.common.is_logical_server()
             || self.client.screen != super::Screen::Inventory
             || self.native_client_menu_name(menu).is_none()
         {
             return false;
         }
-        if !self.has_level_transaction() {
-            self.close_container_client();
-            self.set_screen(super::Screen::Playing);
-            self.capture(true);
+        if !self.has_level_transaction(lp) {
+            self.close_container_client(lp);
+            self.set_screen(lp, super::Screen::Playing);
+            self.capture(lp, true);
             return true;
         }
 
@@ -81,7 +81,7 @@ impl ClientGame<'_> {
         let packet = Serverbound::ContainerClose(ContainerClose {
             container: menu.fields().window,
         });
-        let canceled = self.client_packet_send_canceled(&packet);
+        let canceled = self.client_packet_send_canceled(lp, &packet);
         let prepared = self
             .client
             .remote
@@ -91,7 +91,7 @@ impl ClientGame<'_> {
                 let (_, generation) = remote.session.hold_incarnation()?;
                 remote.session.prepare_held_play(packet, generation).ok()
             });
-        self.after_commit(After::ClientMenuClose { menu, prepared });
+        self.after_commit(lp, After::ClientMenuClose { menu, prepared });
         true
     }
 
@@ -103,22 +103,22 @@ impl ClientGame<'_> {
     /// or the wheel; no sound, that is the screen's. Refuses
     /// stale menus, non-client hosts and the inventory menu, which no server
     /// opened. True means sent, not that the menu took it.
-    pub(in crate::game) fn menu_click_button(&mut self, menu: MenuRef, button: i32) -> bool {
+    pub(in crate::game) fn menu_click_button(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef, button: i32) -> bool {
         !self.common.is_logical_server()
             && self.native_client_menu_name(menu).is_some()
-            && self.remote_button_click(button)
+            && self.remote_button_click(lp, button)
     }
 
     /// Number of slots currently accepted into the local player's open container or creative
     /// screen's active quick-craft drag (`AbstractContainerScreen.isQuickCrafting` /
     /// `quickCraftSlots.size()`). `None` when no quick-craft drag is active or unavailable.
-    pub(in crate::game) fn menu_quick_craft_slot_count(&self, menu: MenuRef) -> Option<usize> {
+    pub(in crate::game) fn menu_quick_craft_slot_count(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<usize> {
         if self.common.is_logical_server()
             || !matches!(
                 self.client.screen,
                 super::Screen::Inventory | super::Screen::Creative
             )
-            || !self.screen_hooks_open()
+            || !self.screen_hooks_open(lp)
             || self.native_client_menu_name(menu).is_none()
         {
             return None;
@@ -129,13 +129,13 @@ impl ClientGame<'_> {
     /// Abandon the open container or creative screen's active quick-craft gesture without moving
     /// items or sending a click, leaving the physical release to normal cleanup without
     /// committing the drag or picking up another slot.
-    pub(in crate::game) fn menu_cancel_quick_craft(&mut self, menu: MenuRef) -> bool {
+    pub(in crate::game) fn menu_cancel_quick_craft(&mut self, lp: &mut crate::game::ClientTurn, menu: MenuRef) -> bool {
         if self.common.is_logical_server()
             || !matches!(
                 self.client.screen,
                 super::Screen::Inventory | super::Screen::Creative
             )
-            || !self.screen_hooks_open()
+            || !self.screen_hooks_open(lp)
             || self.native_client_menu_name(menu).is_none()
         {
             return false;
@@ -148,11 +148,11 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn menu_slot_boxes(&self, menu: MenuRef) -> Option<Vec<Option<[f32; 4]>>> {
+    pub(in crate::game) fn menu_slot_boxes(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<Vec<Option<[f32; 4]>>> {
         if !matches!(
             self.client.screen,
             super::Screen::Inventory | super::Screen::Creative
-        ) || !self.screen_hooks_open()
+        ) || !self.screen_hooks_open(lp)
         {
             return None;
         }
@@ -161,15 +161,15 @@ impl ClientGame<'_> {
         // frame callback reads the boxes too.
         let framebuffer = self.renderer_framebuffer()?;
         let batch = super::HudBatch::new(framebuffer, self.client.settings.gui_scale_inputs());
-        self.inventory_menu_slot_boxes(menu.fields().window, name, &batch)
+        self.inventory_menu_slot_boxes(lp, menu.fields().window, name, &batch)
     }
 
     pub(in crate::game) fn menu_creative_catalog(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         menu: MenuRef,
     ) -> Option<Vec<([f32; 4], Option<ItemStack>)>> {
         use sunrise_client::creative::Creative;
-        if self.client.screen != super::Screen::Creative || !self.screen_hooks_open() {
+        if self.client.screen != super::Screen::Creative || !self.screen_hooks_open(lp) {
             return None;
         }
         self.native_client_menu_name(menu)?;
@@ -192,12 +192,12 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn inventory_menu_slot_boxes(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         window: i32,
         name: &str,
         batch: &super::HudBatch,
     ) -> Option<Vec<Option<[f32; 4]>>> {
-        if self.book_covers_menu(batch.width) {
+        if self.book_covers_menu(lp, batch.width) {
             return None;
         }
         let kind = self.native_screen_menu_type(window, name);
@@ -211,14 +211,14 @@ impl ClientGame<'_> {
             Some(kind) if kind.slot_count() == 0 => return Some(Vec::new()),
             Some(_) => {}
         }
-        let visible = self.slots();
-        let (ox, oy) = self.inventory_origin(batch);
+        let visible = self.slots(lp);
+        let (ox, oy) = self.inventory_origin(lp, batch);
         Some(
             (0..)
                 .map_while(slot_id)
                 .map(|slot| {
                     visible.contains(&slot).then(|| {
-                        let (x, y) = self.slot_position(slot);
+                        let (x, y) = self.slot_position(lp, slot);
                         [ox + x, oy + y, 16.0, 16.0]
                     })
                 })
@@ -226,16 +226,14 @@ impl ClientGame<'_> {
         )
     }
 
-    pub(in crate::game) fn menu_merchant_offers(
-        &self,
+    pub(in crate::game) fn menu_merchant_offers<'a>(
+        &self, lp: &'a crate::game::ClientTurn,
         menu: MenuRef,
-    ) -> Result<Option<&[sunrise_sim::merchant::MerchantOffer]>, LevelReadError> {
+    ) -> Result<Option<&'a [sunrise_sim::merchant::MerchantOffer]>, LevelReadError> {
         if self.native_client_menu_name(menu) != Some("minecraft:merchant") {
             return Ok(None);
         }
-        let merchant = self
-            .common
-            .pl
+        let merchant = lp.common.pl
             .station
             .as_ref()
             .and_then(|station| station.merchant.as_ref())
@@ -266,10 +264,10 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_container_menu(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<MenuRef> {
-        self.player_read_both(player)?;
+        self.player_read_both(lp, player)?;
         let remote = self.client.remote.as_ref()?;
         let (window, name) = remote
             .menu
@@ -329,18 +327,18 @@ impl ClientGame<'_> {
         Some(remote.state_id)
     }
 
-    pub(in crate::game) fn client_menu_carried(&self, menu: MenuRef) -> Option<Option<ItemStack>> {
+    pub(in crate::game) fn client_menu_carried(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<Option<ItemStack>> {
         self.native_client_menu_name(menu)?;
-        Some(self.common.pl.carried.clone())
+        Some(lp.common.pl.carried.clone())
     }
 
     pub(in crate::game) fn client_menu_slot(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         menu: MenuRef,
         slot: usize,
     ) -> Option<Option<ItemStack>> {
         let index = self.client_menu_game_slot(menu, slot)?;
-        Some(self.slot_view(index))
+        Some(self.slot_view(lp, index))
     }
 
     /// `Slot.mayPlace`, then `Slot.getMaxStackSize`, of the local player's open menu as this
@@ -348,18 +346,18 @@ impl ClientGame<'_> {
     /// mods' `menu_slot_rules` and `can_equip` Parts lent. None for a stale or foreign menu, an
     /// index outside it, or a menu the client's prediction does not model.
     pub(in crate::game) fn menu_slot_holds(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         menu: MenuRef,
         slot: usize,
         stack: &ItemStack,
     ) -> Option<u32> {
-        self.with_client_menu_slot(menu, slot, |built, env| built.slot_holds(env, slot, stack))
+        self.with_client_menu_slot(lp, menu, slot, |built, env| built.slot_holds(env, slot, stack))
     }
 
     /// `Slot.mayPickup` of the local player's open menu as this client's click prediction asks
     /// it, with the stack the slot holds. None as for [`Self::menu_slot_holds`].
-    pub(in crate::game) fn menu_slot_gives(&self, menu: MenuRef, slot: usize) -> Option<bool> {
-        self.with_client_menu_slot(menu, slot, |built, env| built.slot_gives(env, slot))
+    pub(in crate::game) fn menu_slot_gives(&self, lp: &crate::game::ClientTurn, menu: MenuRef, slot: usize) -> Option<bool> {
+        self.with_client_menu_slot(lp, menu, slot, |built, env| built.slot_gives(env, slot))
     }
 
     /// Ask the local player's live menu, built as a click builds it, about menu index `slot`.
@@ -368,14 +366,14 @@ impl ClientGame<'_> {
     /// when the built menu is not the one `menu` names (another registry menu type: a window the
     /// client's prediction does not model) or has no such slot.
     fn with_client_menu_slot<R>(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         menu: MenuRef,
         slot: usize,
         ask: impl FnOnce(&sunrise_sim::menu::Menu, &sunrise_sim::menu::Env) -> R,
     ) -> Option<R> {
         use sunrise_gameplay_common::game::{native_menu_ids, remote};
         let name = self.native_client_menu_name(menu)?;
-        self.with_client_menu(false, |built, env| {
+        self.with_client_menu(lp, false, |built, env| {
             let built = &built.menu;
             let models = match name {
                 "inventory" => built.registry_id() == Some(sunrise_sim::menu::INVENTORY_MENU),

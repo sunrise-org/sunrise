@@ -320,44 +320,44 @@ fn tabs(w: f32) -> (f32, f32) {
 const TAB_H: f32 = 24.0;
 const FOOTER: f32 = 33.0;
 impl crate::game::ClientGame<'_> {
-    pub fn open_stats(&mut self) {
+    pub fn open_stats(&mut self, lp: &mut crate::game::ClientTurn) {
         // StatsScreen.init: a server's client asks for its statistics.
         if self.client.remote.is_some() {
-            self.send(sunrise_protocol::packets::play::Serverbound::ClientCommand(
+            self.send(lp, sunrise_protocol::packets::play::Serverbound::ClientCommand(
                 sunrise_protocol::packets::play::ClientCommand { action: 1 },
             ));
         }
         self.client.stats_ui = StatsUi::default();
-        self.set_screen(Screen::Stats);
+        self.set_screen(lp, Screen::Stats);
     }
     /// The list's scrollbar column (right of the 280 pixel list) and the
     /// pixels it scrolls.
     fn stats_bar(w: f32) -> f32 {
         ((w - 280.0) / 2.0).floor() + 280.0 + 6.0
     }
-    fn stats_content(&self) -> f32 {
-        let (row_h, rows) = self.stats_rows();
+    fn stats_content(&self, lp: &crate::game::ClientTurn) -> f32 {
+        let (row_h, rows) = self.stats_rows(lp);
         row_h * rows as f32 + 4.0
     }
-    fn stats_rows(&self) -> (f32, usize) {
+    fn stats_rows(&self, lp: &crate::game::ClientTurn) -> (f32, usize) {
         match self.client.stats_ui.tab {
             0 => (14.0, CUSTOM.len()),
-            1 => (22.0, self.stat_items().len() + 1),
-            _ => (36.0, self.stat_mobs().len()),
+            1 => (22.0, self.stat_items(lp).len() + 1),
+            _ => (36.0, self.stat_mobs(lp).len()),
         }
     }
     /// Whether tab `i` can be chosen: the Items and Mobs tabs are active only
     /// while their list has rows.
-    fn stats_tab_active(&self, i: usize) -> bool {
+    fn stats_tab_active(&self, lp: &crate::game::ClientTurn, i: usize) -> bool {
         match i {
-            1 => !self.stat_items().is_empty(),
-            2 => !self.stat_mobs().is_empty(),
+            1 => !self.stat_items(lp).is_empty(),
+            2 => !self.stat_mobs(lp).is_empty(),
             _ => true,
         }
     }
     /// Items (and block items) with any non-zero column.
-    fn stat_items(&self) -> Vec<String> {
-        let mut items = item_rows(&self.common.pl.stats, |block| {
+    fn stat_items(&self, lp: &crate::game::ClientTurn) -> Vec<String> {
+        let mut items = item_rows(&lp.common.pl.stats, |block| {
             self.common
                 .pack
                 .assets
@@ -383,22 +383,22 @@ impl crate::game::ClientGame<'_> {
                 .collect();
             sort_rows(&mut items, order, |i| {
                 let id = ids.get(i).copied().unwrap_or(usize::MAX);
-                (self.stat_item(ty, i).unwrap_or(-1), id)
+                (self.stat_item(lp, ty, i).unwrap_or(-1), id)
             });
         }
         items
     }
-    fn stat_item(&self, ty: &str, item: &str) -> Option<i32> {
-        item_stat(&self.common.pl.stats, ty, item, |i| {
+    fn stat_item(&self, lp: &crate::game::ClientTurn, ty: &str, item: &str) -> Option<i32> {
+        item_stat(&lp.common.pl.stats, ty, item, |i| {
             let state = self.common.res.items().get(i)?.block?;
             Some(self.common.res.facts().get(state).name.to_string())
         })
     }
     /// `MobsStatisticsList.<init>`: `BuiltInRegistries.ENTITY_TYPE` in registry
     /// (network id) order, the types killed or killing the player.
-    fn stat_mobs(&self) -> Vec<String> {
+    fn stat_mobs(&self, lp: &crate::game::ClientTurn) -> Vec<String> {
         let counted = |ty: &str| {
-            let map = self.common.pl.stats.values.get(&format!("minecraft:{ty}"));
+            let map = lp.common.pl.stats.values.get(&format!("minecraft:{ty}"));
             map.into_iter()
                 .flatten()
                 .filter(|(_, v)| **v > 0)
@@ -419,10 +419,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// `MobRow`: the mob's name, its kills and killed-by lines, and their
     /// colours (grey when none).
-    fn mob_row(&self, mob: &str) -> (Text, Text, Text, (u32, u32)) {
+    fn mob_row(&self, lp: &crate::game::ClientTurn, mob: &str) -> (Text, Text, Text, (u32, u32)) {
         let name = Text::translate(&format!("entity.{}", mob.replace(':', ".")), &[]);
-        let kills = self.common.pl.stats.get("killed", mob);
-        let by = self.common.pl.stats.get("killed_by", mob);
+        let kills = lp.common.pl.stats.get("killed", mob);
+        let by = lp.common.pl.stats.get("killed_by", mob);
         let k = if kills == 0 {
             Text::translate(
                 "stat_type.minecraft.killed.none",
@@ -451,7 +451,7 @@ impl crate::game::ClientGame<'_> {
         );
         (name, k, b, colors)
     }
-    pub(in crate::game::client_side) fn draw_stats(&mut self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_stats(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         sunrise_client::widgets::begin_screen(|| {
             sunrise_client::widgets::ScreenInfo::new(
                 "stats",
@@ -463,7 +463,7 @@ impl crate::game::ClientGame<'_> {
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
         let (top, bottom) = (TAB_H, h - FOOTER);
         ui::separators(batch, atlas, top, bottom, true);
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
         // The tab bar.
         let mut tab_tip = false;
         let (x0, tw) = tabs(w);
@@ -493,7 +493,7 @@ impl crate::game::ClientGame<'_> {
         for (i, key) in TABS.into_iter().enumerate() {
             let x = x0 + tw * i as f32;
             let selected = self.client.stats_ui.tab == i;
-            let active = self.stats_tab_active(i);
+            let active = self.stats_tab_active(lp, i);
             let hover = ui::hovered(self.client.cursor, x, 0.0, tw, TAB_H);
             if hover && !active {
                 tab_tip = true;
@@ -518,7 +518,7 @@ impl crate::game::ClientGame<'_> {
             });
         }
         // The list.
-        let (row_h, rows) = self.stats_rows();
+        let (row_h, rows) = self.stats_rows(lp);
         let content = row_h * rows as f32 + 4.0;
         self.client.stats_ui.scroll.clamp(top, bottom, content);
         let left = ((w - 280.0) / 2.0).floor();
@@ -552,9 +552,7 @@ impl crate::game::ClientGame<'_> {
                     .iter()
                     .map(|(k, f)| {
                         let label = Text::translate(&format!("stat.minecraft.{k}"), &[]);
-                        let v = self
-                            .common
-                            .pl
+                        let v = lp.common.pl
                             .stats
                             .get("custom", &format!("minecraft:{k}"));
                         (label, format(*f, v))
@@ -585,10 +583,10 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             1 => {
-                let items = self.stat_items();
+                let items = self.stat_items(lp);
                 if items.is_empty() {
                     self.draw_stats_footer(batch, w, h);
-                    self.draw_screen_phase(
+                    self.draw_screen_phase(lp, 
                         batch,
                         sunrise_client::screen_draw::RenderPhase::Foreground,
                     );
@@ -726,7 +724,7 @@ impl crate::game::ClientGame<'_> {
                         left + 1.0,
                         y + 1.0,
                     );
-                    self.draw_item(batch, &stack, left + 2.0, y + 2.0);
+                    self.draw_item(lp, batch, &stack, left + 2.0, y + 2.0);
                     // `ItemRowWidget.extractTooltip`: the item's tooltip at the slot's corner.
                     if ui::hovered(self.client.cursor, left + 1.0, y + 1.0, 18.0, 18.0) {
                         tip = Some((stack.clone(), left + 19.0, y + 19.0));
@@ -739,7 +737,7 @@ impl crate::game::ClientGame<'_> {
                     };
                     for (c, (ty, _)) in COLUMNS.iter().enumerate() {
                         let x = left + 75.0 + 40.0 * c as f32;
-                        let text = match self.stat_item(ty, item) {
+                        let text = match self.stat_item(lp, ty, item) {
                             Some(v) => format(Format::Default, v),
                             None => Text::translate("stats.none", &[]).plain(),
                         };
@@ -749,9 +747,9 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             _ => {
-                let mobs = self.stat_mobs();
+                let mobs = self.stat_mobs(lp);
                 object_list(&|i| {
-                    let (_, kills, killed_by, _) = self.mob_row(&mobs[i]);
+                    let (_, kills, killed_by, _) = self.mob_row(lp, &mobs[i]);
                     let both = sunrise_client::widgets::join_for_narration(&[
                         &kills.plain(),
                         &killed_by.plain(),
@@ -763,7 +761,7 @@ impl crate::game::ClientGame<'_> {
                     if !visible(y) {
                         continue;
                     }
-                    let (name, k, b, (ck, cb)) = self.mob_row(mob);
+                    let (name, k, b, (ck, cb)) = self.mob_row(lp, mob);
                     batch.text_styled(atlas, &name, left + 2.0, y + 1.0, u32::MAX, true);
                     batch.text_styled(atlas, &k, left + 12.0, y + 10.0, ck, true);
                     batch.text_styled(atlas, &b, left + 12.0, y + 19.0, cb, true);
@@ -781,9 +779,9 @@ impl crate::game::ClientGame<'_> {
             self.client.stats_ui.scroll.amount,
         );
         self.draw_stats_footer(batch, w, h);
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
         if let Some((stack, x, y)) = tip {
-            self.draw_stack_tooltip(batch, &stack, x, y);
+            self.draw_stack_tooltip(lp, batch, &stack, x, y);
         }
         // The empty tab's Tooltip.create(gui.stats.none_found).
         if tab_tip {
@@ -818,12 +816,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// Directly activate the selected Stats child by its bound native action tag without
     /// coordinate re-hit-testing (never touching the scrollbar or sibling controls).
-    pub(in crate::game) fn stats_press_child(&mut self, tag: u64) -> bool {
+    pub(in crate::game) fn stats_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
         let kind = tag >> 32;
         let payload = (tag & 0xFFFF_FFFF) as usize;
         match kind {
             0 if payload < 3 => {
-                if self.client.stats_ui.tab != payload && self.stats_tab_active(payload) {
+                if self.client.stats_ui.tab != payload && self.stats_tab_active(lp, payload) {
                     self.client.stats_ui.tab = payload;
                     self.client.stats_ui.scroll.amount = 0.0;
                     self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
@@ -843,7 +841,7 @@ impl crate::game::ClientGame<'_> {
             }
             2 => {
                 self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
-                self.set_screen(Screen::Paused);
+                self.set_screen(lp, Screen::Paused);
                 true
             }
             _ => false,
@@ -852,8 +850,8 @@ impl crate::game::ClientGame<'_> {
     /// `StatsScreen.keyPressed`: the tab bar sees the key first
     /// (`MenuTabBar.keyPressed`), and the rest of `Screen.keyPressed` is
     /// Escape, which the screens' keys already handle.
-    pub(in crate::game::client_side) fn stats_key(&mut self, key: KeyCode) -> bool {
-        let active = [true, self.stats_tab_active(1), self.stats_tab_active(2)];
+    pub(in crate::game::client_side) fn stats_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> bool {
+        let active = [true, self.stats_tab_active(lp, 1), self.stats_tab_active(lp, 2)];
         let ctrl = self.has_control_down_with_quirk();
         let shift = self.has_shift_down();
         let before = self.client.stats_ui.tab;
@@ -864,9 +862,9 @@ impl crate::game::ClientGame<'_> {
         }
         handled
     }
-    pub(in crate::game::client_side) fn stats_click(&mut self, size: [u32; 2]) -> bool {
+    pub(in crate::game::client_side) fn stats_click(&mut self, lp: &mut crate::game::ClientTurn, size: [u32; 2]) -> bool {
         // A press on the scrollbar holds it and clicks nothing else.
-        if self.stats_press_scrollbar(size) {
+        if self.stats_press_scrollbar(lp, size) {
             return true;
         }
         let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
@@ -875,7 +873,7 @@ impl crate::game::ClientGame<'_> {
         for i in 0..3 {
             if ui::hovered(self.client.cursor, x0 + tw * i as f32, 0.0, tw, TAB_H)
                 && self.client.stats_ui.tab != i
-                && self.stats_tab_active(i)
+                && self.stats_tab_active(lp, i)
             {
                 self.client.stats_ui.tab = i;
                 self.client.stats_ui.scroll.amount = 0.0;
@@ -891,7 +889,7 @@ impl crate::game::ClientGame<'_> {
             20.0,
         ) {
             self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
-            self.set_screen(Screen::Paused);
+            self.set_screen(lp, Screen::Paused);
             return true;
         }
         let mut handled = false;
@@ -914,13 +912,13 @@ impl crate::game::ClientGame<'_> {
         }
         handled
     }
-    pub(in crate::game::client_side) fn stats_scroll(&mut self, amount: f32) -> bool {
-        let (row_h, _) = self.stats_rows();
+    pub(in crate::game::client_side) fn stats_scroll(&mut self, lp: &mut crate::game::ClientTurn, amount: f32) -> bool {
+        let (row_h, _) = self.stats_rows(lp);
         let h = self.gui_size().1;
         if !(TAB_H..h - FOOTER).contains(&self.client.cursor.1) {
             return false;
         }
-        let content = self.stats_content();
+        let content = self.stats_content(lp);
         self.client
             .stats_ui
             .scroll
@@ -929,10 +927,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// A press on the statistics list's scrollbar holds it
     /// (`AbstractSelectionList.updateScrolling`).
-    pub(in crate::game::client_side) fn stats_press_scrollbar(&mut self, size: [u32; 2]) -> bool {
+    pub(in crate::game::client_side) fn stats_press_scrollbar(&mut self, lp: &mut crate::game::ClientTurn, size: [u32; 2]) -> bool {
         let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let (w, h) = (b.width, b.height);
-        let content = self.stats_content();
+        let content = self.stats_content(lp);
         self.client.stats_ui.scroll.press(
             self.client.cursor,
             Self::stats_bar(w),
@@ -942,12 +940,12 @@ impl crate::game::ClientGame<'_> {
         )
     }
     /// The pointer moved while the scrollbar is held.
-    pub(in crate::game::client_side) fn stats_drag(&mut self) -> bool {
+    pub(in crate::game::client_side) fn stats_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
         if !self.client.stats_ui.scroll.held() {
             return false;
         }
         let h = self.gui_size().1;
-        let content = self.stats_content();
+        let content = self.stats_content(lp);
         self.client
             .stats_ui
             .scroll

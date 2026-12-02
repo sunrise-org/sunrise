@@ -189,7 +189,7 @@ pub(in crate::game) fn rotate_passenger(c: &mut Minecart, yaw: &mut f32) {
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_cart_rail_direction(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         cart: Option<u32>,
         state: BlockStateId,
         pos: sunrise_core::position::BlockPos,
@@ -197,16 +197,16 @@ impl ClientGame<'_> {
         vanilla: Shape,
     ) -> Shape {
         let (Some(level), Some(epoch), Ok(api_state)) = (
-            self.level(self.common.lv.dim.id()),
+            self.level(lp, lp.common.lv.dim.id()),
             self.common.native_lifecycle.epoch(),
             state.try_into_api(),
         ) else {
             return vanilla;
         };
-        let read = ReadLevel::new(self, level, &self.common.lv.world);
+        let read = ReadLevel::new(lp, self, level, &lp.common.lv.world);
         let side = mod_api::LevelSide::Client(&read);
         let cart = cart.map(|id| mod_api::EntityRef::new(epoch, id));
-        dispatch_cart_rail_direction(side, self.common.lv.dim.level(), api_state, pos, cart, text)
+        dispatch_cart_rail_direction(side, lp.common.lv.dim.level(), api_state, pos, cart, text)
     }
 
     /// `tinted_block_model_vertices` for baked models given as they are (a
@@ -381,7 +381,7 @@ impl ClientGame<'_> {
     /// `AbstractMinecartRenderer` (old render): on the rail between the
     /// front and back points, pitched on slopes, with the display block.
     pub(in crate::game::client_side) fn cart_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -401,8 +401,8 @@ impl ClientGame<'_> {
         // Entity.shouldRenderAtSqrDistance: 64 times the bounding box's mean
         // edge, scaled by the view scale.
         let range = (WIDTH + HEIGHT + WIDTH) / 3.0 * 64.0 * self.view_scale();
-        for c in &self.common.lv.entities.carts[run] {
-            if self.hides_as_camera(c.core.id) {
+        for c in &lp.common.lv.entities.carts[run] {
+            if self.hides_as_camera(lp, c.core.id) {
                 continue;
             }
             let Some(model) = self.client.cart_models.models.get(&c.kind) else {
@@ -421,7 +421,7 @@ impl ClientGame<'_> {
             };
             // LevelExtractor.isEntityVisible: the cart the player rides always draws.
             let mut shown = None;
-            if self.common.pl.riding != Some(c.core.id) {
+            if lp.common.pl.riding != Some(c.core.id) {
                 let d = glam::DVec3::new(c.core.position.x, c.core.position.y, c.core.position.z)
                     - camera;
                 if d.length_squared() >= range * range {
@@ -453,14 +453,14 @@ impl ClientGame<'_> {
             let mut offset = glam::DVec3::ZERO;
             if new_render {
                 (yaw, pitch) = lerp.map_or((c.yaw, c.pitch), |(_, yaw, pitch)| (yaw, pitch));
-            } else if let Some(on) = self.rail_pos(Some(c.core.id), x, y, z) {
+            } else if let Some(on) = self.rail_pos(lp, Some(c.core.id), x, y, z) {
                 // getPosOffs(..., 0.3F): the float widened.
                 let half = f64::from(0.3_f32);
                 let front = self
-                    .rail_pos_offs(Some(c.core.id), x, y, z, half)
+                    .rail_pos_offs(lp, Some(c.core.id), x, y, z, half)
                     .unwrap_or(on);
                 let back = self
-                    .rail_pos_offs(Some(c.core.id), x, y, z, -half)
+                    .rail_pos_offs(lp, Some(c.core.id), x, y, z, -half)
                     .unwrap_or(on);
                 offset = glam::DVec3::new(on[0] - x, (front[1] + back[1]) / 2.0 - y, on[2] - z);
                 let d =
@@ -472,7 +472,7 @@ impl ClientGame<'_> {
                 }
             }
             let render_position = Vec3::new(x + offset.x, y + offset.y, z + offset.z);
-            self.run_stock_render_state_modifiers(c.kind.id(), c.core.id, || {
+            self.run_stock_render_state_modifiers(lp, c.kind.id(), c.core.id, || {
                 super::native_render_state_modifiers::basic_entity_render_state(
                     c.core.id,
                     a,
@@ -527,7 +527,7 @@ impl ClientGame<'_> {
                     (hurt.sin() * hurt * damage / 10.0 * c.hurt_dir as f32).to_radians(),
                 );
             }
-            let l = self.common.lv.world.light(
+            let l = lp.common.lv.world.light(
                 c.core.position.x.floor() as i32,
                 (c.core.position.y + 0.35).floor() as i32,
                 c.core.position.z.floor() as i32,
@@ -543,7 +543,7 @@ impl ClientGame<'_> {
                     ))
                     * glam::Mat4::from_rotation_y(90f32.to_radians());
                 if c.kind == CartKind::Chest {
-                    self.special_block_model(state, display, l, out);
+                    self.special_block_model(lp, state, display, l, out);
                 } else {
                     // TNT minecarts flash white as the fuse runs out (TntMinecartRenderer).
                     let swell = if c.kind == CartKind::Tnt && c.fuse > -1 {
@@ -633,15 +633,15 @@ impl ClientGame<'_> {
     }
     /// `OldMinecartBehavior.getPosOffs`.
     pub(in crate::game::client_side) fn rail_pos_offs(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         cart: Option<u32>,
         mut x: f64,
         y: f64,
         mut z: f64,
         offs: f64,
     ) -> Option<[f64; 3]> {
-        let [xt, yt, zt] = self.rail_block(Vec3::new(x, y, z), self.minecart_improvements());
-        let rail = self.rail(cart, xt, yt, zt)?;
+        let [xt, yt, zt] = self.rail_block(lp, Vec3::new(x, y, z), self.minecart_improvements());
+        let rail = self.rail(lp, cart, xt, yt, zt)?;
         let mut y = f64::from(yt) + if rail.shape.is_slope() { 1.0 } else { 0.0 };
         let (e0, e1) = rail.shape.exits();
         let (mut xd, mut zd) = (f64::from(e1[0] - e0[0]), f64::from(e1[2] - e0[2]));
@@ -656,30 +656,28 @@ impl ClientGame<'_> {
         } else if e1[1] != 0 && at(e1) {
             y += f64::from(e1[1]);
         }
-        self.rail_pos(cart, x, y, z)
+        self.rail_pos(lp, cart, x, y, z)
     }
     /// `MinecartTNT.handleEntityEvent`: event 70 calls `primeFuse`, which on a
     /// client only sets the fuse to 80. The window then counts it down
     /// (`MinecartTNT.tick`) for the smoke, the flash and the swell.
-    pub(in crate::game::client_side) fn remote_tnt_cart_event(&mut self, id: i32, event: i8) {
+    pub(in crate::game::client_side) fn remote_tnt_cart_event(&mut self, lp: &mut crate::game::ClientTurn, id: i32, event: i8) {
         if event != TNT_PRIME_EVENT {
             return;
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id as u32 && c.kind == CartKind::Tnt)
         {
-            self.common.lv.entities.carts.update(i, |c| c.fuse = 80);
+            lp.common.lv.entities.carts.update(i, |c| c.fuse = 80);
         }
     }
     /// The model of a block drawn by its block-entity renderer, as a chest
     /// minecart shows its chest and a block display its special block.
     pub(in crate::game::client_side) fn special_block_model(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: BlockStateId,
         m: glam::Mat4,
         light: u8,
@@ -687,8 +685,8 @@ impl ClientGame<'_> {
     ) {
         with_default_scene(
             &self.client.gui,
-            &self.common.lv.world,
-            self.nether_lighting(),
+            &lp.common.lv.world,
+            self.nether_lighting(lp),
             |scene| {
                 self.client_res()
                     .block_entity_render()
@@ -700,11 +698,9 @@ impl ClientGame<'_> {
     /// joined the level since the last tick, and `LocalPlayer.startRiding`'s
     /// two inside sounds when the player got in one; then what the sound
     /// instances read this tick (the ridden cart and every cart).
-    pub fn start_cart_sounds(&mut self) -> (Option<u32>, Vec<CartSound>) {
+    pub fn start_cart_sounds(&mut self, lp: &mut crate::game::ClientTurn) -> (Option<u32>, Vec<CartSound>) {
         let improved = self.minecart_improvements();
-        let carts: Vec<CartSound> = self
-            .common
-            .lv
+        let carts: Vec<CartSound> = lp.common.lv
             .entities
             .carts
             .iter()
@@ -725,15 +721,13 @@ impl ClientGame<'_> {
         for cart in &carts {
             if !self.client.cart_sounds.contains(&cart.id) {
                 let instance = SoundInstance::minecart(cart, random_source::create());
-                let (_, res) = self.play_audio_instance(instance, false);
+                let (_, res) = self.play_audio_instance(lp, instance, false);
                 if res != PlayResult::NotStarted {
                     self.client.cart_sounds.insert(cart.id);
                 }
             }
         }
-        let vehicle = self
-            .common
-            .pl
+        let vehicle = lp.common.pl
             .riding
             .filter(|id| carts.iter().any(|c| c.id == *id));
         if vehicle != self.client.riding_cart_sounds
@@ -743,7 +737,7 @@ impl ClientGame<'_> {
             for underwater in [true, false] {
                 let instance =
                     SoundInstance::riding_minecart(cart, underwater, random_source::create());
-                let (_, res) = self.play_audio_instance(instance, false);
+                let (_, res) = self.play_audio_instance(lp, instance, false);
                 if res == PlayResult::NotStarted {
                     started = false;
                 }

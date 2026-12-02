@@ -59,7 +59,7 @@ impl ClientGame<'_> {
     }
     /// `ClientLevel.getBlockTint(pos, resolver)`, without consulting block or fluid tint sources.
     pub(in crate::game) fn biome_tint(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         resolver: ColorResolver,
     ) -> Result<u32, LevelReadError> {
@@ -68,7 +68,7 @@ impl ClientGame<'_> {
         Ok(sunrise_client::mesher::biome_tint(
             pos,
             resolver,
-            &self.tint_region(pos),
+            &self.tint_region(lp, pos),
             self.mesh_biomes(),
             self.client.streaming.biome_zoom,
             self.client.streaming.biome_blend,
@@ -83,12 +83,12 @@ impl ClientGame<'_> {
     /// mesher gives it (`MeshTables::water_tint`, the packs' water colormap included). Both read the
     /// mesher's current biome colours, including after `refresh_biome_colors`.
     pub(in crate::game) fn block_tint_color(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: BlockStateId,
         tint_index: i32,
         pos: [i32; 3],
     ) -> Option<u32> {
-        let region = self.tint_region(pos);
+        let region = self.tint_region(lp, pos);
         let biomes = self.mesh_biomes();
         let block = self
             .client
@@ -123,12 +123,11 @@ impl ClientGame<'_> {
     }
 
     /// The mesher's 3×3 chunk region centred on the chunk that contains `pos`.
-    fn tint_region(&self, [x, _, z]: [i32; 3]) -> [[Option<&Chunk>; 3]; 3] {
+    fn tint_region<'a>(&self, lp: &'a crate::game::ClientTurn, [x, _, z]: [i32; 3]) -> [[Option<&'a Chunk>; 3]; 3] {
         let (cx, cz) = (x >> 4, z >> 4);
         std::array::from_fn(|dz| {
             std::array::from_fn(|dx| {
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .chunks
                     .get(&(cx + dx as i32 - 1, cz + dz as i32 - 1))

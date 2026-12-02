@@ -4,39 +4,35 @@ use sunrise_sim::spear_sim::Kinetic;
 
 impl ClientGame<'_> {
     /// A sound at the player's feet.
-    pub(in crate::game) fn client_play_at_feet(&mut self, sound: &str) {
-        if let Some(p) = &self.common.pl.player {
+    pub(in crate::game) fn client_play_at_feet(&mut self, lp: &mut crate::game::ClientTurn, sound: &str) {
+        if let Some(p) = &lp.common.pl.player {
             let at = [p.position.x, p.position.y, p.position.z];
             self.play_audio(sound, Some(at), 1.0, 1.0);
         }
     }
     /// `getTicksSinceLastKineticHitFeedback` of this window's player.
-    pub(in crate::game) fn kinetic_hit_ticks(&self, partial: f32) -> f32 {
+    pub(in crate::game) fn kinetic_hit_ticks(&self, lp: &crate::game::ClientTurn, partial: f32) -> f32 {
         self.common.kinetic_feedback.get(&OWN).map_or(0.0, |&t| {
-            (self.common.lv.world.game_time - t) as f32 + partial
+            (lp.common.lv.world.game_time - t) as f32 + partial
         })
     }
     /// `LivingEntity.handleEntityEvent(2)` on a server's client: the
     /// player `id` (this one, or another) was hit by the spear it uses.
-    pub(in crate::game) fn remote_kinetic_hit(&mut self, id: i32) {
+    pub(in crate::game) fn remote_kinetic_hit(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
         let own = self
             .client
             .remote
             .as_ref()
             .is_some_and(|r| r.entity_id == id);
         let (item, at) = if own {
-            let item = self
-                .common
-                .pl
+            let item = lp.common.pl
                 .using
-                .and_then(|(slot, _)| self.common.stack_in(slot))
+                .and_then(|(slot, _)| self.common.stack_in(&lp.common, slot))
                 .map(|s| s.item.clone());
-            let at = self.common.pl.player.as_ref().map(|p| p.position);
+            let at = lp.common.pl.player.as_ref().map(|p| p.position);
             (item, at)
         } else {
-            let mob = self
-                .common
-                .lv
+            let mob = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -51,7 +47,7 @@ impl ClientGame<'_> {
             (item, mob.map(|m| m.core.position))
         };
         if let (Some(kinetic), Some(at)) = (item.as_deref().and_then(Kinetic::of), at)
-            && self.common.kinetic_hit_feedback(if own { OWN } else { id })
+            && self.common.kinetic_hit_feedback(&mut lp.common, if own { OWN } else { id })
         {
             self.play_audio_unshared(kinetic.hit_sound, Some(at.components()), 1.0, 1.0);
         }

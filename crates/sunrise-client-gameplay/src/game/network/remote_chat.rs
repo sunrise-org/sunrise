@@ -167,7 +167,7 @@ impl crate::game::ClientGame<'_> {
 
     /// ClientPacketListener.tick's key refresh (shouldRefreshKeyPair), then
     /// setKeyPair with whatever key pair is ready.
-    pub(in crate::game::client_side) fn tick_chat_session(&mut self) {
+    pub(in crate::game::client_side) fn tick_chat_session(&mut self, lp: &mut crate::game::ClientTurn) {
         // shouldRefreshKeyPair is asked only once there is a chat session; a
         // first key pair arrives through the join's prepareKeyPair.
         if self
@@ -185,14 +185,14 @@ impl crate::game::ClientGame<'_> {
             {
                 auth::prepare_chat_keys_for(account, false);
             }
-            self.update_chat_session();
+            self.update_chat_session(lp);
         }
     }
 
     /// setKeyPair: only for the signed-in account's own profile
     /// (isLocalPlayer), and only when the key pair changed: a new session
     /// (random id, chain from link 0) the server hears of at once.
-    fn update_chat_session(&mut self) {
+    fn update_chat_session(&mut self, lp: &mut crate::game::ClientTurn) {
         let Some(account) = self.auth() else {
             return;
         };
@@ -220,14 +220,14 @@ impl crate::game::ClientGame<'_> {
             key_signature: keys.public.signature.clone(),
         });
         r.secure_chat.session = Some((keys, Encoder::new(account.uuid, id)));
-        self.send(packet);
+        self.send(lp, packet);
     }
 
     /// `ClientPacketListener.sendChat` / `sendCommand`: the play listener, not
     /// the input box. The server still applies signatures, permissions and chat policy.
-    pub(in crate::game) fn send_chat(&mut self, message: &str) -> Result<(), String> {
+    pub(in crate::game) fn send_chat(&mut self, lp: &mut crate::game::ClientTurn, message: &str) -> Result<(), String> {
         if let Some(command) = message.strip_prefix('/') {
-            return self.send_command(command).map(|_| ());
+            return self.send_command(lp, command).map(|_| ());
         }
         let remote = self
             .client
@@ -249,11 +249,11 @@ impl crate::game::ClientGame<'_> {
                     .push(message.to_owned());
                 return Ok(());
             }
-            let (id, uuid) = (self.own_entity_id(), remote.profile);
+            let (id, uuid) = (self.own_entity_id(lp), remote.profile);
             let mut text = message.to_owned();
             let mut cancel = false;
             self.client.native_client_commands.chat_dispatching = true;
-            self.native_client_chat(id, uuid, message, &mut text, &mut cancel);
+            self.native_client_chat(lp, id, uuid, message, &mut text, &mut cancel);
             self.client.native_client_commands.chat_dispatching = false;
             if cancel {
                 return Ok(());
@@ -264,7 +264,7 @@ impl crate::game::ClientGame<'_> {
             message
         };
         if !content.is_empty() {
-            self.send_with_chat_state(|timestamp, salt, last_seen, sign| {
+            self.send_with_chat_state(lp, |timestamp, salt, last_seen, sign| {
                 S::Chat(play::Chat {
                     message: content.to_owned(),
                     timestamp,
@@ -282,23 +282,23 @@ impl crate::game::ClientGame<'_> {
     /// all with the same time, salt and last seen (without a chat session the
     /// signature list is empty, as in vanilla); any other command goes as the
     /// unsigned packet.
-    pub fn send_command(&mut self, command: &str) -> Result<Option<ClientCommandOutcome>, String> {
-        self.submit_client_command(command, PendingClientCommandKind::Signed, None)
+    pub fn send_command(&mut self, lp: &mut crate::game::ClientTurn, command: &str) -> Result<Option<ClientCommandOutcome>, String> {
+        self.submit_client_command(lp, command, PendingClientCommandKind::Signed, None)
     }
 
     /// `ClientCommandHandler.runCommand` precedes both signed and unattended server submission.
     pub(in crate::game::client_side) fn submit_client_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         input: &str,
         kind: PendingClientCommandKind,
         chain: Option<Arc<ClientCommandChain>>,
     ) -> Result<Option<ClientCommandOutcome>, String> {
-        self.submit_client_command_with_sent(input, kind, chain)
+        self.submit_client_command_with_sent(lp, input, kind, chain)
             .map(|(outcome, _)| outcome)
     }
 
     fn submit_client_command_with_sent(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         input: &str,
         kind: PendingClientCommandKind,
         chain: Option<Arc<ClientCommandChain>>,
@@ -325,22 +325,22 @@ impl crate::game::ClientGame<'_> {
         if self.client.native_client_commands.defer(input, kind) {
             return Ok((None, false));
         }
-        if let Some(outcome) = self.run_client_native_command_in_chain(command, chain) {
+        if let Some(outcome) = self.run_client_native_command_in_chain(lp, command, chain) {
             return Ok((Some(outcome), false));
         }
         let sent = match kind {
             PendingClientCommandKind::Signed => {
-                self.send_server_command(command)?;
+                self.send_server_command(lp, command)?;
                 true
             }
-            PendingClientCommandKind::Unattended => self.send_server_unattended_command(command),
+            PendingClientCommandKind::Unattended => self.send_server_unattended_command(lp, command),
         };
         Ok((None, sent))
     }
 
     /// Sign only arguments from the remote dispatcher, never client-only display branches.
     pub(in crate::game::client_side) fn send_server_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         command: &str,
     ) -> Result<(), String> {
         let remote = self
@@ -356,14 +356,14 @@ impl crate::game::ClientGame<'_> {
                     .signable_arguments(tree)
             });
         if arguments.is_empty() {
-            return match self.send_play(S::ChatCommand(play::ChatCommand {
+            return match self.send_play(lp, S::ChatCommand(play::ChatCommand {
                 command: command.to_owned(),
             })) {
                 PlaySend::Admitted | PlaySend::Cancelled => Ok(()),
                 PlaySend::Unavailable => Err("command packet was not admitted".into()),
             };
         }
-        self.send_with_chat_state(|timestamp, salt, last_seen, sign| {
+        self.send_with_chat_state(lp, |timestamp, salt, last_seen, sign| {
             let arguments = arguments
                 .into_iter()
                 .filter_map(|(name, value)| {
@@ -383,7 +383,7 @@ impl crate::game::ClientGame<'_> {
     /// Build against the pending last-seen window and next signing links. Neither
     /// is consumed until the packet is accepted by the play queue.
     fn send_with_chat_state(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         packet: impl FnOnce(
             i64,
             i64,
@@ -417,7 +417,7 @@ impl crate::game::ClientGame<'_> {
             )
         });
         let next = next.map(|(_, encoder)| encoder);
-        match self.send_play(packet) {
+        match self.send_play(lp, packet) {
             PlaySend::Admitted => {
                 if let Some(remote) = self.client.remote.as_mut() {
                     let chat = &mut remote.secure_chat;
@@ -441,12 +441,12 @@ impl crate::game::ClientGame<'_> {
     /// a server nor a mod can have the player sign a message they never saw.
     /// Returns true when sent without a confirmation, so a dialog can open
     /// its screen after the command.
-    pub(in crate::game::client_side) fn send_unattended_command(&mut self, command: &str) -> bool {
-        self.submit_client_command_with_sent(command, PendingClientCommandKind::Unattended, None)
+    pub(in crate::game::client_side) fn send_unattended_command(&mut self, lp: &mut crate::game::ClientTurn, command: &str) -> bool {
+        self.submit_client_command_with_sent(lp, command, PendingClientCommandKind::Unattended, None)
             .is_ok_and(|(_, sent)| sent)
     }
 
-    fn send_server_unattended_command(&mut self, command: &str) -> bool {
+    fn send_server_unattended_command(&mut self, lp: &mut crate::game::ClientTurn, command: &str) -> bool {
         // Vanilla's dispatcher is empty until the server sends its tree.
         let check = self
             .client
@@ -462,7 +462,7 @@ impl crate::game::ClientGame<'_> {
             CommandCheck::NoIssues => {
                 // Verification above excludes message arguments. Use the ordinary sender so
                 // releases without an unsigned command packet still acknowledge seen chat.
-                return self.send_server_command(command).is_ok();
+                return self.send_server_command(lp, command).is_ok();
             }
             CommandCheck::ParseErrors => (
                 "multiplayer.confirm_command.parse_errors",
@@ -481,7 +481,7 @@ impl crate::game::ClientGame<'_> {
                 },
             ),
         };
-        self.open_screen_overlay("command_prompt", |game| {
+        self.open_screen_overlay(lp, "command_prompt", |game| {
             game.client.command_prompt.0 = Some(CommandPrompt {
                 command: command.to_owned(),
                 message,
@@ -490,7 +490,7 @@ impl crate::game::ClientGame<'_> {
                 behind: None,
                 focus: None,
             });
-            game.capture(false);
+            game.capture(lp, false);
         });
         false
     }
@@ -524,7 +524,7 @@ impl crate::game::ClientGame<'_> {
         choice
     }
 
-    pub(in crate::game::client_side) fn draw_command_prompt(&self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_command_prompt(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         let Some(prompt) = &self.client.command_prompt.0 else {
             return;
         };
@@ -559,43 +559,43 @@ impl crate::game::ClientGame<'_> {
         ];
         let layout = self.command_prompt_layout(prompt, (w, h));
         layout.draw(batch, atlas, self.client.cursor, &labels);
-        self.draw_overlay_mounted_widgets(batch, "command_prompt");
+        self.draw_overlay_mounted_widgets(lp, batch, "command_prompt");
     }
 
     /// The confirmation's answer; on no, what was behind it is back.
-    pub(in crate::game::client_side) fn answer_command_prompt(&mut self, yes: bool) {
+    pub(in crate::game::client_side) fn answer_command_prompt(&mut self, lp: &mut crate::game::ClientTurn, yes: bool) {
         let Some(prompt) = self.client.command_prompt.0.take() else {
             return;
         };
         match (yes, prompt.accept, prompt.behind) {
             (true, CommandAccept::Run, _) => {
                 if self.client.remote.is_some() {
-                    self.send(S::ChatCommand(play::ChatCommand {
+                    self.send(lp, S::ChatCommand(play::ChatCommand {
                         command: prompt.command,
                     }));
                 }
             }
             // Gui.openChatAndAddText.
             (true, CommandAccept::Suggest, _) => {
-                self.begin_chat_screen(&format!("/{}", prompt.command), false);
+                self.begin_chat_screen(lp, &format!("/{}", prompt.command), false);
             }
             (true, CommandAccept::Copy, _) => {
                 use sunrise_client::clipboard::Clipboard;
                 self.client.clipboard.0.set(&format!("/{}", prompt.command));
             }
-            (false, _, Some(Behind::Book(book))) => self.open_book(*book),
-            (false, _, Some(Behind::Dialog(dialog))) => self.reopen_dialog(dialog),
+            (false, _, Some(Behind::Book(book))) => self.open_book(lp, *book),
+            (false, _, Some(Behind::Dialog(dialog))) => self.reopen_dialog(lp, dialog),
             (false, _, None) => {}
         }
-        self.refresh_screen_widgets();
+        self.refresh_screen_widgets(lp);
         if self.client.screen == Screen::Playing && !self.screen_over_playing() {
-            self.capture(true);
+            self.capture(lp, true);
         }
     }
 
     /// ConfirmScreen.keyPressed, and what its buttons take from the keyboard
     /// (Screen's focus navigation, AbstractButton's Enter and Space).
-    pub(in crate::game::client_side) fn command_prompt_key(&mut self, key: KeyCode) -> bool {
+    pub(in crate::game::client_side) fn command_prompt_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> bool {
         let (size, shift) = (self.gui_size(), self.has_shift_down());
         let Some(prompt) = &self.client.command_prompt.0 else {
             return false;
@@ -603,7 +603,7 @@ impl crate::game::ClientGame<'_> {
         let mut choice = self.command_prompt_layout(prompt, size);
         match key {
             KeyCode::Escape => {
-                self.answer_command_prompt(false);
+                self.answer_command_prompt(lp, false);
                 return true;
             }
             KeyCode::Tab => choice.tab(shift),
@@ -611,7 +611,7 @@ impl crate::game::ClientGame<'_> {
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                 if let Some(button) = choice.pressed() {
                     self.play_audio_button_click();
-                    self.answer_command_prompt(button == 0);
+                    self.answer_command_prompt(lp, button == 0);
                     return true;
                 }
                 return false;
@@ -625,16 +625,16 @@ impl crate::game::ClientGame<'_> {
         false
     }
 
-    pub(in crate::game) fn command_prompt_press_child(&mut self, tag: u64) -> bool {
+    pub(in crate::game) fn command_prompt_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
         if self.client.command_prompt.0.is_none() || tag > 1 {
             return false;
         }
         self.play_audio_button_click();
-        self.answer_command_prompt(tag == 0);
+        self.answer_command_prompt(lp, tag == 0);
         true
     }
 
-    pub(in crate::game::client_side) fn command_prompt_click(&mut self) -> bool {
+    pub(in crate::game::client_side) fn command_prompt_click(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
         let Some(prompt) = &self.client.command_prompt.0 else {
             return false;
         };
@@ -643,7 +643,7 @@ impl crate::game::ClientGame<'_> {
             .pressed_at(self.client.cursor);
         if let Some(button) = pressed {
             self.play_audio_button_click();
-            self.answer_command_prompt(button == 0);
+            self.answer_command_prompt(lp, button == 0);
         }
         pressed.is_some()
     }
@@ -651,20 +651,20 @@ impl crate::game::ClientGame<'_> {
     /// markMessageAsProcessed, when the chat takes a signed message (past
     /// any Chat Delay): whether it was shown, and an acknowledgement once more
     /// than 64 wait (sendChatAcknowledgement).
-    pub fn mark_message_processed(&mut self, signature: &Signature, shown: bool) {
+    pub fn mark_message_processed(&mut self, lp: &mut crate::game::ClientTurn, signature: &Signature, shown: bool) {
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
         let tracker = &mut r.secure_chat.tracker;
         if tracker.add_pending(signature, shown) && tracker.offset() > ACK_AFTER {
             let offset = tracker.take_offset();
-            self.send(S::ChatAck(play::ChatAck { offset }));
+            self.send(lp, S::ChatAck(play::ChatAck { offset }));
         }
     }
 
     /// `ClientPacketListener.sendChatAcknowledgement`, used after a
     /// configuration transition flushes the delayed chat queue.
-    pub(in crate::game::client_side) fn send_chat_acknowledgement(&mut self) {
+    pub(in crate::game::client_side) fn send_chat_acknowledgement(&mut self, lp: &mut crate::game::ClientTurn) {
         let offset = self
             .client
             .remote
@@ -672,7 +672,7 @@ impl crate::game::ClientGame<'_> {
             .map(|r| r.secure_chat.tracker.take_offset())
             .unwrap_or(0);
         if offset > 0 {
-            self.send(S::ChatAck(play::ChatAck { offset }));
+            self.send(lp, S::ChatAck(play::ChatAck { offset }));
         }
     }
 }

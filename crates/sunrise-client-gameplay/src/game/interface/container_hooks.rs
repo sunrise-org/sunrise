@@ -154,21 +154,21 @@ impl Container for Open<'_, '_> {
         self.slots
             .iter()
             .map(|&i| {
-                let (x, y) = game.slot_position(i);
-                Slot::new(SlotId(i as u32), game.container_role(i), x, y)
+                let (x, y) = game.slot_position(self.lp, i);
+                Slot::new(SlotId(i as u32), game.container_role(self.lp, i), x, y)
             })
             .collect()
     }
     fn stack(&self, slot: SlotId) -> Option<Stack> {
-        let stack = self.game().slot_view(self.slot(slot)?)?;
+        let stack = self.game().slot_view(self.lp, self.slot(slot)?)?;
         Some(self.stack_of(&stack))
     }
     fn carried(&self) -> Option<Stack> {
-        self.game().pl.carried.as_ref().map(|s| self.stack_of(s))
+        self.lp.common.pl.carried.as_ref().map(|s| self.stack_of(s))
     }
     fn name(&self, slot: SlotId) -> Option<String> {
         let game = self.game();
-        let stack = game.slot_view(self.slot(slot)?)?;
+        let stack = game.slot_view(self.lp, self.slot(slot)?)?;
         Some(game.stack_hover_name(&stack))
     }
     fn takes_one(&mut self, slot: SlotId, of: &Stack) -> bool {
@@ -182,14 +182,14 @@ impl Container for Open<'_, '_> {
             return false;
         };
         self.game_mut()
-            .is_some_and(|g| g.slot_takes_one(slot, &stack))
+            .is_some_and(|g| g.slot_takes_one(self.lp, slot, &stack))
     }
     fn landing(&mut self, slot: SlotId) -> Vec<SlotId> {
         let Some(slot) = self.slot(slot) else {
             return Vec::new();
         };
         self.game_mut()
-            .map(|g| g.slot_landing(slot))
+            .map(|g| g.slot_landing(self.lp, slot))
             .unwrap_or_default()
             .into_iter()
             .map(|i| SlotId(i as u32))
@@ -203,9 +203,9 @@ impl Container for Open<'_, '_> {
             return false;
         };
         match click {
-            Click::Pick { right } => game.slot_click(slot, i32::from(right), Input::Pickup),
-            Click::QuickMove => game.slot_click(slot, 0, Input::QuickMove),
-            Click::Put { one } => game.slot_put(slot, one),
+            Click::Pick { right } => game.slot_click(self.lp, slot, i32::from(right), Input::Pickup),
+            Click::QuickMove => game.slot_click(self.lp, slot, 0, Input::QuickMove),
+            Click::Put { one } => game.slot_put(self.lp, slot, one),
         }
     }
     fn spread(&self) -> usize {
@@ -262,7 +262,7 @@ impl hud::Canvas for Canvas<'_> {
 impl<'g> crate::game::ClientGame<'g> {
     /// The menu type id of the open menu screen: the player's own, any container, workstation,
     /// trade, mount or mod menu; not creative's tabs, which have no menu type.
-    fn container_menu_id(&self) -> Option<String> {
+    fn container_menu_id(&self, lp: &crate::game::ClientTurn) -> Option<String> {
         if self.client.screen != Screen::Inventory {
             return None;
         }
@@ -272,16 +272,16 @@ impl<'g> crate::game::ClientGame<'g> {
         if self.client.remote.is_some() {
             return Some(self.remote_menu_type().unwrap_or("inventory").to_owned());
         }
-        if let Some(station) = &self.common.pl.station {
+        if let Some(station) = &lp.common.pl.station {
             return local_menu_id(Local::Station(station.kind));
         }
-        local_menu_id(match self.common.container_kind() {
-            None if self.common.pl.craft_size == 3 => Local::Crafting,
+        local_menu_id(match self.common.container_kind(&lp.common) {
+            None if lp.common.pl.craft_size == 3 => Local::Crafting,
             None => Local::Inventory,
             Some(BlockEntity::Chest(_)) => Local::Chest {
-                rows: self.chest_rows(),
-                shulker: self.container_block_is_shulker(),
-                size: self.common.open_container_size(),
+                rows: self.chest_rows(lp),
+                shulker: self.container_block_is_shulker(lp),
+                size: self.common.open_container_size(&lp.common),
             },
             Some(BlockEntity::Furnace(f)) => Local::Furnace(f.kind),
             Some(BlockEntity::Brewing(_)) => Local::Brewing,
@@ -290,9 +290,9 @@ impl<'g> crate::game::ClientGame<'g> {
         })
     }
     /// What a game slot is for in the open menu.
-    pub(in crate::game::client_side) fn container_role(&self, slot: usize) -> Role {
+    pub(in crate::game::client_side) fn container_role(&self, lp: &crate::game::ClientTurn, slot: usize) -> Role {
         if let Some(role) = self
-            .shown_mod_menu_type()
+            .shown_mod_menu_type(lp)
             .and_then(|menu| mod_menu_role(menu, slot))
         {
             return role;
@@ -310,7 +310,7 @@ impl<'g> crate::game::ClientGame<'g> {
             s if sunrise_gameplay_common::game::inventory_slots::container_slot_index(s)
                 .is_some() =>
             {
-                match self.common.container_kind() {
+                match self.common.container_kind(&lp.common) {
                     Some(BlockEntity::Furnace(_)) if slot == 302 => Role::Result,
                     Some(BlockEntity::Crafter(_)) if slot == 309 => Role::Result,
                     Some(
@@ -323,8 +323,8 @@ impl<'g> crate::game::ClientGame<'g> {
         }
     }
     /// The open mod menu's type, when a mod's menu is open.
-    fn shown_mod_menu_type(&self) -> Option<&'static ModMenuType> {
-        if !matches!(self.container_kind(), Some(BlockEntity::Mod(_))) {
+    fn shown_mod_menu_type(&self, lp: &crate::game::ClientTurn) -> Option<&'static ModMenuType> {
+        if !matches!(self.container_kind(&lp.common), Some(BlockEntity::Mod(_))) {
             return None;
         }
         self.remote_menu_type()
@@ -332,38 +332,38 @@ impl<'g> crate::game::ClientGame<'g> {
     }
     /// The panel's corner, which slot positions are from, and its size, as `batch`'s frame lays
     /// the screen out.
-    fn container_frame(&self, batch: &HudBatch) -> ((f32, f32), Panel) {
+    fn container_frame(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> ((f32, f32), Panel) {
         let (origin, width, height) = match self.built_container(batch) {
             Some(layout) => (layout.origin, layout.image[2], layout.image[3]),
             None => (
-                self.inventory_origin_unbuilt(batch),
-                self.native_screen_width().unwrap_or(176.0),
-                self.screen_height(),
+                self.inventory_origin_unbuilt(lp, batch),
+                self.native_screen_width(lp).unwrap_or(176.0),
+                self.screen_height(lp),
             ),
         };
         // titleLabelY and inventoryLabelY (imageHeight - 94).
         (origin, Panel::new(width, height, 6.0, height - 94.0))
     }
     /// The view for input, when a hook is registered and the screen is a menu.
-    fn open_container<'a>(&'a mut self) -> Option<Open<'a, 'g>> {
+    fn open_container<'a>(&'a mut self, lp: &mut crate::game::ClientTurn) -> Option<Open<'a, 'g>> {
         if !api::engine::any() {
             return None;
         }
         if self.screen_over_playing() {
             return None;
         }
-        let menu = self.container_menu_id()?;
+        let menu = self.container_menu_id(lp)?;
         #[cfg(any(test, feature = "test-support"))]
         BUILT.with(|n| n.set(n.get() + 1));
-        let slots = self.slots();
+        let slots = self.slots(lp);
         let (origin, panel) = match self.client.renderer.0.as_ref() {
-            Some(r) => self.container_frame(&HudBatch::new(
+            Some(r) => self.container_frame(lp, &HudBatch::new(
                 [r.config.width, r.config.height],
                 self.client.settings.gui_scale_inputs(),
             )),
             None => (
                 (0.0, 0.0),
-                Panel::new(176.0, self.screen_height(), 6.0, 72.0),
+                Panel::new(176.0, self.screen_height(lp), 6.0, 72.0),
             ),
         };
         Some(Open {
@@ -375,8 +375,8 @@ impl<'g> crate::game::ClientGame<'g> {
             seen: RefCell::default(),
         })
     }
-    fn container_target(&self) -> Option<SlotId> {
-        self.inventory_target().0.map(|s| SlotId(s as u32))
+    fn container_target(&self, lp: &crate::game::ClientTurn) -> Option<SlotId> {
+        self.inventory_target(lp).0.map(|s| SlotId(s as u32))
     }
     /// A mouse button's release clears the latch of a press a hook took: true when the press was
     /// the hooks', so the release is too. Called for every real button-up, before any hook.
@@ -386,12 +386,12 @@ impl<'g> crate::game::ClientGame<'g> {
     /// A mouse button down or up on a menu screen, once the mods' pre hooks let it through: true
     /// when a hook took it, or for the release of a press a hook took (`owned`). A release a hook
     /// takes from vanilla's own press ends vanilla's quick craft drag without a click.
-    pub fn container_mouse(&mut self, button: MouseButton, pressed: bool, owned: bool) -> bool {
+    pub fn container_mouse(&mut self, lp: &mut crate::game::ClientTurn, button: MouseButton, pressed: bool, owned: bool) -> bool {
         if !api::engine::any() {
             return owned;
         }
-        let slot = self.container_target();
-        let Some(mut open) = self.open_container() else {
+        let slot = self.container_target(lp);
+        let Some(mut open) = self.open_container(lp) else {
             return owned;
         };
         if !pressed {
@@ -415,7 +415,7 @@ impl<'g> crate::game::ClientGame<'g> {
     }
     /// The cursor moved with a button held, once the mods' pre hook let it through: true when a
     /// hook took it. A drag taken from vanilla's own press ends its quick craft drag.
-    pub fn container_drag(&mut self) -> bool {
+    pub fn container_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
         if !api::engine::any() {
             return false;
         }
@@ -426,8 +426,8 @@ impl<'g> crate::game::ClientGame<'g> {
         else {
             return false;
         };
-        let slot = self.container_target();
-        let Some(mut open) = self.open_container() else {
+        let slot = self.container_target(lp);
+        let Some(mut open) = self.open_container(lp) else {
             return false;
         };
         let taken = api::engine::drag(&mut open, slot, button_of(button));
@@ -438,48 +438,48 @@ impl<'g> crate::game::ClientGame<'g> {
     }
     /// The wheel over a menu screen, once the mods' pre hook let it through: true when a hook
     /// took it.
-    pub(in crate::game::client_side) fn container_wheel(&mut self, steps: f32) -> bool {
+    pub(in crate::game::client_side) fn container_wheel(&mut self, lp: &mut crate::game::ClientTurn, steps: f32) -> bool {
         if !api::engine::any() {
             return false;
         }
-        let slot = self.container_target();
-        let Some(mut open) = self.open_container() else {
+        let slot = self.container_target(lp);
+        let Some(mut open) = self.open_container(lp) else {
             return false;
         };
         api::engine::wheel(&mut open, slot, steps)
     }
     /// A key press on a menu screen, once the mods' pre hook let it through, unless a text field
     /// has the focus: true when a hook took it.
-    pub fn container_key(&mut self, key: KeyCode) -> bool {
-        if !api::engine::any() || self.text_input_focused() {
+    pub fn container_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> bool {
+        if !api::engine::any() || self.text_input_focused(lp) {
             return false;
         }
         let Some(name) = sunrise_client::keybinds::key_name(key) else {
             return false;
         };
-        let slot = self.container_target();
-        let Some(mut open) = self.open_container() else {
+        let slot = self.container_target(lp);
+        let Some(mut open) = self.open_container(lp) else {
             return false;
         };
         api::engine::key(&mut open, slot, name)
     }
     /// What the hooks draw over the open menu screen, at its foreground phase.
-    pub fn draw_container_hooks(&self, batch: &mut HudBatch) {
+    pub fn draw_container_hooks(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) {
         if !api::engine::any() {
             return;
         }
-        let Some(menu) = self.container_menu_id() else {
+        let Some(menu) = self.container_menu_id(lp) else {
             return;
         };
         #[cfg(any(test, feature = "test-support"))]
         BUILT.with(|n| n.set(n.get() + 1));
-        let (origin, panel) = self.container_frame(batch);
+        let (origin, panel) = self.container_frame(lp, batch);
         let open = Open {
             game: Backing::Shared(self),
             menu,
             origin,
             panel,
-            slots: self.slots(),
+            slots: self.slots(lp),
             seen: RefCell::default(),
         };
         let mut canvas = Canvas {
@@ -493,17 +493,17 @@ impl<'g> crate::game::ClientGame<'g> {
 
 impl crate::game::ClientGame<'_> {
     /// One ordinary click on a game slot. False when nothing took it.
-    pub fn slot_click(&mut self, slot: usize, button: i32, input: Input) -> bool {
+    pub fn slot_click(&mut self, lp: &mut crate::game::ClientTurn, slot: usize, button: i32, input: Input) -> bool {
         if self.client.remote.is_none() {
             return false;
         }
-        self.remote_menu_ops(&[(Some(slot), button, input)])
+        self.remote_menu_ops(lp, &[(Some(slot), button, input)])
     }
     /// Puts the hand's stack (`right`: one of it) in `slot`, as a one-slot
     /// drag (`QUICK_CRAFT`) and not a click: a server that has the hand empty
     /// (the stack it was to come from just burned as fuel) ignores a drag, but
     /// a click would pick up what's in `slot`.
-    pub(in crate::game::client_side) fn slot_put(&mut self, slot: usize, right: bool) -> bool {
+    pub(in crate::game::client_side) fn slot_put(&mut self, lp: &mut crate::game::ClientTurn, slot: usize, right: bool) -> bool {
         let kind = i32::from(right) << 2;
         let ops = [
             (None, kind, Input::QuickCraft),
@@ -513,16 +513,16 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_none() {
             return false;
         }
-        self.remote_menu_ops(&ops)
+        self.remote_menu_ops(lp, &ops)
     }
     /// `slot` takes one more of `stack`, by the open menu's rules.
     pub(in crate::game::client_side) fn slot_takes_one(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         slot: usize,
         stack: &ItemStack,
     ) -> bool {
         let mut takes = false;
-        self.menu_session(|menu, env, to_menu| {
+        self.menu_session(lp, |menu, env, to_menu| {
             takes = to_menu(slot).is_some_and(|i| menu.takes_one(env, i, stack));
             Some(false)
         });
@@ -530,10 +530,10 @@ impl crate::game::ClientGame<'_> {
     }
     /// Where vanilla's quick move would put `slot`'s items, tried on a copy
     /// of the menu that's dropped (`Some(false)` keeps nothing).
-    pub fn slot_landing(&mut self, slot: usize) -> Vec<usize> {
-        let slots = self.slots();
+    pub fn slot_landing(&mut self, lp: &mut crate::game::ClientTurn, slot: usize) -> Vec<usize> {
+        let slots = self.slots(lp);
         let mut landing = Vec::new();
-        self.menu_session(|menu, env, to_menu| {
+        self.menu_session(lp, |menu, env, to_menu| {
             let from = to_menu(slot)?;
             landing = menu
                 .quick_move_landing(env, from)

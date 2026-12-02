@@ -73,7 +73,7 @@ impl ClientGame<'_> {
     /// through the resource reload and then the
     /// server's data reload (`mods_reloaded`); those that add blocks, items or
     /// worldgen wait for a restart.
-    pub(in crate::game::client_side) fn switch_mods(&mut self) {
+    pub(in crate::game::client_side) fn switch_mods(&mut self, lp: &mut crate::game::ClientTurn) {
         let Some(applied) = self.common.mods.applied.clone() else {
             return;
         };
@@ -117,7 +117,7 @@ impl ClientGame<'_> {
         );
         self.common.mods.applied = Some(next);
         self.common.mods.live = Some(std::time::Instant::now());
-        self.reload_packs();
+        self.reload_packs(lp);
     }
 
     #[cfg(any(test, feature = "test-support"))]

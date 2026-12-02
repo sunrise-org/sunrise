@@ -367,12 +367,12 @@ impl crate::game::ClientGame<'_> {
             icons: pause_icons(w, h, inputs.links, inputs.additions, &inputs.rows),
         }
     }
-    pub(in crate::game::client_side) fn draw_pause_menu(&mut self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_pause_menu(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         let friends = self.friends_shown();
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
         let title = Text::translate("menu.game", &[]);
         widgets::begin_screen(|| ScreenInfo::new("pause", title.plain()));
         let tw = atlas.font.width_text(&title);
@@ -478,7 +478,7 @@ impl crate::game::ClientGame<'_> {
         for button in layout.buttons.iter().skip(3) {
             draw_pause_button(batch, &mut tooltip, button);
         }
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
         // SpriteIconButton.withTootip: the label as a tooltip.
         if let Some(tip) = tooltip {
             let lines: Vec<Text> = atlas
@@ -490,43 +490,43 @@ impl crate::game::ClientGame<'_> {
             ui::tooltip(batch, atlas, &lines, self.client.cursor);
         }
     }
-    pub fn execute_pause_action(&mut self, hit: u8) -> Result<()> {
+    pub fn execute_pause_action(&mut self, lp: &mut crate::game::ClientTurn, hit: u8) -> Result<()> {
         match hit {
             0 => {
                 self.client.pause_focus = None;
-                self.set_screen(Screen::Playing);
-                self.capture(true);
+                self.set_screen(lp, Screen::Playing);
+                self.capture(lp, true);
             }
-            1 => self.open_options(false),
-            3 => self.open_stats(),
-            4 => self.open_advancements(true),
-            9 => self.open_world_options(),
-            10 => self.set_screen(Screen::Friends),
+            1 => self.open_options(lp, false),
+            3 => self.open_stats(lp),
+            4 => self.open_advancements(lp, true),
+            9 => self.open_world_options(lp),
+            10 => self.set_screen(lp, Screen::Friends),
             // DialogConnectionAccess.openDialog(Dialogs.SERVER_LINKS).
             11 => {
                 self.client.links_ui.scroll = 0.0;
-                self.set_screen(Screen::ServerLinks);
+                self.set_screen(lp, Screen::ServerLinks);
             }
             // ConfirmLinkScreen.confirmLink(this, CommonLinks...) on the pause screen.
-            12 => self.confirm_trusted_link(BUGS_LINK, Screen::Paused),
-            13 => self.confirm_trusted_link(feedback_link(), Screen::Paused),
+            12 => self.confirm_trusted_link(lp, BUGS_LINK, Screen::Paused),
+            13 => self.confirm_trusted_link(lp, feedback_link(), Screen::Paused),
             // PauseScreen: `new SocialInteractionsScreen(this)`.
-            15 => self.open_social(true),
+            15 => self.open_social(lp, true),
             id @ ADDED_PAGES.. => {
                 let page = usize::from(id - ADDED_PAGES);
-                self.open_options_at(false, sunrise_client::options_ui::Page::Added(page));
+                self.open_options_at(lp, false, sunrise_client::options_ui::Page::Added(page));
             }
             // addCustomDialogButtons: DialogConnectionAccess.openDialog of the
             // additions dialog, from the pause menu.
             14 => {
                 if let Some((_, dialog)) = self.pause_screen_additions() {
                     self.client.pause_focus = None;
-                    self.set_screen(Screen::Playing);
-                    self.capture(true);
-                    self.show_dialog(&dialog);
+                    self.set_screen(lp, Screen::Playing);
+                    self.capture(lp, true);
+                    self.show_dialog(lp, &dialog);
                 }
             }
-            2 => self.close_world()?,
+            2 => self.close_world(lp)?,
             _ => {}
         }
         Ok(())
@@ -542,10 +542,10 @@ impl crate::game::ClientGame<'_> {
             })
             .map(|(i, page)| (page.title(), ADDED_PAGES + i as u8))
     }
-    pub fn pause_click(&mut self) -> Result<bool> {
-        self.with_screen_input_overrides(|game| game.pause_click_inner())
+    pub fn pause_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
+        self.with_screen_input_overrides(|game| game.pause_click_inner(lp))
     }
-    fn pause_click_inner(&mut self) -> Result<bool> {
+    fn pause_click_inner(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
         let (w, h) = {
             let size = self
                 .client
@@ -628,15 +628,15 @@ impl crate::game::ClientGame<'_> {
         if let Some(id) = hit {
             self.client.pause_focus = Some(id);
             self.play_audio_button_click();
-            self.execute_pause_action(id)?;
+            self.execute_pause_action(lp, id)?;
             return Ok(true);
         }
         Ok(hit.is_some())
     }
-    pub(in crate::game::client_side) fn pause_key(&mut self, key: KeyCode) -> Result<bool> {
-        self.with_screen_input_overrides(|game| game.pause_key_inner(key))
+    pub(in crate::game::client_side) fn pause_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> Result<bool> {
+        self.with_screen_input_overrides(|game| game.pause_key_inner(lp, key))
     }
-    fn pause_key_inner(&mut self, key: KeyCode) -> Result<bool> {
+    fn pause_key_inner(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> Result<bool> {
         let (w, h) = {
             let size = self
                 .client
@@ -808,7 +808,7 @@ impl crate::game::ClientGame<'_> {
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                 if let Some(hit) = self.client.pause_focus.filter(|id| active_ids.contains(id)) {
                     self.play_audio_button_click();
-                    self.execute_pause_action(hit)?;
+                    self.execute_pause_action(lp, hit)?;
                     Ok(true)
                 } else {
                     Ok(false)
@@ -818,7 +818,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// DeathScreen: gradient, the title at double size, the cause and score.
-    pub(in crate::game::client_side) fn draw_death_screen(&mut self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_death_screen(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         // fillGradient(0x60500000 -> 0xA0803030).
@@ -840,7 +840,7 @@ impl crate::game::ClientGame<'_> {
                 ),
             );
         }
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
         // DeathScreen.handleExitToTitleScreen: the TitleConfirmScreen takes the
         // screen over, on the same background.
         if let Some(opened) = self.client.chat_ui.death_confirm {
@@ -863,7 +863,7 @@ impl crate::game::ClientGame<'_> {
                 [&labels[0], &labels[1]],
                 opened.elapsed().as_millis() >= 1000,
             );
-            self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+            self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
             return;
         }
         let title = if self.common.level.hardcore {
@@ -890,7 +890,7 @@ impl crate::game::ClientGame<'_> {
         let score = Text::translate(
             "deathScreen.score.value",
             &[Text::colored(
-                self.pl.player_score.to_string(),
+                lp.common.pl.player_score.to_string(),
                 text::YELLOW,
             )],
         );
@@ -926,7 +926,7 @@ impl crate::game::ClientGame<'_> {
                 );
             });
         }
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Foreground);
         // DeathScreen.visitText(HoveredTextEffects.TOOLTIP_AND_CURSOR): a
         // styled cause shows its hover tooltip, and a clickable one asks for
         // the hand.
@@ -948,16 +948,16 @@ impl crate::game::ClientGame<'_> {
     }
     /// LocalPlayer.respawn: the player comes back (the death screen's
     /// button, or at once with `immediate_respawn`).
-    pub fn respawn_player(&mut self) -> Result<()> {
+    pub fn respawn_player(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
         self.client.death_focus = None;
         self.client.chat_ui.death_text = None;
         // LocalPlayer.respawn: KeyMapping.resetToggleKeys.
         self.reset_toggle_keys();
         self.client.vanilla_mappings.reset_toggle_keys();
-        self.remote_respawn();
+        self.remote_respawn(lp);
         Ok(())
     }
-    pub(in crate::game) fn death_press_child(&mut self, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn death_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
         if self
             .client
             .chat_ui
@@ -977,7 +977,7 @@ impl crate::game::ClientGame<'_> {
             if kind == 0 && payload < 2 {
                 let yes = payload == 0;
                 self.client.death_focus = Some(payload);
-                self.death_confirm_answer(yes)?;
+                self.death_confirm_answer(lp, yes)?;
                 return Ok(true);
             }
             return Ok(false);
@@ -991,11 +991,11 @@ impl crate::game::ClientGame<'_> {
             self.play_audio_button_click();
             return Ok(true);
         }
-        self.death_action(Some(payload))?;
+        self.death_action(lp, Some(payload))?;
         Ok(true)
     }
 
-    pub(in crate::game::client_side) fn death_click(&mut self) -> Result<bool> {
+    pub(in crate::game::client_side) fn death_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
         if self
             .client
             .chat_ui
@@ -1018,7 +1018,7 @@ impl crate::game::ClientGame<'_> {
             );
             if let Some(yes) = confirm.answer_at(self.client.cursor) {
                 self.client.death_focus = Some(if yes { 0 } else { 1 });
-                self.death_confirm_answer(yes)?;
+                self.death_confirm_answer(lp, yes)?;
                 return Ok(true);
             }
             return Ok(false);
@@ -1037,7 +1037,7 @@ impl crate::game::ClientGame<'_> {
                 mid,
                 self.client.cursor,
             ) {
-                self.click_url(url);
+                self.click_url(lp, url);
                 return Ok(true);
             }
         }
@@ -1061,10 +1061,10 @@ impl crate::game::ClientGame<'_> {
             self.play_audio_button_click();
             return Ok(true);
         }
-        self.death_action(hit)?;
+        self.death_action(lp, hit)?;
         Ok(hit.is_some())
     }
-    pub(in crate::game::client_side) fn death_key(&mut self, key: KeyCode) -> Result<bool> {
+    pub(in crate::game::client_side) fn death_key(&mut self, lp: &mut crate::game::ClientTurn, key: KeyCode) -> Result<bool> {
         if self
             .client
             .chat_ui
@@ -1080,7 +1080,7 @@ impl crate::game::ClientGame<'_> {
             return match key {
                 KeyCode::Escape => {
                     self.play_audio_button_click();
-                    self.death_confirm_answer(false)?;
+                    self.death_confirm_answer(lp, false)?;
                     Ok(true)
                 }
                 KeyCode::Tab => {
@@ -1109,7 +1109,7 @@ impl crate::game::ClientGame<'_> {
                 KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                     let yes = self.client.death_focus != Some(1);
                     self.play_audio_button_click();
-                    self.death_confirm_answer(yes)?;
+                    self.death_confirm_answer(lp, yes)?;
                     Ok(true)
                 }
                 _ => Ok(false),
@@ -1149,7 +1149,7 @@ impl crate::game::ClientGame<'_> {
                     self.client.death_focus = Some(0);
                     return Ok(true);
                 }
-                self.death_action(Some(hit))?;
+                self.death_action(lp, Some(hit))?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -1157,20 +1157,20 @@ impl crate::game::ClientGame<'_> {
     }
     /// The confirm screen's answer: yes leaves the world, no respawns
     /// (`DeathScreen.handleExitToTitleScreen`'s callback).
-    pub(in crate::game::client_side) fn death_confirm_answer(&mut self, yes: bool) -> Result<()> {
+    pub(in crate::game::client_side) fn death_confirm_answer(&mut self, lp: &mut crate::game::ClientTurn, yes: bool) -> Result<()> {
         self.client.chat_ui.death_confirm = None;
         if yes {
             self.play_audio_button_click();
-            self.close_world()
+            self.close_world(lp)
         } else {
-            self.death_action(Some(0))
+            self.death_action(lp, Some(0))
         }
     }
     /// A death screen button: 0 respawns (or spectates in hardcore), 1 leaves.
-    fn death_action(&mut self, hit: Option<u8>) -> Result<()> {
+    fn death_action(&mut self, lp: &mut crate::game::ClientTurn, hit: Option<u8>) -> Result<()> {
         match hit {
-            Some(0) => self.respawn_player()?,
-            Some(1) => self.close_world()?,
+            Some(0) => self.respawn_player(lp)?,
+            Some(1) => self.close_world(lp)?,
             _ => {}
         }
         if hit.is_some() {

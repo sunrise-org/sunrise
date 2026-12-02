@@ -186,22 +186,20 @@ pub(in crate::game::client_side) fn parse_wait(
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn snapshot(&self) -> Snapshot {
+    pub(in crate::game::client_side) fn snapshot(&self, lp: &crate::game::ClientTurn) -> Snapshot {
         let world = (self.client.title.0.is_none() && self.client.remote.is_some())
             .then(|| self.common.level.name.clone());
         Snapshot {
-            screen: self.screen_label(),
-            dimension: self.common.lv.dim.id().to_string(),
+            screen: self.screen_label(lp),
+            dimension: lp.common.lv.dim.id().to_string(),
             // Without a remote connection, a client has no world chat stream.
             chat: self.client.remote.as_ref().map_or(0, |r| r.chat_received),
             counts: if world.is_some() {
-                self.inventory_counts()
+                self.inventory_counts(lp)
             } else {
                 BTreeMap::new()
             },
-            vitals: self
-                .common
-                .pl
+            vitals: lp.common.pl
                 .player
                 .as_ref()
                 .filter(|_| world.is_some())
@@ -215,15 +213,15 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game::client_side) fn loaded(&self) -> bool {
+    pub(in crate::game::client_side) fn loaded(&self, lp: &crate::game::ClientTurn) -> bool {
         self.client.title.0.is_none()
-            && self.common.pl.player.is_some()
+            && lp.common.pl.player.is_some()
             && self.client.streaming.pending() + self.client.pending_uploads.0.len() == 0
     }
 
     /// Once per event loop turn: record what changed, answer the waits that hold.
-    pub(in crate::game::client_side) fn watch_events(&mut self) {
-        let now = self.snapshot();
+    pub(in crate::game::client_side) fn watch_events(&mut self, lp: &mut crate::game::ClientTurn) {
+        let now = self.snapshot(lp);
         if let Some(before) = &self.common.events.last
             && *before != now
         {
@@ -240,9 +238,7 @@ impl ClientGame<'_> {
                     .collect(),
                 None => Vec::new(),
             };
-            let at = self
-                .common
-                .pl
+            let at = lp.common.pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -264,11 +260,11 @@ impl ClientGame<'_> {
         let waits = std::mem::take(&mut self.common.events.waits);
         for wait in waits {
             let done = match &wait.condition {
-                Condition::Screen(name) => self.screen_label() == name,
+                Condition::Screen(name) => self.screen_label(lp) == name,
                 Condition::Widget(id) => {
-                    self.ui_nodes().iter().any(|n| n.id.as_str() == id.as_str())
+                    self.ui_nodes(lp).iter().any(|n| n.id.as_str() == id.as_str())
                 }
-                Condition::Loaded => self.loaded(),
+                Condition::Loaded => self.loaded(lp),
                 Condition::Chat(text) => since(&self.common.events, wait.since).any(|e| {
                     e["event"] == "chat"
                         && e["text"]
@@ -281,13 +277,13 @@ impl ClientGame<'_> {
             };
             let waited = wait.started.elapsed();
             let reply = if done {
-                json!({ "ok": true, "waited_seconds": waited.as_secs_f64(), "screen": self.screen_label() })
+                json!({ "ok": true, "waited_seconds": waited.as_secs_f64(), "screen": self.screen_label(lp) })
             } else if waited >= wait.timeout {
                 json!({
                     "error": format!(
                         "timed out after {} s; the screen is {}",
                         wait.timeout.as_secs_f64(),
-                        self.screen_label()
+                        self.screen_label(lp)
                     ),
                     "kind": "timeout",
                 })

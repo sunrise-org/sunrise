@@ -224,10 +224,10 @@ impl crate::game::ClientGame<'_> {
     /// `Item.getTooltipImage`: asks the item's `ItemPart::tooltip_image` if one listens, falling
     /// back to vanilla's bundle component when `minecraft:tooltip_display` shows
     /// `minecraft:bundle_contents`.
-    fn resolve_raw_tooltip_image(&self, stack: &ItemStack) -> Option<RawTooltipImage> {
+    fn resolve_raw_tooltip_image(&self, lp: &crate::game::ClientTurn, stack: &ItemStack) -> Option<RawTooltipImage> {
         let mut component = None;
         if mod_api::__private::item_listens(mod_api::HookId::TooltipImage, &stack.item) {
-            self.native_tooltip_image(stack, &mut component);
+            self.native_tooltip_image(lp, stack, &mut component);
             if let Some(component) = component {
                 return Some(RawTooltipImage::Mod(component));
             }
@@ -269,10 +269,10 @@ impl crate::game::ClientGame<'_> {
     /// shows while carrying another item, avoiding unnecessary `Contents::of` work for ordinary
     /// bundles and returning `false` on preparation errors.
     pub(in crate::game::client_side) fn tooltip_image_shows_with_carried(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
     ) -> bool {
-        match self.resolve_raw_tooltip_image(stack) {
+        match self.resolve_raw_tooltip_image(lp, stack) {
             Some(RawTooltipImage::VanillaBundle) => true,
             Some(RawTooltipImage::Mod(component)) => {
                 match self.prepare_tooltip_component(&component) {
@@ -334,13 +334,13 @@ impl crate::game::ClientGame<'_> {
     /// (`ClientHooks.getTooltipFont` -> `ClientItemExtensions::tooltip_font`) and component
     /// preparation (`ClientHooks.gatherTooltipComponentsFromElements`).
     pub fn gather_tooltip_components(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         lines: Vec<(sunrise_game_data::text::Text, u32)>,
         mouse_x: i32,
         screen: (f32, f32),
     ) -> GatheredTooltip {
-        let raw_image = self.resolve_raw_tooltip_image(stack);
+        let raw_image = self.resolve_raw_tooltip_image(lp, stack);
 
         // If the snapshot cannot cross the mod API, skip Gather and keep the engine content.
         let gather_input = || {
@@ -381,11 +381,11 @@ impl crate::game::ClientGame<'_> {
         if mod_api::__private::enabled_listened(mod_api::HookId::RenderTooltipGatherComponents)
             && let Some((api_stack, mut elements, vanilla_bundle_snapshot)) = gather_input()
         {
-            let item_font = self.item_tooltip_font(stack);
+            let item_font = self.item_tooltip_font(lp, stack);
             let item_font_str = font_id_str(&item_font);
             let font = &self.client.gui.atlas.font;
             let (mut max_width, mut cancel) = (-1, false);
-            self.native_render_tooltip_gather_components(
+            self.native_render_tooltip_gather_components(lp, 
                 &api_stack,
                 screen.0 as i32,
                 screen.1 as i32,
@@ -489,7 +489,7 @@ impl crate::game::ClientGame<'_> {
     /// its line breaks are already fixed. Return the final anchor and font, or `None` when a
     /// listener cancels drawing (custom Pre draws stay in `batch`).
     pub fn tooltip_pre_components(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         components: &mut [PreparedTooltipItem],
@@ -497,7 +497,7 @@ impl crate::game::ClientGame<'_> {
         positioner: &dyn ClientTooltipPositioner,
     ) -> Option<([i32; 2], Cow<'static, mod_api::Identifier>)> {
         let font = stack.map_or(Cow::Borrowed(&*DEFAULT_TOOLTIP_FONT_ID), |stack| {
-            self.item_tooltip_font(stack)
+            self.item_tooltip_font(lp, stack)
         });
         if !mod_api::__private::enabled_listened(mod_api::HookId::RenderTooltipPre) {
             return Some((at, font));
@@ -576,8 +576,8 @@ impl crate::game::ClientGame<'_> {
         let screen = [batch.width, batch.height];
         let mut place = mod_api::TooltipPlace { x: at[0], y: at[1] };
         let mut cancel = false;
-        let mut draw = crate::game::host::draw::GameDrawContext::new(self, batch);
-        self.native_render_tooltip_pre(mod_api::__private::RenderTooltipPreCall {
+        let mut draw = crate::game::host::draw::GameDrawContext::new(lp, self, batch);
+        self.native_render_tooltip_pre(lp, mod_api::__private::RenderTooltipPreCall {
             stack: api_stack.as_ref(),
             components: &restore.lent,
             place: &mut place,
@@ -599,7 +599,7 @@ impl crate::game::ClientGame<'_> {
     /// run Pass 1 (`draw_text`) and Pass 2 (`draw_image`). Returns the drawn content rect
     /// `[x, y, w, h]` when drawn.
     pub fn draw_prepared_tooltip(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         components: &mut [PreparedTooltipItem],
@@ -612,7 +612,7 @@ impl crate::game::ClientGame<'_> {
         }
         let screen = (batch.width, batch.height);
         let (at, chosen_font) =
-            self.tooltip_pre_components(batch, stack, components, at, positioner)?;
+            self.tooltip_pre_components(lp, batch, stack, components, at, positioner)?;
 
         let tooltip_font = EngineTooltipFont::new(&self.client.gui.atlas.font, &chosen_font);
         let chosen_font_str = tooltip_font.name();
@@ -635,7 +635,7 @@ impl crate::game::ClientGame<'_> {
 
         // A failed component pass discards this tooltip's entire paint, not Pre listener paint.
         let paint = batch.paint_checkpoint();
-        self.tooltip_box(batch, stack, x as f32, y as f32, w as f32, h as f32);
+        self.tooltip_box(lp, batch, stack, x as f32, y as f32, w as f32, h as f32);
 
         let mut local_y = y;
         for (i, component) in components.iter().enumerate() {
@@ -652,7 +652,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 PreparedTooltipItem::Bundle { .. } => {}
                 PreparedTooltipItem::Custom(custom) => {
-                    let mut draw = crate::game::host::draw::GameDrawContext::new(self, batch)
+                    let mut draw = crate::game::host::draw::GameDrawContext::new(lp, self, batch)
                         .with_active_tooltip_font(&tooltip_font);
                     if !custom.__draw_text(&tooltip_font, x, local_y, &mut draw) {
                         drop(draw);
@@ -691,8 +691,8 @@ impl crate::game::ClientGame<'_> {
                         w as f32,
                         description_lines,
                     );
-                    self.draw_bundle_tooltip(batch, &layout, chosen_font_str);
-                    self.draw_bundle_selected_name(
+                    self.draw_bundle_tooltip(lp, batch, &layout, chosen_font_str);
+                    self.draw_bundle_selected_name(lp, 
                         batch,
                         &layout,
                         x as f32,
@@ -702,7 +702,7 @@ impl crate::game::ClientGame<'_> {
                     );
                 }
                 PreparedTooltipItem::Custom(custom) => {
-                    let mut draw = crate::game::host::draw::GameDrawContext::new(self, batch)
+                    let mut draw = crate::game::host::draw::GameDrawContext::new(lp, self, batch)
                         .with_active_tooltip_font(&tooltip_font);
                     if !custom.__draw_image(&tooltip_font, x, local_y, w, h, &mut draw) {
                         drop(draw);
@@ -731,15 +731,15 @@ impl crate::game::ClientGame<'_> {
     /// A stack's tooltip: its ordered lines and a bundle's contents
     /// (`ClientBundleTooltip`: the 4 wide grid, the `+N` of what it leaves
     /// out, and the weight bar).
-    pub fn draw_stack_tooltip(&mut self, batch: &mut HudBatch, stack: &ItemStack, x: f32, y: f32) {
-        self.draw_stack_tooltip_with(batch, stack, false, x, y, Vec::new());
+    pub fn draw_stack_tooltip(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, stack: &ItemStack, x: f32, y: f32) {
+        self.draw_stack_tooltip_with(lp, batch, stack, false, x, y, Vec::new());
     }
 
     /// [`Self::draw_stack_tooltip`] with `TooltipFlag.isCreative` set when
     /// `creative` (a creative tab's own slot), and `after_name` inserted from
     /// line 1, as the creative screen adds its tab names.
     pub fn draw_stack_tooltip_with(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         creative: bool,
@@ -747,7 +747,7 @@ impl crate::game::ClientGame<'_> {
         y: f32,
         after_name: Vec<(sunrise_game_data::text::Text, u32)>,
     ) {
-        let mut lines = self.stack_tooltip_lines(stack, false, creative);
+        let mut lines = self.stack_tooltip_lines(lp, stack, false, creative);
         if lines.is_empty()
             && !sunrise_client::item_tooltip::tooltip_display(stack, self.items().get(&stack.item))
                 .name_visible(creative)
@@ -756,12 +756,12 @@ impl crate::game::ClientGame<'_> {
         }
         let after_name_index = lines.len().min(1);
         lines.splice(after_name_index..after_name_index, after_name);
-        self.draw_stack_tooltip_lines(batch, stack, lines, x, y);
+        self.draw_stack_tooltip_lines(lp, batch, stack, lines, x, y);
     }
 
     /// Draw already-built item lines, keeping the stack's image, style and gather hooks.
     pub fn draw_stack_tooltip_lines(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         lines: Vec<(sunrise_game_data::text::Text, u32)>,
@@ -769,7 +769,7 @@ impl crate::game::ClientGame<'_> {
         y: f32,
     ) {
         let anchor = quantize_tooltip_anchor((x, y));
-        let mut components = match self.gather_tooltip_components(
+        let mut components = match self.gather_tooltip_components(lp, 
             stack,
             lines,
             anchor[0],
@@ -782,7 +782,7 @@ impl crate::game::ClientGame<'_> {
                 return;
             }
         };
-        self.draw_prepared_tooltip(
+        self.draw_prepared_tooltip(lp, 
             batch,
             Some(stack),
             &mut components,

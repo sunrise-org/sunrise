@@ -32,12 +32,12 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_clear_render_caches();
         }
     }
-    fn side_expire_cracks(game: &mut Self::Game<'_>) {
+    fn side_expire_cracks(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
         {
             game.server_expire_cracks();
         }
     }
-    fn side_update_spawner_display(game: &mut Self::Game<'_>, key: (i32, i32, i32)) -> bool {
+    fn side_update_spawner_display(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, key: (i32, i32, i32)) -> bool {
         game.server_update_spawner_display(key)
     }
     fn side_memory_inputs(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> MemoryInputs {
@@ -61,7 +61,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_is_pick_camera(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, id: u32) -> bool {
         game.server_is_pick_camera(lp, id)
     }
-    fn side_outline_camera_kind(game: &Self::Game<'_>) -> EntityContextKind {
+    fn side_outline_camera_kind(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> EntityContextKind {
         game.server_outline_camera_kind()
     }
     fn side_close_container(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {

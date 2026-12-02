@@ -132,7 +132,7 @@ impl ServerGame<'_> {
                 // turns the block automatic schedules its first tick, as `/setblock` does.
                 self.command_block_loaded(lp, key, was_auto);
             }
-            self.side_update_spawner_display(key);
+            self.side_update_spawner_display(lp, key);
         }
     }
 }

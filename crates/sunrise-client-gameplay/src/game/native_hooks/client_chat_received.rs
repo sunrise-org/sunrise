@@ -18,9 +18,9 @@ impl crate::game::ClientGame<'_> {
     /// doesn't show: a delayed message lets the next one through. Lines the
     /// client adds itself and validation errors are not told. Client-side.
     pub(in crate::game) fn native_client_chat_received(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         call: mod_api::__private::ClientChatReceivedCall<'_>,
     ) {
-        self.fire_client_chat_received(call);
+        self.fire_client_chat_received(lp, call);
     }
 }

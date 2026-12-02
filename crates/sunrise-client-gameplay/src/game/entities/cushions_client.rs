@@ -7,7 +7,7 @@ impl crate::game::ClientGame<'_> {
     /// `CushionRenderer`: the coloured model, rotated to the nearest
     /// direction, with its bottom on the cushion's position.
     pub(in crate::game::client_side) fn cushion_geometry(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
     ) {
@@ -15,8 +15,8 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let sprites = &self.client.gui.atlas.sprites;
-        for c in &self.common.lv.entities.cushions {
-            if self.hides_as_camera(c.id) {
+        for c in &lp.common.lv.entities.cushions {
+            if self.hides_as_camera(lp, c.id) {
                 continue;
             }
             let a = aabb(c.bounds());
@@ -46,7 +46,7 @@ impl crate::game::ClientGame<'_> {
                 * glam::Mat4::from_rotation_x(std::f32::consts::PI)
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.25, 0.0));
             // `EntityRenderer.getPackedLightCoords` probes at the eye height.
-            let l = self.common.lv.world.light(
+            let l = lp.common.lv.world.light(
                 c.position.x.floor() as i32,
                 (c.position.y + 0.2125).floor() as i32,
                 c.position.z.floor() as i32,
@@ -70,7 +70,7 @@ impl crate::game::ClientGame<'_> {
     /// touches a box of their shape, snow only at eight layers, anything else
     /// when it is suffocating.
     pub(in crate::game::client_side) fn state_view_blocking(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: sunrise_world::registry::BlockStateId,
         pos: [i32; 3],
         near_plane: Aabb,
@@ -90,7 +90,7 @@ impl crate::game::ClientGame<'_> {
             && name != "minecraft:petrified_oak_slab"
         {
             return self
-                .outline_boxes(pos)
+                .outline_boxes(lp, pos)
                 .iter()
                 .any(|b| aabb(([b[0], b[1], b[2]], [b[3], b[4], b[5]])).intersects(near_plane));
         }

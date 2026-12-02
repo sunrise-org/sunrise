@@ -4,19 +4,19 @@ impl crate::game::ClientGame<'_> {
     #[inline(always)]
     #[allow(dead_code)]
     pub(in crate::game) fn spawn_player_client(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         player: PlayerMotion,
         feet: Vec3,
         entering: bool,
     ) {
         // A saved death already dropped inventory/XP and counted the death.
         if player.health.dead_or_dying() {
-            self.set_screen(Screen::Dead);
+            self.set_screen(lp, Screen::Dead);
             self.client.death_focus = None;
             self.client.chat_ui.died_at = Some(Instant::now());
             self.client.chat_ui.death_text = None;
             self.client.chat_ui.death_confirm = None;
-            self.capture(false);
+            self.capture(lp, false);
         }
         self.common.previous_position = feet;
         if entering {
@@ -24,17 +24,17 @@ impl crate::game::ClientGame<'_> {
             // level (Minecraft.setLevel), which stops every sound.
             self.stop_sounds_for_new_level();
         }
-        self.common.pl.hook.discard();
-        self.common.pl.player_attachments.retire();
+        lp.common.pl.hook.discard();
+        lp.common.pl.player_attachments.retire();
         self.common.resident_entities.local_player.renew();
-        self.common.pl.player = Some(Box::new(player));
-        self.bind_local_player_residency();
+        lp.common.pl.player = Some(Box::new(player));
+        self.bind_local_player_residency(lp);
         self.client.sway = Default::default();
-        self.apply_equipment();
-        self.common.pl.eye = 1.62;
+        self.apply_equipment(lp);
+        lp.common.pl.eye = 1.62;
         self.client.previous_eye = 1.62;
         self.common.clock.reset();
-        self.capture_loaded_world();
+        self.capture_loaded_world(lp);
     }
 }
 

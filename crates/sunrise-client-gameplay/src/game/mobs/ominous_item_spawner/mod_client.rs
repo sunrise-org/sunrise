@@ -8,25 +8,25 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl ClientGame<'_> {
     /// `OminousItemSpawnerRenderer`: full-bright item growing over its first 50 ticks and turning.
     pub(in crate::game) fn ominous_item_spawner_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        for s in &self.common.lv.entities.ominous_spawners {
-            if self.hides_as_camera(s.id) {
+        for s in &lp.common.lv.entities.ominous_spawners {
+            if self.hides_as_camera(lp, s.id) {
                 continue;
             }
             let at = glam::DVec3::from_array(s.position);
             if at.distance_squared(camera) >= 64.0 * 64.0 {
                 continue;
             }
-            let state = self.resolve_item(&s.item, DisplayContext::Ground, None, 0);
+            let state = self.resolve_item(lp, &s.item, DisplayContext::Ground, None, 0);
             if state.is_empty() {
                 continue;
             }
             let age = s.tick_count as f32 + alpha as f32;
-            self.run_stock_render_state_modifiers("minecraft:ominous_item_spawner", s.id, || {
+            self.run_stock_render_state_modifiers(lp, "minecraft:ominous_item_spawner", s.id, || {
                 super::native_render_state_modifiers::basic_entity_render_state(
                     s.id,
                     alpha as f32,
@@ -56,7 +56,7 @@ impl ClientGame<'_> {
                 item_render::rendered_amount(s.item.count),
                 seed,
             ) {
-                self.submit_item_world(&state, copy, vertex_light(0xFF), out);
+                self.submit_item_world(lp, &state, copy, vertex_light(0xFF), out);
             }
         }
     }
@@ -81,21 +81,18 @@ impl ClientGame<'_> {
         }
     }
     /// `OminousItemSpawner.tick` on a client: advances tickCount and emits particles every 5 ticks.
-    pub fn tick_remote_ominous_item_spawners(&mut self) {
-        let at: Vec<[f64; 3]> = self
-            .common
-            .lv
+    pub fn tick_remote_ominous_item_spawners(&mut self, lp: &mut crate::game::ClientTurn) {
+        let at: Vec<[f64; 3]> = lp.common.lv
             .entities
             .ominous_spawners
             .iter()
             .map(|s| s.position)
             .collect();
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .ominous_spawners
             .for_each_mut(|s| s.tick_count += 1);
-        if self.common.lv.world.game_time % 5 == 0 {
+        if lp.common.lv.world.game_time % 5 == 0 {
             for position in at {
                 self.ominous_spawner_particles(position);
             }

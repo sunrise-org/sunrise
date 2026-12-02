@@ -258,25 +258,25 @@ pub(in crate::game::client_side) fn rgb_of(rgba: u32) -> u32 {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `EnchantmentScreen.containerTick`'s `tickBook` for an open enchanting table.
-    pub(in crate::game::client_side) fn tick_enchanting_book(&mut self) {
+    pub(in crate::game::client_side) fn tick_enchanting_book(&mut self, lp: &mut crate::game::ClientTurn) {
         if let Some((s, ui)) = self
-            .station_and_ui_mut()
+            .station_and_ui_mut(lp)
             .filter(|(s, _)| s.kind == Kind::Enchanting)
         {
             let costs = s.offers.costs;
             ui.book.tick(s.inputs[0].as_ref(), costs);
         }
     }
-    pub(in crate::game::client_side) fn brewing_open(&self) -> bool {
-        matches!(self.container_kind(), Some(BlockEntity::Brewing(_)))
+    pub(in crate::game::client_side) fn brewing_open(&self, lp: &crate::game::ClientTurn) -> bool {
+        matches!(self.container_kind(&lp.common), Some(BlockEntity::Brewing(_)))
     }
-    pub(in crate::game::client_side) fn station_slots(&self) -> Option<Vec<usize>> {
+    pub(in crate::game::client_side) fn station_slots(&self, lp: &crate::game::ClientTurn) -> Option<Vec<usize>> {
         let mut v: Vec<usize> = (0..36).collect();
-        if self.brewing_open() {
+        if self.brewing_open(lp) {
             v.extend(300..305);
             return Some(v);
         }
-        let s = self.common.pl.station.as_ref()?;
+        let s = lp.common.pl.station.as_ref()?;
         v.extend((0..s.inputs.len()).map(|i| INPUT + i));
         if s.kind.result_pos().is_some() {
             v.push(RESULT);
@@ -285,18 +285,18 @@ impl crate::game::ClientGame<'_> {
     }
     /// How many slots `station_slots` lists, counted without building it
     /// (`Game::slot_count` asks every frame): same branches, same order.
-    pub(in crate::game::client_side) fn station_slot_count(&self) -> Option<usize> {
-        if self.brewing_open() {
+    pub(in crate::game::client_side) fn station_slot_count(&self, lp: &crate::game::ClientTurn) -> Option<usize> {
+        if self.brewing_open(lp) {
             return Some(36 + 5);
         }
-        let s = self.common.pl.station.as_ref()?;
+        let s = lp.common.pl.station.as_ref()?;
         Some(36 + s.inputs.len() + usize::from(s.kind.result_pos().is_some()))
     }
     pub(in crate::game::client_side) fn station_slot_position(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         i: usize,
     ) -> Option<(f32, f32)> {
-        if self.brewing_open() && (300..305).contains(&i) {
+        if self.brewing_open(lp) && (300..305).contains(&i) {
             return Some(
                 [
                     (56.0, 51.0),
@@ -307,7 +307,7 @@ impl crate::game::ClientGame<'_> {
                 ][i - 300],
             );
         }
-        let s = self.common.pl.station.as_ref()?;
+        let s = lp.common.pl.station.as_ref()?;
         if s.kind == Kind::Merchant && i < 36 {
             return Some(crate::game::client_side::trading_client::inventory_slot(i));
         }
@@ -320,18 +320,18 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         }
     }
-    pub(in crate::game::client_side) fn station_slot(&self, i: usize) -> &Option<ItemStack> {
-        match self.common.pl.station.as_ref() {
+    pub(in crate::game::client_side) fn station_slot<'a>(&self, lp: &'a crate::game::ClientTurn, i: usize) -> &'a Option<ItemStack> {
+        match lp.common.pl.station.as_ref() {
             Some(s) if i == RESULT => &s.result,
             Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &s.inputs[i - INPUT],
             _ => &self.common.scratch_slot,
         }
     }
-    pub(in crate::game::client_side) fn station_slot_mut(
-        &mut self,
+    pub(in crate::game::client_side) fn station_slot_mut<'a>(
+        &mut self, lp: &'a mut crate::game::ClientTurn,
         i: usize,
-    ) -> &mut Option<ItemStack> {
-        match self.common.pl.station.as_mut() {
+    ) -> &'a mut Option<ItemStack> {
+        match lp.common.pl.station.as_mut() {
             Some(s) if i == RESULT => &mut s.result,
             Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &mut s.inputs[i - INPUT],
             _ => &mut self.common.scratch_slot,
@@ -339,7 +339,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// Apply the client anvil hook after vanilla `createResult`.
     pub(in crate::game::client_side) fn update_anvil_answer(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         s: &mut Station,
         name: &str,
     ) {
@@ -354,16 +354,16 @@ impl crate::game::ClientGame<'_> {
             right: s.inputs.get(1).and_then(Option::as_ref),
             name: Some(name),
         };
-        let (player, entity_id) = (self.own_uuid(), self.own_entity_id());
-        self.api_anvil_update(player, entity_id, s.pos, inputs, &mut s.anvil);
+        let (player, entity_id) = (self.own_uuid(lp), self.own_entity_id(lp));
+        self.api_anvil_update(lp, player, entity_id, s.pos, inputs, &mut s.anvil);
     }
     /// Client arm of [`Game::side_station_changed`]: enchanting only clears
     /// offers without an enchantable item; anvil runs the client preview hook.
-    pub(in crate::game) fn client_station_changed(&mut self) {
-        let Some(mut s) = self.common.pl.station.take() else {
+    pub(in crate::game) fn client_station_changed(&mut self, lp: &mut crate::game::ClientTurn) {
+        let Some(mut s) = lp.common.pl.station.take() else {
             return;
         };
-        let creative = self.common.pl.creative;
+        let creative = lp.common.pl.creative;
         let (enchantments, data) = (
             std::sync::Arc::clone(self.item_enchantments()),
             self.stations(),
@@ -403,7 +403,7 @@ impl crate::game::ClientGame<'_> {
                 // AnvilUpdateEvent on a server's client menu, as on the server,
                 // whenever createResult ran with a left input.
                 if s.inputs.first().is_some_and(Option::is_some) && self.client.remote.is_some() {
-                    self.update_anvil_answer(&mut s, &name);
+                    self.update_anvil_answer(lp, &mut s, &name);
                 }
                 s.result = s.anvil.result.clone();
             }
@@ -432,7 +432,7 @@ impl crate::game::ClientGame<'_> {
             // the stonecutter's state (Game::menu_session).
             Kind::Cartography | Kind::Loom | Kind::Stonecutter => {}
         }
-        self.common.pl.station = Some(s);
+        lp.common.pl.station = Some(s);
     }
     /// Client arm of [`Game::side_combiner_take_effects`]: the server owns
     /// smithing sounds, XP levels, and anvil wear.
@@ -446,7 +446,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Slot.mayPlace` and `getMaxStackSize` for station slots.
     pub(in crate::game::client_side) fn slot_rules(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         slot: usize,
         stack: &ItemStack,
     ) -> (bool, u32) {
@@ -456,17 +456,17 @@ impl crate::game::ClientGame<'_> {
         {
             return self.mount_slot_rules(slot, stack);
         }
-        if let Some(BlockEntity::Crafter(c)) = self.common.container_kind()
+        if let Some(BlockEntity::Crafter(c)) = self.common.container_kind(&lp.common)
             && (300..309).contains(&slot)
         {
             // CrafterSlot.mayPlace: not a disabled slot.
             return (!c.disabled[slot - 300], 64);
         }
-        if (300..400).contains(&slot) && !self.brewing_open() && self.refuses(slot, stack) {
+        if (300..400).contains(&slot) && !self.brewing_open(lp) && self.refuses(lp, slot, stack) {
             // ShulkerBoxSlot.mayPlace.
             return (false, 64);
         }
-        let Some(s) = self.common.pl.station.as_ref() else {
+        let Some(s) = lp.common.pl.station.as_ref() else {
             return (true, 64);
         };
         if slot < 36 {
@@ -478,9 +478,9 @@ impl crate::game::ClientGame<'_> {
         (s.kind != Kind::Loom, 64)
     }
     /// `AbstractContainerMenu.doClick` PICKUP on a filtered slot.
-    pub(in crate::game::client_side) fn click_filtered(&mut self, slot: usize, right: bool) {
-        let carried = self.common.pl.carried.take();
-        let current = self.slot_mut(slot).take();
+    pub(in crate::game::client_side) fn click_filtered(&mut self, lp: &mut crate::game::ClientTurn, slot: usize, right: bool) {
+        let carried = lp.common.pl.carried.take();
+        let current = self.slot_mut(lp, slot).take();
         let (new_slot, new_carried) = match (carried, current) {
             (None, None) => (None, None),
             (None, Some(mut s)) => {
@@ -493,7 +493,7 @@ impl crate::game::ClientGame<'_> {
                 ((s.count > 0).then_some(s), Some(taken))
             }
             (Some(mut c), None) => {
-                let (ok, cap) = self.slot_rules(slot, &c);
+                let (ok, cap) = self.slot_rules(lp, slot, &c);
                 if ok {
                     let n = if right { 1 } else { c.count }.min(cap.min(self.common.max_stack(&c)));
                     let placed = ItemStack {
@@ -507,7 +507,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             (Some(mut c), Some(mut s)) => {
-                let (ok, cap) = self.slot_rules(slot, &c);
+                let (ok, cap) = self.slot_rules(lp, slot, &c);
                 if ok && c.same_item_same_components(&s) {
                     let room = cap.min(self.common.max_stack(&s)).saturating_sub(s.count);
                     let n = if right { 1 } else { c.count }.min(room);
@@ -528,12 +528,12 @@ impl crate::game::ClientGame<'_> {
                 }
             }
         };
-        *self.slot_mut(slot) = new_slot;
-        self.common.pl.carried = new_carried;
+        *self.slot_mut(lp, slot) = new_slot;
+        lp.common.pl.carried = new_carried;
     }
     /// `moveItemStackTo` over `targets` (menu order), merging first, then empty slots.
     pub(in crate::game::client_side) fn move_to(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         stack: &mut ItemStack,
         targets: &[usize],
         reverse: bool,
@@ -549,9 +549,9 @@ impl crate::game::ClientGame<'_> {
                 if stack.count == 0 {
                     break;
                 }
-                let (_, cap) = self.slot_rules(t, stack);
+                let (_, cap) = self.slot_rules(lp, t, stack);
                 let max = cap.min(self.common.max_stack(stack));
-                if let Some(s) = self.slot_mut(t).as_mut()
+                if let Some(s) = self.slot_mut(lp, t).as_mut()
                     && s.same_item_same_components(stack)
                 {
                     let n = max.saturating_sub(s.count).min(stack.count);
@@ -564,10 +564,10 @@ impl crate::game::ClientGame<'_> {
             if stack.count == 0 {
                 break;
             }
-            let (ok, cap) = self.slot_rules(t, stack);
-            if self.slot_mut(t).is_none() && (t < 36 || ok) {
+            let (ok, cap) = self.slot_rules(lp, t, stack);
+            if self.slot_mut(lp, t).is_none() && (t < 36 || ok) {
                 let n = cap.min(self.common.max_stack(stack)).min(stack.count);
-                *self.slot_mut(t) = Some(ItemStack {
+                *self.slot_mut(lp, t) = Some(ItemStack {
                     count: n,
                     ..stack.clone()
                 });
@@ -580,10 +580,10 @@ impl crate::game::ClientGame<'_> {
     /// from `menu` into `self.station` and sync the rename box without re-running `createResult`
     /// or `anvil_update` a second time.
     pub(in crate::game::client_side) fn anvil_session_end(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         menu: &sunrise_sim::menu::Menu,
     ) {
-        let Some((s, ui)) = self.station_and_ui_mut() else {
+        let Some((s, ui)) = self.station_and_ui_mut(lp) else {
             return;
         };
         if s.kind != Kind::Anvil {
@@ -607,7 +607,7 @@ impl crate::game::ClientGame<'_> {
                 })
             })
             .unwrap_or_default();
-        if let Some((s, ui)) = self.station_and_ui_mut() {
+        if let Some((s, ui)) = self.station_and_ui_mut(lp) {
             ui.anvil_last = input;
             anvil::input_changed(s, ui, name);
         }
@@ -618,12 +618,12 @@ impl crate::game::ClientGame<'_> {
     /// `onTake` (the levels, the anvil's wear, the use sound) unless a
     /// server does it.
     pub(in crate::game::client_side) fn combiner_session_end(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         menu: &sunrise_sim::menu::Menu,
         anvil_created: bool,
         predicting: bool,
     ) {
-        let Some(s) = self.common.pl.station.as_mut() else {
+        let Some(s) = lp.common.pl.station.as_mut() else {
             return;
         };
         let (pos, kind) = (s.pos, s.kind);
@@ -633,36 +633,36 @@ impl crate::game::ClientGame<'_> {
                 s.anvil.repair_item_count_cost = menu.anvil.repair_count;
                 s.anvil.only_renaming = menu.anvil.only_renaming;
                 s.anvil.result = s.result.clone();
-                self.station_after_input();
+                self.station_after_input(lp);
             }
         } else {
-            self.station_after_input();
+            self.station_after_input(lp);
         }
         if !menu.combined || predicting {
             return;
         }
-        if self.side_combiner_take_effects(kind, pos, menu.level_change) {
-            self.close_station_client();
-            self.set_screen(Screen::Playing);
-            self.capture(true);
+        if self.side_combiner_take_effects(lp, kind, pos, menu.level_change) {
+            self.close_station_client(lp);
+            self.set_screen(lp, Screen::Playing);
+            self.capture(lp, true);
         }
     }
     /// Whether the result slot may be taken (`mayPickup`).
-    pub(in crate::game::client_side) fn may_take_result(&self) -> bool {
-        let Some(s) = self.common.pl.station.as_ref() else {
+    pub(in crate::game::client_side) fn may_take_result(&self, lp: &crate::game::ClientTurn) -> bool {
+        let Some(s) = lp.common.pl.station.as_ref() else {
             return false;
         };
         match s.kind {
             Kind::Anvil => {
-                (self.common.pl.creative || self.common.pl.experience.level >= s.anvil.cost)
+                (lp.common.pl.creative || lp.common.pl.experience.level >= s.anvil.cost)
                     && s.anvil.cost > 0
             }
             _ => true,
         }
     }
     /// `EnchantmentMenu.clickMenuButton`.
-    pub(in crate::game::client_side) fn click_enchant(&mut self, button: usize) {
-        let Some(s) = self.common.pl.station.as_ref() else {
+    pub(in crate::game::client_side) fn click_enchant(&mut self, lp: &mut crate::game::ClientTurn, button: usize) {
+        let Some(s) = lp.common.pl.station.as_ref() else {
             return;
         };
         let cost = s.offers.costs[button];
@@ -671,32 +671,32 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let lapis = s.inputs[1].as_ref().map_or(0, |l| l.count);
-        if lapis < lapis_needed && !self.common.pl.creative {
+        if lapis < lapis_needed && !lp.common.pl.creative {
             return;
         }
         if cost <= 0
-            || (self.common.pl.experience.level < lapis_needed as i32
-                || self.common.pl.experience.level < cost)
-                && !self.common.pl.creative
+            || (lp.common.pl.experience.level < lapis_needed as i32
+                || lp.common.pl.experience.level < cost)
+                && !lp.common.pl.creative
         {
             return;
         }
         if self.client.remote.is_some() {
             // EnchantmentScreen.mouseClicked: the client menu took it, the server enchants.
-            self.remote_station_button(button as i32);
+            self.remote_station_button(lp, button as i32);
         }
     }
     /// Mouse click while a station or the brewing stand is open. True when handled.
     /// A station's own buttons a controller can focus besides its slots
     /// (GUI origin relative): offers, patterns, effects, enchantments and
     /// stonecutter recipes.
-    pub(in crate::game::client_side) fn station_targets(&self) -> Vec<[f32; 4]> {
-        let Some((s, ui)) = self.station_and_ui() else {
+    pub(in crate::game::client_side) fn station_targets(&self, lp: &crate::game::ClientTurn) -> Vec<[f32; 4]> {
+        let Some((s, ui)) = self.station_and_ui(lp) else {
             return Vec::new();
         };
         match s.kind {
-            Kind::Merchant => self.merchant_targets(),
-            Kind::Loom => self.loom_targets(),
+            Kind::Merchant => self.merchant_targets(lp),
+            Kind::Loom => self.loom_targets(lp),
             Kind::Beacon => self.beacon_targets(),
             Kind::Enchanting => (0..3)
                 .map(|i| {
@@ -722,8 +722,8 @@ impl crate::game::ClientGame<'_> {
     /// Dispatch a click to the open station's own widgets (merchant trades, loom patterns,
     /// beacon buttons, enchanting buttons, stonecutter grid/scroller, anvil name field),
     /// returning `true` only when a station widget actually accepted the click.
-    pub(in crate::game::client_side) fn station_widget_click(&mut self, right: bool) -> bool {
-        let Some(kind) = self.common.pl.station.as_ref().map(|s| s.kind) else {
+    pub(in crate::game::client_side) fn station_widget_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
+        let Some(kind) = lp.common.pl.station.as_ref().map(|s| s.kind) else {
             return false;
         };
         let Some(size) = self
@@ -736,39 +736,39 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (ox, oy) = self.inventory_origin(&batch);
+        let (ox, oy) = self.inventory_origin(lp, &batch);
         let local = (self.client.cursor.0 - ox, self.client.cursor.1 - oy);
-        if kind == Kind::Merchant && !right && self.merchant_click(local) {
+        if kind == Kind::Merchant && !right && self.merchant_click(lp, local) {
             return true;
         }
-        if kind == Kind::Loom && !right && self.loom_click(local) {
+        if kind == Kind::Loom && !right && self.loom_click(lp, local) {
             return true;
         }
-        if kind == Kind::Beacon && !right && self.beacon_click(local) {
+        if kind == Kind::Beacon && !right && self.beacon_click(lp, local) {
             return true;
         }
         if kind == Kind::Enchanting && !right {
             for i in 0..3 {
                 let (x, y, w, h) = enchant_button(i);
                 if inside(local, x, y, w, h) {
-                    self.click_enchant(i);
+                    self.click_enchant(lp, i);
                     return true;
                 }
             }
         }
-        if kind == Kind::Stonecutter && self.stonecutter_click(local) {
+        if kind == Kind::Stonecutter && self.stonecutter_click(lp, local) {
             return true;
         }
-        if kind == Kind::Anvil && !right && self.anvil_name_click(ox, oy) {
+        if kind == Kind::Anvil && !right && self.anvil_name_click(lp, ox, oy) {
             return true;
         }
         false
     }
 
-    pub(in crate::game::client_side) fn station_click(&mut self, right: bool) -> bool {
+    pub(in crate::game::client_side) fn station_click(&mut self, lp: &mut crate::game::ClientTurn, right: bool) -> bool {
         // A server's brewing stand: its slots are the server's.
-        if self.common.pl.station.is_none()
-            && (!self.brewing_open() || self.client.remote.is_some())
+        if lp.common.pl.station.is_none()
+            && (!self.brewing_open(lp) || self.client.remote.is_some())
         {
             return false;
         }
@@ -781,12 +781,10 @@ impl crate::game::ClientGame<'_> {
         else {
             return true;
         };
-        if self.station_widget_click(right) {
+        if self.station_widget_click(lp, right) {
             return true;
         }
-        if self
-            .common
-            .pl
+        if lp.common.pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Merchant)
@@ -797,7 +795,7 @@ impl crate::game::ClientGame<'_> {
         }
         let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let shift = self.has_shift_down();
-        let Some(slot) = self.slot_at(&batch, self.client.cursor.0, self.client.cursor.1) else {
+        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1) else {
             return true;
         };
         // Every station's clicks (and the brewing stand's) run on the
@@ -807,12 +805,12 @@ impl crate::game::ClientGame<'_> {
         } else {
             sunrise_sim::menu::Input::Pickup
         };
-        self.click_open_inventory(Some(slot), i32::from(right), input);
+        self.click_open_inventory(lp, Some(slot), i32::from(right), input);
         true
     }
     /// Recompute after slot changes; the anvil box follows its input item.
-    pub(in crate::game::client_side) fn station_after_input(&mut self) {
-        let Some((s, ui)) = self.station_and_ui() else {
+    pub(in crate::game::client_side) fn station_after_input(&mut self, lp: &mut crate::game::ClientTurn) {
+        let Some((s, ui)) = self.station_and_ui(lp) else {
             return;
         };
         if s.kind == Kind::Anvil && s.inputs[0] != ui.anvil_last {
@@ -827,30 +825,30 @@ impl crate::game::ClientGame<'_> {
                     })
                 })
                 .unwrap_or_default();
-            if let Some((s, ui)) = self.station_and_ui_mut() {
+            if let Some((s, ui)) = self.station_and_ui_mut(lp) {
                 ui.anvil_last = input;
                 anvil::input_changed(s, ui, name);
             }
         }
-        self.station_changed();
+        self.station_changed(lp);
     }
     /// `StonecutterScreen.mouseClicked` on its recipe grid: `clickMenuButton`
     /// with the cell's index (an empty cell's too), and the select sound when
     /// the menu took it.
     /// Beside the grid, a press on the scroller's track holds it (`scrolling`).
-    pub(in crate::game::client_side) fn stonecutter_click(&mut self, local: (f32, f32)) -> bool {
-        let Some((s, ui)) = self.station_and_ui_mut() else {
+    pub(in crate::game::client_side) fn stonecutter_click(&mut self, lp: &mut crate::game::ClientTurn, local: (f32, f32)) -> bool {
+        let Some((s, ui)) = self.station_and_ui_mut(lp) else {
             return false;
         };
         ui.scrolling = false;
         if s.inputs[0].is_some() && !s.stone.recipes.is_empty() {
             let start = ui.start;
-            if self.stonecutter_recipe_click(local, start) {
+            if self.stonecutter_recipe_click(lp, local, start) {
                 return true;
             }
         }
         if inside(local, 119.0, 9.0, 12.0, 54.0)
-            && let Some((_, ui)) = self.station_and_ui_mut()
+            && let Some((_, ui)) = self.station_and_ui_mut(lp)
         {
             ui.scrolling = true;
             return true;
@@ -858,7 +856,7 @@ impl crate::game::ClientGame<'_> {
         false
     }
     pub(in crate::game::client_side) fn stonecutter_recipe_click(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         local: (f32, f32),
         start: usize,
     ) -> bool {
@@ -870,23 +868,21 @@ impl crate::game::ClientGame<'_> {
             }
             let mut taken = false;
             let flag = &mut taken;
-            self.menu_session(|menu, env, _| {
+            self.menu_session(lp, |menu, env, _| {
                 *flag = menu.button(env, index as i32);
                 Some(*flag)
             });
             if taken {
                 self.play_audio("minecraft:ui.stonecutter.select_recipe", None, 1.0, 1.0);
-                self.remote_station_button(index as i32);
+                self.remote_station_button(lp, index as i32);
                 return true;
             }
         }
         false
     }
     /// `StonecutterScreen.mouseScrolled`.
-    pub fn station_scroll(&mut self, d: f32) -> bool {
-        let mut handled = if let Some(m) = self
-            .common
-            .pl
+    pub fn station_scroll(&mut self, lp: &mut crate::game::ClientTurn, d: f32) -> bool {
+        let mut handled = if let Some(m) = lp.common.pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -898,8 +894,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             false
         };
-        handled |= self.loom_scroll(d);
-        let Some((s, ui)) = self.station_and_ui_mut() else {
+        handled |= self.loom_scroll(lp, d);
+        let Some((s, ui)) = self.station_and_ui_mut(lp) else {
             return handled;
         };
         if s.kind != Kind::Stonecutter || !s.stonecutter_scrolls() {
@@ -912,9 +908,9 @@ impl crate::game::ClientGame<'_> {
     }
     /// The mouse moved with a button held on a station: the loom's,
     /// stonecutter's and merchant's scrollers follow it.
-    pub(in crate::game::client_side) fn station_drag(&mut self) -> bool {
-        let mut handled = self.loom_drag();
-        handled |= self.merchant_drag();
+    pub(in crate::game::client_side) fn station_drag(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+        let mut handled = self.loom_drag(lp);
+        handled |= self.merchant_drag(lp);
         let Some(size) = self
             .client
             .renderer
@@ -924,13 +920,13 @@ impl crate::game::ClientGame<'_> {
         else {
             return handled;
         };
-        let (_, oy) = self.inventory_origin(&HudBatch::new(
+        let (_, oy) = self.inventory_origin(lp, &HudBatch::new(
             size,
             self.client.settings.gui_scale_inputs(),
         ));
         let y = self.client.cursor.1 - oy;
         // `StonecutterScreen.mouseDragged`.
-        if let Some((s, ui)) = self.station_and_ui_mut()
+        if let Some((s, ui)) = self.station_and_ui_mut(lp)
             && s.kind == Kind::Stonecutter
             && ui.scrolling
             && s.stonecutter_scrolls()
@@ -945,9 +941,9 @@ impl crate::game::ClientGame<'_> {
         handled
     }
     /// A mouse button let go: no scroller is held any more.
-    pub(in crate::game::client_side) fn station_release(&mut self) -> bool {
-        let mut handled = self.loom_release();
-        if let Some((s, ui)) = self.station_and_ui_mut() {
+    pub(in crate::game::client_side) fn station_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+        let mut handled = self.loom_release(lp);
+        if let Some((s, ui)) = self.station_and_ui_mut(lp) {
             handled |= std::mem::take(&mut ui.scrolling);
             if let Some(m) = s.merchant.as_mut() {
                 handled |= std::mem::take(&mut m.dragging);
@@ -956,33 +952,29 @@ impl crate::game::ClientGame<'_> {
         handled
     }
     /// Whether keyboard text goes to the anvil rename box.
-    pub(in crate::game::client_side) fn station_typing(&self) -> bool {
+    pub(in crate::game::client_side) fn station_typing(&self, lp: &crate::game::ClientTurn) -> bool {
         self.client.screen == Screen::Inventory
-            && self
-                .common
-                .pl
+            && lp.common.pl
                 .station
                 .as_ref()
                 .is_some_and(|s| s.kind == Kind::Anvil && s.inputs[0].is_some())
     }
     pub(in crate::game::client_side) fn station_text(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         text: Option<&str>,
         backspace: bool,
     ) {
         // The recipe book's search box takes scripted typing too.
-        if self.recipe_search_focused() {
+        if self.recipe_search_focused(lp) {
             self.recipe_text(text, backspace);
             return;
         }
-        let before = self
-            .common
-            .pl
+        let before = lp.common.pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
             .map(|s| self.common.anvil_item_name(s));
-        let Some((s, ui)) = self.station_and_ui_mut() else {
+        let Some((s, ui)) = self.station_and_ui_mut(lp) else {
             return;
         };
         if backspace {
@@ -991,103 +983,91 @@ impl crate::game::ClientGame<'_> {
             ui.rename.insert_text(t);
         }
         s.name.clone_from(&ui.rename.value);
-        let after = self
-            .common
-            .pl
+        let after = lp.common.pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
             .map(|s| self.common.anvil_item_name(s));
         if before.is_none() || after != before {
-            self.station_changed();
+            self.station_changed(lp);
         }
-        self.remote_anvil_rename();
+        self.remote_anvil_rename(lp);
     }
     /// `AnvilScreen.keyPressed`: the rename box handles the key.
     pub(in crate::game::client_side) fn station_key(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         key: winit::keyboard::KeyCode,
     ) -> bool {
         let (ctrl, shift) = (self.has_control_down(), self.has_shift_down());
-        let before = self
-            .common
-            .pl
+        let before = lp.common.pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
             .map(|s| self.common.anvil_item_name(s));
-        let Some((s, ui)) = self.station_and_ui_mut() else {
+        let Some((s, ui)) = self.station_and_ui_mut(lp) else {
             return false;
         };
         if !ui.rename.key(key, ctrl, shift) {
             return false;
         }
         s.name.clone_from(&ui.rename.value);
-        let after = self
-            .common
-            .pl
+        let after = lp.common.pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
             .map(|s| self.common.anvil_item_name(s));
         if before.is_none() || after != before {
-            self.station_changed();
+            self.station_changed(lp);
         }
-        self.remote_anvil_rename();
+        self.remote_anvil_rename(lp);
         true
     }
     /// Ctrl+A/C/V/X in the anvil's rename box (an `EditBox` of 50) or the
     /// recipe book's search box.
     pub(in crate::game::client_side) fn station_shortcut(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         shortcut: sunrise_client::clipboard::EditShortcut,
     ) {
-        if self.recipe_search_focused() {
+        if self.recipe_search_focused(lp) {
             self.recipe_shortcut(shortcut);
             return;
         }
-        let before = self
-            .common
-            .pl
+        let before = lp.common.pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
             .map(|s| self.common.anvil_item_name(s));
         let (Some(s), Some(ui)) = (
-            self.common.pl.station.as_mut(),
+            lp.common.pl.station.as_mut(),
             self.client.station_ui.as_mut(),
         ) else {
             debug_assert!(
-                self.pl.station.is_none(),
+                lp.common.pl.station.is_none(),
                 "open client station missing StationUi"
             );
             return;
         };
         if ui.rename.shortcut(shortcut, &mut self.client.clipboard.0) {
             s.name.clone_from(&ui.rename.value);
-            let after = self
-                .common
-                .pl
+            let after = lp.common.pl
                 .station
                 .as_ref()
                 .filter(|s| s.kind == Kind::Anvil)
                 .map(|s| self.common.anvil_item_name(s));
             if before.is_none() || after != before {
-                self.station_changed();
+                self.station_changed(lp);
             }
-            self.remote_anvil_rename();
+            self.remote_anvil_rename(lp);
         }
     }
     /// Directly activate the anvil rename box by its bound native action without coordinate
     /// re-hit-testing (`EditBox.onClick`).
     pub(in crate::game) fn anvil_name_press_child(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         mapped_cursor: (f32, f32),
         original_rect: [f32; 4],
     ) -> bool {
-        let open = self
-            .common
-            .pl
+        let open = lp.common.pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil);
@@ -1106,10 +1086,8 @@ impl crate::game::ClientGame<'_> {
         true
     }
     /// A click in the anvil's name box (`EditBox.onClick`).
-    pub(in crate::game::client_side) fn anvil_name_click(&mut self, ox: f32, oy: f32) -> bool {
-        let open = self
-            .common
-            .pl
+    pub(in crate::game::client_side) fn anvil_name_click(&mut self, lp: &mut crate::game::ClientTurn, ox: f32, oy: f32) -> bool {
+        let open = lp.common.pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil);
@@ -1134,13 +1112,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// AnvilScreen's name box, drawn after the station picture.
     pub(in crate::game::client_side) fn draw_anvil_name(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         ox: f32,
         oy: f32,
         has_input: bool,
     ) {
-        if self.common.pl.station.is_none() {
+        if lp.common.pl.station.is_none() {
             return;
         }
         let message = self.translate_with_fallback("container.repair", "Repair & Name");
@@ -1247,17 +1225,17 @@ impl crate::game::ClientGame<'_> {
     ) {
         self.galactic(batch, text, x, y, max, color);
     }
-    pub fn slot_position_any(&self, i: usize) -> Option<(f32, f32)> {
-        self.station_slot_position(i)
-            .or_else(|| (i < 36).then(|| self.slot_position(i)))
+    pub fn slot_position_any(&self, lp: &crate::game::ClientTurn, i: usize) -> Option<(f32, f32)> {
+        self.station_slot_position(lp, i)
+            .or_else(|| (i < 36).then(|| self.slot_position(lp, i)))
     }
 
     // ---------------------------------------------------------------- tooltips
 
     /// `ItemStack.getTooltipLines` subset: name in rarity colour, lore,
     /// potion effects, enchantments (gray, curses red), stored enchantments, trims.
-    pub fn stack_tooltip(&self, stack: &ItemStack) -> Vec<(sunrise_game_data::text::Text, u32)> {
-        self.stack_tooltip_lines(stack, false, false)
+    pub fn stack_tooltip(&self, lp: &mut crate::game::ClientTurn, stack: &ItemStack) -> Vec<(sunrise_game_data::text::Text, u32)> {
+        self.stack_tooltip_lines(lp, stack, false, false)
     }
     /// The same rarity colour in the GUI batch's packed RGBA format.
     pub(in crate::game::client_side) fn rarity_color(&self, stack: &ItemStack) -> u32 {
@@ -1269,24 +1247,24 @@ impl crate::game::ClientGame<'_> {
     /// without the name, the player and the advanced flag. `creative` is
     /// `TooltipFlag.isCreative`: a creative tab's own slot.
     pub fn stack_tooltip_lines(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
     ) -> Vec<(sunrise_game_data::text::Text, u32)> {
-        self.tooltip_lines(stack, nested, creative, self.options_advanced_tooltips())
+        self.tooltip_lines(lp, stack, nested, creative, self.options_advanced_tooltips())
     }
 
     #[allow(clippy::needless_question_mark)] // TODO(#2273)
     pub(in crate::game) fn item_resource_tooltip(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         advanced: bool,
         creative: bool,
     ) -> Option<Vec<mod_api::TooltipElement>> {
         self.items().get(&stack.item)?;
         Some(
-            self.tooltip_lines(stack, false, creative, advanced)
+            self.tooltip_lines(lp, stack, false, creative, advanced)
                 .into_iter()
                 .map(|(text, color)| {
                     text.try_into_api()
@@ -1298,7 +1276,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn tooltip_lines(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
@@ -1310,11 +1288,11 @@ impl crate::game::ClientGame<'_> {
         } else {
             Some(TooltipBuildGuard)
         };
-        self.build_stack_tooltip_lines(stack, nested, creative, advanced, guard.is_some())
+        self.build_stack_tooltip_lines(lp, stack, nested, creative, advanced, guard.is_some())
     }
 
     pub(in crate::game::client_side) fn build_stack_tooltip_lines(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
@@ -1370,8 +1348,8 @@ impl crate::game::ClientGame<'_> {
             .map(|text| (text, u32::MAX)),
         );
         let context = mod_api::TooltipAppendContext {
-            player: self.own_uuid(),
-            player_entity_id: self.own_entity_id(),
+            player: self.own_uuid(lp),
+            player_entity_id: self.own_entity_id(lp),
             tick_rate: if self.native_client_level().is_some() {
                 self.common.clock.rate()
             } else {
@@ -1385,7 +1363,7 @@ impl crate::game::ClientGame<'_> {
         // tooltip the stack hides, and a crossbow's projectile, stay without them.
         if mod_callbacks && !nested && !lines.is_empty() {
             let mut own = Vec::new();
-            self.native_tooltip(stack, &context, &mut own);
+            self.native_tooltip(lp, stack, &context, &mut own);
             lines.extend(own);
         }
         // The component details, marked for the placements of the registered appenders.
@@ -1491,7 +1469,7 @@ impl crate::game::ClientGame<'_> {
                 };
                 lines.push((line, u32::MAX));
                 for (text, c) in
-                    self.build_stack_tooltip_lines(projectile, true, false, false, mod_callbacks)
+                    self.build_stack_tooltip_lines(lp, projectile, true, false, false, mod_callbacks)
                 {
                     // `literal("  ").append(line).withStyle(GRAY)`: the line's
                     // own colours win over the gray.
@@ -1603,7 +1581,7 @@ impl crate::game::ClientGame<'_> {
         details.start("minecraft:sulfur_cube_content", lines.len());
         details.start("minecraft:attribute_modifiers", lines.len());
         let attributes_shown = display.shows("minecraft:attribute_modifiers");
-        let (modifier_lines, added) = self.stack_attribute_tooltip(
+        let (modifier_lines, added) = self.stack_attribute_tooltip(lp, 
             stack,
             attributes_shown,
             nested,
@@ -1797,7 +1775,7 @@ impl crate::game::ClientGame<'_> {
                 |appender, stack, out| {
                     if let Ok(stack) = stack.try_into_api() {
                         let mut added = Vec::new();
-                        appender.append(self, &stack, &context, &mut added);
+                        appender.append(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &stack, &context, &mut added);
                         out.extend(added.into_iter().map(|(text, color)| {
                             (sunrise_sim::api_text::to_engine_inprocess(&text), color)
                         }));
@@ -1819,9 +1797,9 @@ impl crate::game::ClientGame<'_> {
                 sunrise_gameplay_common::game::api_values::project_stack(stack, metadata).ok()
             };
             let mut access = EngineTooltipLines(&mut lines);
-            self.native_item_tooltip(mod_api::__private::ItemTooltipCall {
-                player: self.own_uuid(),
-                player_entity_id: self.own_entity_id(),
+            self.native_item_tooltip(lp, mod_api::__private::ItemTooltipCall {
+                player: self.own_uuid(lp),
+                player_entity_id: self.own_entity_id(lp),
                 stack: mod_api::ItemStackView::resident(metadata, &project),
                 display: &display,
                 advanced,
@@ -1832,9 +1810,9 @@ impl crate::game::ClientGame<'_> {
         lines
     }
     /// Menu state for the control socket.
-    pub fn station_info(&self) -> serde_json::Value {
-        let Some(s) = self.common.pl.station.as_ref() else {
-            return match self.common.container_kind() {
+    pub fn station_info(&self, lp: &crate::game::ClientTurn) -> serde_json::Value {
+        let Some(s) = lp.common.pl.station.as_ref() else {
+            return match self.common.container_kind(&lp.common) {
                 Some(BlockEntity::Brewing(b)) => {
                     serde_json::json!({ "brew_time": b.brew_time, "fuel": b.fuel })
                 }
@@ -1859,13 +1837,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// `TooltipRenderUtil`: dark box with the purple border, first line spaced.
     pub fn draw_tooltip_lines<T: Clone + Into<sunrise_game_data::text::Text>>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         lines: &[(T, u32)],
         x: f32,
         y: f32,
     ) -> Option<[f32; 4]> {
-        self.draw_tooltip_lines_positioned(
+        self.draw_tooltip_lines_positioned(lp, 
             batch,
             lines,
             tooltip::quantize_tooltip_anchor((x, y)),
@@ -1874,7 +1852,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn draw_tooltip_lines_positioned<T: Clone + Into<sunrise_game_data::text::Text>>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         lines: &[(T, u32)],
         anchor: [i32; 2],
@@ -1884,7 +1862,7 @@ impl crate::game::ClientGame<'_> {
             .into_iter()
             .map(|(text, color)| tooltip::PreparedTooltipItem::Text { text, color })
             .collect();
-        self.draw_prepared_tooltip(batch, None, &mut components, anchor, positioner, true)
+        self.draw_prepared_tooltip(lp, batch, None, &mut components, anchor, positioner, true)
     }
     /// A tooltip's lines with their legacy codes resolved and their colours.
     pub(in crate::game::client_side) fn resolved<T: Clone + Into<sunrise_game_data::text::Text>>(
@@ -1901,7 +1879,7 @@ impl crate::game::ClientGame<'_> {
     /// The box around a tooltip's contents at `x`, `y`, `w` × `h`: solid fills, or the
     /// background and frame sprites of the tooltip style a mod names.
     pub fn tooltip_box(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         x: f32,
@@ -1920,7 +1898,7 @@ impl crate::game::ClientGame<'_> {
                 )
             })
             .and_then(|style| mod_api::Identifier::parse(&style).ok());
-        self.native_render_tooltip_texture(
+        self.native_render_tooltip_texture(lp, 
             stack,
             &mut texture,
             &mut background,
@@ -1973,7 +1951,7 @@ impl crate::game::ClientGame<'_> {
     /// the component, placed by `DefaultTooltipPositioner` (+12, -12, kept on
     /// screen). `x`, `y` and `w` are the component's.
     pub(in crate::game::client_side) fn draw_bundle_selected_name(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         layout: &sunrise_items::bundle::TooltipLayout,
         x: f32,
@@ -1994,13 +1972,13 @@ impl crate::game::ClientGame<'_> {
             (batch.width, batch.height),
             (tw, 8.0),
         );
-        self.tooltip_box(batch, Some(stack), px, py, tw, 8.0);
+        self.tooltip_box(lp, batch, Some(stack), px, py, tw, 8.0);
         batch.text_styled_with_font(atlas, &lines[0].0, [px, py], lines[0].1, true, default_font);
     }
     /// `ClientBundleTooltip.extractImage`: the slots, the count past them and
     /// the progress bar.
     pub(in crate::game::client_side) fn draw_bundle_tooltip(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         layout: &sunrise_items::bundle::TooltipLayout,
         default_font: &str,
@@ -2023,7 +2001,7 @@ impl crate::game::ClientGame<'_> {
                 u32::MAX,
             );
             let [x, y] = *at;
-            self.draw_item(batch, stack, x + 4.0, y + 4.0);
+            self.draw_item(lp, batch, stack, x + 4.0, y + 4.0);
             if selected {
                 sunrise_client::ui::nine_slice(
                     batch,
@@ -2113,35 +2091,35 @@ impl crate::game::ClientGame<'_> {
     /// `AbstractContainerScreen.showTooltipWithItemInHand`: a hovered stack's
     /// tooltip shows while a stack is carried only when its prepared tooltip
     /// component says so, as a bundle's contents do (`ClientBundleTooltip`).
-    pub fn tooltip_with_carried(&self, stack: &ItemStack) -> bool {
-        if self.common.pl.carried.is_none() {
+    pub fn tooltip_with_carried(&self, lp: &crate::game::ClientTurn, stack: &ItemStack) -> bool {
+        if lp.common.pl.carried.is_none() {
             return true;
         }
-        self.tooltip_image_shows_with_carried(stack)
+        self.tooltip_image_shows_with_carried(lp, stack)
     }
     /// Hovered-slot tooltip on the plain inventory, crafting and container screens.
-    pub fn draw_slot_tooltip(&mut self, batch: &mut HudBatch) {
+    pub fn draw_slot_tooltip(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         // An item dragged off the item panel covers the slot under it.
         if self.mod_browser_dragging() {
             return;
         }
-        let Some(slot) = self.slot_at(batch, self.client.cursor.0, self.client.cursor.1) else {
+        let Some(slot) = self.slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1) else {
             return;
         };
         // The recipe book's tooltip is drawn after the slot's own, so a ghost wins.
-        if let Some(ghost) = self.ghost_stack(slot) {
-            self.draw_stack_tooltip(batch, &ghost, self.client.cursor.0, self.client.cursor.1);
+        if let Some(ghost) = self.ghost_stack(lp, slot) {
+            self.draw_stack_tooltip(lp, batch, &ghost, self.client.cursor.0, self.client.cursor.1);
             return;
         }
-        let stack = self.slot_view(slot);
-        if self.common.pl.carried.is_some()
-            && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(s))
+        let stack = self.slot_view(lp, slot);
+        if lp.common.pl.carried.is_some()
+            && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(lp, s))
         {
             return;
         }
         if let Some(stack) = stack {
-            let mut lines = self.stack_tooltip_lines(&stack, false, false);
-            self.native_screen_tooltip_lines(batch, Some(slot), &mut lines);
+            let mut lines = self.stack_tooltip_lines(lp, &stack, false, false);
+            self.native_screen_tooltip_lines(lp, batch, Some(slot), &mut lines);
             if lines.is_empty()
                 && !sunrise_client::item_tooltip::tooltip_display(
                     &stack,
@@ -2151,15 +2129,15 @@ impl crate::game::ClientGame<'_> {
             {
                 return;
             }
-            self.draw_stack_tooltip_lines(
+            self.draw_stack_tooltip_lines(lp, 
                 batch,
                 &stack,
                 lines,
                 self.client.cursor.0,
                 self.client.cursor.1,
             );
-        } else if let Some(text) = self.crafter_tooltip(slot) {
-            self.draw_tooltip_lines(
+        } else if let Some(text) = self.crafter_tooltip(lp, slot) {
+            self.draw_tooltip_lines(lp, 
                 batch,
                 &[(sunrise_game_data::text::Text::literal(text), u32::MAX)],
                 self.client.cursor.0,

@@ -15,10 +15,8 @@ use sunrise_sim::mobs::Species;
 impl ClientGame<'_> {
     /// `Fox.handleEntityEvent(45)`: eight crumbs of the item in its mouth,
     /// thrown from in front of it along `Entity.getLookAngle`.
-    pub(in crate::game::client_side) fn fox_eat_particles(&mut self, id: u32) {
-        let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn fox_eat_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -53,7 +51,7 @@ impl ClientGame<'_> {
                 [d.x, d.y + 0.05, d.z],
             ));
         }
-        let options = self.item_particle(&ItemStack::new(&item, 1));
+        let options = self.item_particle(lp, &ItemStack::new(&item, 1));
         for (p, v) in spawned {
             self.client.particles.0.add(&options, p, v);
         }
@@ -61,10 +59,8 @@ impl ClientGame<'_> {
     /// `Witch.handleEntityEvent(15)`: `nextInt(35) + 10` purple puffs about
     /// half a block over its head; the count is drawn again every pass, as
     /// the Java loop condition does.
-    pub(in crate::game::client_side) fn witch_magic_particles(&mut self, id: u32) {
-        let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn witch_magic_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -93,10 +89,8 @@ impl ClientGame<'_> {
     /// `Ravager.handleEntityEvent(69)`: forty puffs of smoke from the middle
     /// of its box, then `applyRoarKnockbackClient`: this client's own player
     /// within 4 blocks is thrown away from it.
-    pub(in crate::game::client_side) fn remote_ravager_roar(&mut self, id: i32) {
-        let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn remote_ravager_roar(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -119,10 +113,10 @@ impl ClientGame<'_> {
             ];
             self.client.particles.0.add(&options, center, v);
         }
-        if let Some(view) = self.client_player_view()
+        if let Some(view) = self.client_player_view(lp)
             && view.alive
             && view.bounds.intersects(area)
-            && let Some(p) = self.common.pl.player.as_mut()
+            && let Some(p) = lp.common.pl.player.as_mut()
         {
             // strongKnockback.
             let (xd, zd) = (p.position.x - at.x, p.position.z - at.z);

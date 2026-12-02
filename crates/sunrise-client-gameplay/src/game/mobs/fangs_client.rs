@@ -24,7 +24,7 @@ fn p_zrot(p: &mut Poses, part: &str, v: f32) {
 impl ClientGame<'_> {
     /// `EvokerFangsRenderer`: the jaws snapping up and closing.
     pub(in crate::game) fn fangs_geometry(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
@@ -43,8 +43,8 @@ impl ClientGame<'_> {
             return;
         };
         let partial = alpha as f32;
-        for f in &self.common.lv.entities.fangs.list {
-            if !f.started || self.hides_as_camera(f.id) {
+        for f in &lp.common.lv.entities.fangs.list {
+            if !f.started || self.hides_as_camera(lp, f.id) {
                 continue;
             }
             // getAnimationProgress.
@@ -70,7 +70,7 @@ impl ClientGame<'_> {
             root[6] = pre;
             root[7] = pre;
             root[8] = pre;
-            let light = self.common.lv.world.light(
+            let light = lp.common.lv.world.light(
                 f.pos[0].floor() as i32,
                 f.pos[1].floor() as i32,
                 f.pos[2].floor() as i32,
@@ -96,17 +96,15 @@ impl ClientGame<'_> {
     /// `EvokerFangs.handleEntityEvent`: only event 4 starts a client attack.
     /// `playLocalSound` at `nextFloat() * 0.2 + 0.85`. The fangs this client
     /// tracks carry no Silent flag, so the sound always plays.
-    pub(in crate::game::client_side) fn remote_fangs_event(&mut self, id: u32, event: i8) {
-        let sound = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn remote_fangs_event(&mut self, lp: &mut crate::game::ClientTurn, id: u32, event: i8) {
+        let sound = lp.common.lv
             .entities
             .fangs
             .list
             .iter()
             .position(|f| f.id == id)
             .and_then(|i| {
-                self.common.lv.entities.fangs.list.update(i, |f| {
+                lp.common.lv.entities.fangs.list.update(i, |f| {
                     if event != 4 {
                         return None;
                     }
@@ -126,9 +124,9 @@ impl ClientGame<'_> {
     }
     /// `EvokerFangs.tick`: clients only advance animation, never damage or discard.
     /// At life 14, twelve `crit` particles (`ATTACK_TRIGGER_TICKS`).
-    pub(in crate::game::client_side) fn tick_remote_fangs(&mut self) {
+    pub(in crate::game::client_side) fn tick_remote_fangs(&mut self, lp: &mut crate::game::ClientTurn) {
         let mut bursts = Vec::new();
-        self.common.lv.entities.fangs.list.for_each_mut(|f| {
+        lp.common.lv.entities.fangs.list.for_each_mut(|f| {
             if f.started {
                 f.life -= 1;
                 if f.life == 14 {

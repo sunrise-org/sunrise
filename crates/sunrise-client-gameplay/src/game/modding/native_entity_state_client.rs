@@ -50,7 +50,7 @@ fn player_pose(pose: Pose) -> &'static str {
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_entity_body_fire_facts(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: EntityRef,
         target: Target,
     ) -> Option<(i32, bool, Option<BuiltinKind>)> {
@@ -59,13 +59,12 @@ impl crate::game::ClientGame<'_> {
         let common = &self.common;
         let (ticks, immune, kind) = match target {
             Target::Player => {
-                let player = common.pl.player.as_ref()?;
+                let player = lp.common.pl.player.as_ref()?;
                 (player.fire_ticks, player.mod_fire_immune, None)
             }
             Target::Guest(_) => return None,
             Target::Mob(id) => {
-                let mob = common
-                    .lv
+                let mob = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -73,8 +72,7 @@ impl crate::game::ClientGame<'_> {
                 (mob.fire_ticks, mob.fire_immune(), None)
             }
             Target::Stand(id) => {
-                let stand = common
-                    .lv
+                let stand = lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -82,8 +80,7 @@ impl crate::game::ClientGame<'_> {
                 (stand.fire_ticks, stand.mod_fire_immune, None)
             }
             Target::Item(id) => {
-                let item = common
-                    .lv
+                let item = lp.common.lv
                     .entities
                     .dropped
                     .iter()
@@ -93,8 +90,7 @@ impl crate::game::ClientGame<'_> {
                 (item.fire_ticks, immune, None)
             }
             Target::Orb(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .orbs
                     .iter()
@@ -104,8 +100,7 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Boat(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .iter()
@@ -115,8 +110,7 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Projectile(id) => {
-                let shot = common
-                    .lv
+                let shot = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -133,8 +127,7 @@ impl crate::game::ClientGame<'_> {
                 (ticks, false, kind)
             }
             Target::Trident(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .tridents
                     .iter()
@@ -144,8 +137,7 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Falling(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .falling
                     .iter()
@@ -155,8 +147,7 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Crystal(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .crystals
                     .iter()
@@ -166,8 +157,7 @@ impl crate::game::ClientGame<'_> {
                 Some(BuiltinKind::EndCrystal),
             ),
             Target::Bolt(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .bolts
                     .iter()
@@ -177,8 +167,7 @@ impl crate::game::ClientGame<'_> {
                 None,
             ),
             Target::Fangs(id) => (
-                common
-                    .lv
+                lp.common.lv
                     .entities
                     .fangs
                     .list
@@ -217,13 +206,11 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game) fn entity_spectator(&self, entity: EntityRef) -> Option<bool> {
-        Some(match self.native_entity_read_target(entity)? {
-            Target::Player => self.own_player_is_spectator(),
+    pub(in crate::game) fn entity_spectator(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+        Some(match self.native_entity_read_target(lp, entity)? {
+            Target::Player => self.own_player_is_spectator(lp),
             Target::Mob(id) => {
-                let mob = self
-                    .common
-                    .lv
+                let mob = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -234,8 +221,8 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(in crate::game) fn entity_is_sitting(&self, entity: EntityRef) -> Option<bool> {
-        match self.native_target_body(self.native_entity_read_target(entity)?)? {
+    pub(in crate::game) fn entity_is_sitting(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+        match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Mob(mob) => mob.sitting(),
             Body::Player(_) | Body::Other(_) => None,
         }
@@ -278,25 +265,23 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_is_shift_key_down(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<bool> {
-        Some(match self.native_client_entity_target(entity)? {
+        Some(match self.native_client_entity_target(lp, entity)? {
             Target::Player => self.held_mapping(sunrise_client::actions::Action::Sneak),
             _ => false,
         })
     }
 
     pub(in crate::game) fn client_entity_main_arm(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<mod_api::MainHand> {
-        let target = self.native_client_entity_target(entity)?;
+        let target = self.native_client_entity_target(lp, entity)?;
         let left = match target {
             Target::Player => self.client.settings.main_hand_left,
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -313,16 +298,14 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn entity_set_client_fire_immunity(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         immune: bool,
     ) -> bool {
-        if let Some(target) = self.native_client_entity_target(entity) {
+        if let Some(target) = self.native_client_entity_target(lp, entity) {
             let (grant, ticks) = match target {
                 Target::Mob(id) => {
-                    let Some(mob) = self
-                        .common
-                        .lv
+                    let Some(mob) = lp.common.lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -333,9 +316,7 @@ impl crate::game::ClientGame<'_> {
                     (&mut mob.mod_fire_immune, &mut mob.fire_ticks)
                 }
                 Target::Stand(id) => {
-                    let Some(stand) = self
-                        .common
-                        .lv
+                    let Some(stand) = lp.common.lv
                         .entities
                         .armor_stands
                         .iter_mut()
@@ -346,7 +327,7 @@ impl crate::game::ClientGame<'_> {
                     (&mut stand.mod_fire_immune, &mut stand.fire_ticks)
                 }
                 Target::Player => {
-                    let Some(player) = self.common.pl.player.as_mut() else {
+                    let Some(player) = lp.common.pl.player.as_mut() else {
                         return false;
                     };
                     (&mut player.mod_fire_immune, &mut player.fire_ticks)
@@ -372,9 +353,9 @@ impl crate::game::ClientGame<'_> {
 
     /// The entity's pose (`Entity.getPose`) on a client: the local player's predicted pose, or
     /// the synched `DATA_POSE` the server last sent for a kept entity.
-    pub(in crate::game) fn entity_pose(&self, entity: EntityRef) -> Option<&'static str> {
+    pub(in crate::game) fn entity_pose(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<&'static str> {
         Some(
-            match self.native_target_body(self.native_entity_read_target(entity)?)? {
+            match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => player_pose(p.pose),
                 Body::Mob(m) => POSES[synced_pose(m) as usize],
                 Body::Other(_) => POSES[0],
@@ -382,16 +363,16 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
-    pub(in crate::game) fn entity_is_crouching(&self, entity: EntityRef) -> Option<bool> {
-        if self.native_entity_read_target(entity)? == Target::Player {
-            return Some(self.common.pl.player.as_ref()?.local_crouching);
+    pub(in crate::game) fn entity_is_crouching(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+        if self.native_entity_read_target(lp, entity)? == Target::Player {
+            return Some(lp.common.pl.player.as_ref()?.local_crouching);
         }
-        Some(self.entity_pose(entity)? == "crouching")
+        Some(self.entity_pose(lp, entity)? == "crouching")
     }
 
-    pub(in crate::game) fn entity_is_sprinting(&self, entity: EntityRef) -> Option<bool> {
+    pub(in crate::game) fn entity_is_sprinting(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
         Some(
-            match self.native_target_body(self.native_entity_read_target(entity)?)? {
+            match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(player) => player.sprinting,
                 Body::Mob(mob) => mob.extra.sprinting,
                 Body::Other(_) => false,
@@ -399,23 +380,22 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
-    pub(in crate::game) fn entity_is_in_lava(&self, entity: EntityRef) -> Option<bool> {
-        match self.native_target_body(self.native_entity_read_target(entity)?)? {
+    pub(in crate::game) fn entity_is_in_lava(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
+        match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(player) => Some(player.is_in_lava()),
             Body::Mob(mob) => Some(mob.fluids.in_lava),
             Body::Other(Target::General(id)) => {
-                Some(self.common.lv.entities.general.row(id)?.fluids.in_lava)
+                Some(lp.common.lv.entities.general.row(id)?.fluids.in_lava)
             }
             Body::Other(_) => None,
         }
     }
 
-    pub(in crate::game) fn entity_invulnerable_time(&self, entity: EntityRef) -> Option<i32> {
-        match self.native_entity_read_target(entity)? {
-            Target::Player => Some(self.common.pl.player.as_ref()?.health.invulnerable_time),
+    pub(in crate::game) fn entity_invulnerable_time(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<i32> {
+        match self.native_entity_read_target(lp, entity)? {
+            Target::Player => Some(lp.common.pl.player.as_ref()?.health.invulnerable_time),
             Target::Mob(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -426,12 +406,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn entity_damage_cooldown_time(&self, entity: EntityRef) -> Option<i32> {
-        match self.native_entity_read_target(entity)? {
-            Target::Player => Some(self.common.pl.player.as_ref()?.health.hurt.cooldown),
+    pub(in crate::game) fn entity_damage_cooldown_time(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<i32> {
+        match self.native_entity_read_target(lp, entity)? {
+            Target::Player => Some(lp.common.pl.player.as_ref()?.health.hurt.cooldown),
             Target::Mob(id) => Some(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()

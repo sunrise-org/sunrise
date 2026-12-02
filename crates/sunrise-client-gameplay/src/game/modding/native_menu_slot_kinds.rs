@@ -4,7 +4,7 @@ use mod_api::{MenuRef, MenuSlotKind};
 use sunrise_level::containers::{ModMenuType, mod_menu_type};
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn menu_slot_kinds(&self, menu: MenuRef) -> Option<Vec<MenuSlotKind>> {
+    pub(in crate::game) fn menu_slot_kinds(&self, lp: &crate::game::ClientTurn, menu: MenuRef) -> Option<Vec<MenuSlotKind>> {
         if !matches!(self.client.screen, Screen::Inventory | Screen::Creative) {
             return None;
         }
@@ -16,7 +16,7 @@ impl crate::game::ClientGame<'_> {
         let content = mod_menu_type(name);
         let count = match content {
             Some(content) => content.slot_count(),
-            None => self.menu_slot_count(menu)?,
+            None => self.menu_slot_count(lp, menu)?,
         };
         Some(layout_kinds(name, count, content, |slot| {
             sunrise_gameplay_common::game::inventory_screen_slot(name, slot as i32)

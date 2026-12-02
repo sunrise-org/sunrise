@@ -10,18 +10,18 @@ impl ClientGame<'_> {
     /// `Player.getAttackStrengthScale(partial)` for the local player on a client (#5691).
     /// Returns `None` for a non-finite partial tick or any non-local player.
     pub(in crate::game) fn player_attack_strength_scale(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
         partial: f32,
     ) -> Option<f32> {
         if !partial.is_finite() {
             return None;
         }
-        match self.player_read_both(player)? {
+        match self.player_read_both(lp, player)? {
             PlayerRead::Acting { .. } => Some(
                 self.client
                     .hand_strength
-                    .scale(partial, self.main_hand_attack_speed()),
+                    .scale(partial, self.main_hand_attack_speed(lp)),
             ),
             PlayerRead::Guest(_) => None,
         }
@@ -29,11 +29,11 @@ impl ClientGame<'_> {
 
     /// `Player.getCurrentItemAttackStrengthDelay()` for the local player on a client (#5691).
     pub(in crate::game) fn player_current_item_attack_strength_delay(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<f32> {
-        match self.player_read_both(player)? {
-            PlayerRead::Acting { .. } => Some(delay(self.main_hand_attack_speed())),
+        match self.player_read_both(lp, player)? {
+            PlayerRead::Acting { .. } => Some(delay(self.main_hand_attack_speed(lp))),
             PlayerRead::Guest(_) => None,
         }
     }

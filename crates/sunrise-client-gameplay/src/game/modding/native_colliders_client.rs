@@ -93,9 +93,9 @@ impl ClientGame<'_> {
     }
 
     /// The colliders of the client's current level, where they stand now.
-    pub fn client_placed_moving_colliders(&mut self) -> sunrise_world::moving_colliders::Prepared {
+    pub fn client_placed_moving_colliders(&mut self, lp: &mut crate::game::ClientTurn) -> sunrise_world::moving_colliders::Prepared {
         use sunrise_world::moving_colliders::{Placed, Prepared};
-        let level = self.common.lv.dim;
+        let level = lp.common.lv.dim;
         let mut any = false;
         self.client_each_collider(|_, _| {
             any = true;
@@ -161,7 +161,7 @@ impl ClientGame<'_> {
 
     /// Runs `f` with the client's moving colliders and collision parts scoped (no history).
     pub(in crate::game) fn client_in_this_levels_colliders<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         use sunrise_world::moving_colliders::{HistoryScope, Scope};
@@ -170,8 +170,8 @@ impl ClientGame<'_> {
         if level.is_some_and(Scope::covers) {
             return f(self);
         }
-        let placed = self.client_placed_moving_colliders();
-        let _parts = self.common.collision_parts();
+        let placed = self.client_placed_moving_colliders(lp);
+        let _parts = self.common.collision_parts(&lp.common);
         let _history = HistoryScope::replace(None);
         let _scope = Scope::enter_level(level, placed);
         f(self)

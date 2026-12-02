@@ -4,13 +4,13 @@ use crate::game::ClientGame;
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
 
 impl ClientGame<'_> {
-    pub fn remove_entity(&mut self, id: i32) {
-        self.remove_entities(&[id]);
+    pub fn remove_entity(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+        self.remove_entities(lp, &[id]);
     }
 
     /// `ClientboundRemoveEntitiesPacket`: a packet's ids go together, the big
     /// entity lists filtered once (#13007), each id's own cleanup in order.
-    pub(in crate::game::client_side) fn remove_entities(&mut self, ids: &[i32]) {
+    pub(in crate::game::client_side) fn remove_entities(&mut self, lp: &mut crate::game::ClientTurn, ids: &[i32]) {
         let removed: sunrise_level::fast_hash::FxHashSet<u32> =
             ids.iter().map(|&id| id as u32).collect();
         let mut vehicles = sunrise_level::fast_hash::FxHashSet::default();
@@ -26,7 +26,7 @@ impl ClientGame<'_> {
         }
         // Shared/server riding paths can also set these links without a
         // SetPassengers entry. Preserve their cleanup, scanning once per packet.
-        for m in &self.common.lv.entities.mobs {
+        for m in &lp.common.lv.entities.mobs {
             if let Some(id) = m.extra.mount {
                 include(id);
             }
@@ -41,8 +41,7 @@ impl ClientGame<'_> {
             .values()
             .filter_map(|d| d.vehicle)
             .chain(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .armor_stands
                     .iter()
@@ -50,43 +49,41 @@ impl ClientGame<'_> {
             )
             .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
             .chain(
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .boats
                     .iter()
                     .filter(|b| b.paddle_controller)
                     .map(|b| b.core.id),
             )
-            .chain(self.common.pl.riding)
+            .chain(lp.common.pl.riding)
         {
             include(id);
         }
         // Retain removed camera entity snapshot until SetCamera replaces it (vanilla 26.3).
-        self.detach_camera_if_matching(|cam_id| removed.contains(&(cam_id as u32)));
+        self.detach_camera_if_matching(lp, |cam_id| removed.contains(&(cam_id as u32)));
         let notify_leave = mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel);
         let mut left: Vec<(u32, String)> = Vec::new();
         // Snapshot before removing passenger keys: a removed passenger can
         // precede its vehicle, whose other seat state still needs clearing.
         for &id in ids {
-            self.detach_remote_tracking_entity(id);
+            self.detach_remote_tracking_entity(lp, id);
             self.client.audio.0.remove_sound_entity(id as u32);
             // Entity.setRemoved detaches every passenger, even when no empty
             // SetPassengers packet preceded the vehicle's removal. Otherwise
             // mobs and other players keep their passenger pose after it is gone.
             if vehicles.contains(&(id as u32)) {
-                self.remote_clear_passengers(id);
+                self.remote_clear_passengers(lp, id);
             }
             // Before the crystals go: the dragon's beam index follows them.
-            self.remove_remote_dragon(id);
-            self.common
-                .lv
+            self.remove_remote_dragon(lp, id);
+            lp.common.lv
                 .entities
                 .crystals
                 .retain(|c| c.id != id as u32);
-            self.remove_remote_object(id as u32);
-            self.remove_remote_small_projectiles(id as u32);
-            self.common.lv.persist.uuids.remove(&(id as u32));
+            self.remove_remote_object(lp, id as u32);
+            self.remove_remote_small_projectiles(lp, id as u32);
+            lp.common.lv.persist.uuids.remove(&(id as u32));
             if let Some(r) = self.client.remote.as_mut() {
                 Self::forget_remote_general(r, id);
                 if let Some(old_uuid) = r.level_entity_uuids.remove(&id)
@@ -116,11 +113,11 @@ impl ClientGame<'_> {
                 ids.first().is_none_or(|&removed| id != removed as u32)
             }
         };
-        self.common.lv.entities.mobs.retain(|m| keep(m.core.id));
-        self.common.lv.entities.orbs.retain(|o| keep(o.core.id));
-        self.common.lv.entities.dropped.retain(|d| keep(d.core.id));
-        self.common.lv.entities.falling.retain(|f| keep(f.core.id));
-        self.common.lv.entities.tnts.retain(|t| keep(t.core.id));
+        lp.common.lv.entities.mobs.retain(|m| keep(m.core.id));
+        lp.common.lv.entities.orbs.retain(|o| keep(o.core.id));
+        lp.common.lv.entities.dropped.retain(|d| keep(d.core.id));
+        lp.common.lv.entities.falling.retain(|f| keep(f.core.id));
+        lp.common.lv.entities.tnts.retain(|t| keep(t.core.id));
         if let Some(r) = self.client.remote.as_mut() {
             r.passenger_vehicles.retain(|_, seat| keep(seat.vehicle));
         }
@@ -132,7 +129,7 @@ impl ClientGame<'_> {
                 .and_then(|r| r.heard_level.clone())
         {
             for (id, kind) in left {
-                self.native_entity_leave_level(&dimension, id, &kind);
+                self.native_entity_leave_level(lp, &dimension, id, &kind);
             }
         }
     }
@@ -140,7 +137,7 @@ impl ClientGame<'_> {
     /// Fire client-side `entity_leave_level` for every tracked remote entity being dropped with
     /// `dimension` (after clearing `r.entities`), in ascending entity ID order.
     pub(in crate::game::client_side) fn notify_all_remote_entities_leave(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         dimension: &str,
     ) {
         if !mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel) {
@@ -162,7 +159,7 @@ impl ClientGame<'_> {
             .unwrap_or_default();
         left.sort_unstable_by_key(|(id, _)| *id);
         for (id, kind) in left {
-            self.native_entity_leave_level(dimension, id, &kind);
+            self.native_entity_leave_level(lp, dimension, id, &kind);
         }
     }
 }

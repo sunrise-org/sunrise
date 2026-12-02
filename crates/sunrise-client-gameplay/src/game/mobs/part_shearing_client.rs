@@ -14,15 +14,15 @@ use sunrise_sim::first_person_sim::Hand;
 
 impl ClientGame<'_> {
     fn part_shearable(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         index: usize,
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
-        if !self.common.lv.entities.mobs[index].alive() {
+        if !lp.common.lv.entities.mobs[index].alive() {
             return None;
         }
-        let kind = std::sync::Arc::clone(&self.common.lv.entities.mobs[index].kind);
+        let kind = std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind);
         let kind = &kind.id;
         if !mod_api::__private::has_scoped_hook(mod_api::HookId::IsShearable)
             || !mod_api::__private::entity_part_hooked(
@@ -33,12 +33,12 @@ impl ClientGame<'_> {
         {
             return None;
         }
-        let entity = self.entity(self.common.lv.entities.mobs[index].core.id)?;
+        let entity = self.entity(lp, lp.common.lv.entities.mobs[index].core.id)?;
         let metadata = stack_read_metadata(shears).ok()?;
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
         let mut shearable = None;
-        let slot = self.native_is_shearable(entity, player, shears_view, &mut shearable, kind)?;
+        let slot = self.native_is_shearable(lp, entity, player, shears_view, &mut shearable, kind)?;
         shearable.map(|answer| (slot, answer))
     }
 
@@ -46,22 +46,22 @@ impl ClientGame<'_> {
     /// `isShearable` and call `onSheared` (its drops are the server's alone to spawn, and the
     /// shears are damaged there). True when a part sheared the mob, ending the click as the
     /// server's SUCCESS does.
-    pub(in crate::game) fn predict_part_shear(&mut self, index: usize, hand: Hand) -> bool {
-        let Some(shears) = self.with_hand(hand, |g, lp| g.common.held().cloned()) else {
+    pub(in crate::game) fn predict_part_shear(&mut self, lp: &mut crate::game::ClientTurn, index: usize, hand: Hand) -> bool {
+        let Some(shears) = self.with_hand(lp, hand, |g, lp| g.common.held(&lp.common).cloned()) else {
             return false;
         };
         if shears.item.as_ref() != "minecraft:shears" {
             return false;
         }
         let player = self.local_player();
-        let Some((part, true)) = self.part_shearable(index, player, &shears) else {
+        let Some((part, true)) = self.part_shearable(lp, index, player, &shears) else {
             return false;
         };
         let (id, kind) = (
-            self.common.lv.entities.mobs[index].core.id,
-            std::sync::Arc::clone(&self.common.lv.entities.mobs[index].kind),
+            lp.common.lv.entities.mobs[index].core.id,
+            std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind),
         );
-        let (Some(entity), Ok(metadata)) = (self.entity(id), stack_read_metadata(&shears)) else {
+        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(&shears)) else {
             return false;
         };
         let project = |metadata| project_stack(&shears, metadata).ok();
@@ -69,12 +69,12 @@ impl ClientGame<'_> {
         // The drops are the server's: this copy only changes itself.
         let mut drops = Vec::new();
         if self
-            .native_on_sheared(entity, player, view, &mut drops, part, &kind.id)
+            .native_on_sheared(lp, entity, player, view, &mut drops, part, &kind.id)
             .is_err()
         {
             return false;
         }
-        self.with_hand(hand, |g, lp| g.swing_arm());
+        self.with_hand(lp, hand, |g, lp| g.swing_arm(lp));
         true
     }
 }

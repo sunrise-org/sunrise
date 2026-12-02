@@ -15,12 +15,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Client-side `setAsInsidePortal`, driving `client_portal_effect`.
-    pub(in crate::game) fn client_inside_nether_portal(&mut self) {
-        if !self.common.player_can_use_portal() {
+    pub(in crate::game) fn client_inside_nether_portal(&mut self, lp: &mut crate::game::ClientTurn) {
+        if !self.common.player_can_use_portal(&lp.common) {
             return;
         }
-        if self.common.pl.portal_player.cooldown > 0 {
-            self.common.pl.portal_player.cooldown = PLAYER_DELAY;
+        if lp.common.pl.portal_player.cooldown > 0 {
+            lp.common.pl.portal_player.cooldown = PLAYER_DELAY;
         } else {
             self.client.client_inside = true;
         }
@@ -30,7 +30,7 @@ impl crate::game::ClientGame<'_> {
     /// effect grows this tick. Entering a portal closes the screen only when
     /// it does not allow it (`Screen.isAllowedInPortal`), and plays
     /// `block.portal.trigger` when the effect starts from nothing.
-    pub fn client_portal_effect(&mut self) -> bool {
+    pub fn client_portal_effect(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
         let inside = std::mem::take(&mut self.client.client_inside);
         self.client.client_was_inside = inside;
         if !inside {
@@ -39,14 +39,14 @@ impl crate::game::ClientGame<'_> {
         // No screen at all (`screen() == null`) is nothing to close.
         if self.client.screen != Screen::Playing && !self.client.screen.allowed_in_portal() {
             if matches!(self.client.screen, Screen::Creative | Screen::Inventory) {
-                self.close_container_client();
-                self.common.pl.carried = None;
+                self.close_container_client(lp);
+                lp.common.pl.carried = None;
             }
-            self.set_screen(Screen::Playing);
-            self.capture(true);
+            self.set_screen(lp, Screen::Playing);
+            self.capture(lp, true);
         }
         if self.client.screen_fx.portal == 0.0 {
-            let pitch = self.common.lv.world.random.next_float() * 0.4 + 0.8;
+            let pitch = lp.common.lv.world.random.next_float() * 0.4 + 0.8;
             self.play_audio("minecraft:block.portal.trigger", None, 0.25, pitch);
         }
         true

@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
                 .entities
                 .boats
                 .iter()
-                .map(|b| boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b)),
+                .map(|b| boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)),
         );
     }
 
@@ -76,10 +76,10 @@ impl crate::game::ServerGame<'_> {
                         .carts
                         .iter()
                         .filter(|o| o.core.id != c.core.id)
-                        .map(|c| cart(|id, p, bounds| self.client_copy_box(id, p, bounds), c))
+                        .map(|c| cart(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), c))
                         .chain(
                             lp.common.lv.entities.boats.iter().map(|b| {
-                                boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b)
+                                boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b)
                             }),
                         )
                 {
@@ -133,13 +133,13 @@ impl crate::game::ServerGame<'_> {
                     .iter()
                     .map(|b| {
                         (
-                            boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b),
+                            boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b),
                             Target::Boat(b.core.id),
                         )
                     })
                     .chain(lp.common.lv.entities.carts.iter().map(|c| {
                         (
-                            cart(|id, p, bounds| self.client_copy_box(id, p, bounds), c),
+                            cart(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), c),
                             Target::Cart(c.core.id),
                         )
                     }))

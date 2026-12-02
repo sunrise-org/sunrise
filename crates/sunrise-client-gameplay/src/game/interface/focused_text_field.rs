@@ -43,9 +43,9 @@ fn visit_box(field: &mut EditBox, edited: Option<&TextEdit>) -> TextEdit {
 impl crate::game::ClientGame<'_> {
     /// The box a typed character goes to (`type_chars_into_screen`'s choice), as it stands
     /// after `edited` when there is one, whose responders then run.
-    fn focused_text_edit(&mut self, edited: Option<&TextEdit>) -> Option<TextEdit> {
+    fn focused_text_edit(&mut self, lp: &mut crate::game::ClientTurn, edited: Option<&TextEdit>) -> Option<TextEdit> {
         if self.client.screen_state.0.widgets.has_focus() {
-            return self.mounted_focused_text_edit(edited);
+            return self.mounted_focused_text_edit(lp, edited);
         }
         if self.screen_over_playing() {
             return None;
@@ -98,18 +98,18 @@ impl crate::game::ClientGame<'_> {
             Screen::Inventory | Screen::Creative if self.mod_browser_typing() => {
                 let state = visit_box(self.client.panel.search.as_mut()?, edited);
                 if edited.is_some() {
-                    self.mod_browser_text(None, false);
+                    self.mod_browser_text(lp, None, false);
                 }
                 Some(state)
             }
-            Screen::Inventory if self.recipe_search_focused() => {
+            Screen::Inventory if self.recipe_search_focused(lp) => {
                 Some(visit_box(self.client.recipe_ui.0.search.as_mut()?, edited))
             }
-            Screen::Inventory if self.station_typing() => {
-                let (_, ui) = self.station_and_ui_mut()?;
+            Screen::Inventory if self.station_typing(lp) => {
+                let (_, ui) = self.station_and_ui_mut(lp)?;
                 let state = visit_box(&mut ui.rename, edited);
                 if edited.is_some() {
-                    self.station_text(None, false);
+                    self.station_text(lp, None, false);
                 }
                 Some(state)
             }
@@ -128,17 +128,17 @@ impl crate::game::ClientGame<'_> {
     /// `hear` with a copy of the focused box, `None` with no box to offer; what it leaves of
     /// the copy goes back to the box. `hear`'s answer is handed back.
     pub fn with_focused_text_edit(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         hear: impl FnOnce(&mut Self, &mut Option<TextEdit>) -> bool,
     ) -> bool {
-        let before = self.focused_text_edit(None);
+        let before = self.focused_text_edit(lp, None);
         let mut field = before.clone();
         let answer = hear(self, &mut field);
         if before.is_some()
             && field != before
             && let Some(edited) = &field
         {
-            self.focused_text_edit(Some(edited));
+            self.focused_text_edit(lp, Some(edited));
         }
         answer
     }

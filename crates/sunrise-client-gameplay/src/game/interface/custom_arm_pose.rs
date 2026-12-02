@@ -3,7 +3,7 @@ use sunrise_core::arm_pose::{ArmPose, application_order};
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn transform_selected_arm_poses(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         poses: &mut [Option<ArmPose>; 2],
         humanoid: mod_api::HumanoidRenderState<'_>,
@@ -37,7 +37,7 @@ impl crate::game::ClientGame<'_> {
                     right: [f32::NAN; 3],
                     left: [f32::NAN; 3],
                 };
-                self.native_arm_pose_transform(registered, &humanoid, right_arm, &mut value);
+                self.native_arm_pose_transform(lp, registered, &humanoid, right_arm, &mut value);
                 *angles = [value.right.map(f32::to_bits), value.left.map(f32::to_bits)];
                 poses[hand] = Some(resolved);
             }

@@ -7,36 +7,36 @@ use sunrise_sim::mobs::sheep_dye;
 impl ClientGame<'_> {
     /// Whether `interact_sheep_dye` would act on a client, on a copy of the sheep.
     pub(in crate::game::client_side) fn sheep_would_take_dye(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         index: usize,
         hand: Hand,
     ) -> bool {
-        let Some(mut stack) = self.with_hand(hand, |g, lp| g.held().cloned()) else {
+        let Some(mut stack) = self.with_hand(lp, hand, |g, lp| g.held(&lp.common).cloned()) else {
             return false;
         };
         sheep_dye::interact(
-            &mut self.common.lv.entities.mobs[index].clone(),
+            &mut lp.common.lv.entities.mobs[index].clone(),
             &mut stack,
             true,
         )
     }
 
     /// Client-side sheep dyeing prediction: plays local sound and leaves wool/dye to server sync.
-    pub(in crate::game) fn client_interact_sheep_dye(&mut self, index: usize, hand: Hand) -> bool {
-        let Some(mut stack) = self.with_hand(hand, |g, lp| g.held().cloned()) else {
+    pub(in crate::game) fn client_interact_sheep_dye(&mut self, lp: &mut crate::game::ClientTurn, index: usize, hand: Hand) -> bool {
+        let Some(mut stack) = self.with_hand(lp, hand, |g, lp| g.held(&lp.common).cloned()) else {
             return false;
         };
-        if !sheep_dye::interact(&mut self.common.lv.entities.mobs[index], &mut stack, true) {
+        if !sheep_dye::interact(&mut lp.common.lv.entities.mobs[index], &mut stack, true) {
             return false;
         }
-        let mob = &self.common.lv.entities.mobs[index];
+        let mob = &lp.common.lv.entities.mobs[index];
         if !mob.silent {
             let at = [
                 mob.core.position.x,
                 mob.core.position.y,
                 mob.core.position.z,
             ];
-            self.play_client_local_sound(
+            self.play_client_local_sound(lp, 
                 LevelSound::new("minecraft:item.dye.use", at, 1.0, 1.0)
                     .in_source(SoundSource::Players),
             );

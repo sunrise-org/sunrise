@@ -1985,7 +1985,7 @@ impl KeptGeometry {
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn api_block_entity_render_bounding_box(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         block: &str,
         state: sunrise_world::registry::BlockStateId,
@@ -1997,7 +1997,7 @@ impl crate::game::ClientGame<'_> {
         }
         let data =
             sunrise_gameplay_common::game::native_hooks::ResidentReadBlockEntity::stored(entity);
-        self.native_block_entity_render_bounding_box(
+        self.native_block_entity_render_bounding_box(lp, 
             pos,
             block,
             state,
@@ -2013,24 +2013,24 @@ impl crate::game::ClientGame<'_> {
 
     /// The camera entity's interpolated eye position for the current world view, or `None`
     /// when there is no camera entity (title screen, scenes, or no player/spectated entity).
-    pub(in crate::game) fn world_camera_entity_eye(&self) -> Option<[f64; 3]> {
-        if self.shows_panorama() {
+    pub(in crate::game) fn world_camera_entity_eye(&self, lp: &crate::game::ClientTurn) -> Option<[f64; 3]> {
+        if self.shows_panorama(lp) {
             return None;
         }
         if let Some(eye) = self.client.native_camera_entity_eye {
             return Some(eye);
         }
         if self.client.view.initialized {
-            self.camera_subject().map(|_| self.client.view.eye)
+            self.camera_subject(lp).map(|_| self.client.view.eye)
         } else {
-            self.camera_eye_position()
+            self.camera_eye_position(lp)
         }
     }
 
     /// Build a frame camera snapshot for `position` and `partial` when a draw runs outside
     /// `Game::render` or for a secondary view whose position differs from `native_camera_frame`.
     pub(in crate::game) fn fallback_camera(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         position: DVec3,
         partial: f32,
     ) -> mod_api::Camera {
@@ -2060,7 +2060,7 @@ impl crate::game::ClientGame<'_> {
             ),
             view: view.to_cols_array(),
             projection: glam::Mat4::IDENTITY.to_cols_array(),
-            dimension: self.common.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim.id().to_owned(),
         }
     }
 
@@ -2068,7 +2068,7 @@ impl crate::game::ClientGame<'_> {
     /// per-view [`mod_api::WorldRenderView`] (such as a scene or secondary view) or the
     /// current frame's cached camera snapshot with zero allocation.
     pub(in crate::game) fn with_world_view<R>(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         camera: DVec3,
         partial: f32,
         explicit: Option<&mod_api::WorldRenderView<'_>>,
@@ -2077,7 +2077,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(&view) = explicit {
             return f(view);
         }
-        let eye = self.world_camera_entity_eye();
+        let eye = self.world_camera_entity_eye(lp);
         let anim = self.animation_time();
         let oit = self.client.settings.improved_transparency;
         if let Some(frame_cam) = self
@@ -2090,18 +2090,18 @@ impl crate::game::ClientGame<'_> {
                 frame_cam,
                 eye,
                 partial,
-                self.common.lv.world.game_time,
+                lp.common.lv.world.game_time,
                 anim,
                 oit,
                 &[],
             ));
         }
-        let owned = self.fallback_camera(camera, partial);
+        let owned = self.fallback_camera(lp, camera, partial);
         f(mod_api::WorldRenderView::new(
             &owned,
             eye,
             partial,
-            self.common.lv.world.game_time,
+            lp.common.lv.world.game_time,
             anim,
             oit,
             &[],
@@ -2113,19 +2113,18 @@ impl crate::game::ClientGame<'_> {
     /// `mod_block_entity_geometry`. From the per-chunk list of
     /// `BlockEntities::mods_near`, not a scan of every block entity.
     pub(in crate::game::client_side) fn untemplated_mod_block_entities(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         camera: DVec3,
     ) -> Vec<([i32; 3], u32)> {
-        if !self.has_mod_block_entity_renderers() {
+        if !self.has_mod_block_entity_renderers(lp) {
             return Vec::new();
         }
-        let distances = self.view_distances();
-        self.common
-            .lv
+        let distances = self.view_distances(lp);
+        lp.common.lv
             .world
             .block_entities
             .mods_near(camera.x, camera.z, distances.furthest)
-            .map(|p| ([p.0, p.1, p.2], self.common.lv.world.block(p.0, p.1, p.2).0))
+            .map(|p| ([p.0, p.1, p.2], lp.common.lv.world.block(p.0, p.1, p.2).0))
             .filter(|&(_, state)| {
                 distances.renders(state)
                     && !self
@@ -2138,13 +2137,13 @@ impl crate::game::ClientGame<'_> {
             .collect()
     }
     /// Whether any registered block state has a `block_entity_submit` renderer.
-    pub(in crate::game::client_side) fn has_mod_block_entity_renderers(&self) -> bool {
+    pub(in crate::game::client_side) fn has_mod_block_entity_renderers(&self, lp: &crate::game::ClientTurn) -> bool {
         mod_api::__private::has_part_hook(mod_api::HookId::BlockEntitySubmit)
-            && self.view_distances().has_renderers()
+            && self.view_distances(lp).has_renderers()
     }
     /// The mod block entities' view distances and renderer presence: the parts are asked once
     /// per block the first time they're needed, and kept.
-    pub(in crate::game::client_side) fn view_distances(&self) -> &ViewDistances {
+    pub(in crate::game::client_side) fn view_distances(&self, lp: &crate::game::ClientTurn) -> &ViewDistances {
         self.client.mod_view_distances.get_or_init(|| {
             let registry = self.common.pack.assets.registry;
             let states = (0..registry.len() as u32).filter_map(|i| {
@@ -2162,7 +2161,7 @@ impl crate::game::ClientGame<'_> {
                 },
                 |block| {
                     let mut distance = VIEW_DISTANCE;
-                    self.native_block_entity_view_distance(block, &mut distance);
+                    self.native_block_entity_view_distance(lp, block, &mut distance);
                     distance
                 },
             )
@@ -2207,29 +2206,29 @@ impl crate::game::ClientGame<'_> {
     /// `DESTROY` stage's vertices, for the caller to draw after marking that stage), empty
     /// when nothing is being mined.
     pub(in crate::game::client_side) fn mod_block_entity_geometry<'a>(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         blocks: impl Iterator<Item = (&'a ([i32; 3], u32), bool)>,
         camera: DVec3,
         partial: f32,
         out: &mut Vec<Vertex>,
     ) -> Vec<Vertex> {
-        self.mod_block_entity_geometry_with_view(blocks, camera, partial, None, out)
+        self.mod_block_entity_geometry_with_view(lp, blocks, camera, partial, None, out)
     }
 
     /// [`Self::mod_block_entity_geometry`] with an explicit [`mod_api::WorldRenderView`] for
     /// multi-view rendering.
     pub(in crate::game::client_side) fn mod_block_entity_geometry_with_view<'a>(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         blocks: impl Iterator<Item = (&'a ([i32; 3], u32), bool)>,
         camera: DVec3,
         partial: f32,
         explicit_view: Option<&mod_api::WorldRenderView<'_>>,
         out: &mut Vec<Vertex>,
     ) -> Vec<Vertex> {
-        if !self.has_mod_block_entity_renderers() {
+        if !self.has_mod_block_entity_renderers(lp) {
             return Vec::new();
         }
-        let distances = self.view_distances();
+        let distances = self.view_distances(lp);
         let mut blocks = blocks
             .filter(|&(&(_, state), _)| distances.renders(state))
             .peekable();
@@ -2237,12 +2236,12 @@ impl crate::game::ClientGame<'_> {
             let mut kept = self.client.kept_block_entities.borrow_mut();
             if !kept.entries.is_empty() {
                 let now =
-                    explicit_view.map_or(self.common.lv.world.game_time, |view| view.game_time);
+                    explicit_view.map_or(lp.common.lv.world.game_time, |view| view.game_time);
                 kept.sweep(now);
             }
             return Vec::new();
         }
-        self.with_world_view(camera, partial, explicit_view, |view| {
+        self.with_world_view(lp, camera, partial, explicit_view, |view| {
             let mut draw = BlockEntityDraw {
                 view,
                 light: 0,
@@ -2251,7 +2250,7 @@ impl crate::game::ClientGame<'_> {
                 normal_pose: None,
                 local_light_translation: None,
                 parent_poses: Vec::new(),
-                lights: diffuse_lights(self.nether_lighting()),
+                lights: diffuse_lights(self.nether_lighting(lp)),
                 first_vertex: out.len(),
                 vertices: std::mem::take(out),
                 kept: false,
@@ -2282,8 +2281,8 @@ impl crate::game::ClientGame<'_> {
             // The stage stored at each cracked position: empty, and never looked in, with no crack.
             let cracks = self.crack_stage_map();
             let mut overlay = Vec::new();
-            let distances = self.view_distances();
-            let light_at = |b: [i32; 3]| self.common.lv.world.light(b[0], b[1], b[2]);
+            let distances = self.view_distances(lp);
+            let light_at = |b: [i32; 3]| lp.common.lv.world.light(b[0], b[1], b[2]);
             for (&(pos, state), eye_visible) in blocks {
                 let corner = DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
                 // Vec3.closerThan: strictly closer.
@@ -2291,9 +2290,7 @@ impl crate::game::ClientGame<'_> {
                 if (corner + 0.5).distance_squared(camera) >= distance * distance {
                     continue;
                 }
-                let Some(BlockEntity::Mod(entity)) = self
-                    .common
-                    .lv
+                let Some(BlockEntity::Mod(entity)) = lp.common.lv
                     .world
                     .block_entities
                     .get(&(pos[0], pos[1], pos[2]))
@@ -2301,9 +2298,9 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 };
                 let origin = (corner - camera).as_vec3();
-                let light = vertex_light(self.common.lv.world.light(pos[0], pos[1], pos[2]));
+                let light = vertex_light(lp.common.lv.world.light(pos[0], pos[1], pos[2]));
                 let key = KeptKey {
-                    dim: self.common.lv.dim,
+                    dim: lp.common.lv.dim,
                     state,
                     light,
                     glyphs: self.client.gui.atlas.font.epoch(),
@@ -2330,7 +2327,7 @@ impl crate::game::ClientGame<'_> {
                     &mut draw,
                     || {
                         let mut bounds = DEFAULT_BOUNDS;
-                        self.api_block_entity_render_bounding_box(
+                        self.api_block_entity_render_bounding_box(lp, 
                             pos,
                             block(),
                             id,
@@ -2353,13 +2350,13 @@ impl crate::game::ClientGame<'_> {
                         true
                     },
                     |draw| {
-                        self.api_block_entity_submit(pos, block(), id, entity, draw);
+                        self.api_block_entity_submit(lp, pos, block(), id, entity, draw);
                         self.finish_prepared_draw(draw, corner, camera);
                     },
                     DeferredReplay::new(
                         |draw, start, items, records| {
                             if !items.is_empty() {
-                                self.replay_kept_items(draw, origin, items);
+                                self.replay_kept_items(lp, draw, origin, items);
                             }
                             if !records.is_empty() {
                                 self.replay_kept_records(
@@ -2367,7 +2364,7 @@ impl crate::game::ClientGame<'_> {
                                 );
                             }
                         },
-                        |draw, items| self.replay_kept_items(draw, origin, items),
+                        |draw, items| self.replay_kept_items(lp, draw, origin, items),
                     ),
                 );
             }
@@ -2443,7 +2440,7 @@ impl crate::game::ClientGame<'_> {
     /// path if skinning is inactive on this frame. Returns `true` when every item fit the
     /// combined entity quad budget.
     fn replay_kept_items(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw<'_>,
         origin: Vec3,
         items: &[KeptItem],
@@ -2472,7 +2469,7 @@ impl crate::game::ClientGame<'_> {
                     if item.unlit {
                         self.submit_item_unlit(&item.state, pose, full, &mut draw.vertices);
                     } else {
-                        self.submit_item_world(&item.state, pose, item.light, &mut draw.vertices);
+                        self.submit_item_world(lp, &item.state, pose, item.light, &mut draw.vertices);
                     }
                     draw.quad_scope().retain_valid_since(start);
                 }
@@ -2486,7 +2483,7 @@ impl crate::game::ClientGame<'_> {
             if item.unlit {
                 self.submit_item_unlit(&item.state, pose, full, &mut draw.vertices);
             } else {
-                self.submit_item_world(&item.state, pose, item.light, &mut draw.vertices);
+                self.submit_item_world(lp, &item.state, pose, item.light, &mut draw.vertices);
             }
             draw.quad_scope().retain_valid_since(start);
             if !draw.quad_scope().has_room() {
@@ -2953,7 +2950,7 @@ impl crate::game::ClientGame<'_> {
     /// `entity.fields.nbt`; any other state's mod Part submits, one level deep, with the entity
     /// as its data. A state with neither draws nothing.
     pub(in crate::game) fn native_draw_block_entity(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw<'_>,
         state: Option<BlockStateId>,
         entity: &mod_api::SceneBlockEntity,
@@ -2966,7 +2963,7 @@ impl crate::game::ClientGame<'_> {
         let renderer = self.client_res().block_entity_render();
         if !renderer.renders(state.0) {
             draw.one_level(|draw| {
-                self.native_block_entity_submit(
+                self.native_block_entity_submit(lp, 
                     draw.block,
                     block,
                     state,
@@ -3015,13 +3012,13 @@ impl crate::game::ClientGame<'_> {
             texts: None,
             partial: draw.view.partial_tick,
             game_time: draw.view.game_time,
-            max_y: self.common.lv.world.shape.max_y() - 1,
-            world: &self.common.lv.world,
+            max_y: lp.common.lv.world.shape.max_y() - 1,
+            world: &lp.common.lv.world,
             sprites: &gui.atlas.sprites,
             emissive: &gui.atlas.emissive,
             translucent_sprites: &gui.atlas.translucent,
             atlas_revision: gui.atlas.revision,
-            nether: self.nether_lighting(),
+            nether: self.nether_lighting(lp),
             lid: &|_| 0.0,
             sign: &|_| match &decoded {
                 Some(BlockEntity::Sign(sign)) => Some(sign),
@@ -3076,7 +3073,7 @@ impl crate::game::ClientGame<'_> {
     /// draw their starfield whatever `color` is, as `rendertype_end_portal` does. Non-finite
     /// quads are skipped individually and the contribution stays within `scope`'s budget.
     pub(in crate::game) fn special_model_part(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: BlockStateId,
         pose: Mat4,
         light: u32,
@@ -3088,7 +3085,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let start = scope.vertices_mut().len();
-        self.special_block_model(
+        self.special_block_model(lp, 
             state,
             pose,
             crate::game::client_side::minecarts_client::special_light(light),
@@ -3218,7 +3215,7 @@ impl crate::game::ClientGame<'_> {
     /// Submit a resolved item under `draw`'s active pose: defers eligible items to GPU skinning
     /// (`entity_skin`) when `allow_skinned && draw.skinned_items`, otherwise emits CPU vertices.
     pub(in crate::game) fn submit_draw_item(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw<'_>,
         item: &sunrise_client::item_render::ItemRenderState,
         allow_skinned: bool,
@@ -3242,12 +3239,12 @@ impl crate::game::ClientGame<'_> {
             let full = sunrise_client::mobs::render::FULL_BRIGHT;
             self.submit_item_unlit(item, pose, full, &mut draw.vertices);
         } else {
-            self.submit_item_world(item, pose, draw.light, &mut draw.vertices);
+            self.submit_item_world(lp, item, pose, draw.light, &mut draw.vertices);
         }
     }
 
     fn native_draw_item_inner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw,
         stack: &ItemStack,
         display: DisplayContext,
@@ -3263,11 +3260,11 @@ impl crate::game::ClientGame<'_> {
                 "",
             )
         });
-        let item = self.resolve_item(stack, display, owner.as_ref(), seed);
+        let item = self.resolve_item(lp, stack, display, owner.as_ref(), seed);
         if item.is_empty() {
             return false;
         }
-        self.submit_draw_item(draw, &item, allow_skinned);
+        self.submit_draw_item(lp, draw, &item, allow_skinned);
         true
     }
 
@@ -3285,14 +3282,14 @@ impl crate::game::ClientGame<'_> {
     /// empty there): send the stacks you draw in
     /// `native_block_entity_update_tag` and read them from `entity.nbt`.
     pub(in crate::game) fn native_draw_item(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw,
         stack: &ItemStack,
         display: DisplayContext,
         owner_yaw: Option<f32>,
         seed: i32,
     ) -> bool {
-        self.native_draw_item_inner(draw, stack, display, owner_yaw, seed, true)
+        self.native_draw_item_inner(lp, draw, stack, display, owner_yaw, seed, true)
     }
 
     /// [`Self::native_draw_item`] with every vertex it draws multiplied by the straight-alpha
@@ -3304,7 +3301,7 @@ impl crate::game::ClientGame<'_> {
     /// nothing and returns false.
     #[inline(always)]
     pub(in crate::game) fn native_draw_item_tinted(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw,
         stack: &ItemStack,
         display: DisplayContext,
@@ -3316,7 +3313,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         let start = draw.vertices.len();
-        if !self.native_draw_item_inner(draw, stack, display, owner_yaw, seed, argb == u32::MAX) {
+        if !self.native_draw_item_inner(lp, draw, stack, display, owner_yaw, seed, argb == u32::MAX) {
             return false;
         }
         if argb == u32::MAX {

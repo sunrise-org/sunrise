@@ -542,15 +542,15 @@ pub enum PendingWorldEntry {
 }
 
 #[cfg(feature = "client")]
-pub(in crate::game) fn write_report(game: &crate::game::ClientGame<'_>) -> Result<()> {
+pub(in crate::game) fn write_report(lp: &crate::game::ClientTurn, game: &crate::game::ClientGame<'_>) -> Result<()> {
     if let Some(path) = &game.options.report {
         let report = serde_json::json!({
             "frames": game.client.frames,
             "elapsed_seconds": game.client.started.elapsed().as_secs_f64(),
-            "chunks": game.lv.world.chunks.len(),
+            "chunks": lp.common.lv.world.chunks.len(),
             "generated": game.client.streaming.generated_total,
             "meshed_sections": game.client.streaming.meshed_total,
-            "player": game.pl.player.as_ref().map(|p| [p.position.x, p.position.y, p.position.z]),
+            "player": lp.common.pl.player.as_ref().map(|p| [p.position.x, p.position.y, p.position.z]),
             "error": game.error.as_ref().map(|e| e.to_string()),
         });
         std::fs::write(path, serde_json::to_vec_pretty(&report)?)?;
@@ -561,7 +561,7 @@ pub(in crate::game) fn write_report(game: &crate::game::ClientGame<'_>) -> Resul
 /// The ordinary launch: load the resources on a worker while the window shows
 /// the loading screen, then swap in the game on the main thread.
 #[cfg(feature = "client")]
-pub fn run_loading(
+pub fn run_loading(lp: &mut crate::game::ClientTurn, 
     options: Options,
     settings: Settings,
     vanilla_root: PathBuf,
@@ -625,7 +625,7 @@ pub fn run_loading(
     result?;
     match app {
         App::Ready(mut game) => {
-            write_report(&game)?;
+            write_report(lp, &game)?;
             if let Some(e) = game.error.take() {
                 return Err(e);
             }

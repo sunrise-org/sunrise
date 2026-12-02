@@ -130,13 +130,13 @@ fn antenna_block_matrix(head: glam::Mat4, flowerbed_shift: bool) -> glam::Mat4 {
 impl ClientGame<'_> {
     /// `ElderGuardianParticleGroup`: the ghostly elder guardian that swings
     /// up in front of the camera while the curse is laid, fading in and out.
-    pub(in crate::game) fn elder_apparition_geometry(&self, alpha: f64, out: &mut Vec<Vertex>) {
+    pub(in crate::game) fn elder_apparition_geometry(&self, lp: &crate::game::ClientTurn, alpha: f64, out: &mut Vec<Vertex>) {
         for &left in self.client.particles.0.elder_guardians() {
-            self.elder_guardian_geometry(left, alpha, out);
+            self.elder_guardian_geometry(lp, left, alpha, out);
         }
     }
 
-    fn elder_guardian_geometry(&self, left: i32, alpha: f64, out: &mut Vec<Vertex>) {
+    fn elder_guardian_geometry(&self, lp: &crate::game::ClientTurn, left: i32, alpha: f64, out: &mut Vec<Vertex>) {
         let Some(model) = self
             .client_res()
             .client_mob_models()
@@ -159,8 +159,8 @@ impl ClientGame<'_> {
         let fade = 0.05 + 0.5 * (t * std::f32::consts::PI).sin();
         let color = (((fade * 255.0) as u32) << 24) | 0x00FF_FFFF;
         let (yaw, pitch) = (
-            self.common.pl.yaw.to_radians(),
-            self.common.pl.pitch.to_radians(),
+            lp.common.pl.yaw.to_radians(),
+            lp.common.pl.pitch.to_radians(),
         );
         let forward = glam::Vec3::new(
             -yaw.sin() * pitch.cos(),
@@ -197,7 +197,7 @@ impl ClientGame<'_> {
     /// The ominous banner a raid captain wears on its head: the banner model
     /// with its eight pattern layers (`CustomHeadLayer`).
     pub(super) fn captain_banner_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -217,7 +217,7 @@ impl ClientGame<'_> {
             mob,
             alpha as f32,
             &origins[..origin_count],
-            self,
+            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
             "head",
             &mut heads,
         );
@@ -283,7 +283,7 @@ impl ClientGame<'_> {
     }
     /// The blocks one mob holds or carries.
     pub(in crate::game::client_side) fn mob_block_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         view: MobView,
         hidden_layers: StockLayerMask,
@@ -297,15 +297,15 @@ impl ClientGame<'_> {
         } = view;
         let draw_head = !hidden_layers.contains(StockLayer::CustomHead);
         if draw_head {
-            self.captain_banner_geometry(mob, camera, alpha, light, out);
+            self.captain_banner_geometry(lp, mob, camera, alpha, light, out);
         }
-        self.held_item_geometry(mob, view, true, hidden_layers, skin, out);
-        self.worn_block_geometry(mob, camera, alpha, light, hidden_layers, out);
+        self.held_item_geometry(lp, mob, view, true, hidden_layers, skin, out);
+        self.worn_block_geometry(lp, mob, camera, alpha, light, hidden_layers, out);
         if draw_head {
-            self.head_item_geometry(mob, camera, alpha, light, true, out);
+            self.head_item_geometry(lp, mob, camera, alpha, light, true, out);
         }
-        self.golem_flower_geometry(mob, camera, alpha, light, out);
-        self.antenna_block_geometry(mob, camera, alpha, light, out);
+        self.golem_flower_geometry(lp, mob, camera, alpha, light, out);
+        self.antenna_block_geometry(lp, mob, camera, alpha, light, out);
         if mob.species() == Species::Enderman
             && let Some(state) = mob.extra.carried
         {
@@ -323,7 +323,7 @@ impl ClientGame<'_> {
     /// the block's default state with the item's `block_state` component
     /// applied (`BlockItemStateProperties.apply`).
     fn antenna_block_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -362,7 +362,7 @@ impl ClientGame<'_> {
                 }
             }
         }
-        let Some(head) = render::part_transform(mob, alpha as f32, camera, self, "head") else {
+        let Some(head) = render::part_transform(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "head") else {
             return;
         };
         // Only wildflowers and pink petals carry the flowerbed display shift.
@@ -419,7 +419,7 @@ impl ClientGame<'_> {
     /// `IronGolemFlowerLayer`: the poppy in the right arm while the golem
     /// offers it (`getOfferFlowerTick() > 0`), drawn with `NO_OVERLAY`.
     fn golem_flower_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -439,7 +439,7 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(arm) = render::part_transform(mob, alpha as f32, camera, self, "right_arm") else {
+        let Some(arm) = render::part_transform(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "right_arm") else {
             return;
         };
         let t = arm
@@ -453,7 +453,7 @@ impl ClientGame<'_> {
 
     /// `SnowGolemHeadLayer`: the carved pumpkin on a snow golem's head, as a baked block model.
     pub(super) fn snow_golem_head_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -472,7 +472,7 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(head) = render::part_transform(mob, alpha as f32, camera, self, "head") else {
+        let Some(head) = render::part_transform(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "head") else {
             return;
         };
         let t = head
@@ -492,7 +492,7 @@ impl ClientGame<'_> {
     /// on a snow golem's head, and the mushrooms on an adult mooshroom's back
     /// and head, as baked block models.
     fn worn_block_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -504,7 +504,7 @@ impl ClientGame<'_> {
         match mob.species() {
             Species::SnowGolem => {
                 if !hidden_layers.contains(StockLayer::SnowGolemHead) {
-                    self.snow_golem_head_geometry(mob, camera, alpha, light, out);
+                    self.snow_golem_head_geometry(lp, mob, camera, alpha, light, out);
                 }
                 return;
             }
@@ -521,7 +521,7 @@ impl ClientGame<'_> {
             return;
         };
         let alpha = alpha as f32;
-        let Some(head) = render::part_transform(mob, alpha, camera, self, "head") else {
+        let Some(head) = render::part_transform(mob, alpha, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "head") else {
             return;
         };
         let unit = Mat4::from_translation(Vec3::splat(-0.5));
@@ -553,7 +553,7 @@ impl ClientGame<'_> {
     /// draws take the held-item tint, level lighting and the mob's GPU path
     /// when supported. GUI previews light the projected quads themselves.
     pub(in crate::game::client_side) fn held_item_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         view: MobView,
         in_world: bool,
@@ -588,10 +588,10 @@ impl ClientGame<'_> {
                 && off_hand == mob.extra.using_off_hand
                 && mob.extra.using_item > 0
                 && sunrise_sim::mobs::anim::state(mob, alpha as f32).swing < 1.0e-5
-                && self.stack_scopes(stack);
+                && self.stack_scopes(lp, stack);
             let mut poses = [glam::Mat4::IDENTITY; sunrise_sim::mobs::illusioner::COPIES];
             let pose_count = if spyglass_to_eye {
-                let Some(t) = render::held_to_eye_matrix(mob, alpha as f32, camera, self, left)
+                let Some(t) = render::held_to_eye_matrix(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, left)
                 else {
                     continue;
                 };
@@ -602,7 +602,7 @@ impl ClientGame<'_> {
                     mob,
                     alpha as f32,
                     &origins[..origin_count],
-                    self,
+                    &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
                     left,
                     &mut poses,
                 );
@@ -622,10 +622,10 @@ impl ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|p| p.core.id == mob.core.id && p.kind.id == mob.kind.id);
             let mut stack = if local_player {
-                let Some(stack) = self.common.stack_in(if off_hand {
+                let Some(stack) = self.common.stack_in(&lp.common, if off_hand {
                     sunrise_gameplay_common::game::held_items::OFFHAND_SLOT
                 } else {
-                    self.common.pl.selected
+                    lp.common.pl.selected
                 }) else {
                     continue;
                 };
@@ -662,19 +662,19 @@ impl ClientGame<'_> {
                 &mob.kind.id,
             );
             owner.entity_id = if local_player {
-                u32::try_from(self.own_entity_id()).ok()
+                u32::try_from(self.own_entity_id(lp)).ok()
             } else {
                 Some(mob.core.id)
             };
             owner.fishing_cast_with_this_item = if local_player {
-                self.cast_rod().is_some() && self.main_hand_rod() != off_hand
+                self.cast_rod(lp).is_some() && self.main_hand_rod(lp) != off_hand
             } else {
                 let active = self.client.remote_hooks.iter().filter(|h| h.owner_fishing);
                 fishing_cast_item(
                     mob.core.id,
                     active.map(|hook| hook.owner),
                     mob.extra.main_hand_stack().is_some_and(|s| {
-                        self.stack_can_perform(
+                        self.stack_can_perform(lp, 
                             s,
                             ability::FISHING_ROD_CAST,
                             &*s.item == "minecraft:fishing_rod",
@@ -709,10 +709,10 @@ impl ClientGame<'_> {
             } else {
                 sunrise_client::cit::Hand::Main
             };
-            let mut state = self.resolve_item_in_hand(&stack, context, Some(&owner), seed, hand);
+            let mut state = self.resolve_item_in_hand(lp, &stack, context, Some(&owner), seed, hand);
             if in_world {
                 let entity_id = if local_player {
-                    self.own_entity_id() as u32
+                    self.own_entity_id(lp) as u32
                 } else {
                     mob.core.id
                 };
@@ -721,13 +721,13 @@ impl ClientGame<'_> {
                 } else {
                     mod_api::Hand::Main
                 };
-                self.tint_held_item(&mut state, &stack, entity_id, hand, alpha as f32);
+                self.tint_held_item(lp, &mut state, &stack, entity_id, hand, alpha as f32);
                 if let Some(skinned) = skin.as_deref_mut()
-                    && self.skin_item_into(&state, &poses[..pose_count], light, skinned)
+                    && self.skin_item_into(lp, &state, &poses[..pose_count], light, skinned)
                 {
                     continue;
                 }
-                self.submit_item_world_poses(&state, &poses[..pose_count], light, out);
+                self.submit_item_world_poses(lp, &state, &poses[..pose_count], light, out);
             } else {
                 self.submit_item_unlit_poses(&state, &poses[..pose_count], light, out);
             }
@@ -737,7 +737,7 @@ impl ClientGame<'_> {
     /// pumpkins, mob skulls and player heads, or custom blocks) on players
     /// and mobs.
     pub(in crate::game::client_side) fn head_item_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -760,7 +760,7 @@ impl ClientGame<'_> {
             .as_ref()
             .is_some_and(|p| p.core.id == mob.core.id && p.kind.id == mob.kind.id);
         let mut stack = if local_player {
-            let Some(stack) = &self.common.pl.armor[0] else {
+            let Some(stack) = &lp.common.pl.armor[0] else {
                 return;
             };
             stack.clone()
@@ -785,7 +785,7 @@ impl ClientGame<'_> {
             mob,
             alpha as f32,
             &origins[..origin_count],
-            self,
+            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
             "head",
             &mut heads,
         );
@@ -850,11 +850,11 @@ impl ClientGame<'_> {
                             mob,
                             // The local player's synthetic mob carries no `mount`.
                             mob.extra.mount.or(if local_player {
-                                self.common.pl.riding
+                                lp.common.pl.riding
                             } else {
                                 None
                             }),
-                            &self.common.lv.entities.mobs,
+                            &lp.common.lv.entities.mobs,
                             alpha as f32,
                         ),
                     }
@@ -865,7 +865,7 @@ impl ClientGame<'_> {
                 light,
                 lights: if lit {
                     Some(sunrise_client::block_entity_render::diffuse_lights(
-                        self.nether_lighting(),
+                        self.nether_lighting(lp),
                     ))
                 } else {
                     None
@@ -907,12 +907,12 @@ impl ClientGame<'_> {
             &mob.kind.id,
         );
         owner.entity_id = if mob.core.id == 0 {
-            u32::try_from(self.own_entity_id()).ok()
+            u32::try_from(self.own_entity_id(lp)).ok()
         } else {
             Some(mob.core.id)
         };
         let seed = mob.core.id as i32 + 5;
-        let state = self.resolve_item(&stack, DisplayContext::Head, Some(&owner), seed);
+        let state = self.resolve_item(lp, &stack, DisplayContext::Head, Some(&owner), seed);
         let mut poses = [glam::Mat4::IDENTITY; sunrise_sim::mobs::illusioner::COPIES];
         for (&head, dst) in heads[..head_count].iter().zip(&mut poses) {
             *dst = head
@@ -921,7 +921,7 @@ impl ClientGame<'_> {
                 * glam::Mat4::from_scale(glam::Vec3::new(0.625, -0.625, -0.625));
         }
         if lit {
-            self.submit_item_world_poses(&state, &poses[..head_count], light, out);
+            self.submit_item_world_poses(lp, &state, &poses[..head_count], light, out);
         } else {
             self.submit_item_unlit_poses(&state, &poses[..head_count], light, out);
         }

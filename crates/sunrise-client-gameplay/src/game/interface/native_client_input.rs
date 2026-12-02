@@ -83,7 +83,7 @@ impl ClientGame<'_> {
     }
 
     /// `ClientInputClientHost::inject_key` (`KeyboardHandler.keyPress`).
-    pub fn inject_key(&mut self, key: &str, action: KeyAction, modifiers: ClientModifiers) -> bool {
+    pub fn inject_key(&mut self, lp: &mut crate::game::ClientTurn, key: &str, action: KeyAction, modifiers: ClientModifiers) -> bool {
         if !self.common.options.execution_role.is_client() {
             return false;
         }
@@ -98,40 +98,40 @@ impl ClientGame<'_> {
         let mods = client_modifiers_to_winit(modifiers);
         self.with_synthetic_input(|game| {
             game.with_deferred_loop(|game, lp| {
-                game.inject_key_with_loop(lp, code, pressed, repeat, mods)
+                game.inject_key_with_loop(lp, lp, code, pressed, repeat, mods)
             })
         })
         .is_ok()
     }
 
     /// `ClientInputClientHost::inject_char` (`KeyboardHandler.charTyped`).
-    pub fn inject_char(&mut self, ch: char) -> bool {
+    pub fn inject_char(&mut self, lp: &mut crate::game::ClientTurn, ch: char) -> bool {
         if !self.common.options.execution_role.is_client()
             || ch == '\0'
-            || (self.observed_screen_view().is_none() && self.headless_screen_snapshot().is_none())
+            || (self.observed_screen_view(lp).is_none() && self.headless_screen_snapshot(lp).is_none())
         {
             return false;
         }
         let mut buf = [0u8; 4];
         let text = ch.encode_utf8(&mut buf);
-        self.with_synthetic_input(|game| game.inject_text_with_loop(text));
+        self.with_synthetic_input(|game| game.inject_text_with_loop(lp, text));
         true
     }
 
     /// `ClientInputClientHost::inject_pointer_move` (`MouseHandler.onMove`).
-    pub fn inject_pointer_move(&mut self, x: f32, y: f32) -> bool {
+    pub fn inject_pointer_move(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32) -> bool {
         if !self.common.options.execution_role.is_client() || !(x.is_finite() && y.is_finite()) {
             return false;
         }
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, lp| game.inject_pointer_move_with_loop(lp, (x, y)))
+            game.with_deferred_loop(|game, lp| game.inject_pointer_move_with_loop(lp, lp, (x, y)))
         });
         true
     }
 
     /// `ClientInputClientHost::inject_pointer_button` (`MouseHandler.onButton`).
     pub fn inject_pointer_button(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         button: i32,
         pressed: bool,
         modifiers: ClientModifiers,
@@ -145,21 +145,21 @@ impl ClientGame<'_> {
         let mods = client_modifiers_to_winit(modifiers);
         self.with_synthetic_input(|game| {
             game.with_deferred_loop(|game, lp| {
-                game.inject_pointer_button_with_loop(lp, mouse_button, pressed, mods)
+                game.inject_pointer_button_with_loop(lp, lp, mouse_button, pressed, mods)
             })
         });
         true
     }
 
     /// `ClientInputClientHost::inject_scroll` (`MouseHandler.onScroll`).
-    pub fn inject_scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+    pub fn inject_scroll(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32, dx: f32, dy: f32) -> bool {
         if !self.common.options.execution_role.is_client()
             || !(x.is_finite() && y.is_finite() && dx.is_finite() && dy.is_finite())
         {
             return false;
         }
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, lp| game.inject_scroll_with_loop(lp, (x, y), dx, dy))
+            game.with_deferred_loop(|game, lp| game.inject_scroll_with_loop(lp, lp, (x, y), dx, dy))
         });
         true
     }
@@ -202,12 +202,12 @@ impl ClientGame<'_> {
 
     /// `ScreensClientHost::screen_targets`
     /// (`AbstractContainerMenu.slots` and `AbstractScrollArea`).
-    pub fn screen_targets(&self) -> ScreenTargets {
+    pub fn screen_targets(&self, lp: &crate::game::ClientTurn) -> ScreenTargets {
         if !self.key_focus_screen() && !self.prompt_open() {
             return ScreenTargets::default();
         }
         let slots = self
-            .visible_focus_targets()
+            .visible_focus_targets(lp)
             .into_iter()
             .filter_map(|t| (t.kind == Kind::Slot).then_some(t.rect))
             .collect();
@@ -223,16 +223,16 @@ impl ClientGame<'_> {
     }
 
     /// `ClientViewClientHost::turn_player` (`Entity.turn`).
-    pub fn turn_player(&mut self, dx: f64, dy: f64) -> bool {
+    pub fn turn_player(&mut self, lp: &mut crate::game::ClientTurn, dx: f64, dy: f64) -> bool {
         if !self.common.options.execution_role.is_client()
             || self.native_session().is_none()
-            || self.common.pl.player.is_none()
+            || lp.common.pl.player.is_none()
             || !(dx.is_finite() && dy.is_finite())
         {
             return false;
         }
         self.client.tutorial.mouse(dx, dy);
-        self.apply_player_turn(dx, dy);
+        self.apply_player_turn(lp, dx, dy);
         true
     }
 }

@@ -9,11 +9,11 @@ impl crate::game::ClientGame<'_> {
     /// mob and player in view whose pre hook wasn't canceled, after its model and its layers, with
     /// its render state, the final body model if available, and a draw posed at its feet.
     pub(in crate::game) fn native_render_living_post(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: &MobRender<'_>,
         model: Option<&dyn FrameModel>,
         draw: &mut BlockEntityDraw,
     ) {
-        self.fire_render_living_post(entity, model, draw);
+        self.fire_render_living_post(lp, entity, model, draw);
     }
 }

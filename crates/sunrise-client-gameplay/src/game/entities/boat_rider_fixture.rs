@@ -22,24 +22,24 @@ struct Case {
 }
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn run_boat_rider_fixture(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         directory: &Path,
     ) -> Result<()> {
         let cases: Vec<Case> =
             serde_json::from_str(&std::fs::read_to_string(directory.join("inputs.json"))?)?;
         let (client, peer) = Pipe::pair();
-        self.connect_local(client, "BoatSeatFixture")?;
+        self.connect_local(lp, client, "BoatSeatFixture")?;
         self.client.remote.as_mut().unwrap().entity_id = 1;
-        self.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
         )));
-        self.spawn_entity(2, "minecraft:marker", [0.0, 100.0, 0.0], [0.0; 3]);
-        self.spawn_entity(3, "minecraft:oak_boat", [0.0, 100.0, 0.0], [0.0; 3]);
+        self.spawn_entity(lp, 2, "minecraft:marker", [0.0, 100.0, 0.0], [0.0; 3]);
+        self.spawn_entity(lp, 3, "minecraft:oak_boat", [0.0, 100.0, 0.0], [0.0; 3]);
 
         let mut output = Vec::new();
         for case in cases {
-            self.common.lv.entities.boats.clear();
+            lp.common.lv.entities.boats.clear();
             let mut b = Boat::new(3, "oak".into(), Vec3::new(0.0, 100.0, 0.0), 0.0);
             let [x, y, z] = case.velocity;
             b.core.velocity = Vec3::new(x, y, z);
@@ -55,12 +55,12 @@ impl crate::game::ClientGame<'_> {
                     self.press_device_key(key, Source::Agent);
                 }
             }
-            self.common.lv.entities.boats.push(b);
+            lp.common.lv.entities.boats.push(b);
             let mut steps = Vec::new();
             for first in case.first {
-                self.remote_set_passengers(3, if first { vec![1, 2] } else { vec![2, 1] });
+                self.remote_set_passengers(lp, 3, if first { vec![1, 2] } else { vec![2, 1] });
                 let mut accepts_server_moves = false;
-                self.tick_remote_objects(
+                self.tick_remote_objects(lp, 
                     |_, p| {
                         accepts_server_moves = true;
                         p
@@ -68,22 +68,22 @@ impl crate::game::ClientGame<'_> {
                     |_, yaw| yaw,
                     |_| false,
                 );
-                self.remote_ride(Keys {
+                self.remote_ride(lp, Keys {
                     left: case.keys[0],
                     right: case.keys[1],
                     forward: case.keys[2],
                     backward: case.keys[3],
                     ..Keys::default()
                 });
-                let packets = self.remote_vehicle_packets();
+                let packets = self.remote_vehicle_packets(lp);
                 if case.event != 0 {
-                    self.remote_boat_event(3, case.event);
+                    self.remote_boat_event(lp, 3, case.event);
                 }
-                let boat = &self.common.lv.entities.boats[0];
+                let boat = &lp.common.lv.entities.boats[0];
                 steps.push(json!({
                     "controlled": self.client.remote.as_ref().unwrap().first_passenger,
                     "accepts_server_moves": accepts_server_moves,
-                    "hands_busy": self.hands_busy(),
+                    "hands_busy": self.hands_busy(lp),
                     "moves": packets.iter().filter(|p| matches!(p, Serverbound::MoveVehicle(_))).count(),
                     "paddles": packets.iter().filter(|p| matches!(p, Serverbound::PaddleBoat(_))).count(),
                     "spin": format!("{:08x}", boat.delta_rotation.to_bits()),

@@ -78,10 +78,10 @@ fn api_color(team: &sb::Team) -> Option<TeamColor> {
 
 impl ClientGame<'_> {
     /// No board is exposed until this window has a logged-in client world.
-    pub(in crate::game) fn client_scoreboard(
-        &self,
-    ) -> Result<Option<&dyn ClientScoreboard>, ClientSessionReadError> {
-        Ok(self.native_session().map(|_| self as &dyn ClientScoreboard))
+    pub(in crate::game) fn client_scoreboard<'a>(
+        &self, lp: &mut 'a crate::game::ClientTurn,
+    ) -> Result<Option<&'a dyn ClientScoreboard>, ClientSessionReadError> {
+        Ok(self.native_session().map(|_| &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp } as &dyn ClientScoreboard))
     }
 }
 

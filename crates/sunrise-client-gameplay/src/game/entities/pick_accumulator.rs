@@ -5,7 +5,7 @@ pub(in crate::game) use sunrise_gameplay_common::game::pick_ray::{PickAccumulato
 
 pub(in crate::game) trait PickDispatchExt: Sized {
     fn recording(max_distance_sq: f64, candidates: Vec<PickCandidate>) -> Self;
-    fn dispatch(&mut self, game: &mut ClientGame<'_>) -> Vec<PickCandidate>;
+    fn dispatch(&mut self, lp: &mut crate::game::ClientTurn, game: &mut ClientGame<'_>) -> Vec<PickCandidate>;
 }
 impl PickDispatchExt for PickAccumulator {
     /// Reuses the caller's candidate buffer when `CanRiderInteract` is subscribed.
@@ -14,24 +14,24 @@ impl PickDispatchExt for PickAccumulator {
         Self::recording_with(max_distance_sq, candidates)
     }
 
-    fn dispatch(&mut self, game: &mut crate::game::ClientGame<'_>) -> Vec<PickCandidate> {
+    fn dispatch(&mut self, lp: &mut crate::game::ClientTurn, game: &mut crate::game::ClientGame<'_>) -> Vec<PickCandidate> {
         let candidates = self.take_candidates();
-        let camera = game.pick_camera_id();
+        let camera = game.pick_camera_id(lp);
         for &candidate in &candidates {
-            if game.is_pick_camera(candidate.id) {
+            if game.is_pick_camera(lp, candidate.id) {
                 continue;
             }
-            let same_vehicle = game.pick_shares_vehicle(candidate.id);
+            let same_vehicle = game.pick_shares_vehicle(lp, candidate.id);
             let mut allowed = false;
             if !candidate.inside
                 && (candidate.distance_sq < self.nearest_sq() || self.nearest_sq() == 0.0)
                 && same_vehicle
                 && let Some(epoch) = game.native_lifecycle.epoch()
-                && let Some(wire_id) = game.wire_entity_id(candidate.id)
+                && let Some(wire_id) = game.wire_entity_id(lp, candidate.id)
             {
                 let entity = mod_api::EntityRef::new(epoch, wire_id as u32);
-                game.ask_can_rider_interact(entity, &mut allowed);
-                if game.pick_camera_id() != camera {
+                game.ask_can_rider_interact(lp, entity, &mut allowed);
+                if game.pick_camera_id(lp) != camera {
                     // Camera changed during hook; refuse the pick rather than recasting it.
                     self.hovered = None;
                     break;
@@ -44,7 +44,7 @@ impl PickDispatchExt for PickAccumulator {
 }
 
 impl ClientGame<'_> {
-    pub fn pick_camera_id(&self) -> Option<u32> {
+    pub fn pick_camera_id(&self, lp: &crate::game::ClientTurn) -> Option<u32> {
         if let Some(remote) = self.client.remote.as_ref() {
             if let Some(id) = remote.camera {
                 remote.detached_camera.is_none().then_some(id as u32)
@@ -52,36 +52,35 @@ impl ClientGame<'_> {
                 Some(remote.entity_id as u32)
             }
         } else {
-            self.common
-                .pl
+            lp.common.pl
                 .player
                 .as_ref()
-                .map(|_| self.own_entity_id() as u32)
+                .map(|_| self.own_entity_id(lp) as u32)
                 .filter(|&id| id != 0)
         }
     }
 
     /// True if `id` (or the wire entity behind a synthetic special-target id) is the camera entity.
-    pub(in crate::game::client_side) fn is_pick_camera(&self, id: u32) -> bool {
-        let Some(camera) = self.pick_camera_id() else {
+    pub(in crate::game::client_side) fn is_pick_camera(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+        let Some(camera) = self.pick_camera_id(lp) else {
             return false;
         };
-        id == camera || self.wire_entity_id(id) == Some(camera as i32)
+        id == camera || self.wire_entity_id(lp, id) == Some(camera as i32)
     }
 
     #[inline(always)]
-    pub(in crate::game) fn client_pick_camera_id(&self) -> Option<u32> {
-        self.pick_camera_id()
+    pub(in crate::game) fn client_pick_camera_id(&self, lp: &crate::game::ClientTurn) -> Option<u32> {
+        self.pick_camera_id(lp)
     }
 
     #[inline(always)]
-    pub(in crate::game) fn client_is_pick_camera(&self, id: u32) -> bool {
-        self.is_pick_camera(id)
+    pub(in crate::game) fn client_is_pick_camera(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
+        self.is_pick_camera(lp, id)
     }
 
-    fn pick_vehicle_step(&self, entity: u32) -> Option<u32> {
-        if self.pick_camera_id() == Some(entity) && self.remote_camera_id().is_none() {
-            return self.common.pl.riding.or_else(|| {
+    fn pick_vehicle_step(&self, lp: &crate::game::ClientTurn, entity: u32) -> Option<u32> {
+        if self.pick_camera_id(lp) == Some(entity) && self.remote_camera_id().is_none() {
+            return lp.common.pl.riding.or_else(|| {
                 self.client
                     .remote
                     .as_ref()
@@ -95,40 +94,39 @@ impl ClientGame<'_> {
     }
 
     /// Walks the full vehicle chain (including retained off-level entities) with cycle detection.
-    fn pick_vehicle_root(&self, id: u32) -> Option<u32> {
-        let start = self.wire_entity_id(id).map_or(id, |wire| wire as u32);
+    fn pick_vehicle_root(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<u32> {
+        let start = self.wire_entity_id(lp, id).map_or(id, |wire| wire as u32);
         let mut slow = start;
         let mut fast = start;
         loop {
-            let Some(next) = self.pick_vehicle_step(fast) else {
+            let Some(next) = self.pick_vehicle_step(lp, fast) else {
                 return Some(fast);
             };
-            let Some(next2) = self.pick_vehicle_step(next) else {
+            let Some(next2) = self.pick_vehicle_step(lp, next) else {
                 return Some(next);
             };
             fast = next2;
-            slow = self.pick_vehicle_step(slow)?;
+            slow = self.pick_vehicle_step(lp, slow)?;
             if slow == fast {
                 return None;
             }
         }
     }
 
-    pub(in crate::game::client_side) fn pick_shares_vehicle(&self, id: u32) -> bool {
+    pub(in crate::game::client_side) fn pick_shares_vehicle(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
         let camera_root = self
-            .pick_camera_id()
-            .and_then(|camera| self.pick_vehicle_root(camera))
+            .pick_camera_id(lp)
+            .and_then(|camera| self.pick_vehicle_root(lp, camera))
             .or_else(|| {
                 self.controls_camera()
                     .then(|| {
-                        self.common
-                            .pl
+                        lp.common.pl
                             .riding
-                            .and_then(|v| self.pick_vehicle_root(v))
+                            .and_then(|v| self.pick_vehicle_root(lp, v))
                     })
                     .flatten()
             });
-        camera_root.is_some() && self.pick_vehicle_root(id) == camera_root
+        camera_root.is_some() && self.pick_vehicle_root(lp, id) == camera_root
     }
 }
 

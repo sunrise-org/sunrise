@@ -168,23 +168,23 @@ impl crate::game::ClientGame<'_> {
     /// Returns `false` while the panorama shows (the title screen, waiting on a server, or a
     /// screen that asks for it) even if a loaded pack remains cached, matching the renderer,
     /// which suppresses the pack whenever `frame.title` is set.
-    pub(in crate::game) fn shader_pack_active(&self) -> bool {
+    pub(in crate::game) fn shader_pack_active(&self, lp: &crate::game::ClientTurn) -> bool {
         match self.client.renderer.0.as_ref() {
             Some(renderer) => {
-                shader_pack_in_use(self.shows_panorama(), renderer.shader_pack_kind())
+                shader_pack_in_use(self.shows_panorama(lp), renderer.shader_pack_kind())
             }
             // While `Renderer::render` has the renderer out, the frame's own state says it.
-            None => self.shader_pack_state().is_some(),
+            None => self.shader_pack_state(lp).is_some(),
         }
     }
     /// The active shader pack's cloud and shadow-pass state, as the latest frame's render
     /// callbacks read it; `None` while the panorama shows even when a pack remains loaded.
-    pub(in crate::game) fn shader_pack_state(&self) -> Option<ShaderPackState> {
-        pack_state_in_view(self.shows_panorama(), self.client.pack_frame_state.get())
+    pub(in crate::game) fn shader_pack_state(&self, lp: &crate::game::ClientTurn) -> Option<ShaderPackState> {
+        pack_state_in_view(self.shows_panorama(lp), self.client.pack_frame_state.get())
     }
     /// Whether the active shader pack bound the mod pipeline in `slot` to one of its programs.
-    pub(in crate::game) fn pack_slot_bound(&self, slot: usize) -> bool {
-        self.shader_pack_state().is_some() && self.client.pack_frame_slots.borrow().contains(&slot)
+    pub(in crate::game) fn pack_slot_bound(&self, lp: &crate::game::ClientTurn, slot: usize) -> bool {
+        self.shader_pack_state(lp).is_some() && self.client.pack_frame_slots.borrow().contains(&slot)
     }
     /// How the active translated shader pack binds mod pipeline `slot`: the renderer's own answer,
     /// or while `Renderer::render` has it out, the frame snapshot's.
@@ -336,7 +336,7 @@ impl crate::game::ClientGame<'_> {
     /// Apply a sparse update to user-adjustable renderer controls, persisting to
     /// `sunrise-graphics.txt` and applying live effects without overwriting `None` fields.
     pub(in crate::game) fn apply_render_controls(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         change: &mod_api::RenderControlsChange,
     ) {
         use mod_api::{
@@ -552,16 +552,16 @@ impl crate::game::ClientGame<'_> {
                 .settings
                 .save(&sunrise_gameplay_common::game::options_path());
         }
-        self.apply_settings();
+        self.apply_settings(lp);
         if dither_changed {
-            self.reload_packs();
+            self.reload_packs(lp);
         }
     }
 
     /// Apply a sparse update to persistent vanilla video options through vanilla validation,
     /// live effects, and `options.txt` persistence without touching `None` fields.
     pub(in crate::game) fn apply_vanilla_video_options(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         change: &mod_api::VanillaVideoOptionsChange,
     ) {
         let max_rd = if self.client.settings.render_overrides_active {
@@ -581,7 +581,7 @@ impl crate::game::ClientGame<'_> {
                 .settings
                 .save(&sunrise_gameplay_common::game::options_path());
         }
-        self.apply_settings();
+        self.apply_settings(lp);
     }
 }
 

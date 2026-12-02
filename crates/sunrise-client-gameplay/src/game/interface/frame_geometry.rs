@@ -49,7 +49,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `renderBlockDestroyAnimation`: eligible cells within 32 blocks of the camera,
     /// with each stage sprite's atlas origin. No hook is asked during extraction.
-    pub fn cracks(&self, camera: glam::DVec3) -> Vec<([i32; 3], [f32; 2])> {
+    pub fn cracks(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3) -> Vec<([i32; 3], [f32; 2])> {
         self.crack_stages()
             .into_iter()
             .filter(|(pos, _)| {
@@ -59,7 +59,7 @@ impl crate::game::ClientGame<'_> {
                 d.length_squared() <= 1024.0
             })
             .filter(|(pos, _)| {
-                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+                let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
                 let facts = self.common.res.facts();
                 let block = facts.get(state);
                 !facts.is_air(state)
@@ -74,7 +74,7 @@ impl crate::game::ClientGame<'_> {
     /// frame and brightness (the renderer keeps their geometry, built once). The bodies fade
     /// with the rain (`rainBrightness = 1 - rainLevel`, their colour's alpha).
     pub(in crate::game::client_side) fn celestial_geometry(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         sky: &sunrise_level::environment::Sky,
         rain: f32,
     ) -> (Vec<Vertex>, Vec<CelestialBody>, Option<(glam::Mat4, f32)>) {
@@ -90,7 +90,7 @@ impl crate::game::ClientGame<'_> {
             "first_quarter",
             "waxing_gibbous",
         ];
-        let phase = phases[(self.common.lv.world.day_time / 24000).rem_euclid(8) as usize];
+        let phase = phases[(lp.common.lv.world.day_time / 24000).rem_euclid(8) as usize];
         let moon = format!("environment/celestial/moon/{phase}");
         let (out, bodies) =
             celestial_bodies(&self.client.gui.atlas.sprites, sky, &moon, body_color);
@@ -101,7 +101,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `renderPlayerHand`: ask `RenderArmEvent` before submitting the default arm.
     pub(in crate::game::client_side) fn first_person_arm(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         left: bool,
         m: glam::Mat4,
         light: u32,
@@ -109,20 +109,20 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         if mod_api::__private::listened(mod_api::HookId::RenderArm) {
-            let eye = self.common.eye_position().unwrap_or_default();
+            let eye = self.common.eye_position(&lp.common).unwrap_or_default();
             let camera = self.client.native_camera_frame.as_ref().map_or_else(
                 || glam::DVec3::from_array(eye),
                 |c| glam::DVec3::from(c.position),
             );
             let mut canceled = false;
-            self.with_world_view(camera, partial, None, |view| {
+            self.with_world_view(lp, camera, partial, None, |view| {
                 let mut draw = BlockEntityDraw::posed_with_view(
                     view,
                     light,
                     eye.map(|c| c.floor() as i32),
                     m,
                     sunrise_client::block_entity_render::diffuse_lights(
-                        self.common.lv.dim == Dim::Nether,
+                        lp.common.lv.dim == Dim::Nether,
                     ),
                     std::mem::take(out),
                 )
@@ -131,9 +131,9 @@ impl crate::game::ClientGame<'_> {
                     self.entity_quad_capacity(),
                     self.entity_batch_reserved_quads(),
                 );
-                self.native_render_arm(
-                    self.own_uuid(),
-                    self.own_entity_id(),
+                self.native_render_arm(lp, 
+                    self.own_uuid(lp),
+                    self.own_entity_id(lp),
                     left,
                     &mut draw,
                     &mut canceled,
@@ -196,16 +196,15 @@ impl crate::game::ClientGame<'_> {
     /// both hands in view space, converted to camera-relative world space,
     /// and where the arm and each item start, with the `currentRenderedItemId`
     /// a shader pack reads for them.
-    pub fn hand_geometry(&mut self, alpha: f64) -> (Vec<Vertex>, Vec<(u32, i32)>) {
+    pub fn hand_geometry(&mut self, lp: &mut crate::game::ClientTurn, alpha: f64) -> (Vec<Vertex>, Vec<(u32, i32)>) {
         let mut out = Vec::new();
         let mut runs = Vec::new();
         // F1 hides both; a native HUD mode may keep the hands visible.
         if !self.client.chat_ui.hands_drawn(
-            self.common.spectator(),
-            self.camera_subject().is_some_and(|c| c.is_sleeping),
+            self.common.spectator(&lp.common),
+            self.camera_subject(lp).is_some_and(|c| c.is_sleeping),
             self.client.camera_type.is_first_person(),
-            self.common
-                .pl
+            lp.common.pl
                 .player
                 .as_ref()
                 .is_some_and(|p| !p.health.dead_or_dying()),
@@ -218,16 +217,16 @@ impl crate::game::ClientGame<'_> {
             self.client
                 .player_model
                 .as_ref()
-                .map_or(self.common.pl.pitch, |model| {
+                .map_or(lp.common.pl.pitch, |model| {
                     model.previous_head_pitch
-                        + a * (self.common.pl.pitch - model.previous_head_pitch)
+                        + a * (lp.common.pl.pitch - model.previous_head_pitch)
                 });
         // FirstPersonHandsAndItemsRenderer: the swing goes to the hand that
         // swings; each hand has its inverse arm height (the swap scale is 1
         // for every item but spears).
-        let swing = self.common.pl.swing.animation(a);
+        let swing = lp.common.pl.swing.animation(a);
         let attacks = Hand::BOTH.map(|h| {
-            if self.common.pl.swing.attack_hand() == h {
+            if lp.common.pl.swing.attack_hand() == h {
                 swing
             } else {
                 0.0
@@ -236,18 +235,16 @@ impl crate::game::ClientGame<'_> {
         let heights = self.client.heights.interpolated(a);
         // The hand sway: both hands turn by a tenth of the bobs' lag.
         let to_world = self.client.sway.to_world(a, &self.client.view);
-        let eye = self.common.eye_position().unwrap_or_default();
-        let light = self.common.lv.world.light(
+        let eye = self.common.eye_position(&lp.common).unwrap_or_default();
+        let light = lp.common.lv.world.light(
             eye[0].floor() as i32,
             eye[1].floor() as i32,
             eye[2].floor() as i32,
         );
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-        let shown = self.hands_shown();
-        let used_hand = self.common.used_hand();
-        let spinning = self
-            .common
-            .pl
+        let shown = self.hands_shown(lp);
+        let used_hand = self.common.used_hand(&lp.common);
+        let spinning = lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| p.auto_spin_attack_ticks > 0);
@@ -275,8 +272,8 @@ impl crate::game::ClientGame<'_> {
                 None
             };
             let mut render = mod_api::HandRender {
-                player: self.own_uuid(),
-                player_entity_id: self.own_entity_id(),
+                player: self.own_uuid(lp),
+                player_entity_id: self.own_entity_id(lp),
                 hand,
                 stack: snapshot.as_ref().and_then(Option::as_ref),
                 partial: a,
@@ -292,7 +289,7 @@ impl crate::game::ClientGame<'_> {
             };
             // RenderHandEvent: the mods pose the hand, draw in it or leave vanilla's out.
             if snapshot.is_some()
-                && self.render_hand_cancelled(&mut render, to_world, packed, &mut out, &mut runs)
+                && self.render_hand_cancelled(lp, &mut render, to_world, packed, &mut out, &mut runs)
             {
                 continue;
             }
@@ -311,14 +308,14 @@ impl crate::game::ClientGame<'_> {
                 // renderArmWithItem: only the main hand's empty arm shows,
                 // on the main arm (the left one with the main hand set to
                 // left), and not while the player is invisible.
-                if hand == Hand::Off || self.own_invisible() {
+                if hand == Hand::Off || self.own_invisible(lp) {
                     continue;
                 }
                 // renderPlayerArm
                 let m = to_world
                     * sunrise_client::first_person::player_arm_pose(left, inverse_height, attack);
                 runs.push((out.len() as u32, 0));
-                self.first_person_arm(left, m, packed, a, &mut out);
+                self.first_person_arm(lp, left, m, packed, a, &mut out);
                 continue;
             };
             let item_id = self.rendered_item_id(&stack.item);
@@ -327,17 +324,17 @@ impl crate::game::ClientGame<'_> {
                 let hold = MapHold::of(hand, off_hand_empty);
                 // renderOneHandedMap and renderTwoHandedMap: the arms under
                 // the map, unless the player is invisible.
-                if !self.own_invisible() {
+                if !self.own_invisible(lp) {
                     runs.push((out.len() as u32, 0));
                     for (arm, pose) in
-                        map_arm_poses(hold, left, self.common.pl.pitch, inverse_height, attack)
+                        map_arm_poses(hold, left, lp.common.pl.pitch, inverse_height, attack)
                     {
-                        self.first_person_arm(arm, to_world * pose, packed, a, &mut out);
+                        self.first_person_arm(lp, arm, to_world * pose, packed, a, &mut out);
                     }
                 }
                 runs.push((out.len() as u32, item_id));
                 match hold {
-                    MapHold::TwoHanded => self.two_handed_map_geometry(
+                    MapHold::TwoHanded => self.two_handed_map_geometry(lp, 
                         to_world,
                         attack,
                         inverse_height,
@@ -345,7 +342,7 @@ impl crate::game::ClientGame<'_> {
                         packed,
                         &mut out,
                     ),
-                    MapHold::OneHanded => self.held_map(
+                    MapHold::OneHanded => self.held_map(lp, 
                         to_world * one_handed_map_pose(left, inverse_height, attack),
                         id,
                         packed,
@@ -354,8 +351,8 @@ impl crate::game::ClientGame<'_> {
                 }
                 continue;
             }
-            let mut owner = self.player_owner(Some(&stack));
-            owner.entity_id = u32::try_from(self.own_entity_id()).ok();
+            let mut owner = self.player_owner(lp, Some(&stack));
+            owner.entity_id = u32::try_from(self.own_entity_id(lp)).ok();
             // The other hand may hold an equal stack: only the used
             // hand's item is in use, only the main hand's selected.
             owner.using_this_item &= used_hand == Some(hand);
@@ -365,19 +362,19 @@ impl crate::game::ClientGame<'_> {
             }
             // The hand renderer's copy of the main hand stack.
             owner.fishing_cast_with_this_item =
-                self.main_hand_rod() && self.cast_rod() == Some(&stack);
+                self.main_hand_rod(lp) && self.cast_rod(lp) == Some(&stack);
             let using = owner.using_this_item && owner.use_item_remaining_ticks > 0;
             let ticks_used =
                 owner.use_duration as f32 - (owner.use_item_remaining_ticks as f32 - a + 1.0);
             use sunrise_client::first_person::ItemPose;
             use sunrise_gameplay_common::game::item_use_common::ItemUseState;
-            let state = using.then(|| self.item_use_state(&stack));
+            let state = using.then(|| self.item_use_state(lp, &stack));
             use sunrise_core::use_animation::UseAnimation;
             let pose = match state {
                 Some(ItemUseState::Spear(timing)) => ItemPose::Spear {
                     timing,
                     time_held: ticks_used,
-                    ticks_since_hit: self.kinetic_hit_ticks(a),
+                    ticks_since_hit: self.kinetic_hit_ticks(lp, a),
                 },
                 Some(ItemUseState::Other(UseAnimation::Bow)) => ItemPose::Bow { ticks_used },
                 Some(ItemUseState::Other(UseAnimation::Crossbow)) | None
@@ -408,9 +405,7 @@ impl crate::game::ClientGame<'_> {
                 ),
                 _ if spinning => ItemPose::SpinAttack,
                 // ItemInHandRenderer: a STAB swing of this hand jabs.
-                _ if self
-                    .common
-                    .pl
+                _ if lp.common.pl
                     .swing
                     .current
                     .is_some_and(|c| c.hand == hand && c.animation.kind == 2) =>
@@ -438,14 +433,14 @@ impl crate::game::ClientGame<'_> {
             } else {
                 sunrise_client::cit::Hand::Main
             };
-            let state = self.resolve_item_in_hand(&stack, context, Some(&owner), seed, cit_hand);
+            let state = self.resolve_item_in_hand(lp, &stack, context, Some(&owner), seed, cit_hand);
             runs.push((out.len() as u32, item_id));
-            let light = self.common.lv.world.light(
+            let light = lp.common.lv.world.light(
                 eye[0].floor() as i32,
                 eye[1].floor() as i32,
                 eye[2].floor() as i32,
             );
-            self.submit_item_world(
+            self.submit_item_world(lp, 
                 &state,
                 m,
                 block_entity_render::vertex_light(light),
@@ -462,12 +457,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// WeatherEffectRenderer: rain and snow columns within the weather radius.
     pub(in crate::game::client_side) fn weather_geometry(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
     ) -> Vec<sunrise_client::weather::Vertex> {
         use sunrise_client::weather;
-        let (intensity, _) = self.weather_levels(alpha as f32);
+        let (intensity, _) = self.weather_levels(lp, alpha as f32);
         if intensity <= 0.0 {
             return Vec::new();
         }
@@ -486,7 +481,7 @@ impl crate::game::ClientGame<'_> {
         // The 32x32 direction table supports at most a 15-block radius.
         let radius = self.client.settings.weather_radius.clamp(0, 15);
         let eye = camera.to_array();
-        let sea_level = self.weather_sea_level();
+        let sea_level = self.weather_sea_level(lp);
         let biome_zoom = self.client.streaming.biome_zoom;
         let biomes = world_biomes!(self.common);
         let mut rain = Vec::new();
@@ -494,14 +489,14 @@ impl crate::game::ClientGame<'_> {
         // Saturation keeps extreme camera coordinates from overflowing the loop.
         for z in cz.saturating_sub(radius)..=cz.saturating_add(radius) {
             for x in cx.saturating_sub(radius)..=cx.saturating_add(radius) {
-                let top = self.rain_height(x, z);
+                let top = self.rain_height(lp, x, z);
                 let y0 = cy.saturating_sub(radius).max(top);
                 let y1 = cy.saturating_add(radius).max(top);
                 if y1 == y0 {
                     continue;
                 }
                 let Some(snow) = precipitation_at(
-                    &self.common.lv.world,
+                    &lp.common.lv.world,
                     biomes,
                     biome_zoom,
                     BlockPos::new(x, cy, z),
@@ -510,7 +505,7 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 };
                 let parameters = self.client.weather_parameters.get(x, z);
-                let light = self.common.lv.world.light(x, top.max(cy), z);
+                let light = lp.common.lv.world.light(x, top.max(cy), z);
                 let coords = i32::from(light & 15) << 4 | i32::from(light >> 4) << 20;
                 // Only light brightening is needed here; UV phases stay zero.
                 let lc = if snow {

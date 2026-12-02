@@ -46,7 +46,7 @@ fn stack_json(s: &ItemStack) -> Value {
 }
 
 impl crate::game::ClientGame<'_> {
-    fn click_at(&mut self, x: f32, y: f32, right: bool, shift: bool) {
+    fn click_at(&mut self, lp: &mut crate::game::ClientTurn, x: f32, y: f32, right: bool, shift: bool) {
         use winit::keyboard::KeyCode;
         let saved = self.client.cursor;
         self.client.cursor = (x, y);
@@ -57,7 +57,7 @@ impl crate::game::ClientGame<'_> {
                 KeyCode::ShiftLeft,
             )
         });
-        self.click_inventory(right);
+        self.click_inventory(lp, right);
         if let Some(held) = held {
             sunrise_client_input::modifiers::restore(
                 &mut self.client.modifiers,
@@ -67,7 +67,7 @@ impl crate::game::ClientGame<'_> {
         }
         self.client.cursor = saved;
     }
-    pub(in crate::game::client_side) fn gui_origin(&self) -> Result<(f32, f32)> {
+    pub(in crate::game::client_side) fn gui_origin(&self, lp: &crate::game::ClientTurn) -> Result<(f32, f32)> {
         let size = self
             .client
             .renderer
@@ -75,14 +75,14 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|r| [r.config.width, r.config.height])
             .ok_or("no renderer yet")?;
-        Ok(self.inventory_origin(&sunrise_client::hud::HudBatch::new(
+        Ok(self.inventory_origin(lp, &sunrise_client::hud::HudBatch::new(
             size,
             self.client.settings.gui_scale_inputs(),
         )))
     }
-    fn send_use_item_on_block(&mut self, pos: [i32; 3]) {
+    fn send_use_item_on_block(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
         let sequence = self.next_sequence();
-        self.send(sunrise_protocol::packets::play::Serverbound::UseItemOn(
+        self.send(lp, sunrise_protocol::packets::play::Serverbound::UseItemOn(
             sunrise_protocol::packets::play::UseItemOn {
                 hand: 0,
                 pos,
@@ -96,7 +96,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// Commands not known to control.rs; None when unknown here too.
     pub(in crate::game::client_side) fn station_command(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         words: &[&str],
     ) -> Result<Option<Value>> {
         let arg = |i: usize| {
@@ -125,18 +125,16 @@ impl crate::game::ClientGame<'_> {
             "setblock" => {
                 let pos = [arg(1)?.parse()?, arg(2)?.parse()?, arg(3)?.parse()?];
                 let name = id(arg(4)?);
-                if !self.set_state_named(pos, &name, &[])? {
+                if !self.set_state_named(lp, pos, &name, &[])? {
                     return Err(format!("cannot place {name}").into());
                 }
                 if let Some(entity) = sunrise_level::containers::BlockEntity::for_block(&name) {
-                    self.common
-                        .lv
+                    lp.common.lv
                         .world
                         .block_entities
                         .insert((pos[0], pos[1], pos[2]), entity);
                 }
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .modified
                     .insert((pos[0] >> 4, pos[2] >> 4));
@@ -145,34 +143,34 @@ impl crate::game::ClientGame<'_> {
             "use" => {
                 let pos = [arg(1)?.parse()?, arg(2)?.parse()?, arg(3)?.parse()?];
                 if self.client.remote.is_some() {
-                    self.send_use_item_on_block(pos);
+                    self.send_use_item_on_block(lp, pos);
                 } else {
                     return Err("not connected to a world".into());
                 }
                 Ok(Some(
-                    json!({ "ok": true, "station": self.pl.station.as_ref().map(|s| format!("{:?}", s.kind)) }),
+                    json!({ "ok": true, "station": lp.common.pl.station.as_ref().map(|s| format!("{:?}", s.kind)) }),
                 ))
             }
             "click-slot" => {
                 let slot: usize = arg(1)?.parse()?;
-                let (ox, oy) = self.gui_origin()?;
-                let (sx, sy) = self.slot_position(slot);
-                self.click_at(ox + sx + 8.0, oy + sy + 8.0, flag("right"), flag("shift"));
+                let (ox, oy) = self.gui_origin(lp)?;
+                let (sx, sy) = self.slot_position(lp, slot);
+                self.click_at(lp, ox + sx + 8.0, oy + sy + 8.0, flag("right"), flag("shift"));
                 ok()
             }
             "click-gui" => {
                 let (x, y): (f32, f32) = (arg(1)?.parse()?, arg(2)?.parse()?);
-                let (ox, oy) = self.gui_origin()?;
-                self.click_at(ox + x, oy + y, flag("right"), flag("shift"));
+                let (ox, oy) = self.gui_origin(lp)?;
+                self.click_at(lp, ox + x, oy + y, flag("right"), flag("shift"));
                 ok()
             }
             "type" => {
                 let text = words[1..].join(" ");
-                self.station_text(Some(&text), false);
+                self.station_text(lp, Some(&text), false);
                 ok()
             }
             "type-back" => {
-                self.station_text(None, true);
+                self.station_text(lp, None, true);
                 ok()
             }
             "enchant" => {
@@ -181,39 +179,39 @@ impl crate::game::ClientGame<'_> {
                 if self.stations().enchantments.get(&e).is_none() {
                     return Err(format!("unknown enchantment {e}").into());
                 }
-                let held = self.common.pl.inventory[self.common.pl.selected]
+                let held = lp.common.pl.inventory[lp.common.pl.selected]
                     .as_mut()
                     .ok_or("no held item")?;
                 held.enchant(&e, level);
-                self.apply_equipment();
+                self.apply_equipment(lp);
                 ok()
             }
-            "book" => Ok(Some(self.book_control(words.get(1).copied())?)),
+            "book" => Ok(Some(self.book_control(lp, words.get(1).copied())?)),
             "potion" => {
                 let stack = ItemStack::new(&id(arg(1)?), 1).with_potion(&id(arg(2)?));
-                let rest = self.add_stack_to_inventory(stack);
+                let rest = self.add_stack_to_inventory(lp, stack);
                 Ok(Some(json!({ "ok": rest.is_none() })))
             }
             "menu" => {
                 let slots: Vec<Value> = self
-                    .slots()
+                    .slots(lp)
                     .into_iter()
                     .filter_map(|i| {
                         let s = if i == 200 {
-                            self.craft_result()
+                            self.craft_result(lp)
                         } else {
-                            self.slot_mut(i).clone()
+                            self.slot_mut(lp, i).clone()
                         };
                         s.map(|s| json!({ "slot": i, "stack": stack_json(&s) }))
                     })
                     .collect();
                 Ok(Some(json!({
                     "screen": if self.client.screen == Screen::Inventory { "inventory" } else { "other" },
-                    "station": self.pl.station.as_ref().map(|s| format!("{:?}", s.kind)),
-                    "name": self.pl.station.as_ref().map(|s| s.name.clone()),
-                    "info": self.station_info(),
-                    "carried": self.pl.carried.as_ref().map(stack_json),
-                    "level": self.pl.experience.level,
+                    "station": lp.common.pl.station.as_ref().map(|s| format!("{:?}", s.kind)),
+                    "name": lp.common.pl.station.as_ref().map(|s| s.name.clone()),
+                    "info": self.station_info(lp),
+                    "carried": lp.common.pl.carried.as_ref().map(stack_json),
+                    "level": lp.common.pl.experience.level,
                     "xp_seed": self.level.xp_seed,
                     "slots": slots,
                 })))
@@ -254,23 +252,23 @@ impl crate::game::ClientGame<'_> {
                 }
                 let level: i32 = words.get(2).map_or(Ok(1), |l| l.parse())?;
                 let variant = id(words.get(3).copied().unwrap_or("plains"));
-                self.open_preview_merchant(&profession, &variant, level);
+                self.open_preview_merchant(lp, &profession, &variant, level);
                 ok()
             }
             "effects" => Ok(Some(
-                json!({ "effects": self.effects_json(), "health": self.pl.player.as_ref().map(|p| p.health.health()) }),
+                json!({ "effects": self.effects_json(lp), "health": lp.common.pl.player.as_ref().map(|p| p.health.health()) }),
             )),
             "mount-menu" => {
-                let eye = self.common.eye_position().ok_or("no player")?;
-                let index = (0..self.common.lv.entities.mobs.len())
+                let eye = self.common.eye_position(&lp.common).ok_or("no player")?;
+                let index = (0..lp.common.lv.entities.mobs.len())
                     .filter(|&i| {
                         sunrise_sim::mobs::equine::is_equine(
-                            self.common.lv.entities.mobs[i].species(),
+                            lp.common.lv.entities.mobs[i].species(),
                         )
                     })
                     .min_by(|&a, &b| {
                         let d = |i: usize| {
-                            let c = self.common.lv.entities.mobs[i].center();
+                            let c = lp.common.lv.entities.mobs[i].center();
                             (c[0] - eye[0]).powi(2)
                                 + (c[1] - eye[1]).powi(2)
                                 + (c[2] - eye[2]).powi(2)
@@ -279,18 +277,18 @@ impl crate::game::ClientGame<'_> {
                     })
                     .ok_or("no horse around")?;
                 if flag("tame") {
-                    self.common.lv.entities.mobs[index].extra.tame = true;
+                    lp.common.lv.entities.mobs[index].extra.tame = true;
                 }
                 if flag("chest") {
-                    self.common.lv.entities.mobs[index].extra.chested = true;
+                    lp.common.lv.entities.mobs[index].extra.chested = true;
                 }
-                self.open_mount_menu(index);
+                self.open_mount_menu(lp, index);
                 ok()
             }
             "close" => {
-                self.close_container_client();
-                self.set_screen(Screen::Playing);
-                self.capture(true);
+                self.close_container_client(lp);
+                self.set_screen(lp, Screen::Playing);
+                self.capture(lp, true);
                 ok()
             }
             _ => Ok(None),

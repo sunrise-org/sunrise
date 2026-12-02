@@ -5,7 +5,7 @@ use sunrise_protocol::attachment_sync::Message;
 
 impl ClientGame<'_> {
     /// Apply an already decoded sync in play packet order, when its holder should exist.
-    pub fn remote_attachment_sync(&mut self, message: Message) {
+    pub fn remote_attachment_sync(&mut self, lp: &mut crate::game::ClientTurn, message: Message) {
         let Some(remote) = self.client.remote.as_ref() else {
             return;
         };
@@ -15,7 +15,7 @@ impl ClientGame<'_> {
                 let known = id_i32 == remote.entity_id
                     || remote.tracked(id_i32).is_some()
                     || remote.tracked_entity(id_i32).is_some()
-                    || self.common.lv.entities.dragon.as_ref().is_some_and(|d| {
+                    || lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
                         sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)
                             .is_some()
                     });
@@ -37,7 +37,7 @@ impl ClientGame<'_> {
         };
         let codec_context =
             sunrise_gameplay_common::game::side_ops::modapi::ModapiSideGameExt::side_attachment_codec_context(
-                self,
+                self, lp,
             );
         let remote = self.client.remote.as_mut().unwrap();
         let map = remote.attachments.entry(message.holder).or_default();
@@ -52,20 +52,20 @@ impl ClientGame<'_> {
                 .general
                 .attachments_arrived(id as i32, map, codec_context);
         }
-        self.bind_remote_attachment_with_player(message.holder, foreign_player);
+        self.bind_remote_attachment_with_player(lp, message.holder, foreign_player);
     }
 
     /// Publish a synced copy once its scoped client holder can be named.
-    pub(in crate::game) fn bind_remote_attachment(&mut self, holder: Holder) {
-        self.bind_remote_attachment_with_player(holder, None);
+    pub(in crate::game) fn bind_remote_attachment(&mut self, lp: &mut crate::game::ClientTurn, holder: Holder) {
+        self.bind_remote_attachment_with_player(lp, holder, None);
     }
 
-    fn bind_remote_attachment_with_player(&mut self, holder: Holder, player: Option<u32>) {
+    fn bind_remote_attachment_with_player(&mut self, lp: &mut crate::game::ClientTurn, holder: Holder, player: Option<u32>) {
         use mod_api::{AttachmentHolder as H, ChunkRef, EntityRef};
         let Some(remote) = &self.client.remote else {
             return;
         };
-        let Some(level) = self.level(&remote.level) else {
+        let Some(level) = self.level(lp, &remote.level) else {
             return;
         };
         let scoped = match holder {
@@ -84,7 +84,7 @@ impl ClientGame<'_> {
             }
             Holder::Chunk(pos) => H::Chunk(ChunkRef::new(level, pos)),
             Holder::BlockEntity(pos) => {
-                let Some(world) = self.client_view_world(level) else {
+                let Some(world) = self.client_view_world(lp, level) else {
                     return;
                 };
                 let Some(entity) =
@@ -109,7 +109,7 @@ impl ClientGame<'_> {
             map.bind_index(
                 self.common
                     .attachment_indexes
-                    .entry(self.common.lv.dim)
+                    .entry(lp.common.lv.dim)
                     .or_default(),
                 scoped,
             );

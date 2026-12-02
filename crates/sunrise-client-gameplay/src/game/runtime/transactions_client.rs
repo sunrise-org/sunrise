@@ -8,7 +8,7 @@ use sunrise_level::block_entities::BlockEntityIdentity;
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_tx_close_storage_transaction(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         commit: bool,
     ) -> Option<StorageSettlement> {
         let mut level = self.common.transactions.pop()?;
@@ -30,8 +30,8 @@ impl ClientGame<'_> {
             TransactionLifecycle::Closing
         };
         let outer = self.common.transactions.closing.replace(closing);
-        let retire = !self.has_level_transaction()
-            && !entities::is_committing(&self.common.transactions.committing, self.common.lv.dim);
+        let retire = !self.has_level_transaction(lp)
+            && !entities::is_committing(&self.common.transactions.committing, lp.common.lv.dim);
         let guard = ClosingPhase::new(self, outer);
         #[cfg(any(test, feature = "test-support"))]
         guard
@@ -66,11 +66,11 @@ impl ClientGame<'_> {
                 outer.captured_packets.extend(level.captured_packets);
                 outer.after.extend(level.after);
             }
-            (true, None) => guard.game.client_tx_root_commit(*level),
-            (false, _) => guard.game.client_tx_roll_back(*level),
+            (true, None) => guard.game.client_tx_root_commit(lp, *level),
+            (false, _) => guard.game.client_tx_roll_back(lp, *level),
         }
         if retire {
-            guard.game.lv.world.block_entities.publish_retirement();
+            lp.common.lv.world.block_entities.publish_retirement();
         }
         Some(if commit {
             StorageSettlement::Committed(owned)
@@ -81,16 +81,16 @@ impl ClientGame<'_> {
         })
     }
 
-    pub(in crate::game::client_side) fn client_tx_root_commit(&mut self, level: Level) {
+    pub(in crate::game::client_side) fn client_tx_root_commit(&mut self, lp: &mut crate::game::ClientTurn, level: Level) {
         for packets in level.captured_packets {
             packets.publish();
         }
         for after in level.after {
-            self.client_tx_run_after(after);
+            self.client_tx_run_after(lp, after);
         }
     }
 
-    pub(in crate::game::client_side) fn client_tx_roll_back(&mut self, mut level: Level) {
+    pub(in crate::game::client_side) fn client_tx_roll_back(&mut self, lp: &mut crate::game::ClientTurn, mut level: Level) {
         self.common
             .scratch_roll_back(std::mem::take(&mut level.scratch_kept));
         level.after.clear();
@@ -98,15 +98,13 @@ impl ClientGame<'_> {
         let removed = std::mem::take(&mut level.removed_block_entities);
         for (pos, kept) in level.block_entities {
             let was_removed = removed.contains_key(&pos);
-            kept.restore_client(&mut self.common.lv.world, was_removed, pos);
+            kept.restore_client(&mut lp.common.lv.world, was_removed, pos);
         }
         for ((pos, slot), kept) in level.slots {
-            if self.common.lv.world.block_entities.generation(&pos) != kept.generation {
+            if lp.common.lv.world.block_entities.generation(&pos) != kept.generation {
                 continue;
             }
-            if let Some(target) = self
-                .common
-                .lv
+            if let Some(target) = lp.common.lv
                 .world
                 .block_entities
                 .get_mut(&pos)
@@ -116,29 +114,27 @@ impl ClientGame<'_> {
             }
         }
         for (pos, block) in level.blocks {
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .set_stored(pos.0, pos.1, pos.2, block.state);
         }
         for ((x, y, z), cell) in level.connection_groups {
-            self.common
-                .lv
+            lp.common.lv
                 .world
                 .set_connection_cell_stored(x, y, z, cell);
         }
         for (owner, kept) in level.players {
             if matches!(owner, JournaledPlayer::Local(_)) {
-                self.common.pl.inventory = kept.inventory;
-                self.common.pl.armor = kept.armor;
-                self.common.pl.offhand = kept.offhand;
-                self.common.pl.equipment = kept.equipment;
-                self.common.pl.carried = kept.carried;
+                lp.common.pl.inventory = kept.inventory;
+                lp.common.pl.armor = kept.armor;
+                lp.common.pl.offhand = kept.offhand;
+                lp.common.pl.equipment = kept.equipment;
+                lp.common.pl.carried = kept.carried;
             }
         }
     }
 
-    pub(in crate::game) fn client_tx_run_after(&mut self, after: After) {
+    pub(in crate::game) fn client_tx_run_after(&mut self, lp: &mut crate::game::ClientTurn, after: After) {
         match after {
             After::Payload(payload) => payload.publish(),
             After::Packet(packet, owner) => self.publish_mod_packet(packet, owner),
@@ -149,10 +145,10 @@ impl ClientGame<'_> {
                     if let Some(packet) = prepared {
                         self.publish_mod_packet(packet, None);
                     }
-                    self.clear_container_screen_state();
-                    self.remote_close_local();
-                    self.set_screen(Screen::Playing);
-                    self.capture(true);
+                    self.clear_container_screen_state(lp);
+                    self.remote_close_local(lp);
+                    self.set_screen(lp, Screen::Playing);
+                    self.capture(lp, true);
                 }
             }
             After::Block(_)
@@ -185,7 +181,7 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn client_tx_journal_player(&mut self, uuid: u128) {
+    pub(in crate::game) fn client_tx_journal_player(&mut self, lp: &mut crate::game::ClientTurn, uuid: u128) {
         let Some(level) = self.common.transactions.player_write() else {
             return;
         };
@@ -194,25 +190,25 @@ impl ClientGame<'_> {
             &[],
             self.common.level.player_extra.as_ref(),
             || KeptPlayer {
-                inventory: self.common.pl.inventory.clone(),
-                armor: self.common.pl.armor.clone(),
-                offhand: self.common.pl.offhand.clone(),
-                equipment: self.common.pl.equipment.clone(),
-                carried: self.common.pl.carried.clone(),
+                inventory: lp.common.pl.inventory.clone(),
+                armor: lp.common.pl.armor.clone(),
+                offhand: lp.common.pl.offhand.clone(),
+                equipment: lp.common.pl.equipment.clone(),
+                carried: lp.common.pl.carried.clone(),
             },
         );
     }
 
-    pub(in crate::game) fn client_tx_journal_block_entity(&mut self, pos: Pos) {
+    pub(in crate::game) fn client_tx_journal_block_entity(&mut self, lp: &mut crate::game::ClientTurn, pos: Pos) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        let Some(level) = entities::open_in(&mut self.common.transactions, self.common.lv.dim)
+        let Some(level) = entities::open_in(&mut self.common.transactions, lp.common.lv.dim)
         else {
             return;
         };
         level
             .block_entities
             .entry(pos)
-            .or_insert_with(|| Kept::capture_client(&self.common.lv.world, pos));
+            .or_insert_with(|| Kept::capture_client(&lp.common.lv.world, pos));
     }
 
     pub(in crate::game) fn client_tx_journal_menus(&mut self, _player: mod_api::PlayerRef) {

@@ -8,7 +8,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_optifine::random::Weather;
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn tick_random_textures(&mut self) {
+    pub(in crate::game::client_side) fn tick_random_textures(&mut self, lp: &mut crate::game::ClientTurn) {
         let client_res = self.client.client_res.clone();
         let textures = crate::game::client_side::ClientState::expect_client_res(&client_res)
             .client_mob_data()
@@ -18,18 +18,18 @@ impl ClientGame<'_> {
         if textures.is_empty() {
             return;
         }
-        for i in 0..self.common.lv.entities.mobs.len() {
-            let m = &mut self.common.lv.entities.mobs[i];
+        for i in 0..lp.common.lv.entities.mobs.len() {
+            let m = &mut lp.common.lv.entities.mobs[i];
             let id = m.core.id;
             if !m.random_textures.due_generation(textures.generation(), id) {
                 continue;
             }
-            let m = &self.common.lv.entities.mobs[i];
-            let seed = seed(m, self.common.lv.persist.uuids.get(&id).copied());
-            let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(m.core.position));
-            let names = sunrise_client::mobs::render::drawn_textures(m, self);
+            let m = &lp.common.lv.entities.mobs[i];
+            let seed = seed(m, lp.common.lv.persist.uuids.get(&id).copied());
+            let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, m.core.position));
+            let names = sunrise_client::mobs::render::drawn_textures(m, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
             choose(
-                &mut self.common.lv.entities.mobs[i],
+                &mut lp.common.lv.entities.mobs[i],
                 &textures,
                 names,
                 seen,
@@ -39,7 +39,7 @@ impl ClientGame<'_> {
     }
 
     /// What OptiFine reads of a mob's surroundings when it first appears.
-    fn seen_at(&self, at: Vec3) -> Seen {
+    fn seen_at(&self, lp: &crate::game::ClientTurn, at: Vec3) -> Seen {
         let (x, y, z) = (
             at.x.floor() as i32,
             at.y.floor() as i32,
@@ -51,7 +51,7 @@ impl ClientGame<'_> {
                 .pack
                 .assets
                 .registry
-                .state(self.common.lv.world.block(x, y, z))?;
+                .state(lp.common.lv.world.block(x, y, z))?;
             let properties = state
                 .properties
                 .iter()
@@ -59,19 +59,17 @@ impl ClientGame<'_> {
                 .collect();
             Some((state.name.clone(), properties))
         };
-        let weather = &self.common.lv.world.weather;
+        let weather = &lp.common.lv.world.weather;
         Seen {
-            biome: self.biome_name_at(at),
+            biome: self.biome_name_at(lp, at),
             y,
             blocks: [block(y - 1), block(y)].into_iter().flatten().collect(),
-            moon_phase: self
-                .common
-                .lv
+            moon_phase: lp.common.lv
                 .world
                 .day_time
                 .div_euclid(24_000)
                 .rem_euclid(8) as i32,
-            day_time: self.common.lv.world.day_time.rem_euclid(24_000) as i32,
+            day_time: lp.common.lv.world.day_time.rem_euclid(24_000) as i32,
             weather: if weather.thundering {
                 Weather::Thunder
             } else if weather.raining {

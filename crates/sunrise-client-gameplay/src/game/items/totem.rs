@@ -16,9 +16,9 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 impl ClientGame<'_> {
     /// Entity event 35 from a server, for this client's own player or an
     /// entity it draws.
-    pub(in crate::game::client_side) fn remote_totem(&mut self, id: i32) {
-        if let Some((target, bounds)) = self.remote_tracking_body(id) {
-            self.totem_event(
+    pub(in crate::game::client_side) fn remote_totem(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+        if let Some((target, bounds)) = self.remote_tracking_body(lp, id) {
+            self.totem_event(lp, 
                 target,
                 Body {
                     bounds,
@@ -30,7 +30,7 @@ impl ClientGame<'_> {
     /// `ClientPacketListener.handleEntityEvent` 35: the totem particles (a
     /// 30-tick emitter) and its sound, heard here only (`playLocalSound`),
     /// and the player's own rumble.
-    pub(in crate::game::client_side) fn totem_event(&mut self, target: TrackingTarget, body: Body) {
+    pub(in crate::game::client_side) fn totem_event(&mut self, lp: &mut crate::game::ClientTurn, target: TrackingTarget, body: Body) {
         self.client.particles.0.tracking_emitter_for(
             ParticleOptions::simple(ParticleType::TotemOfUndying),
             target,
@@ -45,7 +45,7 @@ impl ClientGame<'_> {
             // the client-only particle random stands in for it. The server
             // half hands over the stack it used up; only an event from a
             // remote server, whose item is still in the hand, looks one up.
-            let totem = body.protector.unwrap_or_else(|| self.find_totem());
+            let totem = body.protector.unwrap_or_else(|| self.find_totem(lp));
             self.client
                 .item_activation
                 .activate(totem, self.client.particles.0.random());
@@ -54,8 +54,8 @@ impl ClientGame<'_> {
     /// `ClientPacketListener.findTotem`: the first hand's item with
     /// `death_protection`, else a new totem (a used single totem is gone by
     /// the time the event arrives).
-    pub(in crate::game::client_side) fn find_totem(&self) -> ItemStack {
-        [self.common.held(), self.common.pl.offhand.as_ref()]
+    pub(in crate::game::client_side) fn find_totem(&self, lp: &crate::game::ClientTurn) -> ItemStack {
+        [self.common.held(&lp.common), lp.common.pl.offhand.as_ref()]
             .into_iter()
             .flatten()
             .find(|s| self.common.has_death_protection(s))
@@ -63,8 +63,8 @@ impl ClientGame<'_> {
             .unwrap_or_else(|| ItemStack::new(TOTEM, 1))
     }
     /// `GameRenderer.tick`: the activated item counts down.
-    pub(in crate::game::client_side) fn tick_item_activation(&mut self) {
-        if self.common.pl.player.is_some() {
+    pub(in crate::game::client_side) fn tick_item_activation(&mut self, lp: &mut crate::game::ClientTurn) {
+        if lp.common.pl.player.is_some() {
             self.client.item_activation.tick();
         }
     }
@@ -74,7 +74,7 @@ impl ClientGame<'_> {
     /// here. `FIXED` display, no owner, seed 0 (`LevelExtractor`), full
     /// brightness and `Lighting.Entry.ITEMS_3D`. Only F1 hides it.
     pub(in crate::game::client_side) fn item_activation_geometry(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         partial: f32,
         view: glam::Mat4,
         aspect: f32,
@@ -89,7 +89,7 @@ impl ClientGame<'_> {
         ) else {
             return;
         };
-        let state = self.resolve_item(stack, DisplayContext::Fixed, None, 0);
+        let state = self.resolve_item(lp, stack, DisplayContext::Fixed, None, 0);
         let to_world = view.inverse();
         let (a, b) = sunrise_client::item_render::gui::items_3d_lights();
         let lights = (

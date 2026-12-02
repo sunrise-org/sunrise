@@ -13,8 +13,8 @@ impl ClientGame<'_> {
     /// player edits and sends it, or presses Escape. The box keeps its limit
     /// (256 UTF-16 units) and its character filter. The ordinary screen
     /// opening and closing hooks govern the transition. API @API:open_chat@.
-    pub fn open_chat(&mut self, text: &str) -> Result<(), String> {
-        if self.begin_chat_screen(text, false) {
+    pub fn open_chat(&mut self, lp: &mut crate::game::ClientTurn, text: &str) -> Result<(), String> {
+        if self.begin_chat_screen(lp, text, false) {
             Ok(())
         } else {
             Err("no player in a world".into())
@@ -25,7 +25,7 @@ impl ClientGame<'_> {
     /// exact physical protocol incarnation. Registered and engine-reserved
     /// channels require their payload/service API; unrelated plugin payloads
     /// retain vanilla's discard-codec limit. No local effects are applied. API 409.
-    pub fn send_packet(&mut self, packet: ServerboundPlayPacket) -> Result<(), SendPacketError> {
+    pub fn send_packet(&mut self, lp: &mut crate::game::ClientTurn, packet: ServerboundPlayPacket) -> Result<(), SendPacketError> {
         let remote = self
             .client
             .remote
@@ -36,7 +36,7 @@ impl ClientGame<'_> {
         }
         let prepared = remote.session.prepare_mod_packet(packet)?;
         let owner = mod_api::content::crash::current_native_mod();
-        self.after_commit(super::transactions::After::Packet(prepared, owner));
+        self.after_commit(lp, super::transactions::After::Packet(prepared, owner));
         Ok(())
     }
 }

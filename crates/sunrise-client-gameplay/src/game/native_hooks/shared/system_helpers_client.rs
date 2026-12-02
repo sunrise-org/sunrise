@@ -19,13 +19,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// The areas the game itself draws beside the open screen's window: the
     /// container build's, or the frame's own arithmetic with no build yet.
-    pub fn screen_own_exclusion(&self, batch: &HudBatch) -> Vec<[f32; 4]> {
+    pub fn screen_own_exclusion(&self, lp: &crate::game::ClientTurn, batch: &HudBatch) -> Vec<[f32; 4]> {
         if !matches!(self.client.screen, Screen::Inventory | Screen::Creative) {
             return Vec::new();
         }
         match self.built_container(batch) {
             Some(layout) => layout.exclusion(),
-            None => self.container_layout(batch).exclusion(),
+            None => self.container_layout(lp, batch).exclusion(),
         }
     }
 }

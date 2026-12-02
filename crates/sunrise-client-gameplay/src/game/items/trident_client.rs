@@ -10,7 +10,7 @@ use sunrise_sim::{entities::arrows::back_off, projectiles::ProjectileWorld};
 impl ClientGame<'_> {
     /// ThrownTridentRenderer.
     pub(in crate::game) fn trident_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -22,10 +22,10 @@ impl ClientGame<'_> {
                 glam::DVec3::splat(2.0 * HALF),
                 self.view_scale(),
             );
-        let live = self.common.lv.entities.tridents[run]
+        let live = lp.common.lv.entities.tridents[run]
             .iter()
             .filter(|t| {
-                !self.hides_as_camera(t.core.id)
+                !self.hides_as_camera(lp, t.core.id)
                     && self.standing_entity_in_view(
                         camera,
                         super::entity_culling::at(t.previous),
@@ -45,10 +45,10 @@ impl ClientGame<'_> {
                 ];
                 (t, at)
             });
-        self.draw_tridents(camera, live, out);
+        self.draw_tridents(lp, camera, live, out);
     }
     pub(in crate::game::client_side) fn draw_tridents<'a>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         tridents: impl Iterator<Item = (&'a ThrownTrident, [f64; 3])>,
         out: &mut Vec<Vertex>,
@@ -77,7 +77,7 @@ impl ClientGame<'_> {
             .and_then(|e| self.client.gui.atlas.sprites.get(e))
             .map(|r| [r.u0, r.v0, r.u1, r.v1]);
         for (t, at) in tridents {
-            self.run_stock_render_state_modifiers("minecraft:trident", t.core.id, || {
+            self.run_stock_render_state_modifiers(lp, "minecraft:trident", t.core.id, || {
                 super::native_render_state_modifiers::basic_entity_render_state(
                     t.core.id,
                     0.0,
@@ -94,7 +94,7 @@ impl ClientGame<'_> {
             let base = glam::Mat4::from_translation(p.as_vec3())
                 * glam::Mat4::from_rotation_y((t.yaw - 90.0).to_radians())
                 * glam::Mat4::from_rotation_z((t.pitch + 90.0).to_radians());
-            let l = self.common.lv.world.light(
+            let l = lp.common.lv.world.light(
                 t.core.position.x.floor() as i32,
                 t.core.position.y.floor() as i32,
                 t.core.position.z.floor() as i32,
@@ -104,9 +104,9 @@ impl ClientGame<'_> {
                 let fire_yaw = if self.client.camera_type
                     == sunrise_level::camera_math::CameraType::ThirdPersonFront
                 {
-                    self.common.pl.yaw + 180.0
+                    lp.common.pl.yaw + 180.0
                 } else {
-                    self.common.pl.yaw
+                    lp.common.pl.yaw
                 };
                 sunrise_client::fire_render::flames(
                     at,
@@ -148,7 +148,7 @@ impl ClientGame<'_> {
         self.mark_motion(out.len(), 0);
     }
     pub(in crate::game::client_side) fn pickup_trident_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -167,47 +167,47 @@ impl ClientGame<'_> {
                 }
                 _ => None,
             });
-        self.draw_tridents(camera, taken, out);
+        self.draw_tridents(lp, camera, taken, out);
     }
-    pub(in crate::game) fn client_in_rain(&self, at: Vec3, top: f64) -> bool {
+    pub(in crate::game) fn client_in_rain(&self, lp: &crate::game::ClientTurn, at: Vec3, top: f64) -> bool {
         let p = BlockPos::new(
             at.x.floor() as i32,
             at.y.floor() as i32,
             at.z.floor() as i32,
         );
         let up = BlockPos::new(p.x, top.floor() as i32, p.z);
-        self.raining_at(p) || self.raining_at(up)
+        self.raining_at(lp, p) || self.raining_at(lp, up)
     }
     /// Client-side `TridentItem.releaseUsing` for Riptide spin prediction.
-    pub(in crate::game) fn client_release_trident(&mut self, ticks: u32) {
+    pub(in crate::game) fn client_release_trident(&mut self, lp: &mut crate::game::ClientTurn, ticks: u32) {
         if ticks < 10 {
             return;
         }
-        let Some(stack) = self.common.held().cloned() else {
+        let Some(stack) = self.common.held(&lp.common).cloned() else {
             return;
         };
-        if self.common.eye_position().is_none() {
+        if self.common.eye_position(&lp.common).is_none() {
             return;
         }
         let riptide = stack.enchantment_level("minecraft:riptide");
-        if riptide == 0 || !self.in_water_or_rain() || self.common.pl.riding.is_some() {
+        if riptide == 0 || !self.in_water_or_rain(lp) || lp.common.pl.riding.is_some() {
             return;
         }
         if stack.damage >= self.trident_max_damage(&stack).saturating_sub(1) {
             return;
         }
-        let spin_stack = self.common.held().cloned();
+        let spin_stack = self.common.held(&lp.common).cloned();
         let strength = 1.5 + 0.75 * (riptide as f32 - 1.0);
         use sunrise_core::geometry::trig;
         let (y, x) = (
-            f64::from(self.common.pl.yaw * trig::DEG_TO_RAD),
-            f64::from(self.common.pl.pitch * trig::DEG_TO_RAD),
+            f64::from(lp.common.pl.yaw * trig::DEG_TO_RAD),
+            f64::from(lp.common.pl.pitch * trig::DEG_TO_RAD),
         );
         let xd = -trig::sin(y) * trig::cos(x);
         let yd = -trig::sin(x);
         let zd = trig::cos(y) * trig::cos(x);
         let scale = strength / f64::from(xd * xd + yd * yd + zd * zd).sqrt() as f32;
-        if let Some(p) = self.common.pl.player.as_mut() {
+        if let Some(p) = lp.common.pl.player.as_mut() {
             p.velocity = Vec3::new(
                 p.velocity.x + f64::from(xd * scale),
                 p.velocity.y + f64::from(yd * scale),
@@ -217,14 +217,12 @@ impl ClientGame<'_> {
             p.auto_spin_attack_dmg = 8.0;
             p.auto_spin_attack_item = spin_stack;
         }
-        if self
-            .common
-            .pl
+        if lp.common.pl
             .player
             .as_ref()
             .is_some_and(|p| p.ground.on_ground)
         {
-            let _ = self.move_local_player(
+            let _ = self.move_local_player(lp, 
                 sunrise_world::entity_move::MoverType::SelfMovement,
                 Vec3::new(0.0, f64::from(1.1999999f32), 0.0),
                 true,

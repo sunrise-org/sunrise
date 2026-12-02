@@ -9,9 +9,9 @@ impl crate::game::ClientGame<'_> {
     /// or a fluid slot's tooltip has neither. Asked each frame the tooltip shows, only while a
     /// mod listens. Client-side.
     pub(in crate::game) fn native_fluid_tooltip(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         call: mod_api::__private::FluidTooltipCall<'_>,
     ) {
-        self.fire_fluid_tooltip(call);
+        self.fire_fluid_tooltip(lp, call);
     }
 }

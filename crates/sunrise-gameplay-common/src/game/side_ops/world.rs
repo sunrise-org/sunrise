@@ -66,8 +66,8 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_section_mesh_pending_in(&self, section: (i32, i32, i32)) -> bool {
-        <Self::State as SideOps>::side_section_mesh_pending_in(self, section)
+    fn side_section_mesh_pending_in(&self, lp: &crate::game::Turn<Self::TurnSide>, section: (i32, i32, i32)) -> bool {
+        <Self::State as SideOps>::side_section_mesh_pending_in(lp, self, section)
     }
 
     #[inline(always)]
@@ -191,7 +191,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         create_entity: bool,
     ) -> bool;
     fn side_update_chunk_tickets(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
-    fn side_section_mesh_pending_in(game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool;
+    fn side_section_mesh_pending_in(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool;
     fn side_landing_change_cancelled(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,
         player: Option<u128>,

@@ -184,14 +184,14 @@ impl ClientGame<'_> {
 
     /// Draw an item stack with custom count/decoration text (or None) at `at` in GUI units.
     pub(in crate::game) fn native_gui_draw_item_with(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &EngineStack,
         at: [f32; 2],
         text: Option<&str>,
     ) {
-        self.draw_item_model(batch, stack, at[0], at[1], 0);
-        self.draw_item_decorations(batch, stack, at[0], at[1], text);
+        self.draw_item_model(lp, batch, stack, at[0], at[1], 0);
+        self.draw_item_decorations(lp, batch, stack, at[0], at[1], text);
     }
     /// Whether a specific key is currently held down.
     /// `key` is the vanilla physical key or mouse button name (`key.keyboard.left.shift`,

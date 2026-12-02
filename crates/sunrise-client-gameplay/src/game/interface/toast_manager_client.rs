@@ -10,7 +10,7 @@ use sunrise_client::{
 
 impl ClientGame<'_> {
     pub(in crate::game::client_side) fn add_or_update_system_toast(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: SystemToastId,
         new: SystemToast,
     ) -> bool {
@@ -18,11 +18,11 @@ impl ClientGame<'_> {
             toast.reset_from(new);
             true
         } else {
-            self.add_system_toast(Some(id), new)
+            self.add_system_toast(lp, Some(id), new)
         }
     }
-    pub fn add_system_toast(&mut self, id: Option<SystemToastId>, mut toast: SystemToast) -> bool {
-        if !self.admit_toast(
+    pub fn add_system_toast(&mut self, lp: &mut crate::game::ClientTurn, id: Option<SystemToastId>, mut toast: SystemToast) -> bool {
+        if !self.admit_toast(lp, 
             mod_api::ToastKind::System,
             &mut toast.title,
             &mut toast.message,
@@ -36,14 +36,14 @@ impl ClientGame<'_> {
         true
     }
     /// `ToastManager.extractRenderState`: F1 hides the draw, not the update.
-    pub fn draw_every_toast(&mut self, batch: &mut HudBatch) {
+    pub fn draw_every_toast(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         let clock = ToastClock::of(self.common.clock.still());
         let hidden = self.client.chat_ui.player_hides_gui;
         let diagnostic_hidden = self.overlay_holds_view();
-        self.admit_mod_toasts();
-        self.add_server_report_toasts();
+        self.admit_mod_toasts(lp);
+        self.add_server_report_toasts(lp);
         self.add_hook_panic_toasts();
-        self.update_tutorial_toasts();
+        self.update_tutorial_toasts(lp);
         let multiplier = self.client.settings.notification_display_time;
         let (visibility_sound, challenge_sound) =
             self.client.toast_manager.update(clock, multiplier);
@@ -72,11 +72,11 @@ impl ClientGame<'_> {
                     toast.draw(atlas, batch, y)
                 }
                 Toast::Advancement(t) if !hidden => {
-                    self.draw_advancement_toast(batch, t, y, multiplier)
+                    self.draw_advancement_toast(lp, batch, t, y, multiplier)
                 }
                 Toast::Tutorial(t) if !hidden => t.draw(atlas, batch, y),
                 Toast::System(_, t) if !hidden => t.draw(atlas, batch, y),
-                Toast::Mod(t) if !hidden => self.draw_mod_toast(batch, t, entry.slot),
+                Toast::Mod(t) if !hidden => self.draw_mod_toast(lp, batch, t, entry.slot),
                 _ => continue,
             };
             drawn.push(rect);

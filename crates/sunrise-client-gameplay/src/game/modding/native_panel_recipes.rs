@@ -455,7 +455,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Draws the title row, the page's recipes and the page arrows.
     pub(in crate::game::client_side) fn draw_browser_recipes(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         layout: &Layout,
     ) {
@@ -503,7 +503,7 @@ impl crate::game::ClientGame<'_> {
             u32::MAX,
             true,
         );
-        self.draw_recipe_tabs(batch, layout);
+        self.draw_recipe_tabs(lp, batch, layout);
         if pages_n > 1 {
             let labels = [
                 self.translate_with_fallback("gui.recipebook.previous_page", "Previous Page"),
@@ -602,7 +602,7 @@ impl crate::game::ClientGame<'_> {
                 let Some((_, stack)) = self.recipe_slot_now(i, k).cloned() else {
                     continue;
                 };
-                self.draw_item(batch, &stack, x + sx + 1.0, y + sy + 1.0);
+                self.draw_item(lp, batch, &stack, x + sx + 1.0, y + sy + 1.0);
                 let chance = k.checked_sub(inputs).and_then(|j| r.chances[j].as_deref());
                 if let Some(text) = chance {
                     let atlas = &self.client.gui.atlas;
@@ -648,7 +648,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_game_data::text::Text::literal(warning.clone()).resolve_legacy(),
                 rgba(255, 100, 100, 255),
             )];
-            if let Some(rect) = self.draw_tooltip_lines(batch, &lines, cursor.0, cursor.1) {
+            if let Some(rect) = self.draw_tooltip_lines(lp, batch, &lines, cursor.0, cursor.1) {
                 sunrise_client::widgets::record(&warning, rect, false);
             }
         }
@@ -696,7 +696,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The tabs, on slots; the selected one framed.
-    fn draw_recipe_tabs(&mut self, batch: &mut HudBatch, layout: &Layout) {
+    fn draw_recipe_tabs(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch, layout: &Layout) {
         let Some(pages) = &self.client.panel.recipes else {
             return;
         };
@@ -709,7 +709,7 @@ impl crate::game::ClientGame<'_> {
             let Some(stack) = stack else {
                 continue;
             };
-            self.draw_item(batch, &stack, x + 1.0, y + 1.0);
+            self.draw_item(lp, batch, &stack, x + 1.0, y + 1.0);
             // The selected tab: a white frame around its slot.
             if i == selected {
                 let white = rgba(255, 255, 255, 255);
@@ -741,7 +741,7 @@ impl crate::game::ClientGame<'_> {
     /// A wheel notch `d` over the recipe pages: turns them as the arrows
     /// do (`wheel_turn`, telling the mod of a turn); false off the panel.
     pub(in crate::game::client_side) fn browser_recipes_wheel(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         layout: &Layout,
         owner: &Owner,
         d: f32,
@@ -759,14 +759,14 @@ impl crate::game::ClientGame<'_> {
             p.page = to;
         }
         if to != page {
-            self.panel_event(owner, BrowserEvent::Page(starts[to] as u32));
+            self.panel_event(lp, owner, BrowserEvent::Page(starts[to] as u32));
         }
         true
     }
 
     /// A press on the recipes: true when it hit one of their parts.
     pub(in crate::game::client_side) fn browser_recipes_press(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         layout: &Layout,
         owner: &Owner,
         right: bool,
@@ -790,17 +790,17 @@ impl crate::game::ClientGame<'_> {
                 p.page = to;
             }
             self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
-            self.panel_event(owner, BrowserEvent::Page(starts[to] as u32));
+            self.panel_event(lp, owner, BrowserEvent::Page(starts[to] as u32));
             return true;
         }
         if let Some((tab, _, _)) = self.recipe_tab_hovered(layout) {
             self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
-            self.panel_event(owner, BrowserEvent::Tab(tab as u32));
+            self.panel_event(lp, owner, BrowserEvent::Tab(tab as u32));
             return true;
         }
         if inside(cursor, self.back_button(layout).0) {
             self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
-            self.panel_event(owner, BrowserEvent::Back);
+            self.panel_event(lp, owner, BrowserEvent::Back);
             return true;
         }
         if let Some((recipe, slot, stack, _)) = self.recipe_slot_hovered(layout) {
@@ -810,7 +810,7 @@ impl crate::game::ClientGame<'_> {
                 stack,
                 right,
             };
-            self.panel_event(owner, event);
+            self.panel_event(lp, owner, event);
             return true;
         }
         let action = self.recipes_shown(layout).into_iter().find(|&(i, (x, y))| {
@@ -823,7 +823,7 @@ impl crate::game::ClientGame<'_> {
         if let Some((i, _)) = action {
             if pages.recipes[i].action == Some(true) {
                 self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
-                self.panel_event(owner, BrowserEvent::Action(i as u32));
+                self.panel_event(lp, owner, BrowserEvent::Action(i as u32));
             }
             return true;
         }

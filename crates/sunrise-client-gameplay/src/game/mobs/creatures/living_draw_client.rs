@@ -74,7 +74,7 @@ impl crate::game::ClientGame<'_> {
     /// Draws `mob` into `out` as the frame's mob pass does, or nothing when it is out of range,
     /// out of view, hidden or culled.
     pub(in crate::game) fn living_geometry<const PRECHECK: bool>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         mob: &Mob,
         frame: &LivingFrame<'_>,
         out: &mut Vec<Vertex>,
@@ -92,10 +92,10 @@ impl crate::game::ClientGame<'_> {
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
         // LevelRenderer: the entity the view looks out of is not drawn
         // in first person.
-        if self.hides_as_camera(mob.core.id) {
+        if self.hides_as_camera(lp, mob.core.id) {
             return;
         }
-        if !self.entity_section_visible(
+        if !self.entity_section_visible(lp, 
             glam::DVec3::new(
                 mob.core.position.x,
                 mob.core.position.y,
@@ -135,7 +135,7 @@ impl crate::game::ClientGame<'_> {
                 return;
             }
         }
-        let outline = self.mob_outline(mob);
+        let outline = self.mob_outline(lp, mob);
         // Entity.DATA_SHARED_FLAGS_ID invisible (the flag the invisibility
         // effect sets): only the name tag draws (and the outline of a
         // glowing mob, LivingEntityRenderer.getRenderType). A player keeps
@@ -147,9 +147,9 @@ impl crate::game::ClientGame<'_> {
         // body forced translucent (`LivingEntityRenderer.submit`).
         let seen_invisible = invisible
             && !sunrise_game_data::scoreboard::invisible_to(
-                self.client_mob_team_of(mob),
+                self.client_mob_team_of(lp, mob),
                 viewer,
-                self.own_player_is_spectator(),
+                self.own_player_is_spectator(lp),
                 true,
             );
         let vis = LivingVisibility::of(mob, is_player, outline, seen_invisible);
@@ -183,7 +183,7 @@ impl crate::game::ClientGame<'_> {
         self.client
             .rendered_mobs
             .set(self.client.rendered_mobs.get() + 1);
-        let packed = self.mob_packed_light(mob, alpha);
+        let packed = self.mob_packed_light(lp, mob, alpha);
         // The mods' pre hooks (a player's `render_player_pre`, then `render_living_pre`),
         // before any of the vanilla model's parts (a sulfur cube's swallowed block) are
         // drawn. A cancel skips the rest of the entity's drawing and its post hooks; the
@@ -193,7 +193,7 @@ impl crate::game::ClientGame<'_> {
             .flatten()
             .map(|name| PlayerRender { name, local: false });
         let mut frame_draw = FrameDraw::default();
-        if !self.mod_render_pre(
+        if !self.mod_render_pre(lp, 
             mob,
             who,
             listened,
@@ -216,10 +216,10 @@ impl crate::game::ClientGame<'_> {
         let extracted = (super::super::native_entity_renderers::living_renderer(mob).is_some()
             || added.is_some()
             || super::super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
-        .then(|| self.extract_living_render_state(mob, mob.core.id, alpha as f32, camera, true));
+        .then(|| self.extract_living_render_state(lp, mob, mob.core.id, alpha as f32, camera, true));
         // A mod's renderer for the type (`register_entity_renderers`) draws in place of its
         // model and vanilla layers; the mods' layers and post hooks still follow.
-        let modded = self.mod_living_renderer_geometry_with_state(
+        let modded = self.mod_living_renderer_geometry_with_state(lp, 
             mob,
             alpha as f32,
             camera,
@@ -245,7 +245,7 @@ impl crate::game::ClientGame<'_> {
         }
         // Other players on a server: PlayerRenderer's HumanoidArmorLayer.
         let armor = if is_player {
-            self.worn_armor_layers(mob, hidden)
+            self.worn_armor_layers(lp, mob, hidden)
         } else {
             Vec::new()
         };
@@ -256,7 +256,7 @@ impl crate::game::ClientGame<'_> {
         let posable = vis.posable(mob, skinning, is_player, modded, armor.is_empty());
         let data = super::super::humanoid_setup_anim::HiddenLayersData {
             game: self,
-            hidden_layers: hidden,
+            hidden_layers: hidden, lp: &*lp
         };
         frame_draw.capture_model = !modded
             && (added.is_some() || (listened && self.mob_render_post_listened(who.is_some())));
@@ -336,13 +336,13 @@ impl crate::game::ClientGame<'_> {
             let chest = mob.extra.slot_id(sunrise_items::equipment::CHEST);
             // `CapeLayer` and `Deadmau5EarsLayer`: `!state.isInvisible`, whoever sees the body.
             if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
-                self.player_cape_geometry(mob, chest, camera, alpha as f32, packed, out);
+                self.player_cape_geometry(lp, mob, chest, camera, alpha as f32, packed, out);
             }
             if !invisible
                 && !hidden.contains(mod_api::StockLayer::Deadmau5Ears)
                 && let Some(who) = who
             {
-                self.player_ears_geometry(mob, who.name, camera, alpha as f32, packed, out);
+                self.player_ears_geometry(lp, mob, who.name, camera, alpha as f32, packed, out);
             }
             if !hidden.contains(mod_api::StockLayer::Wings) {
                 self.player_elytra_geometry(mob, chest, camera, alpha as f32, packed, out);
@@ -358,7 +358,7 @@ impl crate::game::ClientGame<'_> {
                 alpha,
                 light: packed,
             };
-            self.stuck_in_body_geometry(mob, mob.core.id as i32, view, hidden, out);
+            self.stuck_in_body_geometry(lp, mob, mob.core.id as i32, view, hidden, out);
         }
         // CustomHeadLayer (a pumpkin, skull or head item) included.
         if layers {
@@ -370,7 +370,7 @@ impl crate::game::ClientGame<'_> {
                     alpha,
                     light: packed,
                 };
-                self.mob_block_geometry(mob, view, hidden, skin, out);
+                self.mob_block_geometry(lp, mob, view, hidden, skin, out);
             }
             let stock_ctx = super::super::native_entity_layers::StockLayerContext {
                 is_player,
@@ -388,7 +388,7 @@ impl crate::game::ClientGame<'_> {
                 },
                 hidden,
             };
-            self.mod_layer_geometry_with_state(
+            self.mod_layer_geometry_with_state(lp, 
                 mob,
                 who,
                 model,
@@ -402,7 +402,7 @@ impl crate::game::ClientGame<'_> {
                 out,
             );
         }
-        self.mod_render_post(mob, who, model, alpha as f32, camera, packed, out);
+        self.mod_render_post(lp, mob, who, model, alpha as f32, camera, packed, out);
         if let Some(rgb) = outline {
             self.mark_outline(&out[entity_start..], rgb);
             if let Some(((first, _, _), _)) = skinned {
@@ -426,7 +426,7 @@ impl crate::game::ClientGame<'_> {
         // GuardianRenderer: the laser to the locked target.
         if let Some((time, scale)) = beam
             && !modded
-            && let Some(target) = self.beam_target(mob.ai.target, alpha)
+            && let Some(target) = self.beam_target(lp, mob.ai.target, alpha)
             && let Some(uv) = lookup("entity/guardian/guardian_beam")
         {
             let a = alpha;

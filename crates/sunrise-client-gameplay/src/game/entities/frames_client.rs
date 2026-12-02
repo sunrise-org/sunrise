@@ -90,7 +90,7 @@ fn visual_rotation_y_degrees(f: &ItemFrame) -> f32 {
 
 impl ClientGame<'_> {
     /// ItemFrameRenderer: the frame model, then the item half size on its face.
-    pub fn frame_geometry(&mut self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub fn frame_geometry(&mut self, lp: &mut crate::game::ClientTurn, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
         let sprites = &self.client.gui.atlas.sprites;
         // Each with its frame's type: a pack tells a glow frame and what it holds apart by its
         // `entityId` (`glow_item_frame` in entity.properties), the item drawn within its frame.
@@ -100,9 +100,9 @@ impl ClientGame<'_> {
         // of 1.
         let range = 16.0 * 64.0 * self.view_scale();
         let partial = alpha as f32;
-        for f in &self.common.lv.entities.item_frames {
+        for f in &lp.common.lv.entities.item_frames {
             // LevelExtractor: the camera entity is not drawn from its own eyes.
-            if self.hides_as_camera(f.id) {
+            if self.hides_as_camera(lp, f.id) {
                 continue;
             }
             let entity_start = out.len();
@@ -180,14 +180,14 @@ impl ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(
+                self.apply_render_state_modifiers(lp, 
                     f.kind(),
                     None,
                     (f.id != 0).then_some(f.id),
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
-                    let light = self.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
+                    let light = lp.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
                     let frame_light = if f.glow {
                         (light & 0xF0) | (light & 15).max(5)
                     } else {
@@ -195,7 +195,7 @@ impl ClientGame<'_> {
                     };
                     let packed = (u32::from(frame_light >> 4) * 16)
                         | ((u32::from(frame_light & 15) * 16) << 8);
-                    if self.mod_entity_renderer_geometry_prepared(
+                    if self.mod_entity_renderer_geometry_prepared(lp, 
                         &resolved,
                         &entity,
                         f.kind(),
@@ -233,7 +233,7 @@ impl ClientGame<'_> {
                 ) - camera,
             ) * glam::DMat4::from_rotation_x(x_rot.to_radians())
                 * glam::DMat4::from_rotation_y(y_rot.to_radians());
-            let light = self.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
+            let light = lp.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             // ItemFrameRenderer.getBlockLightLevel: a glow frame's model is at least 5 bright.
             let frame_light = if f.glow {
@@ -302,7 +302,7 @@ impl ClientGame<'_> {
             let cull_contents = culling.checks_vertices();
             if let Some(stack) = &f.item {
                 let mut canceled = false;
-                self.native_render_item_in_frame(f.id, f.pos, stack, &mut canceled);
+                self.native_render_item_in_frame(lp, f.id, f.pos, stack, &mut canceled);
                 if canceled {
                     continue;
                 }
@@ -349,12 +349,12 @@ impl ClientGame<'_> {
         }
         // `extractRenderState`: FIXED, seeded by the frame entity.
         let skinning = self.skinning();
-        let lights = sunrise_client::block_entity_render::diffuse_lights(self.nether_lighting());
+        let lights = sunrise_client::block_entity_render::diffuse_lights(self.nether_lighting(lp));
         for item in items {
             let entity_start = out.len();
             self.mark_entity(entity_start, item.kind);
             self.mark_motion(entity_start, Self::MOTION_FRAME_ITEM | u64::from(item.id));
-            let state = self.resolve_item(
+            let state = self.resolve_item(lp, 
                 &item.stack,
                 sunrise_assets::item_model::DisplayContext::Fixed,
                 Some(&item.owner),
@@ -366,7 +366,7 @@ impl ClientGame<'_> {
                 .then(|| self.submit_item_skinned(&state, &[item.matrix], light, lights))
                 .flatten();
             if skinned.is_none() {
-                self.submit_item_world(&state, item.matrix, light, out);
+                self.submit_item_world(lp, &state, item.matrix, light, out);
             }
             if item.cull {
                 self.cull_skinned(out, entity_start, skinned);
@@ -402,7 +402,7 @@ impl ClientGame<'_> {
                 }
                 out.truncate(entity_start);
             }
-            self.map_vertices(id, true, m, light, out);
+            self.map_vertices(lp, id, true, m, light, out);
             if cull {
                 self.cull_entity_vertices(out, entity_start);
             }

@@ -212,7 +212,7 @@ impl crate::game::ClientGame<'_> {
     /// within the budget a fresh scene prepares its remaining entities once (reusing the
     /// already-prepared `Existing` actors in their original slots) and refuses if one fails.
     pub fn native_draw_scene(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],
@@ -227,7 +227,7 @@ impl crate::game::ClientGame<'_> {
                 let tick = c.tick as i64;
                 (tick, c.partial, c.tick as f64 + f64::from(c.partial))
             });
-            return self.draw_scene_quads(batch, rect, blocks, view, scene_clock, |_, _| {});
+            return self.draw_scene_quads(lp, batch, rect, blocks, view, scene_clock, |_, _| {});
         }
         let clock = check(rect, scene, view)?;
         // Checked whole before anything is kept; an empty list allocates nothing.
@@ -247,7 +247,7 @@ impl crate::game::ClientGame<'_> {
         for (index, e) in (0u32..).zip(&scene.entities) {
             if let GuiEntity::Existing(_) = e.entity {
                 let mob = self
-                    .prepare_gui_entity(&e.entity)
+                    .prepare_gui_entity(lp, &e.entity)
                     .map_err(|error| entity_refusal(error, index))?;
                 existing.push((index as usize, mob));
             }
@@ -280,7 +280,7 @@ impl crate::game::ClientGame<'_> {
                 Some(i) => {
                     let l = &mut scenes.live[i];
                     l.frame = frame;
-                    self.draw_live(batch, rect, blocks, view, l, clock.partial)?;
+                    self.draw_live(lp, batch, rect, blocks, view, l, clock.partial)?;
                 }
                 None => {
                     let tick = clock.tick as i64;
@@ -289,14 +289,14 @@ impl crate::game::ClientGame<'_> {
                         clock.partial,
                         clock.tick as f64 + f64::from(clock.partial),
                     );
-                    self.draw_scene_quads(batch, rect, blocks, view, Some(scene_clock), |_, _| {})?
+                    self.draw_scene_quads(lp, batch, rect, blocks, view, Some(scene_clock), |_, _| {})?
                 }
             }
             return Err(SceneError::TooManyScenes);
         }
         let fresh = at.is_none_or(|i| !same(&scenes.live[i]) || clock.tick < scenes.live[i].tick);
         let i = if fresh {
-            let made = self.live_scene(blocks, scene, owner, clock, key, existing)?;
+            let made = self.live_scene(lp, blocks, scene, owner, clock, key, existing)?;
             match at {
                 Some(i) => {
                     scenes.live[i] = made;
@@ -326,12 +326,12 @@ impl crate::game::ClientGame<'_> {
         for (mob, e) in l.mobs.iter_mut().zip(&scene.entities) {
             pose(mob, e, clock);
         }
-        self.draw_live(batch, rect, blocks, view, l, clock.partial)
+        self.draw_live(lp, batch, rect, blocks, view, l, clock.partial)
     }
 
     /// `l`'s blocks, entities and particles as they are, `partial` into the next tick.
     fn draw_live(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],
@@ -347,7 +347,7 @@ impl crate::game::ClientGame<'_> {
             ..
         } = l;
         let scene_clock = (*tick as i64, partial, *tick as f64 + f64::from(partial));
-        self.draw_scene_quads(
+        self.draw_scene_quads(lp, 
             batch,
             rect,
             blocks,
@@ -357,7 +357,7 @@ impl crate::game::ClientGame<'_> {
                 for mob in mobs.iter() {
                     verts.clear();
                     // `DrawContext::entity`'s submission, in the scene's coordinates.
-                    self.gui_entity_geometry_at(
+                    self.gui_entity_geometry_at(lp, 
                         mob,
                         partial,
                         DVec3::ZERO,
@@ -388,7 +388,7 @@ impl crate::game::ClientGame<'_> {
     /// preparing the remaining entries as `DrawContext::entity` prepares them (made for
     /// drawing only, nothing joins a level).
     fn live_scene(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         blocks: &[SceneBlock<'_>],
         scene: &Scene,
         owner: &'static str,
@@ -404,7 +404,7 @@ impl crate::game::ClientGame<'_> {
             {
                 mob
             } else {
-                self.prepare_gui_entity(&e.entity)
+                self.prepare_gui_entity(lp, &e.entity)
                     .map_err(|error| entity_refusal(error, index))?
             };
             mobs.push(mob);

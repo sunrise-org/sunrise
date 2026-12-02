@@ -37,11 +37,11 @@ pub fn entity_sound_state(
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn apply_remote_health(&mut self) {
+    pub(in crate::game::client_side) fn apply_remote_health(&mut self, lp: &mut crate::game::ClientTurn) {
         let Some((health, food, saturation)) = self.client.remote.as_ref().map(|r| r.health) else {
             return;
         };
-        if let Some(p) = self.common.pl.player.as_mut() {
+        if let Some(p) = lp.common.pl.player.as_mut() {
             if (p.health.health() - health).abs() > f32::EPSILON {
                 let _ = p.set_health(health.max(0.0), false);
             }
@@ -51,21 +51,21 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Entity.push`'s share of the other entities' ticks: added to the local
     /// player's deltaMovement, unless it lies dead, sleeps or rides.
-    pub(in crate::game::client_side) fn apply_remote_push(&mut self, pushed: Vec3) {
+    pub(in crate::game::client_side) fn apply_remote_push(&mut self, lp: &mut crate::game::ClientTurn, pushed: Vec3) {
         let still = self.client.screen == Screen::Dead
-            || self.common.pl.sleeping.is_some()
-            || self.common.pl.riding.is_some();
-        if let Some(player) = self.common.pl.player.as_mut()
+            || lp.common.pl.sleeping.is_some()
+            || lp.common.pl.riding.is_some();
+        if let Some(player) = lp.common.pl.player.as_mut()
             && !still
         {
             player.velocity = player.velocity.add_vector(pushed);
         }
     }
-    pub(in crate::game) fn creative_stacks(&self) -> Vec<Option<ItemStack>> {
+    pub(in crate::game) fn creative_stacks(&self, lp: &crate::game::ClientTurn) -> Vec<Option<ItemStack>> {
         creative_sync_stacks(
-            &self.common.pl.inventory,
-            &self.common.pl.offhand,
-            &self.common.pl.armor,
+            &lp.common.pl.inventory,
+            &lp.common.pl.offhand,
+            &lp.common.pl.armor,
         )
     }
     /// `LocalPlayer.tickDeath`: the level stops ticking the player at death tick 20,
@@ -133,8 +133,8 @@ impl crate::game::ClientGame<'_> {
     /// `player.push(entity)`. `before_player`: the mobs and boats that tick
     /// before the player (`ticked_before_player`), else those that tick after
     /// it.
-    pub fn remote_pushes(&self, before_player: bool) -> Vec3 {
-        let (Some(p), Some(r)) = (self.common.pl.player.as_ref(), self.client.remote.as_ref())
+    pub fn remote_pushes(&self, lp: &crate::game::ClientTurn, before_player: bool) -> Vec3 {
+        let (Some(p), Some(r)) = (lp.common.pl.player.as_ref(), self.client.remote.as_ref())
         else {
             return Vec3::ZERO;
         };
@@ -146,7 +146,7 @@ impl crate::game::ClientGame<'_> {
         ];
         if self.client.screen == Screen::Dead
             || p.spectator
-            || self.named_block_in_tag("minecraft:climbable", &self.block_name(feet))
+            || self.named_block_in_tag("minecraft:climbable", &self.block_name(lp, feet))
         {
             return Vec3::ZERO;
         }
@@ -158,9 +158,7 @@ impl crate::game::ClientGame<'_> {
         let player_team = board.players_team(&r.profile_name);
         let mut push = Vec3::ZERO;
         let order = |id: u32| r.ticked_before_player.contains(&id) == before_player;
-        for m in self
-            .common
-            .lv
+        for m in lp.common.lv
             .entities
             .mobs
             .iter()
@@ -170,9 +168,7 @@ impl crate::game::ClientGame<'_> {
             // box test comes before the lookups that far mobs never need (#14053).
             if !m.alive()
                 || m.species() == sunrise_sim::mobs::Species::Bat
-                || self
-                    .common
-                    .pl
+                || lp.common.pl
                     .riding
                     .is_some_and(|v| v == m.core.id || m.extra.mount == Some(v))
                 || !m.bounds().intersects(bounds)
@@ -184,7 +180,7 @@ impl crate::game::ClientGame<'_> {
                 .get(&(m.core.id as i32))
                 .and_then(|uuid| r.tab_players.get(uuid));
             let mob_team = listed.map_or_else(
-                || self.client_mob_team_of(m),
+                || self.client_mob_team_of(lp, m),
                 |t| board.players_team(&t.name),
             );
             if r.remote_player_info_game_mode(m.core.id as i32) == Some(SPECTATOR)
@@ -215,13 +211,11 @@ impl crate::game::ClientGame<'_> {
         // by 0.2 sideways) and from the player's pushEntities (its box).
         let area = Vec3::new(f64::from(0.2_f32), f64::from(-0.01_f32), f64::from(0.2_f32));
         // A boat pushes from its own tick, in the same order as the mobs.
-        for b in self
-            .common
-            .lv
+        for b in lp.common.lv
             .entities
             .boats
             .iter()
-            .filter(|b| order(b.core.id) && self.common.pl.riding != Some(b.core.id))
+            .filter(|b| order(b.core.id) && lp.common.pl.riding != Some(b.core.id))
         {
             let bb = b.bounds();
             let times = usize::from(
@@ -245,13 +239,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// `MultiPlayerGameMode.ensureHasSentCarriedItem`: the server hears of a
     /// new selected slot before anything the slot acts with.
-    pub fn remote_send_carried(&self) {
+    pub fn remote_send_carried(&self, lp: &crate::game::ClientTurn) {
         if let Some(r) = &self.client.remote
-            && r.carried.get() != Some(self.common.pl.selected)
+            && r.carried.get() != Some(lp.common.pl.selected)
         {
-            r.carried.set(Some(self.common.pl.selected));
-            self.send_play(S::SetCarriedItem(play::SetCarriedItem {
-                slot: self.common.pl.selected as i16,
+            r.carried.set(Some(lp.common.pl.selected));
+            self.send_play(lp, S::SetCarriedItem(play::SetCarriedItem {
+                slot: lp.common.pl.selected as i16,
             }));
         }
     }
@@ -259,12 +253,12 @@ impl crate::game::ClientGame<'_> {
     /// passenger's `sendChanges`), then `LocalPlayer.sendChanges`: the input, and a passenger's look,
     /// vehicle and sprint, or `sendPosition`'s sprint and move. The held slot is not sent here:
     /// `MultiPlayerGameMode.tick` sends it at the start of the next tick (`remote_handle_input`).
-    pub fn remote_send_state(&mut self, input: u8) {
+    pub fn remote_send_state(&mut self, lp: &mut crate::game::ClientTurn, input: u8) {
         // Minecraft.tick's sendChanges also skips the tick that removed the player.
         if self.local_player_removed_by_death() {
             return;
         }
-        let Some(p) = self.common.pl.player.as_ref() else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         let (pos, on_ground, collision, sprinting) = (
@@ -273,11 +267,11 @@ impl crate::game::ClientGame<'_> {
             p.collision.horizontal,
             p.sprinting,
         );
-        let (yaw, pitch) = (self.common.pl.yaw, self.common.pl.pitch);
-        let riding = self.common.pl.riding.is_some();
+        let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
+        let riding = lp.common.pl.riding.is_some();
         let controls_camera = self.controls_camera();
         let (paddles, vehicle): (Vec<S>, Vec<S>) = self
-            .remote_vehicle_packets()
+            .remote_vehicle_packets(lp)
             .into_iter()
             .partition(|p| matches!(p, S::PaddleBoat(_)));
         let Some(r) = self.client.remote.as_mut() else {
@@ -351,7 +345,7 @@ impl crate::game::ClientGame<'_> {
             r.session.record_clientbound(&pkt);
         }
         if r.session.is_recording() {
-            let is_using = self.common.pl.using.is_some();
+            let is_using = lp.common.pl.using.is_some();
             let living_flags: u8 = if is_using {
                 1 | if self.common.hand == Hand::Off { 2 } else { 0 }
             } else {
@@ -395,15 +389,15 @@ impl crate::game::ClientGame<'_> {
         }
         // Creative inventory edits are sent slot by slot (SetCreativeModeSlot).
         let mut creative_slots = Vec::new();
-        if self.common.pl.creative {
+        if lp.common.pl.creative {
             // A server's open menu takes clicks, which it applies itself: what
             // this client predicts for them isn't an edit to send (it would
             // overwrite the server's stacks whenever the prediction is wrong).
             let in_menu = r.menu.as_ref().is_some();
             let stacks = creative_sync_stacks(
-                &self.common.pl.inventory,
-                &self.common.pl.offhand,
-                &self.common.pl.armor,
+                &lp.common.pl.inventory,
+                &lp.common.pl.offhand,
+                &lp.common.pl.armor,
             );
             for (i, stack) in stacks.into_iter().enumerate() {
                 if stack != r.synced[i] {
@@ -415,18 +409,18 @@ impl crate::game::ClientGame<'_> {
             }
         }
         for packet in out {
-            self.send(packet);
+            self.send(lp, packet);
         }
         for (slot, stack) in creative_slots {
-            self.send_creative_item_add(slot, stack);
+            self.send_creative_item_add(lp, slot, stack);
         }
     }
     pub(in crate::game::client_side) fn remote_sound_entity_state(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
     ) -> Option<sunrise_game_data::sound_source::SoundEntityState> {
         let r = self.client.remote.as_ref()?;
-        let player = self.common.pl.player.as_ref().map(|p| {
+        let player = lp.common.pl.player.as_ref().map(|p| {
             (
                 r.entity_id,
                 [p.position.x, p.position.y, p.position.z],
@@ -440,15 +434,13 @@ impl crate::game::ClientGame<'_> {
         let mob = self
             .common
             .mob_index
-            .get(&self.common.lv.entities.mobs, id as u32)
+            .get(&lp.common.lv.entities.mobs, id as u32)
             .map(|m| sunrise_game_data::sound_source::SoundEntityState {
                 position: [m.core.position.x, m.core.position.y, m.core.position.z],
                 silent: m.silent,
                 removed: m.removed,
             });
-        let dragon = self
-            .common
-            .lv
+        let dragon = lp.common.lv
             .entities
             .dragon
             .as_ref()
@@ -461,7 +453,7 @@ impl crate::game::ClientGame<'_> {
         }
         // Vehicles, projectiles and other simulated objects may have moved
         // since the last tracking packet.
-        if let Some(position) = self.remote_simulated_entity_position(id) {
+        if let Some(position) = self.remote_simulated_entity_position(lp, id) {
             state.position = position;
         }
         Some(state)
@@ -540,11 +532,9 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// ClientPacketListener.handleMovePlayer.
-    pub fn remote_teleport(&mut self, p: &play::PlayerPosition) -> Result<()> {
+    pub fn remote_teleport(&mut self, lp: &mut crate::game::ClientTurn, p: &play::PlayerPosition) -> Result<()> {
         use play::relative as rel;
-        let (had_player, current) = self
-            .common
-            .pl
+        let (had_player, current) = lp.common.pl
             .player
             .as_ref()
             .map(|pl| (true, pl.position))
@@ -554,9 +544,7 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_mut()
             .and_then(|r| r.respawn_velocity.take());
-        let velocity = self
-            .common
-            .pl
+        let velocity = lp.common.pl
             .player
             .as_ref()
             .map(|pl| pl.velocity)
@@ -569,15 +557,15 @@ impl crate::game::ClientGame<'_> {
             pick(rel::Z, current.z, p.position[2]),
         );
         let yaw = if p.relatives & rel::Y_ROT != 0 {
-            self.common.pl.yaw + p.yaw
+            lp.common.pl.yaw + p.yaw
         } else {
             p.yaw
         };
         let relative_pitch = p.relatives & rel::X_ROT != 0;
-        let pitch = position_packet_pitch(self.common.pl.pitch, p.pitch, relative_pitch);
+        let pitch = position_packet_pitch(lp.common.pl.pitch, p.pitch, relative_pitch);
         let delta = sunrise_client::player_sync::teleport_velocity(
             velocity,
-            (self.common.pl.yaw, self.common.pl.pitch),
+            (lp.common.pl.yaw, lp.common.pl.pitch),
             (yaw, pitch),
             p,
         );
@@ -590,23 +578,23 @@ impl crate::game::ClientGame<'_> {
         // handleMovePlayer: a passenger keeps its own position and look (its vehicle
         // carries it), so a vehicle a datapack teleports every tick doesn't snap the
         // rider's view; the teleport is still accepted, with where the player is.
-        if self.common.pl.riding.is_some()
-            && let Some(player) = self.common.pl.player.as_ref()
+        if lp.common.pl.riding.is_some()
+            && let Some(player) = lp.common.pl.player.as_ref()
         {
             let at = player.position;
-            self.send(S::AcceptTeleportation(play::AcceptTeleportation {
+            self.send(lp, S::AcceptTeleportation(play::AcceptTeleportation {
                 id: p.teleport,
                 x: at.x,
                 y: at.y,
                 z: at.z,
-                yaw: self.common.pl.yaw,
-                pitch: self.common.pl.pitch,
+                yaw: lp.common.pl.yaw,
+                pitch: lp.common.pl.pitch,
             }));
-            self.stop_remote_mining();
-            self.set_client_mining(None);
+            self.stop_remote_mining(lp);
+            self.set_client_mining(lp, None);
             return Ok(());
         }
-        match self.common.pl.player.as_mut() {
+        match lp.common.pl.player.as_mut() {
             Some(player) => {
                 player.position = position;
                 player.velocity = delta;
@@ -614,28 +602,28 @@ impl crate::game::ClientGame<'_> {
             None => {
                 let mut player = PlayerMotion::new(self.common.motion, position);
                 // The id the server gave, for the hooks the motion fires.
-                player.entity_id = self.own_entity_id();
+                player.entity_id = self.own_entity_id(lp);
                 // Entity.noPhysics starts false until Player.tick() resolves PlayerInfo;
                 // LocalPlayer.aiStep reads MultiPlayerGameMode.isSpectator().
-                player.local_spectator = self.common.spectator();
+                player.local_spectator = self.common.spectator(&lp.common);
                 player.velocity = delta;
                 self.take_carried_attributes(&mut player)?;
-                self.common.pl.hook.discard();
-                self.common.pl.player_attachments.retire();
-                self.common.pl.player = Some(Box::new(player));
-                self.bind_local_player_residency();
+                lp.common.pl.hook.discard();
+                lp.common.pl.player_attachments.retire();
+                lp.common.pl.player = Some(Box::new(player));
+                self.bind_local_player_residency(lp);
                 self.client.sway = Default::default();
-                self.common.pl.eye = 1.62;
+                lp.common.pl.eye = 1.62;
                 self.client.previous_eye = 1.62;
                 self.common.clock.reset();
-                self.apply_remote_health();
-                self.apply_remote_abilities();
+                self.apply_remote_health(lp);
+                self.apply_remote_abilities(lp);
             }
         }
-        entity_section_steps::player_teleport(self, had_player, current, position);
+        entity_section_steps::player_teleport(lp, self, had_player, current, position);
         self.common.previous_position = position;
-        self.common.pl.yaw = yaw;
-        self.common.pl.pitch = pitch;
+        lp.common.pl.yaw = yaw;
+        lp.common.pl.pitch = pitch;
         // setValuesFromPositionPacket: setOldPosAndRot gives xRotO the same
         // change, so a relative pitch keeps the model's ease and an absolute
         // one snaps it.
@@ -644,18 +632,18 @@ impl crate::game::ClientGame<'_> {
                 position_packet_pitch(m.previous_head_pitch, p.pitch, relative_pitch);
             m.head_pitch = pitch;
         }
-        self.ensure_player_model();
+        self.ensure_player_model(lp);
         if let Some(id) = self
             .client
             .remote
             .as_mut()
             .and_then(|r| r.ghast_dismount.take())
         {
-            self.place_ghast_under(id, position);
+            self.place_ghast_under(lp, id, position);
         }
         // handleMovePlayer does not change LocalPlayer.sendPosition's baseline:
         // the next tick must still report the corrected state.
-        self.send(S::AcceptTeleportation(play::AcceptTeleportation {
+        self.send(lp, S::AcceptTeleportation(play::AcceptTeleportation {
             id: p.teleport,
             x: position.x,
             y: position.y,
@@ -666,13 +654,13 @@ impl crate::game::ClientGame<'_> {
         // Then MultiPlayerGameMode.stopDestroyBlock: a dig the teleport (an
         // anticheat's setback, a /tp) interrupts is aborted on the wire, and the
         // attack strength starts again.
-        self.stop_remote_mining();
-        self.set_client_mining(None);
+        self.stop_remote_mining(lp);
+        self.set_client_mining(lp, None);
         Ok(())
     }
     /// `MultiPlayerGameMode.handleCreativeModeItemAdd`, shared by each creative slot sender.
-    pub(in crate::game) fn send_creative_item_add(&self, slot: i16, stack: Option<ItemStack>) {
-        if !self.common.pl.creative || self.client.remote.is_none() {
+    pub(in crate::game) fn send_creative_item_add(&self, lp: &crate::game::ClientTurn, slot: i16, stack: Option<ItemStack>) {
+        if !lp.common.pl.creative || self.client.remote.is_none() {
             return;
         }
         let stack = stack.filter(|stack| !stack.is_empty());
@@ -697,7 +685,7 @@ impl crate::game::ClientGame<'_> {
         if !enabled {
             return;
         }
-        self.send_play(S::SetCreativeModeSlot(play::SetCreativeModeSlot {
+        self.send_play(lp, S::SetCreativeModeSlot(play::SetCreativeModeSlot {
             slot,
             item: self.to_network(&stack),
         }));
@@ -707,11 +695,11 @@ impl crate::game::ClientGame<'_> {
     /// `broadcastChanges`, so a click's slots go out with the click, right behind a thrown
     /// stack, and not at the end of the tick: a slot update the server sends meanwhile (the
     /// pickup of what a held Q threw) can then never land on a change still unsent and undo it.
-    pub fn send_creative_slots(&mut self) {
-        if !self.common.pl.creative {
+    pub fn send_creative_slots(&mut self, lp: &mut crate::game::ClientTurn) {
+        if !lp.common.pl.creative {
             return;
         }
-        let stacks = self.creative_stacks();
+        let stacks = self.creative_stacks(lp);
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
@@ -723,12 +711,12 @@ impl crate::game::ClientGame<'_> {
             }
         }
         for (slot, stack) in changed {
-            self.send_creative_item_add(slot, stack);
+            self.send_creative_item_add(lp, slot, stack);
         }
     }
 
-    pub fn remote_tab_players(&mut self) -> Option<(Vec<TabPlayer>, bool, Vec<u128>)> {
-        self.update_remote_skins();
+    pub fn remote_tab_players(&mut self, lp: &mut crate::game::ClientTurn) -> Option<(Vec<TabPlayer>, bool, Vec<u128>)> {
+        self.update_remote_skins(lp);
         self.publish_tab_object_skins();
         let r = self.client.remote.as_ref()?;
         let players: Vec<_> = r

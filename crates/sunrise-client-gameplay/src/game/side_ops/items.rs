@@ -17,24 +17,24 @@ impl SideOps for crate::game::client_side::ClientState {
             .as_ref()
             .is_some_and(|r| r.entity_id as u32 == id)
     }
-    fn side_command_hook_rotation(game: &Self::Game<'_>, id: u32) -> Option<[f32; 2]> {
-        client_fishing_hook_by_id(game, id).map(|hook| [hook.yaw, hook.pitch])
+    fn side_command_hook_rotation(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> Option<[f32; 2]> {
+        client_fishing_hook_by_id(lp, game, id).map(|hook| [hook.yaw, hook.pitch])
     }
-    fn side_fishing_hook_on_ground(game: &Self::Game<'_>, id: u32) -> Option<bool> {
-        client_fishing_hook_by_id(game, id).map(|hook| hook.ground.on_ground)
+    fn side_fishing_hook_on_ground(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> Option<bool> {
+        client_fishing_hook_by_id(lp, game, id).map(|hook| hook.ground.on_ground)
     }
 
-    fn side_emit_consume(
+    fn side_emit_consume(lp: &mut crate::game::ClientTurn, 
         game: &mut Self::Game<'_>,
         consumable: &ItemConsumable,
         stack: &ItemStack,
         count: i32,
     ) {
         {
-            game.client_emit_consume(consumable, stack, count);
+            game.client_emit_consume(lp, consumable, stack, count);
         }
     }
-    fn side_move_bobber_response(
+    fn side_move_bobber_response(lp: &mut crate::game::ClientTurn, 
         game: &mut Self::Game<'_>,
         id: u32,
         position: Vec3,
@@ -44,12 +44,12 @@ impl SideOps for crate::game::client_side::ClientState {
         velocity: &mut Vec3,
     ) {
         {
-            game.client_move_bobber_response(id, position, ground, wanted, moved, velocity);
+            game.client_move_bobber_response(lp, id, position, ground, wanted, moved, velocity);
         }
     }
-    fn side_consume_held_slot(game: &mut Self::Game<'_>, amount: u32) {
+    fn side_consume_held_slot(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, amount: u32) {
         {
-            game.client_consume_held_slot(amount);
+            game.client_consume_held_slot(lp, amount);
         }
     }
     fn side_on_start_using_item(game: &mut Self::Game<'_>, stack: &ItemStack) {
@@ -57,19 +57,19 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_on_start_using_item(stack);
         }
     }
-    fn side_apply_use_cooldown(game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_apply_use_cooldown(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
         {
-            game.client_apply_use_cooldown(stack);
+            game.client_apply_use_cooldown(lp, stack);
         }
     }
-    fn side_item_pick(game: &Self::Game<'_>) -> Option<Hit> {
-        game.client_item_pick()
+    fn side_item_pick(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<Hit> {
+        game.client_item_pick(lp)
     }
-    fn side_bucket_liquid_user_entity_id(game: &Self::Game<'_>) -> Option<u32> {
-        game.client_bucket_liquid_user_entity_id()
+    fn side_bucket_liquid_user_entity_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<u32> {
+        game.client_bucket_liquid_user_entity_id(lp)
     }
-    fn side_in_rain(game: &mut Self::Game<'_>, at: Vec3, top: f64) -> bool {
-        game.client_in_rain(at, top)
+    fn side_in_rain(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, at: Vec3, top: f64) -> bool {
+        game.client_in_rain(lp, at, top)
     }
     fn side_projectile_player_uuid(game: &mut Self::Game<'_>) -> Option<u128> {
         game.client_projectile_player_uuid()
@@ -86,7 +86,7 @@ impl SideOps for crate::game::client_side::ClientState {
 }
 
 #[cfg(feature = "client")]
-fn client_fishing_hook_by_id<'a>(
+fn client_fishing_hook_by_id<'a>(lp: &'a crate::game::ClientTurn, 
     game: &'a crate::game::ClientGame<'_>,
     id: u32,
 ) -> Option<&'a sunrise_gameplay_common::game::fishing_common::Hook> {
@@ -105,7 +105,7 @@ fn client_fishing_hook_by_id<'a>(
             if at.owner.kind != Kind::Hook || !matches!(at.source, Source::Hook { caster: None }) {
                 return None;
             }
-            let hook = game.pl.hook.as_ref()?;
+            let hook = lp.common.pl.hook.as_ref()?;
             if hook.caster_generation != game.resident_entities.local_player.join()
                 || hook.join_seq() != at.join
                 || hook.caster.is_some()

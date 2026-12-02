@@ -26,7 +26,7 @@ impl ClientGame<'_> {
     /// Rebinds synced enchantment and datapack holder sets against the candidate tag snapshot
     /// before publishing any tag or table updates; if either rebind fails, the previous
     /// `registries`, enchantments, datapacks, and tags remain untouched (no partial update).
-    pub fn remote_update_tags(&mut self, tags: &UpdateTags) {
+    pub fn remote_update_tags(&mut self, lp: &mut crate::game::ClientTurn, tags: &UpdateTags) {
         let previous_registries = self
             .client
             .remote
@@ -103,17 +103,17 @@ impl ClientGame<'_> {
             r.datapack_vanilla_values = values;
         }
         self.install_server_items();
-        self.client_refresh_infiniburn();
+        self.client_refresh_infiniburn(lp);
         self.refresh_creative_search_tags();
-        self.install_remote_tags();
-        self.refresh_tag_meshing();
+        self.install_remote_tags(lp);
+        self.refresh_tag_meshing(lp);
         if self.common.recipe_tables.server_stations.is_some()
             && tags
                 .registries
                 .iter()
                 .any(|tags| tags.registry == "minecraft:item")
         {
-            self.refresh_remote_stonecutter();
+            self.refresh_remote_stonecutter(lp);
         }
         if tags
             .registries
@@ -149,9 +149,9 @@ impl ClientGame<'_> {
 
     /// Make the server's tags what native mods read, then tell them. Snapshot client
     /// enchant answers only after the tags, rebound parts and tag listeners are published.
-    pub fn install_remote_tags(&mut self) {
+    pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
         if mod_api::__private::mods().is_empty() {
-            self.resolve_enchant_particles();
+            self.resolve_enchant_particles(lp);
             return;
         }
         let Some(r) = self.client.remote.as_mut() else {
@@ -213,18 +213,18 @@ impl ClientGame<'_> {
         if let Some(r) = self.client.remote.as_mut() {
             r.tags = Some(items);
         }
-        self.bind_parts(parts);
+        self.bind_parts(lp, parts);
         self.refresh_recipe_property_context();
-        self.announce_data_bound(mod_api::TagsUpdateCause::ClientPacketReceived {
+        self.announce_data_bound(lp, mod_api::TagsUpdateCause::ClientPacketReceived {
             integrated_server: self.client.integrated.is_some(),
         });
-        self.resolve_primary_items();
-        self.resolve_enchant_particles();
+        self.resolve_primary_items(lp);
+        self.resolve_enchant_particles(lp);
     }
 
     /// Recompile tag-based face rules and connected-texture neighbour entries against the synced
     /// `minecraft:block` tags. Remesh loaded sections only when either table changes.
-    pub(in crate::game::client_side) fn refresh_tag_meshing(&mut self) {
+    pub(in crate::game::client_side) fn refresh_tag_meshing(&mut self, lp: &mut crate::game::ClientTurn) {
         let old = &self.client.client_pack.context;
         let connected = &old.mesh.render.connected;
         let face_tags = old.mesh.tables.visibility.has_tag_rules();
@@ -289,7 +289,7 @@ impl ClientGame<'_> {
         let context = self.worker_context();
         self.client
             .streaming
-            .reload_resources(&mut self.common.lv.world, context);
+            .reload_resources(&mut lp.common.lv.world, context);
     }
 }
 

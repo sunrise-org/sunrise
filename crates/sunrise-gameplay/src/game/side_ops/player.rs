@@ -51,7 +51,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_wear_glider(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, points: u32) {
         game.server_wear_glider(lp, points)
     }
-    fn side_on_inventory_item_added(game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_on_inventory_item_added(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
         game.server_on_inventory_item_added(stack)
     }
     fn side_reset_attack_strength(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
@@ -108,7 +108,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_mob_hit(lp: &mut crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<(usize, f64, [f64; 3])> {
         game.server_mob_hit(lp)
     }
-    fn side_block_distance(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<f64> {
+    fn side_block_distance(lp: &mut crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<f64> {
         game.server_block_distance(lp)
     }
     fn side_frame_hit(lp: &mut crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> Option<(usize, f64)> {
@@ -135,7 +135,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_pick_shares_vehicle(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, id: u32) -> bool {
         game.server_pick_shares_vehicle(lp, id)
     }
-    fn side_refresh_client_pick(game: &mut Self::Game<'_>, partial: f32) {
+    fn side_refresh_client_pick(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>, partial: f32) {
         game.server_refresh_client_pick(partial)
     }
     fn side_release_tick_targets(game: &mut Self::Game<'_>) {
@@ -145,10 +145,10 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_set_test_forced_hit(game: &mut Self::Game<'_>, hit: Option<Hit>) {
         game.server_set_test_forced_hit(hit)
     }
-    fn side_reset_client_item_use(game: &mut Self::Game<'_>) {
+    fn side_reset_client_item_use(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
         game.server_reset_client_item_use()
     }
-    fn side_tick_client_item_use(game: &mut Self::Game<'_>) {
+    fn side_tick_client_item_use(lp: &mut crate::game::server_side::ServerTurn, game: &mut Self::Game<'_>) {
         game.server_tick_client_item_use()
     }
     fn side_client_display_position(game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]> {
@@ -157,7 +157,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_entity_position(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<[f64; 3]> {
         game.server_entity_position(lp, entity)
     }
-    fn side_client_copy_box(game: &Self::Game<'_>, id: u32, position: Vec3, vanilla: Aabb) -> Aabb {
+    fn side_client_copy_box(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, id: u32, position: Vec3, vanilla: Aabb) -> Aabb {
         game.server_client_copy_box(id, position, vanilla)
     }
     fn side_native_entity_read_target(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<Target> {

@@ -38,7 +38,7 @@ impl crate::game::ClientGame<'_> {
     /// The server's registration snapshot, not the client's installed mods,
     /// determines whether the click needs an authoritative block result.
     pub(in crate::game) fn has_server_cauldron_handler(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {
@@ -51,7 +51,7 @@ impl crate::game::ClientGame<'_> {
         ) else {
             return false;
         };
-        let block = self.block_name(pos);
+        let block = self.block_name(lp, pos);
         let items = self.items();
         matches!(
             table.select(
@@ -66,7 +66,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Predict vanilla cauldron clicks without invoking server-registered handlers.
     pub fn client_cauldron_prediction(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> (Outcome, DryUse) {
@@ -77,7 +77,7 @@ impl crate::game::ClientGame<'_> {
         if self.held_mapping(Mapping::Sneak) {
             return pass();
         }
-        let Some((state, underwater)) = self.common.cauldron_at(pos) else {
+        let Some((state, underwater)) = self.common.cauldron_at(&lp.common, pos) else {
             return pass();
         };
         let table = Dispatcher::vanilla();
@@ -87,9 +87,9 @@ impl crate::game::ClientGame<'_> {
             items.item_in_tag(tag, &held.item)
         });
         let mut hand = DryHand {
-            creative: self.common.pl.creative,
+            creative: lp.common.pl.creative,
             hand: Some(held.clone()),
-            inventory: &self.common.pl.inventory,
+            inventory: &lp.common.pl.inventory,
         };
         let result = cauldron::interact_selected(&state, underwater, entry.as_ref(), &mut hand);
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
@@ -109,11 +109,11 @@ impl crate::game::ClientGame<'_> {
 
     /// Visual cauldron prediction matching the item-use consumption guard.
     pub fn remote_cauldron_reacts(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         hit: &Hit,
         held: Option<&ItemStack>,
     ) -> Option<(InteractionResult, DryUse)> {
-        let (outcome, changes) = self.client_cauldron_prediction(hit.pos, held);
+        let (outcome, changes) = self.client_cauldron_prediction(lp, hit.pos, held);
         let answer = match outcome {
             Outcome::Pass => return None,
             Outcome::Consume => InteractionResult::Consume,

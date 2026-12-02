@@ -47,6 +47,7 @@ struct ItemEntityDraw<'a> {
 #[cfg(feature = "client")]
 pub struct Env<'a, 'g> {
     game: &'a crate::game::ClientGame<'g>,
+    pub lp: &'a crate::game::ClientTurn,
 }
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -63,7 +64,7 @@ impl item_render::ItemDrawEnv for Env<'_, '_> {
         stack: &StackView,
         context: &sunrise_assets::item_model::Context<'_>,
     ) -> Option<item_render::SpecialModelInput<'_>> {
-        super::native_special_renderers::draw_input(self.game, stack, context)
+        super::native_special_renderers::draw_input(self.lp, self.game, stack, context)
     }
 
     fn render_type(
@@ -113,7 +114,7 @@ impl ItemEnv for Env<'_, '_> {
             return false;
         };
         let mut value = false;
-        self.game.native_item_model_property(
+        self.game.native_item_model_property(self.lp, 
             property,
             &snapshot,
             stack.bundle_selected,
@@ -145,7 +146,7 @@ impl ItemEnv for Env<'_, '_> {
             .call(
                 "item model range property",
                 "item_model_range_property",
-                || (bound.eval.value())(self.game, &input),
+                || (bound.eval.value())(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input),
             )
             .unwrap_or(0.0)
     }
@@ -168,7 +169,7 @@ impl ItemEnv for Env<'_, '_> {
         let context = item_model_context(ctx);
         let input =
             mod_api::ItemModelPropertyInput::new(&snapshot, stack.bundle_selected, &context);
-        bound.select(self.game, &input, keys)
+        bound.select(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input, keys)
     }
     fn item_tint_source(&self, source: &RegisteredTintSource, stack: &StackView) -> i32 {
         let Some(bound) = source.0.downcast_ref::<item_render::BoundTintSource>() else {
@@ -185,7 +186,7 @@ impl ItemEnv for Env<'_, '_> {
             .eval
             .owner()
             .call("item tint source", "item_tint_source", || {
-                (bound.eval.value())(self.game, &input)
+                (bound.eval.value())(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input)
             })
             .map_or(-1, |color| color as i32)
     }
@@ -212,7 +213,7 @@ impl ItemEnv for Env<'_, '_> {
             .eval
             .owner()
             .call("item model", "item_model_update", || {
-                (bound.eval.value())(self.game, &input, &mut layers);
+                (bound.eval.value())(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input, &mut layers);
             })
             .is_err()
         {
@@ -238,7 +239,7 @@ impl ItemEnv for Env<'_, '_> {
             return None;
         };
         let mut fluid = None;
-        self.game.native_contained_fluid(&snapshot, &mut fluid);
+        self.game.native_contained_fluid(self.lp, &snapshot, &mut fluid);
         drawn_contained_fluid(&stack.item, fluid?)
     }
     fn fluid_appearance(&self, fluid: &str) -> Option<FluidAppearance> {
@@ -294,7 +295,7 @@ impl ItemEnv for Env<'_, '_> {
         if self.game.clock.still() {
             // The same draw for a frame of the same world tick.
             let mixed =
-                (self.game.visual_ticks() ^ 0x9e37_79b9).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                (self.game.visual_ticks(self.lp) ^ 0x9e37_79b9).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             return (mixed >> 40) as f32 / (1u64 << 24) as f32;
         }
         let nanos = self.game.client.started.elapsed().subsec_nanos();
@@ -482,8 +483,8 @@ fn use_duration(components: ComponentsView<'_>) -> i32 {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub fn item_env(&self) -> Env<'_, '_> {
-        Env { game: self }
+    pub fn item_env<'a>(&self, lp: &'a crate::game::ClientTurn) -> Env<'_, '_> {
+        Env { game: self, lp: &*lp }
     }
     pub(in crate::game::client_side) fn item_host(&self) -> Host<'_> {
         Host {
@@ -496,12 +497,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// The client level as item models read it: worked out once a frame (a
     /// screen of items read the same level, its sky sampled once).
-    pub(in crate::game::client_side) fn item_level(&self) -> LevelState {
-        let dimension = self.common.lv.dim.id();
+    pub(in crate::game::client_side) fn item_level(&self, lp: &crate::game::ClientTurn) -> LevelState {
+        let dimension = lp.common.lv.dim.id();
         let key = (
             self.client.frames,
-            self.common.lv.world.game_time,
-            self.common.lv.world.day_time,
+            lp.common.lv.world.game_time,
+            lp.common.lv.world.day_time,
             dimension,
         );
         let mut cached = self.client.item_level_cache.borrow_mut();
@@ -510,23 +511,23 @@ impl crate::game::ClientGame<'_> {
         {
             return level.clone();
         }
-        let level = self.level_state_now(dimension);
+        let level = self.level_state_now(lp, dimension);
         *cached = Some((key, level.clone()));
         level
     }
-    pub fn level_state_now(&self, dimension: &'static str) -> LevelState {
+    pub fn level_state_now(&self, lp: &crate::game::ClientTurn, dimension: &'static str) -> LevelState {
         let sky = self
-            .dim_environment()
+            .dim_environment(lp)
             .sample(&sunrise_level::environment::Sample {
-                day_time: self.common.lv.world.day_time,
+                day_time: lp.common.lv.world.day_time,
                 ..Default::default()
             });
         LevelState {
             dimension: dimension.to_owned(),
-            game_time: self.common.lv.world.game_time,
+            game_time: lp.common.lv.world.game_time,
             sun_angle: sky.sun_angle,
-            moon_phase: (self.common.lv.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
-            respawn: self.common.pl.spawn.map(|s| GlobalPos {
+            moon_phase: (lp.common.lv.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
+            respawn: lp.common.pl.spawn.map(|s| GlobalPos {
                 dimension: self
                     .common
                     .level
@@ -541,16 +542,14 @@ impl crate::game::ClientGame<'_> {
     /// The local player as `ItemOwner`; `stack` is the stack drawn, to tell
     /// whether it is the one in use.
     pub(in crate::game::client_side) fn player_owner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: Option<&ItemStack>,
     ) -> OwnerState {
-        let position = self
-            .common
-            .pl
+        let position = lp.common.pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
-        let mut owner = owner_at(position, self.common.pl.yaw, "minecraft:player");
+        let mut owner = owner_at(position, lp.common.pl.yaw, "minecraft:player");
         owner.main_arm_left = self.client.settings.main_hand_left;
         owner.is_local_player = true;
         owner.is_view_entity = true;
@@ -560,29 +559,27 @@ impl crate::game::ClientGame<'_> {
             .last_death
             .clone()
             .map(|(dimension, pos)| GlobalPos { dimension, pos });
-        if let (Some((slot, ticks)), Some(stack)) = (self.common.pl.using, stack)
-            && self.common.stack_in(slot) == Some(stack)
+        if let (Some((slot, ticks)), Some(stack)) = (lp.common.pl.using, stack)
+            && self.common.stack_in(&lp.common, slot) == Some(stack)
         {
             let view = sunrise_sim::item_models::stack_view(stack);
             let mut duration = use_duration(self.common.pack.item_models.components_view(&view));
-            self.native_use_duration(stack, &mut duration);
+            self.native_use_duration(lp, stack, &mut duration);
             owner.using_this_item = true;
             owner.use_duration = duration;
             // getUseItemRemainingTicks: the duration the use started with,
             // as LivingEntityUseItemEvent.Start and .Tick left it (`game/items/item_use.rs`).
-            owner.use_item_remaining_ticks = self.common.pl.use_duration - ticks as i32;
+            owner.use_item_remaining_ticks = lp.common.pl.use_duration - ticks as i32;
             owner.crossbow_charge_duration =
                 sunrise_gameplay_common::game::CommonGame::charge_ticks(stack).max(1) as i32;
         }
         owner.fishing_cast_with_this_item = stack
-            .zip(self.cast_rod())
+            .zip(self.cast_rod(lp))
             .is_some_and(|(s, rod)| std::ptr::eq(s, rod));
         owner.is_selected = stack.is_some()
-            && self
-                .common
-                .pl
+            && lp.common.pl
                 .inventory
-                .get(self.common.pl.selected)
+                .get(lp.common.pl.selected)
                 .and_then(Option::as_ref)
                 == stack;
         owner.is_carried = owner.is_selected;
@@ -590,13 +587,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// `ItemModelResolver.updateForTopItem`.
     pub fn resolve_item(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         display: DisplayContext,
         owner: Option<&OwnerState>,
         seed: i32,
     ) -> ItemRenderState {
-        self.resolve_item_in_hand(stack, display, owner, seed, CitHand::Main)
+        self.resolve_item_in_hand(lp, stack, display, owner, seed, CitHand::Main)
     }
     /// `ItemStack.hasFoil`, with the item's default glint.
     fn has_foil(&self, stack: &ItemStack) -> bool {
@@ -613,18 +610,18 @@ impl crate::game::ClientGame<'_> {
     /// [`Self::resolve_item`] of a stack held in `hand`, which OptiFine CIT rules can test
     /// (GUI items count as the main hand).
     pub(in crate::game::client_side) fn resolve_item_in_hand(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         display: DisplayContext,
         owner: Option<&OwnerState>,
         seed: i32,
         hand: CitHand,
     ) -> ItemRenderState {
-        self.resolve_item_in_level(stack, display, owner, Some(&self.item_level()), seed, hand)
+        self.resolve_item_in_level(lp, stack, display, owner, Some(&self.item_level(lp)), seed, hand)
     }
     /// Tint only the resolved draw, never the model shared by other holders or contexts.
     pub(in crate::game::client_side) fn tint_held_item(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: &mut ItemRenderState,
         stack: &ItemStack,
         entity_id: u32,
@@ -638,7 +635,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let mut tint = None;
-        self.native_held_item_tint(entity_id, hand, stack, partial_tick, &mut tint);
+        self.native_held_item_tint(lp, entity_id, hand, stack, partial_tick, &mut tint);
         if let Some(rgb) = tint {
             state.set_held_tint(rgb);
         }
@@ -646,7 +643,7 @@ impl crate::game::ClientGame<'_> {
     /// [`Self::resolve_item_in_hand`] with the level the model reads given: `None` for a
     /// resolution that has no level, whose `context_dimension` selects take their fallback.
     pub(in crate::game) fn resolve_item_in_level(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         display: DisplayContext,
         owner: Option<&OwnerState>,
@@ -675,7 +672,7 @@ impl crate::game::ClientGame<'_> {
             owner,
             level,
             seed,
-            &self.item_env(),
+            &self.item_env(lp),
             rule,
         );
         if let Some(glint) = glint {
@@ -704,19 +701,19 @@ impl crate::game::ClientGame<'_> {
     }
     /// `GuiGraphics.renderItem(player, level, stack, x, y, seed)`.
     pub fn draw_item_model(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         x: f32,
         y: f32,
         seed: i32,
     ) {
-        self.draw_item_model_with_skins(batch, stack, [x, y], seed, None);
+        self.draw_item_model_with_skins(lp, batch, stack, [x, y], seed, None);
     }
 
     /// The seeded GUI item draw, with optional deferral for a transactional canvas.
     pub(in crate::game) fn draw_item_model_with_skins(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         [x, y]: [f32; 2],
@@ -725,11 +722,9 @@ impl crate::game::ClientGame<'_> {
     ) {
         // E3: on a memo hit, avoid constructing `OwnerState`/`LevelState` unless this stack
         // is actively in use (where `player_owner` must run to dispatch `native_use_duration`).
-        let stack_in_use = self
-            .common
-            .pl
+        let stack_in_use = lp.common.pl
             .using
-            .is_some_and(|(slot, _)| self.common.stack_in(slot) == Some(stack));
+            .is_some_and(|(slot, _)| self.common.stack_in(&lp.common, slot) == Some(stack));
         let checked_cache = if !stack_in_use {
             if self.try_draw_cached_gui_item_model(batch, stack, [x, y], seed, head_skins) {
                 return;
@@ -738,8 +733,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             false
         };
-        let owner = self.player_owner(Some(stack));
-        self.draw_item_model_with_owner_and_skins_inner(
+        let owner = self.player_owner(lp, Some(stack));
+        self.draw_item_model_with_owner_and_skins_inner(lp, 
             batch,
             stack,
             [x, y],
@@ -753,14 +748,14 @@ impl crate::game::ClientGame<'_> {
     }
     /// `GuiGraphicsExtractor.item`: `fakeItem` uses the same model draw with no owner.
     pub(in crate::game::client_side) fn draw_item_model_with_owner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         x: f32,
         y: f32,
         owner: Option<&OwnerState>,
     ) {
-        self.draw_item_model_with_owner_and_skins_inner(
+        self.draw_item_model_with_owner_and_skins_inner(lp, 
             batch,
             stack,
             [x, y],
@@ -831,7 +826,7 @@ impl crate::game::ClientGame<'_> {
         true
     }
     fn draw_item_model_with_owner_and_skins_inner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         [x, y]: [f32; 2],
@@ -866,7 +861,7 @@ impl crate::game::ClientGame<'_> {
                 );
                 return;
             }
-            let state = self.resolve_item(stack, DisplayContext::Gui, opts.owner, seed);
+            let state = self.resolve_item(lp, stack, DisplayContext::Gui, opts.owner, seed);
             if self.is_gui_memo_recordable(stack) {
                 let cached = renderer.record_gui_resolved_state(key, state);
                 item_render::gui::draw_with_frame_and_slot(
@@ -889,7 +884,7 @@ impl crate::game::ClientGame<'_> {
             );
             return;
         }
-        let state = self.resolve_item(stack, DisplayContext::Gui, opts.owner, seed);
+        let state = self.resolve_item(lp, stack, DisplayContext::Gui, opts.owner, seed);
         item_render::gui::draw_with_frame_and_slot(
             &state,
             &env,
@@ -902,13 +897,13 @@ impl crate::game::ClientGame<'_> {
     /// An item under `pose` (GUI pixels), cut by no slot and with a depth of its own: what
     /// `DrawContext::model_3d` draws a turned item with.
     pub(in crate::game::client_side) fn draw_item_model_posed(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         pose: glam::Mat4,
     ) -> bool {
-        let owner = self.player_owner(Some(stack));
-        let state = self.resolve_item(stack, DisplayContext::Gui, Some(&owner), 0);
+        let owner = self.player_owner(lp, Some(stack));
+        let state = self.resolve_item(lp, stack, DisplayContext::Gui, Some(&owner), 0);
         let host = self.item_host();
         item_render::gui::draw_posed(
             &state,
@@ -924,9 +919,9 @@ impl crate::game::ClientGame<'_> {
     }
     /// The glint clock, options and sprite for this frame: read once per
     /// frame, not per item (`GameRenderer.extractOptions`).
-    pub(in crate::game::client_side) fn capture_glint_frame(&self) -> item_render::GlintFrame {
+    pub(in crate::game::client_side) fn capture_glint_frame(&self, lp: &crate::game::ClientTurn) -> item_render::GlintFrame {
         item_render::GlintFrame {
-            millis: self.visual_millis(),
+            millis: self.visual_millis(lp),
             speed: self.client.settings.file.double("glintSpeed"),
             alpha: self.client.settings.file.double("glintStrength") as f32,
             sprite: self
@@ -946,35 +941,35 @@ impl crate::game::ClientGame<'_> {
     /// Submit a resolved item under `pose` (camera-relative) at `light`
     /// (packed lightmap coordinates).
     pub(in crate::game) fn submit_item_world(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: &ItemRenderState,
         pose: glam::Mat4,
         light: u32,
         out: &mut Vec<Vertex>,
     ) {
-        self.submit_item_world_poses(state, &[pose], light, out);
+        self.submit_item_world_poses(lp, state, &[pose], light, out);
     }
     /// [`Self::submit_item_world`] across one or more camera-relative poses, resolving
     /// special-model state once across all poses.
     pub(in crate::game) fn submit_item_world_poses(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: &ItemRenderState,
         poses: &[glam::Mat4],
         light: u32,
         out: &mut Vec<Vertex>,
     ) {
-        let lights = diffuse_lights(self.nether_lighting());
+        let lights = diffuse_lights(self.nether_lighting(lp));
         self.submit_item_lit_poses(state, poses, light, lights, out);
     }
     /// [`Self::submit_item_world`] preserving JOML `Matrix4f` rounding through baked quads.
     pub(in crate::game::client_side) fn submit_item_world_joml(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: &ItemRenderState,
         pose: sunrise_client::camera::joml::Mat4,
         light: u32,
         out: &mut Vec<Vertex>,
     ) {
-        let lights = diffuse_lights(self.nether_lighting());
+        let lights = diffuse_lights(self.nether_lighting(lp));
         let mut sink = WorldSink {
             out,
             light: item_hdr_light(state, light),
@@ -1126,13 +1121,13 @@ impl crate::game::ClientGame<'_> {
     /// counted with an entity's (`skinned`: its mark and bounds, `cull_skinned`'s); false, with
     /// nothing drawn, when the state cannot take it.
     pub(in crate::game::client_side) fn skin_item_into(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         state: &ItemRenderState,
         poses: &[glam::Mat4],
         light: u32,
         skinned: &mut super::creatures::Skinned,
     ) -> bool {
-        let lights = diffuse_lights(self.nether_lighting());
+        let lights = diffuse_lights(self.nether_lighting(lp));
         let Some((mark, bounds)) = self.submit_item_skinned(state, poses, light, lights) else {
             return false;
         };
@@ -1168,8 +1163,8 @@ impl crate::game::ClientGame<'_> {
 
     /// World light sampled at a dropped item's eye probe (`ItemEntity::EYE_HEIGHT`), shared by
     /// the item model and its flames (`EntityRenderer.getPackedLightCoords`).
-    pub(in crate::game::client_side) fn dropped_item_eye_light(&self, at: [f64; 3]) -> u8 {
-        self.common.lv.world.light(
+    pub(in crate::game::client_side) fn dropped_item_eye_light(&self, lp: &crate::game::ClientTurn, at: [f64; 3]) -> u8 {
+        lp.common.lv.world.light(
             at[0].floor() as i32,
             (at[1] + sunrise_sim::entities::ItemEntity::EYE_HEIGHT).floor() as i32,
             at[2].floor() as i32,
@@ -1187,7 +1182,7 @@ impl crate::game::ClientGame<'_> {
     /// Live dropped-item section, range, and frustum decision (`LevelExtractor.isEntityVisible` /
     /// `EntityRenderer.shouldRender`), shared by the item model and live flame passes.
     pub(in crate::game::client_side) fn dropped_item_visible(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         item: &sunrise_sim::entities::ItemEntity,
         at: [f64; 3],
         camera: glam::DVec3,
@@ -1199,7 +1194,7 @@ impl crate::game::ClientGame<'_> {
             item.core.position.y,
             item.core.position.z,
         );
-        if !self.entity_section_visible(q, now) {
+        if !self.entity_section_visible(lp, q, now) {
             return false;
         }
         if (q - camera).length_squared() >= range_sq {
@@ -1216,26 +1211,26 @@ impl crate::game::ClientGame<'_> {
 
     /// `ItemEntityRenderer.submit` for every dropped item.
     pub fn dropped_item_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
         run: std::ops::Range<usize>,
     ) {
-        self.dropped_item_geometry_at(camera, alpha, std::time::Instant::now(), out, run);
+        self.dropped_item_geometry_at(lp, camera, alpha, std::time::Instant::now(), out, run);
     }
 
     pub(in crate::game::client_side) fn dropped_item_geometry_at(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         now: std::time::Instant,
         out: &mut Vec<Vertex>,
         run: std::ops::Range<usize>,
     ) {
-        let live = self.common.lv.entities.dropped[run]
+        let live = lp.common.lv.entities.dropped[run]
             .iter()
-            .filter(|item| !self.hides_as_camera(item.core.id))
+            .filter(|item| !self.hides_as_camera(lp, item.core.id))
             .map(|item| {
                 let (p, q) = (item.previous, item.core.position);
                 let at = [
@@ -1250,11 +1245,11 @@ impl crate::game::ClientGame<'_> {
                     pickup: None,
                 }
             });
-        self.item_entity_geometry(camera, Some((self.dropped_item_range_sq(), now)), live, out);
+        self.item_entity_geometry(lp, camera, Some((self.dropped_item_range_sq(), now)), live, out);
     }
 
     pub(in crate::game::client_side) fn pickup_item_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -1277,11 +1272,11 @@ impl crate::game::ClientGame<'_> {
                     }
                     _ => None,
                 });
-        self.item_entity_geometry(camera, None, taken, out);
+        self.item_entity_geometry(lp, camera, None, taken, out);
     }
 
     fn item_entity_geometry<'a>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         live_visibility: Option<(f64, std::time::Instant)>,
         items: impl Iterator<Item = ItemEntityDraw<'a>>,
@@ -1289,7 +1284,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         // `ItemPickupParticleGroup` submits every live pickup without a distance cutoff.
         let skinning = self.skinning();
-        let lights = diffuse_lights(self.common.lv.dim == Dim::Nether);
+        let lights = diffuse_lights(lp.common.lv.dim == Dim::Nether);
         for ItemEntityDraw {
             item,
             at,
@@ -1303,12 +1298,12 @@ impl crate::game::ClientGame<'_> {
             let q = item.core.position;
             let pos = glam::DVec3::from_array(at) - camera;
             if let Some((range_sq, now)) = live_visibility
-                && !self.dropped_item_visible(item, at, camera, range_sq, now)
+                && !self.dropped_item_visible(lp, item, at, camera, range_sq, now)
             {
                 continue;
             }
             if entity {
-                self.run_stock_render_state_modifiers("minecraft:item", item.core.id, || {
+                self.run_stock_render_state_modifiers(lp, "minecraft:item", item.core.id, || {
                     super::native_render_state_modifiers::basic_entity_render_state(
                         item.core.id,
                         partial,
@@ -1325,7 +1320,7 @@ impl crate::game::ClientGame<'_> {
             // `extractItemGroupRenderState`: GROUND, seeded by the entity id.
             let mut owner = owner_at([q.x, q.y, q.z], 0.0, "minecraft:item");
             owner.entity_id = Some(item.core.id);
-            let state = self.resolve_item(
+            let state = self.resolve_item(lp, 
                 &item.stack,
                 DisplayContext::Ground,
                 Some(&owner),
@@ -1335,7 +1330,7 @@ impl crate::game::ClientGame<'_> {
                 let age = item.age as f32 + partial;
                 let (lo, hi) = state.bounding_box();
                 let min_offset_y = -lo.y + 0.0625;
-                let motion = self.dropped_stack_motion(&item.stack);
+                let motion = self.dropped_stack_motion(lp, &item.stack);
                 let bob = item_render::item_bob(age, item.bob_offset, motion.bob);
                 let spin = item_render::item_spin(age, item.bob_offset);
                 let pose = glam::Mat4::from_translation(pos.as_vec3())
@@ -1350,7 +1345,7 @@ impl crate::game::ClientGame<'_> {
                         sunrise_sim::entities::ItemEntity::render_light(scene_light, on_fire)
                     }
                     None => sunrise_sim::entities::ItemEntity::render_light(
-                        self.dropped_item_eye_light(at),
+                        self.dropped_item_eye_light(lp, at),
                         self.dropped_item_is_on_fire(item),
                     ),
                 };
@@ -1398,7 +1393,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 // Vanilla `ItemPickupParticle` clears `outlineColor` on the captured state.
                 let outline = entity
-                    .then(|| self.thing_outline(item.core.id, "minecraft:item"))
+                    .then(|| self.thing_outline(lp, item.core.id, "minecraft:item"))
                     .flatten();
                 // Posed on the GPU when every layer can be, its silhouette too when it glows.
                 let skinned = skinning
@@ -1406,7 +1401,7 @@ impl crate::game::ClientGame<'_> {
                     .flatten();
                 if skinned.is_none() {
                     for &copy in &copies {
-                        self.submit_item_world(&state, copy, packed, out);
+                        self.submit_item_world(lp, &state, copy, packed, out);
                     }
                 }
                 if let Some(rgb) = outline {
@@ -1415,7 +1410,7 @@ impl crate::game::ClientGame<'_> {
                         Some(outlined) => {
                             let mut silhouette = Vec::new();
                             for &copy in &copies {
-                                self.submit_item_world(&outlined, copy, packed, &mut silhouette);
+                                self.submit_item_world(lp, &outlined, copy, packed, &mut silhouette);
                             }
                             self.mark_outline(&silhouette, rgb);
                         }

@@ -8,13 +8,13 @@ impl crate::game::ClientGame<'_> {
     /// `canceled` skips all of the player's drawing this frame and the other three hooks of the
     /// pair. `model` lends the selected body's bind pose and draw-local visibility.
     pub(in crate::game) fn native_render_player_pre(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         player: &MobRender<'_>,
         who: &PlayerRender<'_>,
         draw: &mut BlockEntityDraw,
         model: &mut dyn FrameModelEdit,
         canceled: &mut bool,
     ) {
-        self.fire_render_player_pre(player, who, draw, model, canceled);
+        self.fire_render_player_pre(lp, player, who, draw, model, canceled);
     }
 }

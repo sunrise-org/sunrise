@@ -89,9 +89,9 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_tags_ready(game: &Self::Game<'_>) -> bool {
         game.client_tags_ready()
     }
-    fn side_resolve_enchant_particles(game: &Self::Game<'_>) {
+    fn side_resolve_enchant_particles(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) {
         {
-            game.client_resolve_enchant_particles();
+            game.client_resolve_enchant_particles(lp);
         }
     }
     fn side_resolve_block_paths(game: &Self::Game<'_>) {

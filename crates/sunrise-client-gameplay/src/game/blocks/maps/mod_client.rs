@@ -12,7 +12,7 @@ impl ClientGame<'_> {
     /// `renderMap`: map `id` at pose `m`, its background (with a 7-pixel
     /// border) then the map.
     pub(in crate::game::client_side) fn held_map(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         m: glam::Mat4,
         id: i32,
         light: u32,
@@ -51,13 +51,13 @@ impl ClientGame<'_> {
             }
         }
         if has_data {
-            self.map_vertices(id, false, m, light, out);
+            self.map_vertices(lp, id, false, m, light, out);
         }
     }
     /// `ClientboundMapItemDataPacket.handle`: the server's colours and
     /// decorations for a map (one carried or framed on a server).
     pub(in crate::game) fn remote_map_item_data(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: &sunrise_protocol::packets::play::MapItemData,
     ) {
         let decorations = p.decorations.as_ref().map(|list| {
@@ -82,7 +82,7 @@ impl ClientGame<'_> {
                 })
                 .collect()
         });
-        let dimension = self.common.lv.dim.id();
+        let dimension = lp.common.lv.dim.id();
         let map = self
             .common
             .maps
@@ -156,7 +156,7 @@ impl ClientGame<'_> {
     /// `show_only_frame` (a map in an item frame) leaves out the decorations that
     /// do not show on frames.
     pub(in crate::game::client_side) fn map_vertices(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         show_only_frame: bool,
         m: glam::Mat4,
@@ -274,7 +274,7 @@ impl ClientGame<'_> {
             count += 1;
         }
         // A native mod's own icons, over the vanilla ones.
-        for d in self.mod_map_decorations(id, show_only_frame) {
+        for d in self.mod_map_decorations(lp, id, show_only_frame) {
             let Some(s) = self.client.gui.atlas.gui_rect(d.sprite.as_str()).copied() else {
                 continue;
             };
@@ -298,12 +298,11 @@ impl ClientGame<'_> {
     }
     /// The maps the player carries, for `status`: how many of their pixels
     /// are drawn, and their decorations.
-    pub(in crate::game::client_side) fn maps_status(&self) -> Vec<serde_json::Value> {
-        self.common
-            .pl
+    pub(in crate::game::client_side) fn maps_status(&self, lp: &crate::game::ClientTurn) -> Vec<serde_json::Value> {
+        lp.common.pl
             .inventory
             .iter()
-            .chain(std::iter::once(&self.common.pl.offhand))
+            .chain(std::iter::once(&lp.common.pl.offhand))
             .flatten()
             .filter_map(map_id)
             .filter_map(|id| {
@@ -320,7 +319,7 @@ impl ClientGame<'_> {
     /// (`frame`: in an item frame or on a screen, which show only what
     /// `shown_on_frame` allows).
     pub(in crate::game) fn mod_map_decorations(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: i32,
         frame: bool,
     ) -> Vec<mod_api::MapDecoration> {
@@ -336,7 +335,7 @@ impl ClientGame<'_> {
             in_frame: frame,
         };
         let mut decorations = Vec::new();
-        self.native_map_decorations(&info, &mut decorations);
+        self.native_map_decorations(lp, &info, &mut decorations);
         decorations
             .into_iter()
             .filter(|d| !frame || d.shown_on_frame)
@@ -349,7 +348,7 @@ impl ClientGame<'_> {
     /// `renderTwoHandedMap`: map `id` held in both hands, in view space (the
     /// arms under it: `first_person::map_arm_poses`).
     pub(in crate::game::client_side) fn two_handed_map_geometry(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         to_world: glam::Mat4,
         attack: f32,
         inverse_height: f32,
@@ -361,7 +360,7 @@ impl ClientGame<'_> {
         let deg = |d: f32| d.to_radians();
         let base = to_world
             * sunrise_client::first_person::two_handed_map_base(
-                self.common.pl.pitch,
+                lp.common.pl.pitch,
                 inverse_height,
                 attack,
             );
@@ -369,6 +368,6 @@ impl ClientGame<'_> {
         let m = base
             * glam::Mat4::from_rotation_x(deg(swing * 20.0))
             * glam::Mat4::from_scale(glam::Vec3::splat(2.0));
-        self.held_map(m, id, light, out);
+        self.held_map(lp, m, id, light, out);
     }
 }

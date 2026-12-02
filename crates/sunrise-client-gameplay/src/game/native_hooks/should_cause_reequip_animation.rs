@@ -9,13 +9,13 @@ impl crate::game::ClientGame<'_> {
     /// vanilla's answer; the parts of `stack`'s item may set it. Client-side.
     #[inline(never)]
     pub(in crate::game) fn native_should_cause_reequip_animation(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         old: Option<&ItemStack>,
         hand: Hand,
         slot_changed: bool,
         reequip: &mut bool,
     ) {
-        self.fire_should_cause_reequip_animation(stack, old, hand, slot_changed, reequip);
+        self.fire_should_cause_reequip_animation(lp, stack, old, hand, slot_changed, reequip);
     }
 }

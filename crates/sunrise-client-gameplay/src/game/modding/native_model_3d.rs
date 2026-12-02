@@ -22,7 +22,7 @@ fn view_pose(view: Gui3dView) -> Mat4 {
 impl ClientGame<'_> {
     /// Draws `subject` as `view` says into `batch`. See `DrawContext::model_3d`.
     pub(in crate::game) fn native_model_3d(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         subject: Gui3dSubject<'_>,
         view: Gui3dView,
@@ -57,7 +57,7 @@ impl ClientGame<'_> {
                 let stack = self
                     .gui_encode_stack(stack, item, batch.scale.max(1.0))
                     .map_err(|_| Gui3dError::InvalidStack)?;
-                if !self.draw_item_model_posed(batch, &stack, pose) {
+                if !self.draw_item_model_posed(lp, batch, &stack, pose) {
                     return Err(Gui3dError::NotFinite);
                 }
             }

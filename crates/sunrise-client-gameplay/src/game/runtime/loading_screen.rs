@@ -30,7 +30,7 @@ pub(in crate::game) fn leave_fullscreen_after(
 }
 
 #[cfg(feature = "client")]
-pub fn run_event_loop(mut game: crate::game::ClientGame<'_>) -> Result<()> {
+pub fn run_event_loop(lp: &mut crate::game::ClientTurn, mut game: crate::game::ClientGame<'_>) -> Result<()> {
     // Minecraft.onGameLoadFinished: a start that made it this far is clean.
     if is_client_start(&game.options) && game.options.headless {
         game.client.settings.file.set(
@@ -43,13 +43,13 @@ pub fn run_event_loop(mut game: crate::game::ClientGame<'_>) -> Result<()> {
     }
     if game.options.headless {
         // No display to open winit's loop on: the game's own loop.
-        game.run_headless();
+        game.run_headless(lp);
         // narrator::start ran for it too (options.txt's narrator setting).
         narrator::stop();
-        let result = write_report(&game).and_then(|()| game.error.take().map_or(Ok(()), Err));
+        let result = write_report(lp, &game).and_then(|()| game.error.take().map_or(Ok(()), Err));
         if is_client_start(&game.options) {
-            game.native_client_stopped();
-            game.native_game_shutting_down();
+            game.native_client_stopped(lp);
+            game.native_game_shutting_down(lp);
         }
         return result;
     }
@@ -58,11 +58,11 @@ pub fn run_event_loop(mut game: crate::game::ClientGame<'_>) -> Result<()> {
     leave_fullscreen_after(&result, &mut game.client.settings);
     let result = result
         .map_err(Into::into)
-        .and_then(|()| write_report(&game))
+        .and_then(|()| write_report(lp, &game))
         .and_then(|()| game.error.take().map_or(Ok(()), Err));
     if is_client_start(&game.options) {
-        game.native_client_stopped();
-        game.native_game_shutting_down();
+        game.native_client_stopped(lp);
+        game.native_game_shutting_down(lp);
     }
     result
 }
@@ -362,7 +362,7 @@ impl Loading {
     }
     #[cfg(feature = "client")]
     pub(in crate::game::client_side) fn finish(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         mut loaded: Loaded,
     ) -> Result<Option<crate::game::ClientGame<'static>>> {
         let handoff_at = Instant::now();
@@ -428,7 +428,7 @@ impl Loading {
         let res: &'static Arc<Resources> = Box::leak(Box::new(loaded.resources));
         let game_at = Instant::now();
         let game_step = startup::step("handoff.start_game");
-        let Some(mut game) = start_client_game(
+        let Some(mut game) = start_client_game(lp, 
             res,
             client_res,
             loaded.pack,
@@ -458,10 +458,10 @@ impl Loading {
         game.client.fullscreen = self.fullscreen;
         game.client.panorama_rotation = self.panorama_rotation;
         *game.client.native_shaders.pick_hdr.get_mut() = pick_hdr;
-        self.menu.handoff(&mut game);
-        game.apply_settings();
+        self.menu.handoff(lp, &mut game);
+        game.apply_settings(lp);
         if let Err(error) = required {
-            game.selection_reload_failed(&error);
+            game.selection_reload_failed(lp, &error);
         }
         game.previous = Instant::now();
         // Minecraft.onGameLoadFinished: a start that made it this far is clean.
@@ -533,7 +533,7 @@ impl ApplicationHandler for App {
                 } {
                     None => Step::Waiting,
                     Some(Err(e)) => Step::Failed(e),
-                    Some(Ok(loaded)) => match loading.finish(loaded) {
+                    Some(Ok(loaded)) => match loading.finish(self.lp, loaded) {
                         Ok(Some(game)) => Step::Ready(Box::new(game)),
                         Ok(None) => Step::Done,
                         Err(e) => Step::Failed(e),

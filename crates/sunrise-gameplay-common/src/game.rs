@@ -2593,8 +2593,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             DimensionFacts::of_level(key)
         }
     }
-    fn outline_context_kind(&self) -> sunrise_world::collision_context::EntityContextKind {
-        self.side_outline_camera_kind()
+    fn outline_context_kind(&self, lp: &crate::game::Turn<Self::TurnSide>) -> sunrise_world::collision_context::EntityContextKind {
+        self.side_outline_camera_kind(lp)
     }
     /// A block's outline boxes in world space (`getShape` plus the random offset).
     fn outline_boxes(&self, lp: &crate::game::Turn<Self::TurnSide>, pos: [i32; 3]) -> Vec<[f64; 6]> {
@@ -2883,7 +2883,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             };
             if *pending
                 .entry(section)
-                .or_insert_with(|| self.side_section_mesh_pending_in(section))
+                .or_insert_with(|| self.side_section_mesh_pending_in(lp, section))
             {
                 drawn.insert(pos);
                 fallback.push((pos, piston));

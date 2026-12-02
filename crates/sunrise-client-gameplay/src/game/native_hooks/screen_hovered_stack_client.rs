@@ -6,21 +6,21 @@ use sunrise_client::creative::Creative;
 impl crate::game::ClientGame<'_> {
     /// `screen_hovered_stack` at `(x, y)` in `batch`'s GUI pixels. A creative item tab's display
     /// slot shows the tab's list (`ItemPickerMenu`), scrolled to its first visible row.
-    pub fn hovered_stack_at(&self, batch: &HudBatch, x: f32, y: f32) -> Option<ItemStack> {
+    pub fn hovered_stack_at(&self, lp: &crate::game::ClientTurn, batch: &HudBatch, x: f32, y: f32) -> Option<ItemStack> {
         if !matches!(self.client.screen, Screen::Inventory | Screen::Creative) {
             return None;
         }
-        let slot = self.slot_at(batch, x, y)?;
+        let slot = self.slot_at(lp, batch, x, y)?;
         if self.creative_tab_open() && slot >= Creative::DISPLAY {
             return self.creative_display_stack(slot);
         }
-        self.slot_view(slot).filter(|stack| stack.count > 0)
+        self.slot_view(lp, slot).filter(|stack| stack.count > 0)
     }
     /// The full stack in the slot under the pointer on the open container or creative screen
     /// (`AbstractContainerScreen.getHoveredSlot().getItem()`), None over no slot, an empty one,
     /// or with no such screen open.
-    pub fn screen_hovered_stack(&self) -> Option<ItemStack> {
-        if !self.screen_hooks_open() {
+    pub fn screen_hovered_stack(&self, lp: &crate::game::ClientTurn) -> Option<ItemStack> {
+        if !self.screen_hooks_open(lp) {
             return None;
         }
         let size = self
@@ -30,6 +30,6 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|r| [r.config.width, r.config.height])?;
         let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        self.hovered_stack_at(&batch, self.client.cursor.0, self.client.cursor.1)
+        self.hovered_stack_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
     }
 }

@@ -145,7 +145,7 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Nearer than the targeted block?
-    fn before_block(&self, lp: &crate::game::Turn<Self::TurnSide>, distance: f64) -> bool {
+    fn before_block(&self, lp: &mut crate::game::Turn<Self::TurnSide>, distance: f64) -> bool {
         self.side_block_distance(lp)
             .is_none_or(|block| block > distance)
     }

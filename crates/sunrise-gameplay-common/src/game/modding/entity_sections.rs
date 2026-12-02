@@ -530,7 +530,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Entity `id`'s position was written: it is wherever it is now (any kind, either side).
     fn entity_section_moved_id(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
-        self.side_pick_section_sync_moved_id(id);
+        self.side_pick_section_sync_moved_id(lp, id);
         let Some(scope) = self.entity_section_scope(lp) else {
             return;
         };
@@ -543,8 +543,8 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Entity `id` is gone, or replaced under the same id: it starts over untold.
-    fn entity_section_forget(&mut self, id: u32) {
-        self.side_pick_section_remove(id);
+    fn entity_section_forget(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
+        self.side_pick_section_remove(lp, id);
         self.native_lifecycle.entity_sections.forget(id);
         self.native_lifecycle
             .entity_sections
@@ -583,11 +583,11 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 })
                 .or_else(|| lp.common.lv.entities.mobs.locate(write.join))
             else {
-                self.entity_section_forget(write.id);
+                self.entity_section_forget(lp, write.id);
                 continue;
             };
             if lp.common.lv.entities.mobs[index].removed {
-                self.entity_section_forget(write.id);
+                self.entity_section_forget(lp, write.id);
                 continue;
             }
             hint = Some(index);

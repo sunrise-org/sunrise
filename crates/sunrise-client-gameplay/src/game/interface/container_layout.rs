@@ -26,23 +26,23 @@ pub(in crate::game) struct SlotInputs {
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    fn native_slot_inputs(&self) -> Option<(u64, u32, Option<f32>, Option<f32>)> {
-        self.shown_native_screen().map(|s| {
+    fn native_slot_inputs(&self, lp: &crate::game::ClientTurn) -> Option<(u64, u32, Option<f32>, Option<f32>)> {
+        self.shown_native_screen(lp).map(|s| {
             (
                 s.layout_revision,
                 s.slot_move_count(),
-                self.native_screen_inventory_x(),
-                self.native_screen_inventory_y(),
+                self.native_screen_inventory_x(lp),
+                self.native_screen_inventory_y(lp),
             )
         })
     }
 
-    pub fn container_layout(&self, batch: &sunrise_client::hud::HudBatch) -> ContainerLayout {
-        self.build_container_layout(batch, self.container_layout_inputs(batch))
+    pub fn container_layout(&self, lp: &crate::game::ClientTurn, batch: &sunrise_client::hud::HudBatch) -> ContainerLayout {
+        self.build_container_layout(lp, batch, self.container_layout_inputs(lp, batch))
     }
 
     pub(in crate::game::client_side) fn build_container_layout(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &sunrise_client::hud::HudBatch,
         mut inputs: ContainerLayout,
     ) -> ContainerLayout {
@@ -50,22 +50,22 @@ impl crate::game::ClientGame<'_> {
         LAYOUT_CONSTRUCTIONS.with(|count| count.set(count.get() + 1));
         // Slot moves made since the last build apply from this one, to the
         // boxes below and to everything drawn until the next.
-        if let Some(screen) = self.shown_native_screen() {
+        if let Some(screen) = self.shown_native_screen(lp) {
             screen.commit_slot_moves();
         }
         let origin = inputs.origin;
         let slots = self
-            .slots()
+            .slots(lp)
             .into_iter()
             .map(|slot| {
-                let (x, y) = self.slot_position(slot);
+                let (x, y) = self.slot_position(lp, slot);
                 (slot, [origin.0 + x - 1.0, origin.1 + y - 1.0, 18.0, 18.0])
             })
             .collect();
         inputs.effects = inputs
             .shows_effects
             .then(|| {
-                self.inventory_effects_rect(
+                self.inventory_effects_rect(lp, 
                     batch,
                     [inputs.origin.0, inputs.origin.1],
                     inputs.image[2],
@@ -82,27 +82,27 @@ impl crate::game::ClientGame<'_> {
     /// every slot's hover box. The build calls it when it makes the layout;
     /// nothing else does.
     pub(in crate::game::client_side) fn container_layout_inputs(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &sunrise_client::hud::HudBatch,
     ) -> ContainerLayout {
-        let image = self.container_image_parts(batch);
-        let origin = self.inventory_origin_unbuilt(batch);
+        let image = self.container_image_parts(lp, batch);
+        let origin = self.inventory_origin_unbuilt(lp, batch);
         // A title over the inventory draws no book or effects of its own.
         let covered = self.client.screen == Screen::Inventory && self.client.title.0.is_some();
-        let book = (!covered).then(|| self.recipe_book_rect(batch)).flatten();
+        let book = (!covered).then(|| self.recipe_book_rect(lp, batch)).flatten();
         let shows_effects = !covered
             && match self.client.screen {
                 Screen::Creative => true,
                 Screen::Inventory => {
-                    self.common.pl.container.is_none()
-                        && self.common.pl.craft_size == 2
+                    lp.common.pl.container.is_none()
+                        && lp.common.pl.craft_size == 2
                         && !self.mount_active()
                 }
                 _ => false,
             };
         let space = Self::effects_space(batch, [origin.0, origin.1], image[2]);
         let effects_layout = if shows_effects {
-            self.inventory_effects_layout(&space, image)
+            self.inventory_effects_layout(lp, &space, image)
         } else {
             EffectsLayout::vanilla(space.available())
         };
@@ -124,22 +124,20 @@ impl crate::game::ClientGame<'_> {
         });
         ContainerLayout {
             slot_inputs: SlotInputs {
-                count: self.slot_count(),
-                craft_size: self.common.pl.craft_size,
+                count: self.slot_count(lp),
+                craft_size: lp.common.pl.craft_size,
                 creative_inventory: self.creative_inventory_open(),
                 creative_tab: self.creative_tab_open(),
-                station: self
-                    .common
-                    .pl
+                station: lp.common.pl
                     .station
                     .as_ref()
                     .map(|s| (std::mem::discriminant(&s.kind), s.inputs.len())),
-                container: self.common.container_kind().map(std::mem::discriminant),
-                machine: self.machine_layout_selector(),
-                crafter: self.common.crafter_open(),
+                container: self.common.container_kind(&lp.common).map(std::mem::discriminant),
+                machine: self.machine_layout_selector(lp),
+                crafter: self.common.crafter_open(&lp.common),
                 mount: self.mount_layout_inputs(),
-                rows: self.chest_rows(),
-                native: self.native_slot_inputs(),
+                rows: self.chest_rows(lp),
+                native: self.native_slot_inputs(lp),
             },
             image,
             origin,
@@ -149,7 +147,7 @@ impl crate::game::ClientGame<'_> {
             effects_revision: {
                 use std::hash::{Hash, Hasher};
                 let mut hash = std::collections::hash_map::DefaultHasher::new();
-                for effect in &self.common.pl.potion_effects.list {
+                for effect in &lp.common.pl.potion_effects.list {
                     effect.id.hash(&mut hash);
                     effect.duration.hash(&mut hash);
                     effect.amplifier.hash(&mut hash);

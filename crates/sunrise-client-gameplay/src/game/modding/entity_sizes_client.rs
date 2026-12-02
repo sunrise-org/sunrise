@@ -8,16 +8,16 @@ impl ClientGame<'_> {
     /// What the client copy `id`'s size refresh computes now: its pose and vanilla size, with
     /// the answer it holds.
     pub(in crate::game::client_side) fn client_copy_size(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: u32,
         pose: Option<Pose>,
     ) -> Option<(Pose, [f32; 3], Option<SizeAnswer>)> {
         if let Some(i) = self
             .common
             .mob_index
-            .find(&self.common.lv.entities.mobs, id)
+            .find(&lp.common.lv.entities.mobs, id)
         {
-            let m = &self.common.lv.entities.mobs[i];
+            let m = &lp.common.lv.entities.mobs[i];
             let pose = synced_pose(m);
             return Some((pose, m.vanilla_dims_in(pose), m.size_answer));
         }
@@ -27,18 +27,18 @@ impl ClientGame<'_> {
         let pose = pose
             .or(previous.map(|answer| answer.pose))
             .unwrap_or(Pose::Standing);
-        Some((pose, self.client_object_dimensions(id, kind)?, previous))
+        Some((pose, self.client_object_dimensions(lp, id, kind)?, previous))
     }
 
     pub(in crate::game::client_side) fn set_client_copy_size(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: u32,
         answer: SizeAnswer,
     ) {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, id)
+            .get_mut(&mut lp.common.lv.entities.mobs, id)
         {
             m.size_answer = Some(answer);
         } else if let Some(row) = self
@@ -52,20 +52,20 @@ impl ClientGame<'_> {
     }
 
     /// `refreshDimensions` on a client's copy `id` of a server entity.
-    pub(in crate::game) fn native_client_copy_size(&mut self, id: u32, pose: Option<Pose>) {
+    pub(in crate::game) fn native_client_copy_size(&mut self, lp: &mut crate::game::ClientTurn, id: u32, pose: Option<Pose>) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
-        if let Some((pose, vanilla, previous)) = self.client_copy_size(id, pose)
-            && let Some(answer) = self.ask_entity_size(id, pose, vanilla, previous)
+        if let Some((pose, vanilla, previous)) = self.client_copy_size(lp, id, pose)
+            && let Some(answer) = self.ask_entity_size(lp, id, pose, vanilla, previous)
         {
-            self.set_client_copy_size(id, answer);
+            self.set_client_copy_size(lp, id, answer);
         }
     }
 
     /// `EntityEvent.Size` from the constructor of a client's copy `id` of type `kind`.
     pub(in crate::game) fn native_constructing_size(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: u32,
         kind: &str,
     ) -> Option<SizeAnswer> {
@@ -77,30 +77,30 @@ impl ClientGame<'_> {
         let entity = mod_api::EntityRef::new(self.common.native_lifecycle.epoch()?, id);
         let kind = mod_api::__private::resolved_entity_type_key(kind);
         let previous = self.client.constructing_size_kind.replace((entity, kind));
-        let answer = self.ask_entity_size(id, Pose::Standing, vanilla, None);
+        let answer = self.ask_entity_size(lp, id, Pose::Standing, vanilla, None);
         self.client.constructing_size_kind = previous;
         answer
     }
 
     /// Keep the constructor's answer on the copy it was asked for, now that it exists.
-    pub(in crate::game) fn native_constructed_size(&mut self, id: u32, answer: Option<SizeAnswer>) {
+    pub(in crate::game) fn native_constructed_size(&mut self, lp: &mut crate::game::ClientTurn, id: u32, answer: Option<SizeAnswer>) {
         if let Some(answer) = answer {
-            self.set_client_copy_size(id, answer);
+            self.set_client_copy_size(lp, id, answer);
         }
     }
 
     /// The pose and vanilla size of the client copy `id` before a synched value lands.
-    pub(in crate::game) fn synched_size_key(&mut self, id: u32) -> Option<(Pose, [f32; 3])> {
+    pub(in crate::game) fn synched_size_key(&mut self, lp: &mut crate::game::ClientTurn, id: u32) -> Option<(Pose, [f32; 3])> {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return None;
         }
-        self.client_copy_size(id, None)
+        self.client_copy_size(lp, id, None)
             .map(|(pose, vanilla, _)| (pose, vanilla))
     }
 
     /// After a synched value `(index, value)` landed on the client copy `id`.
     pub(in crate::game) fn native_synched_size(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: u32,
         before: Option<(Pose, [f32; 3])>,
         index: u8,
@@ -115,15 +115,15 @@ impl ClientGame<'_> {
             _ => None,
         };
         if self
-            .client_copy_size(id, pose)
+            .client_copy_size(lp, id, pose)
             .is_some_and(|(pose, vanilla, _)| (pose, vanilla) != before)
         {
-            self.native_client_copy_size(id, pose);
+            self.native_client_copy_size(lp, id, pose);
         }
     }
 
     /// Resolve candidate sizes with the read Host before borrowing the body for motion.
-    pub(in crate::game) fn native_local_player_fit_sizes(&mut self) {
+    pub(in crate::game) fn native_local_player_fit_sizes(&mut self, lp: &mut crate::game::ClientTurn) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
@@ -135,22 +135,20 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(answers) = self
-            .common
-            .pl
+        let Some(answers) = lp.common.pl
             .player
             .as_ref()
-            .map(|body| self.body_fit_sizes(id, body, body.size_answer))
+            .map(|body| self.body_fit_sizes(lp, id, body, body.size_answer))
         else {
             return;
         };
-        if let Some(body) = self.common.pl.player.as_mut() {
+        if let Some(body) = lp.common.pl.player.as_mut() {
             body.pose_fit_sizes = answers;
         }
     }
 
     /// The client's own body, after its tick (`LocalPlayer.tick` set its pose).
-    pub(in crate::game) fn native_local_player_size(&mut self) {
+    pub(in crate::game) fn native_local_player_size(&mut self, lp: &mut crate::game::ClientTurn) {
         if !mod_api::__private::listened(mod_api::HookId::EntitySize) {
             return;
         }
@@ -162,16 +160,14 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(answer) = self
-            .common
-            .pl
+        let Some(answer) = lp.common.pl
             .player
             .as_ref()
-            .and_then(|body| self.ask_body_size(id, body))
+            .and_then(|body| self.ask_body_size(lp, id, body))
         else {
             return;
         };
-        if let Some(body) = self.common.pl.player.as_mut() {
+        if let Some(body) = lp.common.pl.player.as_mut() {
             sunrise_gameplay_common::game::CommonGame::apply_body_size(body, answer);
         }
     }
@@ -179,13 +175,11 @@ impl ClientGame<'_> {
     /// The vanilla size of a client's copy `id` of a non-mob entity of type `kind`
     /// (`Entity.getDimensions(pose)`): its type's, or what its synched values make it.
     pub(in crate::game) fn client_object_dimensions(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: u32,
         kind: &str,
     ) -> Option<[f32; 3]> {
-        if let Some(a) = self
-            .common
-            .lv
+        if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -205,22 +199,22 @@ impl ClientGame<'_> {
     }
 
     /// Size a client's copy `id` takes from its `entity_size` answer while its vanilla size holds.
-    pub(in crate::game::client_side) fn client_copy_answer(&self, id: u32) -> Option<[f32; 3]> {
+    pub(in crate::game::client_side) fn client_copy_answer(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<[f32; 3]> {
         let remote = self.client.remote.as_ref()?;
         let answer = remote.entities.get(&(id as i32))?.size_answer?;
         let size = answer.size?;
         let (kind, _) = remote.tracked_entity(id as i32)?;
-        (self.client_object_dimensions(id, kind)? == answer.vanilla).then_some(size)
+        (self.client_object_dimensions(lp, id, kind)? == answer.vanilla).then_some(size)
     }
 
     /// Bounding box of a client's copy `id` at `position`, preserving `vanilla`'s bottom.
     pub(in crate::game::client_side) fn client_copy_box_inner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: u32,
         position: Vec3,
         vanilla: Aabb,
     ) -> Aabb {
-        let Some([width, height, _]) = self.client_copy_answer(id) else {
+        let Some([width, height, _]) = self.client_copy_answer(lp, id) else {
             return vanilla;
         };
         let half = f64::from(width / 2.0);

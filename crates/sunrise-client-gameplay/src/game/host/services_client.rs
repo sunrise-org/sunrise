@@ -84,7 +84,7 @@ impl RenderAssets for crate::game::client_side::ClientAt<'_, '_> {
     }
     fn shader_pack_block_id(&self, state: BlockState) -> Option<i32> {
         let state = state.try_into_engine(&()).ok()?;
-        CallbackOwner::call_host(|| self.g.active_block_state_id(state.0 as usize))
+        CallbackOwner::call_host(|| self.g.active_block_state_id(&*self.lp, state.0 as usize))
     }
     fn pipeline_pack_bound(&self, pipeline: RenderPipelineRef) -> bool {
         CallbackOwner::call_host(|| {
@@ -93,7 +93,7 @@ impl RenderAssets for crate::game::client_side::ClientAt<'_, '_> {
                 .render
                 .mod_pipelines
                 .slot(pipeline)
-                .is_ok_and(|slot| self.g.pack_slot_bound(slot as usize))
+                .is_ok_and(|slot| self.g.pack_slot_bound(&*self.lp, slot as usize))
         })
     }
 }

@@ -19,10 +19,11 @@ pub(in crate::game) struct GameWorldStageDriver<'a, 'g> {
     frame_camera: &'a mod_api::Camera,
     alpha: f64,
     draw: &'a mut WorldGeometry,
+    pub lp: &'a crate::game::ClientTurn,
 }
 
 impl<'a, 'g> GameWorldStageDriver<'a, 'g> {
-    pub(in crate::game) fn new(
+    pub(in crate::game) fn new(lp: &'a crate::game::ClientTurn, 
         game: &'a ClientGame<'g>,
         frame_camera: &'a mod_api::Camera,
         alpha: f64,
@@ -32,11 +33,11 @@ impl<'a, 'g> GameWorldStageDriver<'a, 'g> {
             game,
             frame_camera,
             alpha,
-            draw,
+            draw, lp: &*lp
         }
     }
 
-    fn view<'v>(
+    fn view<'v>(lp: &crate::game::ClientTurn, 
         game: &ClientGame<'_>,
         camera: &'v mod_api::Camera,
         alpha: f64,
@@ -45,9 +46,9 @@ impl<'a, 'g> GameWorldStageDriver<'a, 'g> {
     ) -> mod_api::WorldRenderView<'v> {
         mod_api::WorldRenderView::new(
             camera,
-            game.world_camera_entity_eye(),
+            game.world_camera_entity_eye(lp),
             alpha as f32,
-            game.common.lv.world.game_time,
+            lp.common.lv.world.game_time,
             game.animation_time(),
             oit_on,
             sections,
@@ -67,19 +68,19 @@ impl sunrise_client::gfx::world_primitives::FrameHooks for GameWorldStageDriver<
     }
 
     fn on_custom_geometry(&mut self, sections: &[mod_api::RenderableSection], oit_on: bool) {
-        let view = Self::view(self.game, self.frame_camera, self.alpha, sections, oit_on);
+        let view = Self::view(self.lp, self.game, self.frame_camera, self.alpha, sections, oit_on);
         self.draw.begin_custom_geometry();
-        self.game.native_submit_custom_geometry(&view, self.draw);
-        self.game.submit_debug_geometry(&view, self.draw);
+        self.game.native_submit_custom_geometry(self.lp, &view, self.draw);
+        self.game.submit_debug_geometry(self.lp, &view, self.draw);
     }
 
     fn on_frame_graph_setup(&mut self, sections: &[mod_api::RenderableSection], oit_on: bool) {
         if !mod_api::__private::listened(mod_api::HookId::FrameGraphSetup) {
             return;
         }
-        let view = Self::view(self.game, self.frame_camera, self.alpha, sections, oit_on);
+        let view = Self::view(self.lp, self.game, self.frame_camera, self.alpha, sections, oit_on);
         let surface = self.draw.frame_graph_surface(oit_on);
-        self.game.native_frame_graph_setup(&view, surface);
+        self.game.native_frame_graph_setup(self.lp, &view, surface);
     }
 
     fn take_frame_graph(
@@ -89,10 +90,10 @@ impl sunrise_client::gfx::world_primitives::FrameHooks for GameWorldStageDriver<
     }
 
     fn on_after_sky(&mut self, sections: &[mod_api::RenderableSection], oit_on: bool) {
-        let view = Self::view(self.game, self.frame_camera, self.alpha, sections, oit_on);
+        let view = Self::view(self.lp, self.game, self.frame_camera, self.alpha, sections, oit_on);
         let mut surface = self.draw.stage_surface(RenderLevelStage::AfterSky);
         self.game
-            .native_render_level_stage(RenderLevelStage::AfterSky, &view, &mut surface);
+            .native_render_level_stage(self.lp, RenderLevelStage::AfterSky, &view, &mut surface);
     }
 
     fn on_prepare_render_buffers(
@@ -101,12 +102,12 @@ impl sunrise_client::gfx::world_primitives::FrameHooks for GameWorldStageDriver<
         oit_on: bool,
         out: &mut sunrise_client::gfx::world_primitives::PreparedHookGeometry,
     ) {
-        let view = Self::view(self.game, self.frame_camera, self.alpha, sections, oit_on);
-        self.game.native_prepare_render_buffers(&view, self.draw);
+        let view = Self::view(self.lp, self.game, self.frame_camera, self.alpha, sections, oit_on);
+        self.game.native_prepare_render_buffers(self.lp, &view, self.draw);
         self.draw.finalize();
         self.game.resolve_submitted_groups(self.draw);
         let camera = DVec3::from(self.draw.camera());
-        self.game.bake_model_instances(
+        self.game.bake_model_instances(&*self.lp, 
             self.draw,
             camera,
             &mut out.entities,
@@ -136,10 +137,10 @@ impl sunrise_client::gfx::world_primitives::FrameHooks for GameWorldStageDriver<
         sections: &[mod_api::RenderableSection],
         oit_on: bool,
     ) -> &[sunrise_client::gfx::world_primitives::DrawRanges] {
-        let view = Self::view(self.game, self.frame_camera, self.alpha, sections, oit_on);
+        let view = Self::view(self.lp, self.game, self.frame_camera, self.alpha, sections, oit_on);
         let mut surface = self.draw.stage_surface(stage);
         self.game
-            .native_render_level_stage(stage, &view, &mut surface);
+            .native_render_level_stage(self.lp, stage, &view, &mut surface);
         self.draw.stage_draws()
     }
 
@@ -149,10 +150,10 @@ impl sunrise_client::gfx::world_primitives::FrameHooks for GameWorldStageDriver<
     }
 
     fn on_after_level(&mut self, sections: &[mod_api::RenderableSection], oit_on: bool) {
-        let view = Self::view(self.game, self.frame_camera, self.alpha, sections, oit_on);
+        let view = Self::view(self.lp, self.game, self.frame_camera, self.alpha, sections, oit_on);
         let mut surface = self.draw.stage_surface(RenderLevelStage::AfterLevel);
         self.game
-            .native_render_level_stage(RenderLevelStage::AfterLevel, &view, &mut surface);
+            .native_render_level_stage(self.lp, RenderLevelStage::AfterLevel, &view, &mut surface);
     }
 }
 
@@ -214,10 +215,10 @@ impl ClientGame<'_> {
         let renderers = mods_client::debug_renderers(self.common.options.execution_role, &states);
         self.client.debug_renderers.0 = self.client.debug_entries.0.active_renderers(renderers);
     }
-    fn submit_debug_geometry(&self, view: &mod_api::WorldRenderView<'_>, draw: &mut WorldGeometry) {
-        let mut context = GameWorldDrawContext::new(self, draw);
+    fn submit_debug_geometry(&self, lp: &mut crate::game::ClientTurn, view: &mod_api::WorldRenderView<'_>, draw: &mut WorldGeometry) {
+        let mut context = GameWorldDrawContext::new(lp, self, draw);
         for renderer in &self.client.debug_renderers.0 {
-            renderer.draw(self, view, &mut context);
+            renderer.draw(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, view, &mut context);
         }
     }
     /// Whether any mod subscribes to world rendering hooks or active debug renderers.
@@ -333,7 +334,7 @@ impl ClientGame<'_> {
     /// overflow f32 ([`DrawError::NonFinite`]). Any newly rasterized glyphs are uploaded with
     /// the label, and also when it is refused after layout, as the atlas already holds them.
     pub(in crate::game) fn native_world_name_tag(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         at: [f64; 3],
         text: &mod_api::Text,
@@ -361,7 +362,7 @@ impl ClientGame<'_> {
         let unit = options.scale;
         let (mut world, mut see_through) = (Vec::new(), Vec::new());
         let quads = |alpha, backdrop, layer, light, out: &mut Vec<Vertex>| {
-            self.styled_name_tag_quads(o, &lines, alpha, backdrop, layer, light, unit, out, None)
+            self.styled_name_tag_quads(lp, o, &lines, alpha, backdrop, layer, light, unit, out, None)
         };
         let mut patches = if options.see_through {
             // LightCoordsUtil.lightCoordsWithEmission(light, 2): sky and block at least 2.
@@ -650,13 +651,13 @@ impl ClientGame<'_> {
     /// declared `BindGroupLayout` and `push_constant_size`, refusing a mip level bound in ways one
     /// pass cannot combine with [`PipelineDrawError::TargetReadWriteHazard`].
     fn resolve_draw_bindings(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         slot: u32,
         bindings: &mod_api::DrawBindings<'_>,
     ) -> Result<Option<sunrise_client::gfx::mod_pipelines::ResolvedDrawBindings>, PipelineDrawError>
     {
-        let pack_linked = !draw.is_oit_pass() && self.pack_slot_bound(slot as usize);
+        let pack_linked = !draw.is_oit_pass() && self.pack_slot_bound(lp, slot as usize);
         let draw = std::cell::RefCell::new(draw);
         self.resolve_draw_bindings_into(
             slot,
@@ -1177,7 +1178,7 @@ impl ClientGame<'_> {
     /// [`mod_api::PrimitiveTopology::Quads`]. Non-finite quads are skipped individually without
     /// rejecting valid quads in the same slice.
     pub(in crate::game) fn native_world_draw_pipeline_quads(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         pipeline: RenderPipelineRef,
         quads: &[PipelineQuad],
@@ -1232,7 +1233,7 @@ impl ClientGame<'_> {
         if vertices.is_empty() {
             return Ok(());
         }
-        self.native_world_draw_vertices(
+        self.native_world_draw_vertices(lp, 
             draw,
             pipeline,
             &[bytemuck::cast_slice(&vertices)],
@@ -1244,7 +1245,7 @@ impl ClientGame<'_> {
     /// Record a zero-copy retained GPU [`mod_api::MeshRef`] draw call after validating pipeline
     /// liveness, mesh ownership/liveness, vertex-binding strides, and draw/instance bounds.
     pub(in crate::game) fn native_world_draw_mesh(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         pipeline: RenderPipelineRef,
         mesh: mod_api::MeshRef,
@@ -1286,7 +1287,7 @@ impl ClientGame<'_> {
             topology,
             &mesh_draw,
         )?;
-        let resolved_bindings = self.resolve_draw_bindings(draw, slot, bindings)?;
+        let resolved_bindings = self.resolve_draw_bindings(lp, draw, slot, bindings)?;
         let empty = mesh_draw.instances.is_empty()
             || match &mesh_draw.range {
                 mod_api::DrawRange::Vertices(r) => r.is_empty(),
@@ -1349,7 +1350,7 @@ impl ClientGame<'_> {
     }
     /// Record a GPU-driven [`mod_api::IndirectDraw`] for the world pass, after checking it.
     pub(in crate::game) fn native_world_draw_indirect(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         indirect: &mod_api::IndirectDraw<'_>,
     ) -> Result<(), PipelineDrawError> {
@@ -1369,7 +1370,7 @@ impl ClientGame<'_> {
             .unwrap_or(mod_api::PrimitiveTopology::Quads);
         let source =
             self.resolve_indirect_draw(slot, draw.effective_topology(base_topology), indirect)?;
-        let resolved_bindings = self.resolve_draw_bindings(draw, slot, indirect.bindings)?;
+        let resolved_bindings = self.resolve_draw_bindings(lp, draw, slot, indirect.bindings)?;
         if indirect.max_count > 0 {
             draw.draw_indirect_slot(slot, source, resolved_bindings);
         }
@@ -1377,7 +1378,7 @@ impl ClientGame<'_> {
     }
     /// Validate and queue a transient per-frame vertex/index draw call.
     pub(in crate::game) fn native_world_draw_vertices(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         pipeline: RenderPipelineRef,
         vertices: &[&[u8]],
@@ -1417,7 +1418,7 @@ impl ClientGame<'_> {
             topology,
             self.mod_gpu().map_or(u64::MAX, |gpu| gpu.max_buffer_size()),
         )?;
-        let resolved_bindings = self.resolve_draw_bindings(draw, slot, bindings)?;
+        let resolved_bindings = self.resolve_draw_bindings(lp, draw, slot, bindings)?;
         let empty = mesh_draw.instances.is_empty()
             || match &mesh_draw.range {
                 mod_api::DrawRange::Vertices(r) => r.is_empty(),
@@ -1978,7 +1979,7 @@ impl ClientGame<'_> {
     /// their translucent quads far to near. Copies carrying a `ThroughWalls` pipeline modifier
     /// bake into `see_through` when provided.
     fn bake_model_instances(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         camera: DVec3,
         entities: &mut Vec<Vertex>,
@@ -2110,7 +2111,7 @@ impl ClientGame<'_> {
                         },
                     );
                     if let Some(state) = special {
-                        self.special_model_part(state, pose, copy.light, copy.color, &mut scope);
+                        self.special_model_part(lp, state, pose, copy.light, copy.color, &mut scope);
                     }
                 }
             }

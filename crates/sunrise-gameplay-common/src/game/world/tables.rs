@@ -452,7 +452,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             self.install_parts(lp, prepared);
         }
-        self.side_resolve_enchant_particles();
+        self.side_resolve_enchant_particles(lp);
         Ok(())
     }
 

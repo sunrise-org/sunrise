@@ -37,8 +37,9 @@ use sunrise_gameplay_common::game::integrated_link;
 use sunrise_gameplay_common::game::saving;
 #[cfg(feature = "client")]
 macro_rules! client_game_side {
-    ($s:expr, $meta:expr) => {
+    ($lp:expr; $s:expr, $meta:expr) => {
         sunrise_gameplay_common::game_side!(
+            $lp.common;
             $s.common,
             $meta,
             match &$s.client.remote {
@@ -1093,7 +1094,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The orb's sprite and the camera's axes, once a frame however many runs of orbs draw.
-    pub(super) fn orb_frame(&self) -> OrbFrame {
+    pub(super) fn orb_frame(&self, lp: &crate::game::ClientTurn) -> OrbFrame {
         let sprite = self
             .client
             .gui
@@ -1102,8 +1103,8 @@ impl crate::game::ClientGame<'_> {
             .get("entity/experience/experience_orb")
             .copied();
         let (yaw, pitch) = (
-            self.common.pl.yaw.to_radians(),
-            self.common.pl.pitch.to_radians(),
+            lp.common.pl.yaw.to_radians(),
+            lp.common.pl.pitch.to_radians(),
         );
         let forward = glam::Vec3::new(
             -yaw.sin() * pitch.cos(),

@@ -6,7 +6,7 @@ impl crate::game::ClientGame<'_> {
     /// `models` (resolved standalone models) replace those drawn as part of the block at `pos`,
     /// its section meshed again when they change. A stale or unknown handle refuses the list.
     pub(in crate::game) fn set_block_extra_models(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         models: &[ModelRef],
     ) -> Result<(), BlockExtraModelsError> {
@@ -18,6 +18,6 @@ impl crate::game::ClientGame<'_> {
                 .map_err(BlockExtraModelsError::Model)?;
         }
         let [x, y, z] = pos;
-        self.common.lv.world.set_extra_models(x, y, z, models)
+        lp.common.lv.world.set_extra_models(x, y, z, models)
     }
 }

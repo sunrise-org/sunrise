@@ -9,9 +9,9 @@ impl crate::game::ClientGame<'_> {
     /// is drawn (custom `draw` calls remain visible), and no `render_tooltip_texture` is asked.
     /// Client-side.
     pub(in crate::game) fn native_render_tooltip_pre(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         call: mod_api::__private::RenderTooltipPreCall<'_>,
     ) {
-        self.fire_render_tooltip_pre(call);
+        self.fire_render_tooltip_pre(lp, call);
     }
 }

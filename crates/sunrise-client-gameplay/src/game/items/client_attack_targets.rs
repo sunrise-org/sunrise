@@ -24,12 +24,12 @@ fn target_point(eye: [f64; 3], bounds: [[f64; 3]; 2], reach: f64) -> Option<([f6
 }
 
 impl ClientGame<'_> {
-    pub fn targeting_entity_hit(&self, entity: EntityRef) -> Option<([f64; 3], f64)> {
+    pub fn targeting_entity_hit(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<([f64; 3], f64)> {
         let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
         if !self.common.native_window() || remote.entity_id as u32 == entity.id() {
             return None;
         }
-        let target = self.native_client_entity_target(entity)?;
+        let target = self.native_client_entity_target(lp, entity)?;
         let attackable = match target {
             Target::Mob(_)
             | Target::Stand(_)
@@ -41,16 +41,12 @@ impl ClientGame<'_> {
             | Target::DragonPart(_)
             | Target::Cushion(_) => true,
             Target::Other(id) => self.client.interactions.contains_key(&(id as i32)),
-            Target::Projectile(id) => self
-                .common
-                .lv
+            Target::Projectile(id) => lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == id && self.projectile_is_pickable(p)),
-            Target::Trident(id) => self
-                .common
-                .lv
+            Target::Trident(id) => lp.common.lv
                 .entities
                 .tridents
                 .iter()
@@ -60,38 +56,38 @@ impl ClientGame<'_> {
         if !attackable {
             return None;
         }
-        let bounds = self.entity_bounding_box(entity).or_else(|| {
-            self.tracked_special_box(entity.id() as i32).map(|b| {
+        let bounds = self.entity_bounding_box(lp, entity).or_else(|| {
+            self.tracked_special_box(lp, entity.id() as i32).map(|b| {
                 let (a, b) = (b.min_position(), b.max_position());
                 [[a.x, a.y, a.z], [b.x, b.y, b.z]]
             })
         })?;
-        let eye = self.common.eye_position()?;
-        let (point, distance) = target_point(eye, bounds, self.common.pl.entity_reach)?;
-        if !self.held_range_allows(distance) {
+        let eye = self.common.eye_position(&lp.common)?;
+        let (point, distance) = target_point(eye, bounds, lp.common.pl.entity_reach)?;
+        if !self.held_range_allows(lp, distance) {
             return None;
         }
         if distance > 0.0 {
             let dir = std::array::from_fn(|i| (point[i] - eye[i]) / distance);
-            if self.clip_ray(eye, dir, distance).is_some() {
+            if self.clip_ray(lp, eye, dir, distance).is_some() {
                 return None;
             }
         }
         Some((point, distance))
     }
     /// The optional batch is resolved once for this click, then each hit uses vanilla's send path.
-    pub fn mod_attack_targets(&mut self) -> bool {
+    pub fn mod_attack_targets(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::ClientAttackTarget) {
             return false;
         }
-        let committed = self.crosshair_target();
+        let committed = self.crosshair_target(lp);
         let selected = match committed {
             Some(CrosshairTarget::Entity { entity, point }) => Some((entity, point)),
             _ => None,
         };
         let mut targets: Vec<_> = selected.map(|(entity, _)| entity).into_iter().collect();
         let mut canceled = false;
-        self.native_client_attack_target(&mut targets, &mut canceled);
+        self.native_client_attack_target(lp, &mut targets, &mut canceled);
         if canceled {
             return true;
         }
@@ -104,17 +100,17 @@ impl ClientGame<'_> {
                 if let Some((_, point)) = selected.filter(|(selected, _)| *selected == entity) {
                     // This is the stored pick, not an independently requested batch target.
                     // Preserve its point and occlusion policy for this stored decision.
-                    if self.crosshair_target() == committed {
-                        self.common.attack_hit_distance(point)
+                    if self.crosshair_target(lp) == committed {
+                        self.common.attack_hit_distance(&lp.common, point)
                     } else {
                         None
                     }
                 } else {
-                    self.targeting_entity_hit(entity)
+                    self.targeting_entity_hit(lp, entity)
                         .map(|(_, distance)| distance)
                 };
             if let Some(distance) = distance {
-                self.remote_attack_entity(entity.id() as i32, distance);
+                self.remote_attack_entity(lp, entity.id() as i32, distance);
             }
         }
         selected.is_some() || !targets.is_empty()

@@ -226,7 +226,7 @@ impl crate::game::ClientGame<'_> {
     /// `Minecraft.doWorldLoad`: start the server thread on the world; the
     /// window joins it through memory once it is ready (`poll_integrated_start`).
     pub fn open_integrated(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         folder: &str,
         name: Option<&str>,
         seed: Option<i64>,
@@ -234,7 +234,7 @@ impl crate::game::ClientGame<'_> {
         create: Option<&WorldOptions>,
     ) -> Result<()> {
         self.reset_server_debug_lines();
-        self.client_logging_out();
+        self.client_logging_out(lp);
         sunrise_command::vanilla::set_sunrise_commands(
             self.common.options.pregen || self.client.settings.extras.pregen,
         );
@@ -378,7 +378,7 @@ impl crate::game::ClientGame<'_> {
         // Harnesses, control scripts and runs without a window go on with the world open.
         if self.client.window.0.is_none() || super::synchronous_startup(&self.common.options) {
             while self.client.integrated_starting.is_some() {
-                self.poll_integrated_start()?;
+                self.poll_integrated_start(lp)?;
                 if self.client.integrated_starting.is_some() {
                     std::thread::sleep(Duration::from_millis(5));
                 }
@@ -387,7 +387,7 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// The starting server's answer, polled each frame: joined once it is ready.
-    pub(in crate::game::client_side) fn poll_integrated_start(&mut self) -> Result<()> {
+    pub(in crate::game::client_side) fn poll_integrated_start(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
         if self.client.integrated_starting.is_none() {
             return Ok(());
         }
@@ -428,7 +428,7 @@ impl crate::game::ClientGame<'_> {
         // Use the logical server's admitted table, including its saved-name IDs.
         self.world_biomes_base = Some(biomes.clone());
         self.world_biomes = Some(biomes);
-        self.connect_local(pipe, &player)?;
+        self.connect_local(lp, pipe, &player)?;
         if let Some(r) = self.client.remote.as_mut() {
             // `new LevelLoadTracker(newWorld ? 500L : 0L)`.
             r.level_load = sunrise_client::level_loading::LevelLoadTracker::new(if new_world {

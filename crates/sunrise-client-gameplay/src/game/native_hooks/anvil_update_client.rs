@@ -8,7 +8,7 @@ impl crate::game::ClientGame<'_> {
     /// (`CommonHooks.onAnvilUpdate`) for the local `player`, from `Keep` and the menu's costs.
     /// None when a listener canceled, for another player, and from inside an `anvil_update` listener.
     pub(in crate::game) fn player_anvil_update(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         player: mod_api::PlayerRef,
         pos: [i32; 3],
         inputs: &mod_api::item::menu::AnvilUpdateInputs<'_>,
@@ -17,6 +17,6 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         let entity = i32::try_from(player.entity().id()).ok()?;
-        run_player_anvil_update(self, player, entity, pos, inputs)
+        run_player_anvil_update(lp, self, player, entity, pos, inputs)
     }
 }

@@ -2,11 +2,9 @@
 use sunrise_gameplay_common::game::commands_common::Target;
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn target_eye_height(&self, t: Target) -> f64 {
+    pub(in crate::game) fn target_eye_height(&self, lp: &crate::game::ClientTurn, t: Target) -> f64 {
         match t {
-            Target::Player => self
-                .common
-                .pl
+            Target::Player => lp.common.pl
                 .player
                 .as_ref()
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),
@@ -14,9 +12,7 @@ impl crate::game::ClientGame<'_> {
                 debug_assert!(false, "client target_eye_height called with Target::Guest");
                 1.62
             }
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -24,9 +20,7 @@ impl crate::game::ClientGame<'_> {
                 .map_or(0.0, |m| m.eye_y() - m.core.position.y),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
-            Target::Stand(id) => match self
-                .common
-                .lv
+            Target::Stand(id) => match lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
@@ -51,9 +45,7 @@ impl crate::game::ClientGame<'_> {
                 self.common.type_eye_height(ty)
             }
             Target::Projectile(id) => {
-                let ty = self
-                    .common
-                    .lv
+                let ty = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -62,9 +54,7 @@ impl crate::game::ClientGame<'_> {
                 self.common.type_eye_height(ty)
             }
             Target::Frame(id) => {
-                let ty = if self
-                    .common
-                    .lv
+                let ty = if lp.common.lv
                     .entities
                     .item_frames
                     .iter()
@@ -77,9 +67,7 @@ impl crate::game::ClientGame<'_> {
                 self.common.type_eye_height(ty)
             }
             Target::Boat(id) => {
-                let ty = self
-                    .common
-                    .lv
+                let ty = lp.common.lv
                     .entities
                     .boats
                     .iter()
@@ -88,9 +76,7 @@ impl crate::game::ClientGame<'_> {
                 self.common.type_eye_height(&ty)
             }
             Target::Cart(id) => {
-                let ty = self
-                    .common
-                    .lv
+                let ty = lp.common.lv
                     .entities
                     .carts
                     .iter()

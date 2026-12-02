@@ -7,7 +7,7 @@ use sunrise_gameplay_common::game::saving::ClosingSave;
 use sunrise_gameplay_common::game::saving::Stage;
 
 impl crate::game::ClientGame<'_> {
-    pub fn begin_closing_save(&mut self, quit: bool) -> Result<()> {
+    pub fn begin_closing_save(&mut self, lp: &mut crate::game::ClientTurn, quit: bool) -> Result<()> {
         if quit {
             self.client.client_quit.set(ClientQuit::Stopping);
             self.close_client_tasks();
@@ -42,7 +42,7 @@ impl crate::game::ClientGame<'_> {
         }
         if self.client.title.0.is_some() {
             if quit {
-                self.client_logging_out();
+                self.client_logging_out(lp);
                 self.client.saved_for_exit = true;
             }
             self.client.pending_save.0 = Some(ClosingSave {
@@ -56,7 +56,7 @@ impl crate::game::ClientGame<'_> {
         }
         if self.client.integrated.is_some() {
             // Minecraft.disconnect: the client logs out before its server halts.
-            self.client_logging_out();
+            self.client_logging_out(lp);
         }
         // Stop client-side terrain work before the integrated server is shut down. The
         // server's own stop path aborts its workers, but the window's streaming registration
@@ -73,10 +73,10 @@ impl crate::game::ClientGame<'_> {
             });
         } else if self.client.remote.is_some() {
             if !quit {
-                return self.leave_server(None);
+                return self.leave_server(lp, None);
             }
             self.connection_left(sunrise_hooks::connection::Left::Quit);
-            self.client_logging_out();
+            self.client_logging_out(lp);
             if let Some(mut remote) = self.client.remote.take() {
                 remote.session.disconnect();
             }
@@ -97,7 +97,7 @@ impl crate::game::ClientGame<'_> {
                 stage: Stage::Quit,
             });
         }
-        self.capture(false);
+        self.capture(lp, false);
         Ok(())
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -112,7 +112,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `true` means the window can exit. The session lock stays in Game until
     /// every snapshot has been queued and every writer has synced its files.
-    pub fn poll_closing_save(&mut self) -> Result<bool> {
+    pub fn poll_closing_save(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
         let Some(mut save) = self.client.pending_save.0.take() else {
             return Ok(false);
         };
@@ -120,7 +120,7 @@ impl crate::game::ClientGame<'_> {
             match &mut save.stage {
                 Stage::Quit => {
                     if save.quit && !self.client.saved_for_exit {
-                        self.client_logging_out();
+                        self.client_logging_out(lp);
                     }
                     Ok(true)
                 }
@@ -137,7 +137,7 @@ impl crate::game::ClientGame<'_> {
                     if save.quit {
                         self.client.integrated.take().unwrap().stop()?;
                     } else {
-                        self.finish_leave_server(None)?;
+                        self.finish_leave_server(lp, None)?;
                     }
                     Ok(true)
                 }
@@ -154,7 +154,7 @@ impl crate::game::ClientGame<'_> {
                 if save.quit && !save.close {
                     // A window close during a control save still has to close
                     // containers and save the resulting inventory changes.
-                    self.begin_closing_save(true)?;
+                    self.begin_closing_save(lp, true)?;
                     return Ok(false);
                 }
                 if save.quit {
@@ -163,7 +163,7 @@ impl crate::game::ClientGame<'_> {
                 } else {
                     if save.close && self.client.title.0.is_none() {
                         self.finish_perf();
-                        self.finish_close_world()?;
+                        self.finish_close_world(lp)?;
                     }
                     self.common.clock.reset();
                     self.common.previous = Instant::now();

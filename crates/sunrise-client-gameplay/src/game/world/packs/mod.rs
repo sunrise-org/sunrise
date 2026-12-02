@@ -282,9 +282,9 @@ impl crate::game::ClientGame<'_> {
             title.drop_file(path.to_path_buf());
         }
     }
-    pub(in crate::game::client_side) fn resource_pack_infos(&mut self) -> Vec<PackInfo> {
+    pub(in crate::game::client_side) fn resource_pack_infos(&mut self, lp: &mut crate::game::ClientTurn) -> Vec<PackInfo> {
         let additional: Vec<_> = self
-            .discover_mod_packs(mod_api::PackType::ClientResources)
+            .discover_mod_packs(lp, mod_api::PackType::ClientResources)
             .into_iter()
             .map(into_resource_pack)
             .collect();
@@ -325,8 +325,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// The packs the pack screen offers and the current selection
     /// (`PackSelectionScreen` makes its `PackSelectionModel` from them).
-    pub fn refresh_pack_lists(&mut self) {
-        let infos = self.resource_pack_infos();
+    pub fn refresh_pack_lists(&mut self, lp: &mut crate::game::ClientTurn) {
+        let infos = self.resource_pack_infos(lp);
         let configs = pack_configs(&self.common.vanilla_root());
         let o = &mut self.client.chat_ui.options;
         o.pack_infos = infos;
@@ -343,18 +343,18 @@ impl crate::game::ClientGame<'_> {
     /// a worker under the progress overlay (`LoadingOverlay` over
     /// `ReloadableResourceManager.createReload`'s background executor), so
     /// the window keeps drawing; `drive_pack_reload` applies it.
-    pub(in crate::game) fn reload_packs(&mut self) {
+    pub(in crate::game) fn reload_packs(&mut self, lp: &mut crate::game::ClientTurn) {
         if let Err(e) = self.spawn_pack_reload(ReloadKind::Selection) {
-            self.selection_reload_failed(&format!("could not start the pack reload: {e}"));
+            self.selection_reload_failed(lp, &format!("could not start the pack reload: {e}"));
         }
     }
     /// NeoForge's `Minecraft.rollbackResourcePacks`: reset the selection and
     /// reload only if an optional pack was selected; otherwise show the error.
-    pub fn selection_reload_failed(&mut self, error: &str) {
+    pub fn selection_reload_failed(&mut self, lp: &mut crate::game::ClientTurn, error: &str) {
         log::warn!("Sunrise: resource reload failed: {error}");
         let mut all = packs::discover(&self.common.vanilla_root(), &packs_dir());
         all.extend(
-            self.discover_mod_packs(mod_api::PackType::ClientResources)
+            self.discover_mod_packs(lp, mod_api::PackType::ClientResources)
                 .into_iter()
                 .map(into_resource_pack),
         );
@@ -363,7 +363,7 @@ impl crate::game::ClientGame<'_> {
             if self.spawn_pack_reload(ReloadKind::Selection).is_ok() {
                 // addResourcePackLoadFailToast(null), SystemToast.addOrUpdate.
                 let title = sunrise_game_data::text::Text::translate("resourcePack.load_fail", &[]);
-                self.add_or_update_system_toast(
+                self.add_or_update_system_toast(lp, 
                     super::toast_manager::SystemToastId::PackLoadFailure,
                     sunrise_client::toasts::SystemToast::new(title, None),
                 );
@@ -371,7 +371,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if self.client.screen != super::Screen::Options {
-            self.open_options_at(
+            self.open_options_at(lp, 
                 self.client.title.0.is_some(),
                 sunrise_client::options_ui::Page::Packs,
             );
@@ -523,7 +523,7 @@ impl crate::game::ClientGame<'_> {
     /// `LoadingOverlay.tick` once the reload is done: the staged pack is
     /// applied on the render thread, and its outcome goes to whoever asked
     /// (`reloadResourcePacks`' callback, or `PackReloadConfig.Callbacks`).
-    pub fn drive_pack_reload(&mut self) {
+    pub fn drive_pack_reload(&mut self, lp: &mut crate::game::ClientTurn) {
         let Some((kind, staged)) = self
             .client
             .pack_reload
@@ -535,7 +535,7 @@ impl crate::game::ClientGame<'_> {
         };
         self.client.pack_reload.0 = None;
         let result =
-            staged.and_then(|staged| self.apply_staged_pack(staged).map_err(|e| e.to_string()));
+            staged.and_then(|staged| self.apply_staged_pack(lp, staged).map_err(|e| e.to_string()));
         if let Some(overlay) = &mut self.client.reload_overlay {
             overlay.fade_out = Some(Instant::now());
         }
@@ -543,7 +543,7 @@ impl crate::game::ClientGame<'_> {
             ReloadKind::Selection => {
                 self.mods_reloaded(result.is_ok());
                 if let Err(e) = result {
-                    self.selection_reload_failed(&e);
+                    self.selection_reload_failed(lp, &e);
                 }
             }
             ReloadKind::Server => {
@@ -556,7 +556,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// The render-thread half: the renderer on the new pack's textures, then
     /// the swap (`ReloadInstance`'s application listeners).
-    pub fn apply_staged_pack(&mut self, staged: StagedPack) -> sunrise_game_data::Result<()> {
+    pub fn apply_staged_pack(&mut self, lp: &mut crate::game::ClientTurn, staged: StagedPack) -> sunrise_game_data::Result<()> {
         let StagedPack {
             root,
             client_applies,
@@ -654,7 +654,7 @@ impl crate::game::ClientGame<'_> {
             .skip_modded_splashes_if_vanilla_modified;
         let gui = gui.with_splashes(&pack.source, &self.common.vanilla_root(), skip);
         let has_renderer = renderer.is_some();
-        let upload = self.publish_client_atlases(&client_pack.render, gui, renderer);
+        let upload = self.publish_client_atlases(lp, &client_pack.render, gui, renderer);
         // With the atlas visible, admit the models at the model manager's point
         // in the listener order. All renderer and model validation is finished.
         self.apply_client_reload(client_applies, |game: &mut super::ClientGame<'_>| {
@@ -677,7 +677,7 @@ impl crate::game::ClientGame<'_> {
                 .apply_resources(armor_stand_assets);
             game.client.armor_stand_assets.0.extensions = item_extensions;
             game.client.entity_models = entity_models;
-            game.side_clear_random_tick_sections();
+            game.side_clear_random_tick_sections(lp);
             game.portal_sections.clear();
             game.options.resources = root.clone();
             game.client.falling_vertices.get_mut().clear();
@@ -779,18 +779,18 @@ impl crate::game::ClientGame<'_> {
             let context = game.worker_context();
             game.client
                 .streaming
-                .reload_resources(&mut game.common.lv.world, context);
+                .reload_resources(&mut lp.common.lv.world, context);
             game.client.pending_uploads.0.clear();
             game.install_model_upload(upload);
             if has_renderer {
-                game.apply_ui_settings();
+                game.apply_ui_settings(lp);
             }
             game.client.chat_ui.chat.rescale(&game.client.gui.atlas);
-            game.install_loop_context(loop_context);
-            game.resolve_entity_renderers();
-            game.native_model_baking_completed();
+            game.install_loop_context(lp, loop_context);
+            game.resolve_entity_renderers(lp);
+            game.native_model_baking_completed(lp);
         });
-        self.native_client_resources_reloaded();
+        self.native_client_resources_reloaded(lp);
         Ok(())
     }
 }

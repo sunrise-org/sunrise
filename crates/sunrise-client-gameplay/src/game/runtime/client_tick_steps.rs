@@ -8,7 +8,7 @@ impl crate::game::ClientGame<'_> {
     /// does the client's own per-tick work and tells `client_tick_post`. With `event_loop`, an
     /// armed tick script plays its step before the game ticks.
     pub fn client_tick_steps(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         steps: u32,
         event_loop: Option<&dyn EventLoopCtl>,
     ) -> Result<()> {
@@ -23,48 +23,48 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::social::set_presence_status(self.presence_status());
             sunrise_client::social::tick();
             // Minecraft.tick: every client tick, paused or not, in menus too.
-            self.native_client_tick_pre();
+            self.native_client_tick_pre(lp);
             if self.client.title.0.is_none() && !self.common.pause {
                 if let Some(event_loop) = event_loop
                     && self.client.tick_script.armed()
                 {
-                    self.tick_script_step(event_loop);
+                    self.tick_script_step(lp, event_loop);
                 }
-                sunrise_level::spans::time("tick", || self.tick())?;
+                sunrise_level::spans::time("tick", || self.tick(lp))?;
                 if self.client.remote.is_some() {
                     // Cave mood (a shader pack's playerMood) samples on a random
                     // seeded from the clock: under `SUNRISE_STILL` it waits for the
                     // world and draws from its tick.
                     if !self.common.clock.still() {
-                        self.tick_ambience();
+                        self.tick_ambience(lp);
                     } else if self.common.clock.runs_normally() {
-                        self.client.ambience.reseed(self.visual_ticks() as i64);
-                        self.tick_ambience();
+                        self.client.ambience.reseed(self.visual_ticks(lp) as i64);
+                        self.tick_ambience(lp);
                     }
-                    self.tick_fov();
+                    self.tick_fov(lp);
                 }
             } else if self.common.pause {
                 // Minecraft.tick still picks while the game mode and level are paused.
-                self.refresh_client_pick(1.0);
+                self.refresh_client_pick(lp, 1.0);
             }
             if self.client.title.0.is_none() {
                 self.tick_friends();
             }
-            self.tick_options();
-            self.tick_advancements();
+            self.tick_options(lp);
+            self.tick_advancements(lp);
             self.tick_waiting_dialog();
-            self.tick_win_screen()?;
-            self.native_configs_tick_client();
+            self.tick_win_screen(lp)?;
+            self.native_configs_tick_client(lp);
             // Gui.tick runs ChatListener.tick paused or not; Hud.tickCount advances
             // only when unpaused, including when there is no level on the title screen.
             if !self.common.pause {
                 self.client.gui_ticks = self.client.gui_ticks.wrapping_add(1);
             }
-            self.tick_chat_queue();
-            self.tick_music();
-            self.tick_sound_engine();
+            self.tick_chat_queue(lp);
+            self.tick_music(lp);
+            self.tick_sound_engine(lp);
             // ClientTickEvent.Post, the tick's work done.
-            self.native_client_tick_post();
+            self.native_client_tick_post(lp);
             self.common.clock.record(started.elapsed());
         }
         self.common
@@ -73,19 +73,19 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// The window's own lead of a tick: debug keys and charts, the tutorial and the creative screen.
-    pub(in crate::game) fn tick_client_lead(&mut self) -> Result<()> {
-        self.tick_debug_keys()?;
+    pub(in crate::game) fn tick_client_lead(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
+        self.tick_debug_keys(lp)?;
         self.tick_debug_charts();
-        self.tick_tutorial();
+        self.tick_tutorial(lp);
         if self.client.screen == Screen::Creative {
-            self.refresh_creative_tabs();
+            self.refresh_creative_tabs(lp);
             // CreativeModeInventoryScreen.containerTick: a player without
             // infinite materials gets the survival inventory instead.
-            if !self.common.pl.creative {
-                if let Some(c) = self.common.pl.carried.take() {
-                    let _ = self.add_stack_to_inventory(c);
+            if !lp.common.pl.creative {
+                if let Some(c) = lp.common.pl.carried.take() {
+                    let _ = self.add_stack_to_inventory(lp, c);
                 }
-                self.set_screen(Screen::Inventory);
+                self.set_screen(lp, Screen::Inventory);
             }
         }
         Ok(())

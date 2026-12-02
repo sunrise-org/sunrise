@@ -885,7 +885,7 @@ impl crate::game::ServerGame<'_> {
                 map.unbind_index();
             }
         }
-        self.entity_section_forget(entity);
+        self.entity_section_forget(lp, entity);
     }
     /// Run part of `ServerPlayer.die` on the victim's body. A hit that already
     /// has the body installed must not try to enter the same guest again.

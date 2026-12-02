@@ -11,7 +11,7 @@ impl ClientGame<'_> {
     /// to the camera), lit by `packed` as the entity pass packs it: true when it was one and is
     /// drawn.
     pub(in crate::game) fn thrown_item_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         a: &Projectile,
         alpha: f64,
         at: [f64; 3],
@@ -46,7 +46,7 @@ impl ClientGame<'_> {
                 eye_height,
                 camera,
             );
-            self.apply_render_state_modifiers(
+            self.apply_render_state_modifiers(lp, 
                 entity_type,
                 None,
                 (a.core.id != 0).then_some(a.core.id),
@@ -54,7 +54,7 @@ impl ClientGame<'_> {
             );
             if let Some(resolved) = resolved {
                 let block = at.map(|x| x.floor() as i32);
-                if self.mod_entity_renderer_geometry_prepared(
+                if self.mod_entity_renderer_geometry_prepared(lp, 
                     &resolved,
                     &entity,
                     entity_type,
@@ -75,10 +75,10 @@ impl ClientGame<'_> {
         };
         let mut owner = super::item_draw::owner_at(at, 0.0, a.kind.id());
         owner.entity_id = Some(a.core.id);
-        let state = self.resolve_item(&stack, DisplayContext::Ground, Some(&owner), 0);
+        let state = self.resolve_item(lp, &stack, DisplayContext::Ground, Some(&owner), 0);
         let pose =
-            glam::Mat4::from_translation(c) * glam::Mat4::from_quat(self.camera_orientation());
-        self.submit_item_world(&state, pose, packed, out);
+            glam::Mat4::from_translation(c) * glam::Mat4::from_quat(self.camera_orientation(lp));
+        self.submit_item_world(lp, &state, pose, packed, out);
         true
     }
 }

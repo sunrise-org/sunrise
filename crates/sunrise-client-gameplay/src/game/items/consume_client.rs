@@ -6,7 +6,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_world::consumable::EmissionWorld;
 
-struct ClientEmitter<'a, 'g>(&'a mut crate::game::ClientGame<'g>);
+struct ClientEmitter<'a, 'g>(&'a mut crate::game::ClientGame<'g>, pub &'a mut crate::game::ClientTurn,);
 
 impl EmissionWorld for ClientEmitter<'_, '_> {
     type Error = Infallible;
@@ -14,18 +14,15 @@ impl EmissionWorld for ClientEmitter<'_, '_> {
     type Sound = String;
     type Random = ();
     type Source = EntityRandom;
-    fn random_source(&mut self, (): ()) -> &mut EntityRandom {
-        &mut self
-            .0
-            .common
-            .pl
+    fn random_source<'a>(&mut self, (): ()) -> &'a mut EntityRandom {
+        &mut self.lp.common.pl
             .player
             .as_mut()
             .expect("emitting player")
             .random
     }
     fn spawn_item_particles(&mut self, stack: ItemStack, count: i32) -> Result<(), Infallible> {
-        self.0.eat_particles(&stack, count.max(0) as u32);
+        self.0.eat_particles(self.lp, &stack, count.max(0) as u32);
         Ok(())
     }
     fn overrides_consume_sound(&self) -> bool {
@@ -35,7 +32,7 @@ impl EmissionWorld for ClientEmitter<'_, '_> {
         unreachable!("players play the consumable's own sound")
     }
     fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
-        self.0.play_client_player_sound(&sound, volume, pitch);
+        self.0.play_client_player_sound(self.lp, &sound, volume, pitch);
         Ok(())
     }
 }
@@ -43,19 +40,19 @@ impl EmissionWorld for ClientEmitter<'_, '_> {
 impl ClientGame<'_> {
     /// Client-side `Consumable.emitParticlesAndSounds`.
     pub(in crate::game) fn client_emit_consume(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         consumable: &ItemConsumable,
         stack: &ItemStack,
         count: i32,
     ) {
-        if self.common.pl.player.is_some() {
-            let Ok(()) = consumable.emit(&mut ClientEmitter(self), (), stack.clone(), count);
+        if lp.common.pl.player.is_some() {
+            let Ok(()) = consumable.emit(&mut ClientEmitter(self, &mut *lp), (), stack.clone(), count);
         }
     }
 
     /// `LivingEntity.handleEntityEvent(46)` for the entity the packet names:
     /// this player, or a mob the client is drawing.
-    pub(in crate::game::client_side) fn entity_teleport_particles(&mut self, id: i32) {
+    pub(in crate::game::client_side) fn entity_teleport_particles(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
         if self
             .client
             .remote
@@ -66,9 +63,7 @@ impl ClientGame<'_> {
             return;
         }
         let spawned = {
-            let Some(m) = self
-                .common
-                .lv
+            let Some(m) = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()

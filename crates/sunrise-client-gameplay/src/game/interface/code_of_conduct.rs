@@ -128,7 +128,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `handleCodeOfConduct`: text accepted before for this server is
     /// accepted at once; otherwise the screen opens over the connecting one.
-    pub(in crate::game::client_side) fn handle_code_of_conduct(&mut self, text: String) {
+    pub(in crate::game::client_side) fn handle_code_of_conduct(&mut self, lp: &mut crate::game::ClientTurn, text: String) {
         let Some(r) = &self.client.remote else {
             return;
         };
@@ -137,8 +137,8 @@ impl crate::game::ClientGame<'_> {
             r.session.accept_code_of_conduct();
             return;
         }
-        self.open_screen_overlay("code_of_conduct", |game| {
-            game.capture(false);
+        self.open_screen_overlay(lp, "code_of_conduct", |game| {
+            game.capture(lp, false);
             game.client.code_of_conduct = Some(Prompt {
                 text,
                 hash,
@@ -151,17 +151,17 @@ impl crate::game::ClientGame<'_> {
     /// `CodeOfConductScreen.onResult`: accepting tells the server, declining
     /// ends the connection. The entry keeps the text only when it was
     /// accepted with the box ticked, else the stored text is cleared.
-    fn answer_code_of_conduct(&mut self, accepted: bool) -> Result<()> {
+    fn answer_code_of_conduct(&mut self, lp: &mut crate::game::ClientTurn, accepted: bool) -> Result<()> {
         let Some(prompt) = self.client.code_of_conduct.take() else {
             return Ok(());
         };
         if accepted {
-            self.refresh_screen_widgets();
+            self.refresh_screen_widgets(lp);
             if let Some(r) = &self.client.remote {
                 r.session.accept_code_of_conduct();
             }
-            if self.common.pl.player.is_some() && self.client.screen == Screen::Playing {
-                self.capture(true);
+            if lp.common.pl.player.is_some() && self.client.screen == Screen::Playing {
+                self.capture(lp, true);
             }
         }
         let kept = if accepted && prompt.stop_showing {
@@ -174,10 +174,10 @@ impl crate::game::ClientGame<'_> {
             return Ok(());
         }
         let reason = Text::translate("multiplayer.disconnect.code_of_conduct", &[]);
-        self.leave_server(Some(reason))
+        self.leave_server(lp, Some(reason))
     }
 
-    pub(in crate::game::client_side) fn draw_code_of_conduct(&self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_code_of_conduct(&self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         let Some(prompt) = &self.client.code_of_conduct else {
             return;
         };
@@ -193,7 +193,7 @@ impl crate::game::ClientGame<'_> {
         });
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
-        if self.common.pl.player.is_none() {
+        if lp.common.pl.player.is_none() {
             // In place of the connecting screen, on its background.
             batch.fill(atlas, 0.0, 0.0, w, h, rgba(20, 20, 20, 255));
         }
@@ -204,7 +204,7 @@ impl crate::game::ClientGame<'_> {
             0.0,
             w,
             h,
-            self.common.pl.player.is_some(),
+            lp.common.pl.player.is_some(),
         );
         let layout = prompt.layout(&atlas.font, (w, h));
         let cursor = self.client.cursor;
@@ -342,10 +342,10 @@ impl crate::game::ClientGame<'_> {
                 ui::button(batch, atlas, x, y, bw, bh, label, true, hover);
             });
         }
-        self.draw_overlay_mounted_widgets(batch, "code_of_conduct");
+        self.draw_overlay_mounted_widgets(lp, batch, "code_of_conduct");
     }
 
-    pub(in crate::game) fn code_of_conduct_press_child(&mut self, tag: u64) -> Result<bool> {
+    pub(in crate::game) fn code_of_conduct_press_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> Result<bool> {
         match tag {
             0 => {
                 let Some(prompt) = self.client.code_of_conduct.as_mut() else {
@@ -360,7 +360,7 @@ impl crate::game::ClientGame<'_> {
                     return Ok(false);
                 }
                 self.play_audio_button_click();
-                self.answer_code_of_conduct(tag == 1)?;
+                self.answer_code_of_conduct(lp, tag == 1)?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -368,7 +368,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// A left click: the box toggles, a button answers.
-    pub(in crate::game::client_side) fn code_of_conduct_click(&mut self) -> Result<bool> {
+    pub(in crate::game::client_side) fn code_of_conduct_click(&mut self, lp: &mut crate::game::ClientTurn) -> Result<bool> {
         let size = self.gui_size();
         let cursor = self.client.cursor;
         let Some(prompt) = self.client.code_of_conduct.as_mut() else {
@@ -390,7 +390,7 @@ impl crate::game::ClientGame<'_> {
         }
         self.play_audio_button_click();
         if let Some(accepted) = answer {
-            self.answer_code_of_conduct(accepted)?;
+            self.answer_code_of_conduct(lp, accepted)?;
         }
         Ok(true)
     }

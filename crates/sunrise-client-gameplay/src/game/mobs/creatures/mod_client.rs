@@ -123,33 +123,33 @@ impl crate::game::ClientGame<'_> {
     }
     /// The level as remote client arrows see it (no server hooks or owner table).
     pub(in crate::game) fn client_arrow_scene<'s>(
-        &'s self,
+        &'s self, lp: &'s crate::game::ClientTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
-        self.common.arrow_scene_with(rain, None, &())
+        self.common.arrow_scene_with(&lp.common, rain, None, &())
     }
     pub(in crate::game) fn client_shulker_lid_push(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         shulker: u32,
         area: Aabb,
         delta: [f64; 3],
     ) {
         let lid = Lid::Shulker(shulker);
         let movement = Vec3::new(delta[0], delta[1], delta[2]);
-        self.lid_push_local(lid, area, movement);
+        self.lid_push_local(lp, lid, area, movement);
     }
     pub(in crate::game) fn client_handle_mob_events_reusable(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         events: &mut Vec<MobEvent>,
     ) -> Result<()> {
-        self.handle_client_mob_events(events);
+        self.handle_client_mob_events(lp, events);
         Ok(())
     }
     /// A beam target's centre (half its height), interpolated.
-    pub(in crate::game) fn beam_target(&self, who: Option<Who>, alpha: f64) -> Option<glam::DVec3> {
+    pub(in crate::game) fn beam_target(&self, lp: &crate::game::ClientTurn, who: Option<Who>, alpha: f64) -> Option<glam::DVec3> {
         match who? {
             Who::Player => {
-                let p = self.common.pl.player.as_ref()?;
+                let p = lp.common.pl.player.as_ref()?;
                 let (a, b) = (self.common.previous_position, p.position);
                 Some(glam::DVec3::new(
                     a.x + (b.x - a.x) * alpha,
@@ -158,9 +158,7 @@ impl crate::game::ClientGame<'_> {
                 ))
             }
             Who::Mob(id) => {
-                let m = self
-                    .common
-                    .lv
+                let m = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -176,28 +174,28 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub fn mob_run_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         frame: &MobDrawFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
     ) {
         if frame.precheck {
-            self.mob_run::<true>(&frame.living, range, out);
+            self.mob_run::<true>(lp, &frame.living, range, out);
         } else {
-            self.mob_run::<false>(&frame.living, range, out);
+            self.mob_run::<false>(lp, &frame.living, range, out);
         }
     }
     pub(in crate::game) fn mob_run<const PRECHECK: bool>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         frame: &LivingFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
     ) {
-        for mob in &self.common.lv.entities.mobs[range] {
-            self.living_geometry::<PRECHECK>(mob, frame, out);
+        for mob in &lp.common.lv.entities.mobs[range] {
+            self.living_geometry::<PRECHECK>(lp, mob, frame, out);
         }
     }
-    pub fn begin_mob_geometry(&self, camera: glam::DVec3, alpha: f64) -> MobDrawFrame<'_> {
+    pub fn begin_mob_geometry(&self, lp: &crate::game::ClientTurn, camera: glam::DVec3, alpha: f64) -> MobDrawFrame<'_> {
         // The coarse mob bounds pay off only in dense async scenes; otherwise,
         // keep the existing exact mesh-culling path.
         let precheck = self.client.settings.sunrise.entity_culling
@@ -210,29 +208,27 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|culler| culler.camera_is_stationary())
             && self.client.settings.sunrise.entity_culling_precheck != 0
-            && self.common.lv.entities.mobs.len()
+            && lp.common.lv.entities.mobs.len()
                 >= self.client.settings.sunrise.entity_culling_precheck as usize
             && !self.client.occlusion.0.shadow_casters.0
             && mod_api::__private::mods().is_empty();
         self.client.rendered_mobs.set(0);
         // What custom entity model animations read of the frame.
         sunrise_client::mobs::cem_anim::set_frame(sunrise_client::mobs::cem_anim::Frame {
-            time: self.common.lv.world.game_time as f64 + alpha,
-            day_time: self.common.lv.world.day_time as f64 + alpha,
-            dimension: match self.common.lv.dim {
+            time: lp.common.lv.world.game_time as f64 + alpha,
+            day_time: lp.common.lv.world.day_time as f64 + alpha,
+            dimension: match lp.common.lv.dim {
                 Dim::Overworld | Dim::Extra(_) => 0.0,
                 Dim::Nether => -1.0,
                 Dim::End => 1.0,
             },
-            player: self
-                .common
-                .pl
+            player: lp.common.pl
                 .player
                 .as_ref()
                 .map_or(camera.to_array(), |p| {
                     [p.position.x, p.position.y, p.position.z]
                 }),
-            player_rot: [self.common.pl.pitch, self.common.pl.yaw],
+            player_rot: [lp.common.pl.pitch, lp.common.pl.yaw],
             paused: self.common.pause,
             first_person: self.client.camera_type.is_first_person(),
             third_person_reversed: self.client.camera_type
@@ -364,12 +360,12 @@ impl crate::game::ClientGame<'_> {
     /// `Guardian.aiStep` on a client: two bubbles a tick trailing a guardian
     /// that swims along, and bubbles up the beam to its target. The server
     /// never draws them, so the mob's own random stays untouched.
-    pub(in crate::game::client_side) fn guardian_bubbles(&mut self) {
+    pub(in crate::game::client_side) fn guardian_bubbles(&mut self, lp: &mut crate::game::ClientTurn) {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
         use sunrise_sim::mobs::guardian;
         let mut swimming = Vec::new();
         let mut beams = Vec::new();
-        for m in &self.common.lv.entities.mobs {
+        for m in &lp.common.lv.entities.mobs {
             if !m.alive() || !matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
                 continue;
             }
@@ -379,7 +375,7 @@ impl crate::game::ClientGame<'_> {
                 swimming.push((at, width, height, m.view_vector()));
             }
             if let Some((_, scale)) = guardian::beam(m, 0.0)
-                && let Some(t) = self.beam_target(m.ai.target, 1.0)
+                && let Some(t) = self.beam_target(lp, m.ai.target, 1.0)
             {
                 beams.push(([at[0], m.eye_y(), at[2]], [t.x, t.y, t.z], f64::from(scale)));
             }
@@ -416,7 +412,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Handle client-produced `MobEvent` visuals and local movement effects.
-    pub fn handle_client_mob_events(&mut self, events: &mut Vec<sunrise_sim::mobs::MobEvent>) {
+    pub fn handle_client_mob_events(&mut self, lp: &mut crate::game::ClientTurn, events: &mut Vec<sunrise_sim::mobs::MobEvent>) {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
         use sunrise_sim::mobs::MobEvent;
         for event in events.drain(..) {
@@ -448,7 +444,7 @@ impl crate::game::ClientGame<'_> {
                     at,
                     count,
                     speed,
-                } => self.client_landing_dust(state, Vec3::new(at[0], at[1], at[2]), count, speed),
+                } => self.client_landing_dust(lp, state, Vec3::new(at[0], at[1], at[2]), count, speed),
                 MobEvent::PowderSnowParticle { at, velocity } => {
                     self.client.particles.0.add(
                         &ParticleOptions::simple(ParticleType::Snowflake),
@@ -478,7 +474,7 @@ impl crate::game::ClientGame<'_> {
                             self.client.particles.0.add(&options, at, [0.0; 3]);
                         }
                         for _ in 0..count {
-                            let r = &mut self.common.lv.world.random;
+                            let r = &mut lp.common.lv.world.random;
                             let p = [
                                 at[0] + (f64::from(r.next_float()) - 0.5),
                                 at[1] + (f64::from(r.next_float()) - 0.5) * 0.5,
@@ -507,12 +503,12 @@ impl crate::game::ClientGame<'_> {
                         ParticleOptions::colored(ParticleType::EntityEffect, [r, g, b, 1.0]);
                     self.client.particles.0.add(&options, at, [0.0; 3]);
                 }
-                MobEvent::DigParticles { at } => self.warden_dig_particles(at),
+                MobEvent::DigParticles { at } => self.warden_dig_particles(lp, at),
                 MobEvent::LidPush {
                     shulker,
                     area,
                     delta,
-                } => self.client_shulker_lid_push(shulker, area, delta),
+                } => self.client_shulker_lid_push(lp, shulker, area, delta),
                 _ => {}
             }
         }
@@ -520,8 +516,8 @@ impl crate::game::ClientGame<'_> {
     /// `Snowball`/`ThrownEgg.handleEntityEvent(3)`: eight crumbs of the
     /// thrown item where it broke, at rest for a snowball, scattered by the
     /// client entity's random (the particle engine's here) for an egg.
-    pub(in crate::game::client_side) fn item_burst(&mut self, at: [f64; 3], item: &str) {
-        let options = self.item_particle(&sunrise_items::items::ItemStack::new(item, 1));
+    pub(in crate::game::client_side) fn item_burst(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3], item: &str) {
+        let options = self.item_particle(lp, &sunrise_items::items::ItemStack::new(item, 1));
         let egg = item == "minecraft:egg";
         for _ in 0..8 {
             let v = if egg {
@@ -538,7 +534,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn pickup_arrow_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -554,10 +550,10 @@ impl crate::game::ClientGame<'_> {
                 super::pickups::Taken::Arrow(a) => Some((&**a, super::pickups::position(p, alpha))),
                 _ => None,
             });
-        self.projectile_geometry(camera, alpha, taken, out);
+        self.projectile_geometry(lp, camera, alpha, taken, out);
     }
     pub(in crate::game) fn projectile_geometry<'a>(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         projectiles: impl Iterator<Item = (&'a Projectile, [f64; 3])>,
@@ -566,8 +562,8 @@ impl crate::game::ClientGame<'_> {
         let atlas = &self.client.gui.atlas;
         let (right, up) = thrown_item_axes(
             self.client.camera_type,
-            self.common.pl.yaw,
-            self.common.pl.pitch,
+            lp.common.pl.yaw,
+            lp.common.pl.pitch,
         );
         // A glowing projectile's outline: what it drew up to the next one.
         let mut glowing = None;
@@ -577,7 +573,7 @@ impl crate::game::ClientGame<'_> {
             }
             self.mark_entity(out.len(), a.entity_type());
             if a.core.id != 0
-                && let Some(rgb) = self.thing_outline(a.core.id, a.kind.id())
+                && let Some(rgb) = self.thing_outline(lp, a.core.id, a.kind.id())
             {
                 glowing = Some((out.len(), rgb));
             }
@@ -586,7 +582,7 @@ impl crate::game::ClientGame<'_> {
             // EntityRenderer.getPackedLightCoords: the block its light probe
             // (the eye) is in, at the position this frame draws rather than
             // this tick's, and not the one under its feet.
-            let light = self.common.lv.world.light(
+            let light = lp.common.lv.world.light(
                 at[0].floor() as i32,
                 a.light_probe_y(alpha).floor() as i32,
                 at[2].floor() as i32,
@@ -599,7 +595,7 @@ impl crate::game::ClientGame<'_> {
                 packed = (packed & 0xFF) | (u32::from(block) * 16) << 8;
             }
             if a.is_arrow() {
-                self.run_stock_render_state_modifiers(a.kind.id(), a.core.id, || {
+                self.run_stock_render_state_modifiers(lp, a.kind.id(), a.core.id, || {
                     let partial = alpha as f32;
                     let [width, height, eye_height] = a
                         .size_answer
@@ -669,7 +665,7 @@ impl crate::game::ClientGame<'_> {
                     out,
                 );
                 if a.arrow.as_ref().is_some_and(|s| s.on_fire()) {
-                    flame_geometry(atlas, c, 0.5, 0.5, self.common.pl.yaw, light, out);
+                    flame_geometry(atlas, c, 0.5, 0.5, lp.common.pl.yaw, light, out);
                 }
                 continue;
             }
@@ -785,7 +781,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 continue;
             }
-            if self.thrown_item_geometry(a, alpha, at, camera, c, packed, out) {
+            if self.thrown_item_geometry(lp, a, alpha, at, camera, c, packed, out) {
                 continue;
             }
             // `Entity.displayFireAnimation`: a thrown item that flew through a
@@ -794,7 +790,7 @@ impl crate::game::ClientGame<'_> {
             // over its box as any other entity renderer does.
             if a.on_fire() {
                 let size = a.kind.size() as f32;
-                flame_geometry(atlas, c, size, size, self.common.pl.yaw, light, out);
+                flame_geometry(atlas, c, size, size, lp.common.pl.yaw, light, out);
             }
             // `ThrownItemRenderer` for a fireball: the item `Fireball.getItem`
             // returns (a fire charge until `setItem` gave it another), its model
@@ -803,11 +799,11 @@ impl crate::game::ClientGame<'_> {
             if let Some(stack) = a.item.as_ref() {
                 let mut owner = super::item_draw::owner_at(at, 0.0, a.kind.id());
                 owner.entity_id = Some(a.core.id);
-                let state = self.resolve_item(stack, DisplayContext::Ground, Some(&owner), 0);
+                let state = self.resolve_item(lp, stack, DisplayContext::Ground, Some(&owner), 0);
                 let pose = glam::Mat4::from_translation(c)
-                    * glam::Mat4::from_quat(self.camera_orientation())
+                    * glam::Mat4::from_quat(self.camera_orientation(lp))
                     * glam::Mat4::from_scale(glam::Vec3::splat(a.sprite_scale()));
-                self.submit_item_world(&state, pose, packed, out);
+                self.submit_item_world(lp, &state, pose, packed, out);
                 continue;
             }
             let Some(name) = a.item_sprite() else {
@@ -854,20 +850,18 @@ impl crate::game::ClientGame<'_> {
         self.other_creature_geometry(camera, alpha, out);
     }
     pub(in crate::game) fn other_creature_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        self.elder_apparition_geometry(alpha, out);
-        self.spawner_geometry(camera, alpha, out);
-        let live = self
-            .common
-            .lv
+        self.elder_apparition_geometry(lp, alpha, out);
+        self.spawner_geometry(lp, camera, alpha, out);
+        let live = lp.common.lv
             .entities
             .projectiles
             .iter()
-            .filter(|a| !self.hides_as_camera(a.core.id))
+            .filter(|a| !self.hides_as_camera(lp, a.core.id))
             .map(|a| {
                 let at = [
                     a.previous.x + (a.core.position.x - a.previous.x) * alpha,
@@ -876,6 +870,6 @@ impl crate::game::ClientGame<'_> {
                 ];
                 (a, at)
             });
-        self.projectile_geometry(camera, alpha, live, out);
+        self.projectile_geometry(lp, camera, alpha, live, out);
     }
 }

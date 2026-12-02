@@ -7,13 +7,13 @@ impl ClientGame<'_> {
     /// Visit each column's height by `heightmap` in the client's open level, `None` where its
     /// chunk is not loaded. Loads nothing.
     pub(in crate::game) fn level_visit_surface_heights(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         level: mod_api::LevelRef,
         columns: &[(i32, i32)],
         heightmap: mod_api::Heightmap,
         visit: &mut dyn FnMut((i32, i32), Option<i32>) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, mod_api::LevelReadError> {
-        let world = self.native_level_read_world_result(level)?;
+        let world = self.native_level_read_world_result(lp, level)?;
         let started = std::time::Instant::now();
         let mut last: Option<((i32, i32), bool)> = None;
         let mut flow = ControlFlow::Continue(());

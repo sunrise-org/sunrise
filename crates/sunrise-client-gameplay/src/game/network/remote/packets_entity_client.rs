@@ -3,7 +3,7 @@ use super::*;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `C::DamageEvent`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_damage_event_packet(&mut self, p: play::DamageEvent) {
+    pub(in crate::game) fn apply_damage_event_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::DamageEvent) {
         // ClientPacketListener.handleDamageEvent: LivingEntity.handleDamageEvent
         // jolts the walk animation and restarts the hurt flash, and the
         // hurt player's own client plays its hurt sound (`Player.getHurtSound`:
@@ -28,50 +28,50 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|id| {
                     self.common
                         .mob_index
-                        .get(&self.common.lv.entities.mobs, id)
+                        .get(&lp.common.lv.entities.mobs, id)
                         .map(|m| m.kind.id.to_string())
                 });
             self.common
                 .events
                 .note_hit(cause.unwrap_or_else(|| "unknown".into()), by);
-            if let Some(pl) = self.common.pl.player.as_mut() {
+            if let Some(pl) = lp.common.pl.player.as_mut() {
                 pl.health.animate_hurt();
                 let sound = self.remote_hurt_sound(p.source_type);
                 let pitch = player_voice_pitch();
-                self.play_client_player_sound(sound, 1.0, pitch);
+                self.play_client_player_sound(lp, sound, 1.0, pitch);
             }
         } else if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             m.limb_speed = 1.5;
             m.hurt_time = 10;
             // LivingEntity.handleDamageEvent.
             m.invulnerable = 20;
         } else {
-            self.remote_dragon_hurt(p.id);
+            self.remote_dragon_hurt(lp, p.id);
         }
     }
     /// `C::EntityEvent`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_entity_event_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::EntityEvent,
     ) -> Result<()> {
         if p.event == super::super::fireworks::FIREWORK_EXPLODE_EVENT {
-            self.remote_firework_explosion(p.id);
+            self.remote_firework_explosion(lp, p.id);
         }
-        self.remote_fangs_event(p.id as u32, p.event);
-        self.remote_boat_event(p.id, p.event);
+        self.remote_fangs_event(lp, p.id as u32, p.event);
+        self.remote_boat_event(lp, p.id, p.event);
         // MinecartTNT.handleEntityEvent 70: prime the fuse the window draws.
-        self.remote_tnt_cart_event(p.id, p.event);
+        self.remote_tnt_cart_event(lp, p.id, p.event);
         // Arrow.handleEntityEvent 0: a tipped arrow's burst of particles.
         if p.event == 0 {
-            self.remote_arrow_puff(p.id as u32);
+            self.remote_arrow_puff(lp, p.id as u32);
         }
         // LivingEntity.handleEntityEvent 2: a spear's hit felt.
         if p.event == 2 {
-            self.remote_kinetic_hit(p.id);
+            self.remote_kinetic_hit(lp, p.id);
         }
         // LocalPlayer.setPermissions also refreshes an open World Options screen.
         if (24..=28).contains(&p.event)
@@ -82,7 +82,7 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|r| r.entity_id == p.id)
         {
             self.common.ui.registries.permission = (p.event - 24) as u8;
-            self.remote_world_options_permission(p.event >= 26);
+            self.remote_world_options_permission(lp, p.event >= 26);
         }
         // Player.handleEntityEvent 22 / 23: reduced debug info on / off.
         if (22..=23).contains(&p.event)
@@ -93,31 +93,31 @@ impl crate::game::ClientGame<'_> {
         }
         // Ravager.handleEntityEvent 69: the roar's puff and push.
         if p.event == 69 {
-            self.remote_ravager_roar(p.id);
+            self.remote_ravager_roar(lp, p.id);
         }
         // ClientPacketListener.handleEntityEvent 63: a sniffer's digging sound.
         if p.event == 63 {
-            self.start_sniffer_digging_sound(p.id as u32);
+            self.start_sniffer_digging_sound(lp, p.id as u32);
         }
         // ClientPacketListener.handleEntityEvent 21: a guardian's hum.
         if p.event == 21 {
-            self.start_guardian_sound(p.id as u32);
+            self.start_guardian_sound(lp, p.id as u32);
         }
         // ZombieVillager.handleEntityEvent 16: the cure starts.
         if p.event == 16 {
-            self.zombie_villager_cure_sound(p.id as u32);
+            self.zombie_villager_cure_sound(lp, p.id as u32);
         }
         // Witch.handleEntityEvent 15: the magic puffs over its hat.
         if p.event == 15 {
-            self.witch_magic_particles(p.id as u32);
+            self.witch_magic_particles(lp, p.id as u32);
         }
         // MinecartTNT.handleEntityEvent 70: primeFuse on the client.
         if p.event == 70 {
-            self.remote_cart_primed(p.id as u32);
+            self.remote_cart_primed(lp, p.id as u32);
         }
         // Fox.handleEntityEvent 45: the crumbs of the food in its mouth.
         if p.event == 45 {
-            self.fox_eat_particles(p.id as u32);
+            self.fox_eat_particles(lp, p.id as u32);
         }
         // Rabbit.handleEntityEvent(1): the hop clocks, and
         // Entity.spawnSprintParticle (one block-dust crumb).
@@ -126,7 +126,7 @@ impl crate::game::ClientGame<'_> {
                 let m = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.lv.entities.mobs, p.id as u32);
+                    .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32);
                 if let Some(m) = m
                     && m.species() == sunrise_sim::mobs::Species::Rabbit
                 {
@@ -144,11 +144,11 @@ impl crate::game::ClientGame<'_> {
             };
             if let Some((position, movement, width, support)) = hop {
                 let id = p.id as u32;
-                self.sprint_particle(position, movement, support, width, |game| {
+                self.sprint_particle(lp, position, movement, support, width, |game| {
                     // this.random: the rabbit's own, x then z.
                     game.common
                         .mob_index
-                        .get_mut(&mut game.common.lv.entities.mobs, id)
+                        .get_mut(&mut lp.common.lv.entities.mobs, id)
                         .map(|m| (m.random.next_double(), m.random.next_double()))
                 });
             }
@@ -157,7 +157,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+                .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             sunrise_sim::mobs::aquatic::squid_cycle_event(m);
         }
@@ -167,21 +167,21 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+                .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             m.extra.swap_hands();
         }
         // LivingEntity.handleEntityEvent 47 to 52, 65 and 68: an
         // equipped item broke (onEquippedItemBroken).
         if let Some(slot) = sunrise_sim::mobs::item_break::equipment_break_slot(p.event) {
-            self.remote_equipment_break(p.id, slot);
+            self.remote_equipment_break(lp, p.id, slot);
         }
         // EntityEvent.DEATH: start the death animation.
         if p.event == 3
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+                .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             m.health = 0.0;
         }
@@ -194,61 +194,57 @@ impl crate::game::ClientGame<'_> {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.entity_id == p.id)
-            && self.common.pl.player.is_some()
+            && lp.common.pl.player.is_some()
         {
             let sound = "minecraft:entity.player.death";
             let pitch = player_voice_pitch();
-            self.play_client_player_sound(sound, 1.0, pitch);
+            self.play_client_player_sound(lp, sound, 1.0, pitch);
         }
         // The events that start a mob's animation (the warden's).
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             sunrise_sim::mobs::sync::entity_event(m, p.event as u8);
         }
         // LivingEntity.handleEntityEvent 46: portal particles from the
         // old position to the new one (chorus fruit, an enderman).
         if p.event == 46 {
-            self.entity_teleport_particles(p.id);
+            self.entity_teleport_particles(lp, p.id);
         }
         // LivingEntity.handleEntityEvent 60: the poof as the dead body goes.
         if p.event == 60
             && let Some(m) = self
                 .common
                 .mob_index
-                .get(&self.common.lv.entities.mobs, p.id as u32)
+                .get(&lp.common.lv.entities.mobs, p.id as u32)
         {
             let (at, w, h) = (m.core.position, f64::from(m.width()), f64::from(m.height()));
             self.death_poof([at.x, at.y, at.z], w, h);
         }
         if p.event == sunrise_gameplay_common::game::totem_common::TOTEM_EVENT {
-            self.remote_totem(p.id);
+            self.remote_totem(lp, p.id);
         }
         // Mob.handleEntityEvent 20: the spawn poof.
         if p.event == 20
-            && self
-                .common
-                .lv
+            && lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == p.id as u32)
         {
-            self.poof_particles(p.id as u32);
+            self.poof_particles(lp, p.id as u32);
         }
         // The particle bursts of Villager 12 to 14 and 42, TamableAnimal
         // and AbstractHorse 6 and 7, Animal and Allay 18, Ocelot 40 and
         // 41, Dolphin 38: the table in `entity_event_burst` is the one
         // list of them; any other event draws nothing here.
-        self.entity_event_particles(p.id as u32, p.event);
+        self.entity_event_particles(lp, p.id as u32, p.event);
         // Snowball and ThrownEgg.handleEntityEvent 3: the crumbs where
         // the projectile is (the server removes it right after).
         if p.event == 3 {
-            let crumbs = self
-                .common
-                .lv
+            let crumbs = lp.common.lv
                 .entities
                 .projectiles
                 .iter()
@@ -266,11 +262,11 @@ impl crate::game::ClientGame<'_> {
                     ))
                 });
             if let Some((at, item)) = crumbs {
-                self.item_burst(at, item);
+                self.item_burst(lp, at, item);
             }
         }
         if p.event == sunrise_gameplay_common::game::combat_common::DROWN_EVENT {
-            self.remote_drown(p.id);
+            self.remote_drown(lp, p.id);
         }
         // Entity events 53 and 54: honey crumbs while sliding, and the
         // ten from a landing (`HoneyBlock.showSlideParticles` /
@@ -282,14 +278,12 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|r| r.entity_id == p.id)
             {
-                self.common
-                    .pl
+                lp.common.pl
                     .player
                     .as_ref()
                     .map(|q| [q.position.x, q.position.y, q.position.z])
             } else {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -297,7 +291,7 @@ impl crate::game::ClientGame<'_> {
                     .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z])
             };
             if let Some(at) = at {
-                self.honey_entity_particles(at, p.event);
+                self.honey_entity_particles(lp, at, p.event);
             }
         }
         if p.event == sunrise_gameplay_common::game::item_use_common::USE_ITEM_COMPLETE_EVENT
@@ -307,13 +301,13 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|r| r.entity_id == p.id)
         {
-            self.remote_complete_using();
+            self.remote_complete_using(lp);
         }
         Ok(())
     }
     /// `C::RemoveMobEffect` (`LivingEntity.removeEffectNoUpdate`): from the player itself or
     /// from another living entity whose effects this client keeps.
-    pub(in crate::game) fn apply_remove_mob_effect_packet(&mut self, p: play::RemoveMobEffect) {
+    pub(in crate::game) fn apply_remove_mob_effect_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::RemoveMobEffect) {
         let Some(id) = self.remote_effect_id(p.effect) else {
             return;
         };
@@ -323,16 +317,14 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == p.id)
         {
-            self.common.pl.potion_effects.list.retain(|e| e.id != id);
+            lp.common.pl.potion_effects.list.retain(|e| e.id != id);
         } else if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             m.extra.client_effects.list.retain(|e| e.id != id);
-        } else if let Some(a) = self
-            .common
-            .lv
+        } else if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter_mut()
@@ -343,13 +335,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// Apply one validated `SynchedEntityData` entry (`assignValue` + `onSyncedDataUpdated`).
     pub(in crate::game::client_side) fn apply_set_entity_data_entry(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         entry: &(u8, i32, Value),
     ) {
         let (index, _, value) = entry;
         let single = std::slice::from_ref(entry);
-        let size_key = self.synched_size_key(id as u32);
+        let size_key = self.synched_size_key(lp, id as u32);
         if let Some(r) = self.client.remote.as_mut() {
             if let Some(t) = r.entities.get_mut(&id) {
                 match (index, value) {
@@ -391,9 +383,7 @@ impl crate::game::ClientGame<'_> {
         }
         // An item body may not exist until DATA_ITEM arrives; the tracker already has the flag.
         if let (5, Value::Bool(no_gravity)) = (index, value)
-            && let Some(item) = self
-                .common
-                .lv
+            && let Some(item) = lp.common.lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -401,11 +391,11 @@ impl crate::game::ClientGame<'_> {
         {
             item.no_gravity = *no_gravity;
         }
-        self.remote_mob_data(id, single);
+        self.remote_mob_data(lp, id, single);
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
             && m.species() == sunrise_sim::mobs::Species::Creeper
         {
             match (index, value) {
@@ -419,7 +409,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
         {
             match (index, value) {
                 // Strider.DATA_SUFFOCATING (after AgeableMob's two
@@ -432,9 +422,7 @@ impl crate::game::ClientGame<'_> {
         }
         // LivingEntity.DATA_LIVING_ENTITY_FLAGS: for another player
         // too, remote_mob_data's apply reads index 8 above.
-        let mannequin = self
-            .common
-            .lv
+        let mannequin = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -449,12 +437,12 @@ impl crate::game::ClientGame<'_> {
         // player lies down in their bed (drawn lying in it), or gets up.
         if other {
             if let (14, Value::OptPos(bed)) = (index, value) {
-                let code = bed.map_or(0, |b| self.common.bed_facing(b));
-                let at = bed.and_then(|head| self.sleeping_position(head));
+                let code = bed.map_or(0, |b| self.common.bed_facing(&lp.common, b));
+                let at = bed.and_then(|head| self.sleeping_position(lp, head));
                 if let Some(m) = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+                    .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
                 {
                     m.extra.ints[1] = code;
                     if bed.is_some() {
@@ -475,7 +463,7 @@ impl crate::game::ClientGame<'_> {
                 && let Some(m) = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+                    .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
             {
                 m.extra.main_hand_left = *arm == 0;
             }
@@ -485,7 +473,7 @@ impl crate::game::ClientGame<'_> {
                 && let Some(m) = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+                    .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
             {
                 m.extra.hidden_model_parts = !(*bits as u8) & 0x7F;
             }
@@ -500,16 +488,16 @@ impl crate::game::ClientGame<'_> {
         {
             match (index, value) {
                 // Player.DATA_SCORE_ID: DeathScreen reads this, not the XP packet.
-                (18, Value::Int(score)) => self.pl.player_score = *score,
+                (18, Value::Int(score)) => lp.common.pl.player_score = *score,
                 (14, Value::OptPos(bed)) => {
-                    if bed.is_some() && self.common.pl.sleeping.is_none() {
-                        self.common.pl.sleep_timer = 0;
+                    if bed.is_some() && lp.common.pl.sleeping.is_none() {
+                        lp.common.pl.sleep_timer = 0;
                     }
-                    self.common.pl.sleeping = *bed;
+                    lp.common.pl.sleeping = *bed;
                     if let Some(head) = *bed {
                         // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
-                        let at = self.sleeping_position(head);
-                        if let Some(pl) = self.common.pl.player.as_mut() {
+                        let at = self.sleeping_position(lp, head);
+                        if let Some(pl) = lp.common.pl.player.as_mut() {
                             if let Some(at) = at {
                                 pl.position = at;
                             }
@@ -519,8 +507,8 @@ impl crate::game::ClientGame<'_> {
                         if let Some(at) = at {
                             self.common.previous_position = at;
                         }
-                        self.common.pl.pitch = 0.0;
-                        self.snap_player_model_pitch();
+                        lp.common.pl.pitch = 0.0;
+                        self.snap_player_model_pitch(lp);
                     }
                 }
                 // Entity.DATA_SHARED_FLAGS_ID's sprinting bit: the
@@ -531,7 +519,7 @@ impl crate::game::ClientGame<'_> {
                 // Invisibility effect's, or a plugin's that hides
                 // the real body under a pose (#3788).
                 (0, Value::Byte(flags)) => {
-                    if let Some(pl) = self.common.pl.player.as_mut() {
+                    if let Some(pl) = lp.common.pl.player.as_mut() {
                         pl.sprinting = flags & 0x08 != 0;
                         // Entity.DATA_SHARED_FLAGS_ID's fall-flying
                         // bit (0x80, `Entity.setSharedFlag(7, ...)`):
@@ -553,7 +541,7 @@ impl crate::game::ClientGame<'_> {
                         // window's countdown ends with it.
                         if was_on_fire
                             && !on_fire
-                            && let Some(pl) = self.common.pl.player.as_mut()
+                            && let Some(pl) = lp.common.pl.player.as_mut()
                         {
                             pl.fire_ticks = pl.fire_ticks.min(0);
                         }
@@ -563,7 +551,7 @@ impl crate::game::ClientGame<'_> {
                 // Player.DATA_PLAYER_ABSORPTION_ID: the bubbles
                 // and golden hearts the server's player has.
                 (1, Value::Int(air)) => {
-                    if let Some(pl) = self.common.pl.player.as_mut() {
+                    if let Some(pl) = lp.common.pl.player.as_mut() {
                         pl.air = *air;
                     }
                 }
@@ -572,7 +560,7 @@ impl crate::game::ClientGame<'_> {
                 // for the frost overlay, the frozen hearts and the
                 // shiver of its third-person model (#11217).
                 (7, Value::Int(ticks)) => {
-                    if let Some(pl) = self.common.pl.player.as_mut() {
+                    if let Some(pl) = lp.common.pl.player.as_mut() {
                         pl.ticks_frozen = *ticks;
                     }
                 }
@@ -594,7 +582,7 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 (17, Value::Float(amount)) => {
-                    if let Some(pl) = self.common.pl.player.as_mut() {
+                    if let Some(pl) = lp.common.pl.player.as_mut() {
                         pl.internal_set_absorption(*amount);
                     }
                 }
@@ -603,21 +591,21 @@ impl crate::game::ClientGame<'_> {
                 // disables the raised shield does (Player.disableShield's
                 // stopUsingItem). LocalPlayer.onSyncedDataUpdated.
                 (8, Value::Byte(flags)) => {
-                    let selected = self.common.pl.selected;
-                    let using = self.common.pl.using;
-                    self.common.pl.using = synced_local_use(using, *flags, selected, |slot| {
-                        self.common.stack_in(slot).is_some()
+                    let selected = lp.common.pl.selected;
+                    let using = lp.common.pl.using;
+                    lp.common.pl.using = synced_local_use(using, *flags, selected, |slot| {
+                        self.common.stack_in(&lp.common, slot).is_some()
                     });
                     // onSyncedDataUpdated's useItemRemaining: getUseDuration,
                     // without startUsingItem's event.
                     if using.is_none()
-                        && let Some((slot, _)) = self.common.pl.using
-                        && let Some(stack) = self.common.stack_in(slot).cloned()
+                        && let Some((slot, _)) = lp.common.pl.using
+                        && let Some(stack) = self.common.stack_in(&lp.common, slot).cloned()
                     {
-                        self.common.pl.use_duration = self.use_duration(&stack);
-                        self.common.pl.use_start =
+                        lp.common.pl.use_duration = self.use_duration(lp, &stack);
+                        lp.common.pl.use_start =
                             sunrise_gameplay_common::game::item_use_common::UseStart::of(stack);
-                        self.side_reset_client_item_use();
+                        self.side_reset_client_item_use(lp);
                     }
                 }
                 _ => {}
@@ -635,7 +623,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+                .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
             && let (0, Value::Byte(flags)) = (index, value)
         {
             m.extra.crouching = flags & 2 != 0;
@@ -644,12 +632,10 @@ impl crate::game::ClientGame<'_> {
         if *index == ITEM_ENTITY_ITEM
             && let Value::Item(stack) = value
         {
-            self.remote_item_data(id, stack);
+            self.remote_item_data(lp, id, stack);
         }
         if matches!(*index, 1 | 5 | 8)
-            && let Some(orb) = self
-                .common
-                .lv
+            && let Some(orb) = lp.common.lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -663,16 +649,16 @@ impl crate::game::ClientGame<'_> {
                 _ => {}
             }
         }
-        self.remote_object_data(id, single);
-        self.remote_projectile_data(id, single);
-        self.remote_dragon_data(id, single);
+        self.remote_object_data(lp, id, single);
+        self.remote_projectile_data(lp, id, single);
+        self.remote_dragon_data(lp, id, single);
         // `onSyncedDataUpdated` → `refreshDimensions`: `EntityEvent.Size` when
         // this value changed the copy's pose or the size it follows.
-        self.native_synched_size(id as u32, size_key, *index, value);
+        self.native_synched_size(lp, id as u32, size_key, *index, value);
     }
     /// `ClientPacketListener.handleSetEntityData`: require an active level, ignore absent entities,
     /// and validate/assign each entry in wire order (`SynchedEntityData.assignValues`).
-    pub fn apply_set_entity_data_packet(&mut self, p: play::SetEntityData) -> Result<()> {
+    pub fn apply_set_entity_data_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetEntityData) -> Result<()> {
         if !self
             .client
             .remote
@@ -684,7 +670,7 @@ impl crate::game::ClientGame<'_> {
             )
             .into());
         }
-        let Some(kind) = self.remote_entity_kind(p.id) else {
+        let Some(kind) = self.remote_entity_kind(lp, p.id) else {
             return Ok(());
         };
         let schema = entity_data_schema::serializers(&kind);
@@ -710,15 +696,15 @@ impl crate::game::ClientGame<'_> {
                     raw_ingress::PacketError("Invalid entity data item type for field.").into(),
                 );
             }
-            self.apply_set_entity_data_entry(p.id, entry);
+            self.apply_set_entity_data_entry(lp, p.id, entry);
         }
         Ok(())
     }
     /// `C::SetEquipment`: its arms of `apply_packet`, guard and order kept.
-    pub(in crate::game) fn apply_set_equipment_packet(&mut self, p: play::SetEquipment) {
+    pub(in crate::game) fn apply_set_equipment_packet(&mut self, lp: &mut crate::game::ClientTurn, p: play::SetEquipment) {
         // ClientPacketListener.handleSetEquipment: what a mob or another
         // player holds and wears (EquipmentSlot ordinals).
-        self.remote_object_equipment(p.id, &p.slots);
+        self.remote_object_equipment(lp, p.id, &p.slots);
         let items: Vec<(u8, Option<Arc<str>>, Option<ItemStack>)> = p
             .slots
             .iter()
@@ -744,7 +730,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
         {
             if let Some(charged) = charged
                 && &*m.kind.id == "minecraft:player"
@@ -759,7 +745,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::UpdateAttributes`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_update_attributes_packet(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         p: play::UpdateAttributes,
     ) -> Result<()> {
         // The player's own instances: its maximum health (the hearts the
@@ -772,7 +758,7 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|r| r.entity_id == p.id)
         {
             let nameplate = self.remote_nameplate_values(&p.values);
-            self.apply_own_attributes(p.values);
+            self.apply_own_attributes(lp, p.values);
             if let Some(m) = self.client.player_model.as_mut() {
                 if let Some(value) = nameplate.name_tag {
                     m.set_name_tag_distance(value);
@@ -781,14 +767,14 @@ impl crate::game::ClientGame<'_> {
                     m.set_below_name_distance(value);
                 }
             }
-            self.apply_remote_health();
+            self.apply_remote_health(lp);
             return Ok(());
         }
-        self.remote_mob_attributes(p.id, &p.values);
+        self.remote_mob_attributes(lp, p.id, &p.values);
         Ok(())
     }
     /// The entity type of a resident remote entity (`ClientLevel.getEntity`), if present.
-    pub(in crate::game::client_side) fn remote_entity_kind(&self, id: i32) -> Option<String> {
+    pub(in crate::game::client_side) fn remote_entity_kind(&self, lp: &crate::game::ClientTurn, id: i32) -> Option<String> {
         let r = self.client.remote.as_ref()?;
         if id == r.entity_id {
             return Some("minecraft:player".to_owned());
@@ -799,8 +785,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(row) = r.general.rows.get(&id) {
             return Some(row.kind().to_owned());
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .mobs
             .iter()

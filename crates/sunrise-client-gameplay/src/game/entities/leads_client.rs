@@ -52,7 +52,7 @@ struct Rope {
 impl ClientGame<'_> {
     /// `LeashFeatureRenderer` for every lead and `LeashKnotRenderer` for the knots.
     pub(in crate::game::client_side) fn leash_geometry(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -83,11 +83,11 @@ impl ClientGame<'_> {
                 .to_radians()
         };
         let mut ropes: Vec<Rope> = Vec::new();
-        for m in &self.common.lv.entities.mobs {
+        for m in &lp.common.lv.entities.mobs {
             if let Some(holder) = m.extra.leash {
                 // A mob a mod's pre hook canceled draws no lead (it is part of the mob's own
                 // render), but the fence knot it hangs from is an entity of its own.
-                if self.render_canceled(m.core.id) || self.hides_as_camera(m.core.id) {
+                if self.render_canceled(m.core.id) || self.hides_as_camera(lp, m.core.id) {
                     if let Holder::Knot(p) = holder
                         && !knots.contains(&p)
                     {
@@ -105,9 +105,9 @@ impl ClientGame<'_> {
                 });
             }
         }
-        for b in &self.common.lv.entities.boats {
+        for b in &lp.common.lv.entities.boats {
             if let Some(holder) = b.leash {
-                if self.hides_as_camera(b.core.id) {
+                if self.hides_as_camera(lp, b.core.id) {
                     if let Holder::Knot(p) = holder
                         && !knots.contains(&p)
                     {
@@ -139,9 +139,7 @@ impl ClientGame<'_> {
             // `getQuadLeashHolderOffsets`.
             let mut ends: Vec<(glam::DVec3, glam::DVec3, bool)> = Vec::new();
             let quad = match (holder, quad) {
-                (Holder::Mob(id), Some(offsets)) => self
-                    .common
-                    .lv
+                (Holder::Mob(id), Some(offsets)) => lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -172,9 +170,7 @@ impl ClientGame<'_> {
                         )
                     }
                     Holder::Mob(id) => {
-                        let Some(o) = self
-                            .common
-                            .lv
+                        let Some(o) = lp.common.lv
                             .entities
                             .mobs
                             .iter()
@@ -186,9 +182,7 @@ impl ClientGame<'_> {
                             + glam::DVec3::new(0.0, o.eye_height() * 0.7, 0.0)
                     }
                     Holder::Boat(id) => {
-                        let Some(o) = self
-                            .common
-                            .lv
+                        let Some(o) = lp.common.lv
                             .entities
                             .boats
                             .iter()
@@ -199,16 +193,16 @@ impl ClientGame<'_> {
                         lerp3(o.previous, o.core.position) + boat_hold()
                     }
                     Holder::Player => {
-                        let Some(p) = self.common.pl.player.as_ref() else {
+                        let Some(p) = lp.common.pl.player.as_ref() else {
                             continue;
                         };
-                        self.player_rope_hold(p, alpha)
+                        self.player_rope_hold(lp, p, alpha)
                     }
                 };
                 ends.push((start, end, true));
             }
             let light = |p: glam::DVec3| {
-                self.common.lv.world.light(
+                lp.common.lv.world.light(
                     p.x.floor() as i32,
                     p.y.floor() as i32,
                     p.z.floor() as i32,
@@ -290,7 +284,7 @@ impl ClientGame<'_> {
                 .client
                 .remote_knots
                 .iter()
-                .any(|(&id, &pos)| pos == p && self.hides_as_camera(id))
+                .any(|(&id, &pos)| pos == p && self.hides_as_camera(lp, id))
             {
                 continue;
             }
@@ -300,7 +294,7 @@ impl ClientGame<'_> {
             let base = glam::Mat4::from_translation(at.as_vec3())
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
             let poses = sunrise_sim::mobs::anim::Poses::new(model);
-            let light = pack_light(self.common.lv.world.light(p[0], p[1], p[2]));
+            let light = pack_light(lp.common.lv.world.light(p[0], p[1], p[2]));
             sunrise_client::mobs::render::draw(
                 model,
                 base,
@@ -315,7 +309,7 @@ impl ClientGame<'_> {
     }
     /// `Player.getRopeHoldPosition` (and `LocalPlayer`'s in first person).
     pub(in crate::game::client_side) fn player_rope_hold(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         p: &sunrise_sim::motion::PlayerMotion,
         alpha: f64,
     ) -> glam::DVec3 {
@@ -327,7 +321,7 @@ impl ClientGame<'_> {
         };
         if self.client.camera_type.is_first_person() {
             let (yaw, pitch) = rope_hold_angles(
-                (self.common.pl.yaw, self.common.pl.pitch),
+                (lp.common.pl.yaw, lp.common.pl.pitch),
                 self.client.rope_rot_old,
                 alpha as f32,
             );
@@ -344,13 +338,13 @@ impl ClientGame<'_> {
         // the body's yaw between `yBodyRotO` and `yBodyRot`, from
         // `getPosition(partialTick)`.
         let (_, x_rot) = rope_hold_angles(
-            (self.common.pl.yaw, self.common.pl.pitch),
+            (lp.common.pl.yaw, lp.common.pl.pitch),
             self.client.rope_rot_old,
             alpha as f32,
         );
         let t = alpha as f32;
         let y_rot = self.client.player_model.as_ref().map_or(
-            f64::from(self.common.pl.yaw * (std::f32::consts::PI / 180.0)),
+            f64::from(lp.common.pl.yaw * (std::f32::consts::PI / 180.0)),
             |m| {
                 f64::from(
                     (m.previous_body_yaw + t * (m.body_yaw - m.previous_body_yaw))
@@ -369,8 +363,8 @@ impl ClientGame<'_> {
             // getViewVector(partialTick) against getDeltaMovement, flat.
             let look = sunrise_world::view_direction::view_vector(
                 self.client.rope_rot_old.1
-                    + t * (self.common.pl.pitch - self.client.rope_rot_old.1),
-                self.client.rope_rot_old.0 + t * (self.common.pl.yaw - self.client.rope_rot_old.0),
+                    + t * (lp.common.pl.pitch - self.client.rope_rot_old.1),
+                self.client.rope_rot_old.0 + t * (lp.common.pl.yaw - self.client.rope_rot_old.0),
             );
             let movement = p.velocity;
             let speed_len = movement.x * movement.x + movement.z * movement.z;

@@ -54,30 +54,30 @@ impl SideOps for crate::game::client_side::ClientState {
         self.integrated.is_some()
     }
 
-    fn side_with_level_access<R>(
+    fn side_with_level_access<R>(lp: &mut crate::game::ClientTurn, 
         game: &mut Self::Game<'_>,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
-        game.client_with_level_access(placement_preview, f)
+        game.client_with_level_access(lp, placement_preview, f)
     }
     fn side_after_with_level(game: &mut Self::Game<'_>) {
         game.client_after_with_level()
     }
-    fn side_set_block_live(
+    fn side_set_block_live(lp: &mut crate::game::ClientTurn, 
         game: &mut Self::Game<'_>,
         pos: [i32; 3],
         state: BlockStateId,
         flags: i32,
         create_entity: bool,
     ) -> bool {
-        game.client_set_block_live(pos, state, flags, create_entity)
+        game.client_set_block_live(lp, pos, state, flags, create_entity)
     }
     fn side_update_chunk_tickets(game: &mut Self::Game<'_>) {
         game.client_update_chunk_tickets()
     }
-    fn side_section_mesh_pending_in(game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool {
-        game.client_section_mesh_pending_in(section)
+    fn side_section_mesh_pending_in(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, section: (i32, i32, i32)) -> bool {
+        game.client_section_mesh_pending_in(lp, section)
     }
     fn side_landing_change_cancelled(
         game: &mut Self::Game<'_>,
@@ -88,8 +88,8 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> bool {
         game.client_landing_change_cancelled(player, position, from, to)
     }
-    fn side_tick(game: &mut Self::Game<'_>) -> Result<()> {
-        game.client_tick()
+    fn side_tick(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> Result<()> {
+        game.client_tick(lp)
     }
     fn side_drop_stack_from_eyes(
         game: &mut Self::Game<'_>,
@@ -113,13 +113,13 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes {
         game.client_recipes()
     }
-    fn side_reset_entity_residency(game: &mut Self::Game<'_>) {
-        game.client_reset_entity_residency()
+    fn side_reset_entity_residency(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
+        game.client_reset_entity_residency(lp)
     }
-    fn side_game_side_meta(
+    fn side_game_side_meta(lp: &crate::game::ClientTurn, 
         game: &Self::Game<'_>,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        game.client_game_side_meta()
+        game.client_game_side_meta(lp)
     }
 }
 use sunrise_core::position::BlockPos;

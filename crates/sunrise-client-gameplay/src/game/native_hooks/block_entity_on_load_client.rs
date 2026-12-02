@@ -3,17 +3,15 @@ use super::*;
 use mod_api::{BlockEntityClientScope, BlockEntitySideScope};
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn client_fire_pending_block_entity_loads(&mut self) {
-        if !self.common.lv.world.block_entities.has_pending_on_load() {
+    pub(in crate::game) fn client_fire_pending_block_entity_loads(&mut self, lp: &mut crate::game::ClientTurn) {
+        if !lp.common.lv.world.block_entities.has_pending_on_load() {
             return;
         }
         let Some(level) = self.native_client_level() else {
             return;
         };
-        let mut remaining = self.common.lv.world.block_entities.pending_on_load_len();
-        while let Some((pos, generation)) = self
-            .common
-            .lv
+        let mut remaining = lp.common.lv.world.block_entities.pending_on_load_len();
+        while let Some((pos, generation)) = lp.common.lv
             .world
             .block_entities
             .next_on_load_in_batch(&mut remaining)
@@ -21,7 +19,7 @@ impl crate::game::ClientGame<'_> {
             if !mod_api::__private::has_part_hook(mod_api::HookId::BlockEntityOnLoad) {
                 continue;
             }
-            let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos)
+            let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
             else {
                 continue;
             };
@@ -36,7 +34,7 @@ impl crate::game::ClientGame<'_> {
             let mut access = ClientBlockEntityAccess {
                 game: self,
                 subject,
-                kind: Some(id),
+                kind: Some(id), lp: &mut *lp
             };
             sunrise_gameplay_common::game::native_hooks::native_block_entity_on_load(
                 mod_api::__private::BlockEntityOnLoadCall {

@@ -53,28 +53,27 @@ impl ClientGame<'_> {
     /// The darkness effect's blend, where this game ticks the player in its
     /// own level (a server's client ticks it in `tick_client_effects`).
     #[allow(dead_code)]
-    pub(in crate::game::client_side) fn tick_darkness_blend(&mut self) {
+    pub(in crate::game::client_side) fn tick_darkness_blend(&mut self, lp: &mut crate::game::ClientTurn) {
         self.client.darkness_blend =
-            darkness_blend_tick(&self.common.pl.potion_effects, self.client.darkness_blend);
+            darkness_blend_tick(&lp.common.pl.potion_effects, self.client.darkness_blend);
     }
     /// The darkness effect's blend factor at the partial tick.
     pub(in crate::game) fn darkness_blend(&self, partial: f32) -> f32 {
         darkness_blend_at(self.client.darkness_blend, partial)
     }
     /// The fog's view of the darkness effect, while it is on.
-    pub(in crate::game::client_side) fn darkness_fog(&self) -> Option<f32> {
-        self.common
-            .pl
+    pub(in crate::game::client_side) fn darkness_fog(&self, lp: &crate::game::ClientTurn) -> Option<f32> {
+        lp.common.pl
             .potion_effects
             .get("darkness")
             .map(|_| self.darkness_blend(self.common.clock.fraction() as f32))
     }
     /// `LightmapRenderStateExtractor`: (brightness taken off the gamma
     /// option, the pulsing light scale).
-    pub fn darkness_lighting(&self, partial: f32) -> (f32, f32) {
+    pub fn darkness_lighting(&self, lp: &crate::game::ClientTurn, partial: f32) -> (f32, f32) {
         let scale = self.darkness_effect_scale();
         let modifier = self.darkness_blend(partial) * scale;
-        let pulse = ((self.visual_ticks() as f32 - partial) * std::f32::consts::PI * 0.025).cos()
+        let pulse = ((self.visual_ticks(lp) as f32 - partial) * std::f32::consts::PI * 0.025).cos()
             * 0.45
             * modifier;
         (modifier, pulse.max(0.0) * scale)
@@ -87,17 +86,17 @@ impl ClientGame<'_> {
 
     /// `LightmapRenderStateExtractor`: the night vision effect's intensity
     /// (`GameRenderer.nightVisionScale`), or conduit power's water vision.
-    pub fn night_vision_intensity(&self, partial: f32) -> f32 {
+    pub fn night_vision_intensity(&self, lp: &crate::game::ClientTurn, partial: f32) -> f32 {
         use mod_api::client::fog::FogType;
-        if let Some(e) = self.common.pl.potion_effects.get("night_vision") {
+        if let Some(e) = lp.common.pl.potion_effects.get("night_vision") {
             // `GameRenderer.nightVisionScale`: the one shared computation, so this
             // path and a shader pack read the same value.
             return night_vision_scale(e.duration, partial);
         }
-        if self.common.pl.potion_effects.get("conduit_power").is_some()
-            && let Some(eye) = self.common.eye_position()
+        if lp.common.pl.potion_effects.get("conduit_power").is_some()
+            && let Some(eye) = self.common.eye_position(&lp.common)
         {
-            let in_water = self.camera_fog_type(eye) == FogType::Water;
+            let in_water = self.camera_fog_type(lp, eye) == FogType::Water;
             return self.client.fog.water_vision(in_water);
         }
         0.0
@@ -106,7 +105,7 @@ impl ClientGame<'_> {
     // ---- particles ----
 
     /// `LevelEvent` 3006: charge cursors moving over sculk, or popping.
-    pub(in crate::game) fn sculk_charge_event(&mut self, pos: BlockPos, data: i32) {
+    pub(in crate::game) fn sculk_charge_event(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos, data: i32) {
         let c = center((pos.x, pos.y, pos.z));
         let count = data >> 6;
         if count > 0 {
@@ -166,7 +165,7 @@ impl ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(pos.x, pos.y, pos.z))
+                .get(lp.common.lv.world.block(pos.x, pos.y, pos.z))
                 .full_collision;
             let (particles, spread) = if solid { (40, 0.45f32) } else { (20, 0.25f32) };
             let options = ParticleOptions::simple(ParticleType::SculkChargePop);
@@ -225,7 +224,7 @@ impl ClientGame<'_> {
             .add(&ParticleOptions::sculk_charge(roll), at, speed);
     }
     /// `LevelEventHandler.levelEvent` 3007: ten shrieks and a local sound.
-    pub(in crate::game) fn shriek_event(&mut self, pos: BlockPos) {
+    pub(in crate::game) fn shriek_event(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos) {
         let top = f64::from(pos.y) + 0.5;
         for i in 0..10 {
             self.client.particles.0.add(
@@ -234,7 +233,7 @@ impl ClientGame<'_> {
                 [0.0; 3],
             );
         }
-        let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
+        let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let waterlogged = self
             .common
             .pack
@@ -256,14 +255,14 @@ impl ClientGame<'_> {
     }
 
     /// `Warden.clientDiggingParticles`: thirty crumbs of the block underfoot.
-    pub(in crate::game) fn warden_dig_particles(&mut self, at: [f64; 3]) {
+    pub(in crate::game) fn warden_dig_particles(&mut self, lp: &mut crate::game::ClientTurn, at: [f64; 3]) {
         let below = (
             at[0].floor() as i32,
             (at[1] - 0.2).floor() as i32,
             at[2].floor() as i32,
         );
-        let state = self.common.lv.world.block(below.0, below.1, below.2);
-        let Some((sprite, tint)) = self.particle_sprite(state, [below.0, below.1, below.2]) else {
+        let state = lp.common.lv.world.block(below.0, below.1, below.2);
+        let Some((sprite, tint)) = self.particle_sprite(lp, state, [below.0, below.1, below.2]) else {
             return;
         };
         for _ in 0..30 {
@@ -285,9 +284,9 @@ impl ClientGame<'_> {
     /// ore that is not against a solid block. Non-axis coordinates draw from
     /// the client level random, x then y then z. It is `level.addParticle`, so
     /// only the local player's own click or step draws it, not a guest's turn.
-    pub(in crate::game) fn redstone_ore_particles(&mut self, pos: [i32; 3]) {
+    pub(in crate::game) fn redstone_ore_particles(&mut self, lp: &mut crate::game::ClientTurn, pos: [i32; 3]) {
         if !matches!(
-            &*self.block_name(pos),
+            &*self.block_name(lp, pos),
             "minecraft:redstone_ore" | "minecraft:deepslate_redstone_ore"
         ) {
             return;
@@ -303,7 +302,7 @@ impl ClientGame<'_> {
         ];
         for step in FACES {
             let next = [pos[0] + step[0], pos[1] + step[1], pos[2] + step[2]];
-            let state = self.common.lv.world.block(next[0], next[1], next[2]);
+            let state = lp.common.lv.world.block(next[0], next[1], next[2]);
             if self.common.res.facts().get(state).solid_render {
                 continue;
             }

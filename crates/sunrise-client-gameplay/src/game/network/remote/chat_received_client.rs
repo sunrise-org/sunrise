@@ -7,7 +7,7 @@ impl crate::game::ClientGame<'_> {
     /// `onClientPlayerChat` and `onClientSystemChat`): mods may replace
     /// `line` or cancel it. False when cancelled.
     pub(in crate::game::client_side) fn chat_received(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         system: bool,
         overlay: bool,
         sender: u128,
@@ -31,7 +31,7 @@ impl crate::game::ClientGame<'_> {
             return true;
         };
         let mut cancel = false;
-        self.native_client_chat_received(mod_api::__private::ClientChatReceivedCall {
+        self.native_client_chat_received(lp, mod_api::__private::ClientChatReceivedCall {
             system,
             overlay,
             sender,

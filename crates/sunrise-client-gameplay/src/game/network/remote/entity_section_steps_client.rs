@@ -2,14 +2,14 @@ use crate::game::ClientGame;
 use sunrise_core::geometry::Vec3;
 
 #[cfg(feature = "client")]
-pub(in crate::game) fn player_teleport(
+pub(in crate::game) fn player_teleport(lp: &mut crate::game::ClientTurn, 
     game: &mut crate::game::ClientGame<'_>,
     had_player: bool,
     from: Vec3,
     to: Vec3,
 ) {
-    if had_player && let Ok(id) = u32::try_from(game.own_entity_id()) {
-        game.remote_entity_section_step(id, from, to);
+    if had_player && let Ok(id) = u32::try_from(game.own_entity_id(lp)) {
+        game.remote_entity_section_step(lp, id, from, to);
     }
 }
 
@@ -55,20 +55,20 @@ pub(in crate::game) fn tick_items(
 impl ClientGame<'_> {
     #[inline(always)]
     fn with_lifted_dropped<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         work: impl FnOnce(
             &mut Self,
             &mut sunrise_sim::join_seq::JoinList<sunrise_sim::entities::ItemEntity>,
         ) -> R,
     ) -> R {
-        let mut items = self.common.lv.entities.dropped.lift();
+        let mut items = lp.common.lv.entities.dropped.lift();
         let result = work(self, &mut items);
-        self.put_back_dropped(items);
+        self.put_back_dropped(&mut lp.common, items);
         result
     }
 
     /// `ClientLevel.isTickingEntity`: players always tick; other entities tick while their chunk is loaded.
-    pub(in crate::game::client_side) fn remote_entity_is_ticking(&self, id: i32) -> bool {
+    pub(in crate::game::client_side) fn remote_entity_is_ticking(&self, lp: &crate::game::ClientTurn, id: i32) -> bool {
         let Some(r) = self.client.remote.as_ref() else {
             return true;
         };
@@ -78,32 +78,26 @@ impl ClientGame<'_> {
         let pos = if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.lv.entities.mobs, id as u32)
+            .get_ref(&lp.common.lv.entities.mobs, id as u32)
         {
             [m.core.position.x, m.core.position.z]
         } else if let Some(i) = self.client.interactions.get(&id) {
             [i.position.x, i.position.z]
-        } else if let Some(a) = self
-            .common
-            .lv
+        } else if let Some(a) = lp.common.lv
             .entities
             .armor_stands
             .iter()
             .find(|a| a.core.id == id as u32)
         {
             [a.core.position.x, a.core.position.z]
-        } else if let Some(b) = self
-            .common
-            .lv
+        } else if let Some(b) = lp.common.lv
             .entities
             .boats
             .iter()
             .find(|b| b.core.id == id as u32)
         {
             [b.core.position.x, b.core.position.z]
-        } else if let Some(c) = self
-            .common
-            .lv
+        } else if let Some(c) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -115,52 +109,51 @@ impl ClientGame<'_> {
         } else {
             return false;
         };
-        self.common
-            .lv
+        lp.common.lv
             .world
             .chunks
             .contains_key(&((pos[0].floor() as i32) >> 4, (pos[1].floor() as i32) >> 4))
     }
-    pub(in crate::game) fn remote_entity_section_step(&mut self, id: u32, from: Vec3, to: Vec3) {
-        self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+    pub(in crate::game) fn remote_entity_section_step(&mut self, lp: &mut crate::game::ClientTurn, id: u32, from: Vec3, to: Vec3) {
+        self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
     }
     pub(in crate::game) fn remote_move_entity_and_file(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         path: Option<super::Path>,
         rotation: Option<(f32, f32)>,
         on_ground: bool,
     ) {
-        self.move_entity(id, path, rotation, on_ground, super::MovePacket::Move);
-        self.entity_section_moved_id(id as u32);
+        self.move_entity(lp, id, path, rotation, on_ground, super::MovePacket::Move);
+        self.entity_section_moved_id(lp, id as u32);
     }
     /// The driven vehicle put at `position` with `rotation`, its section crossing filed.
     pub(in crate::game::client_side) fn remote_move_vehicle_and_file(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         position: [f64; 3],
         rotation: (f32, f32),
     ) {
-        self.remote_move_vehicle(position, rotation);
-        let boat = self.common.pl.riding.filter(|&id| self.controls_boat(id));
-        if let Some(id) = self.driven_mount().map(|m| m.core.id).or(boat) {
-            self.entity_section_moved_id(id);
+        self.remote_move_vehicle(lp, position, rotation);
+        let boat = lp.common.pl.riding.filter(|&id| self.controls_boat(lp, id));
+        if let Some(id) = self.driven_mount(lp).map(|m| m.core.id).or(boat) {
+            self.entity_section_moved_id(lp, id);
         }
     }
     pub(in crate::game::client_side) fn remote_position_sync_and_file(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         path: super::Path,
         yaw: f32,
         pitch: f32,
         on_ground: bool,
     ) {
-        let packet = if self.remote_entity_is_ticking(id) {
+        let packet = if self.remote_entity_is_ticking(lp, id) {
             super::MovePacket::PositionSync
         } else {
             super::MovePacket::PositionSyncSnap
         };
-        self.move_entity(id, Some(path), Some((yaw, pitch)), on_ground, packet);
-        self.entity_section_moved_id(id as u32);
+        self.move_entity(lp, id, Some(path), Some((yaw, pitch)), on_ground, packet);
+        self.entity_section_moved_id(lp, id as u32);
     }
 }
 

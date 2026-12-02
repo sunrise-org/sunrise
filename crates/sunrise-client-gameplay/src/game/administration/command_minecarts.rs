@@ -10,10 +10,8 @@ use sunrise_protocol::packets::play::{self, Serverbound as S};
 impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.openMinecartCommandBlock`: the editor over the cart's
     /// command (`MinecartCommandBlockEditScreen`).
-    pub(in crate::game::client_side) fn open_cart_command_block(&mut self, id: u32) {
-        let Some(block) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn open_cart_command_block(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+        let Some(block) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -22,11 +20,11 @@ impl crate::game::ClientGame<'_> {
         else {
             return;
         };
-        self.open_edit_screen((0, 0, 0), Some(id), block, Mode::Redstone, false);
+        self.open_edit_screen(lp, (0, 0, 0), Some(id), block, Mode::Redstone, false);
     }
     /// Edit screen's Done for a cart: updates local track flag and sends `SetCommandMinecart`.
     pub(in crate::game::client_side) fn set_command_minecart(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: u32,
         s: &CommandBlockScreen,
     ) {
@@ -34,23 +32,23 @@ impl crate::game::ClientGame<'_> {
             !self.is_logical_server(),
             "set_command_minecart called on Server role"
         );
-        if !self.common.can_use_game_master_blocks() {
-            self.client_system_message(Text::translate("advMode.notAllowed", &[]));
+        if !self.common.can_use_game_master_blocks(&lp.common) {
+            self.client_system_message(lp, Text::translate("advMode.notAllowed", &[]));
             return;
         }
         let command = s.command.value().to_owned();
         let track_output = s.track_output;
         // The output button set the cart's own flag as it was pressed.
         self.common
-            .edit_command_cart(id, |c| c.command.track_output = track_output);
-        self.send(S::SetCommandMinecart(play::SetCommandMinecart {
+            .edit_command_cart(&mut lp.common, id, |c| c.command.track_output = track_output);
+        self.send(lp, S::SetCommandMinecart(play::SetCommandMinecart {
             entity: id as i32,
             command,
             track_output,
         }));
         if !track_output {
             self.common
-                .edit_command_cart(id, |c| c.command.last_output = None);
+                .edit_command_cart(&mut lp.common, id, |c| c.command.last_output = None);
         }
     }
 }

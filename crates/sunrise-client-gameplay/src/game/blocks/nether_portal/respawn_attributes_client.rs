@@ -6,10 +6,10 @@ use sunrise_sim::{lan::attributes::apply, motion::PlayerMotion};
 impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleUpdateAttributes` of the player's own entity.
     pub(in crate::game::client_side) fn apply_own_attributes(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         values: Vec<AttributeSnapshot>,
     ) {
-        if let Some(player) = self.common.pl.player.as_mut() {
+        if let Some(player) = lp.common.pl.player.as_mut() {
             apply(&mut player.attributes, &values);
         } else if let Some(carried) = self.client.respawn_attributes.carried.as_mut() {
             carried.early.push(values);
@@ -17,11 +17,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// The old player goes (`handleRespawn`, `handleLogin`): after a respawn its attributes are
     /// kept for the next one; a login starts from nothing.
-    pub fn drop_remote_player(&mut self) {
+    pub fn drop_remote_player(&mut self, lp: &mut crate::game::ClientTurn) {
         let respawn = &mut self.client.respawn_attributes;
         match (
             respawn.keep_modifiers.take(),
-            self.common.pl.player.as_ref(),
+            lp.common.pl.player.as_ref(),
         ) {
             (Some(keep_modifiers), Some(old)) => {
                 respawn.carried = Some(Carried {
@@ -39,8 +39,8 @@ impl crate::game::ClientGame<'_> {
             (Some(_), None) => {}
             (None, _) => respawn.carried = None,
         }
-        self.common.pl.equipment = Default::default();
-        self.remove_local_player_body();
+        lp.common.pl.equipment = Default::default();
+        self.remove_local_player_body(lp);
     }
     /// The new player of a respawn takes the old one's attributes, then what the server sent.
     pub(in crate::game::client_side) fn take_carried_attributes(

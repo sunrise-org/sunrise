@@ -87,8 +87,8 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_player_equipped(lp, self, slot, new)
     }
 
-    fn side_boat_can_simulate_movement(&self, id: u32) -> bool {
-        <Self::State as SideOps>::side_boat_can_simulate_movement(self, id)
+    fn side_boat_can_simulate_movement(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> bool {
+        <Self::State as SideOps>::side_boat_can_simulate_movement(lp, self, id)
     }
 
     fn side_boat_has_room(&self, lp: &crate::game::Turn<Self::TurnSide>, i: usize) -> bool {
@@ -236,7 +236,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         except_actor: bool,
     );
     fn side_player_equipped(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, slot: &str, new: Option<&ItemStack>);
-    fn side_boat_can_simulate_movement(game: &Self::Game<'_>, id: u32) -> bool;
+    fn side_boat_can_simulate_movement(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> bool;
     fn side_boat_has_room(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, i: usize) -> bool;
     fn side_player_boat_seat(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, i: usize) -> Vec3;
     fn side_tick_boat_leash(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, b: &mut Boat);

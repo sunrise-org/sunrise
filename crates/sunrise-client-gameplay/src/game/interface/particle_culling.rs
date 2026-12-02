@@ -22,7 +22,7 @@ pub(in crate::game) use section_scene;
 
 impl ClientGame<'_> {
     pub(in crate::game::client_side) fn particle_occlusion_context(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
     ) -> ParticleOcclusionContext<'_> {
         let at = camera.to_array().map(|value| value.floor() as i32);
@@ -30,10 +30,10 @@ impl ClientGame<'_> {
             self.common
                 .res
                 .facts()
-                .get(self.common.lv.world.block(at[0], at[1], at[2])),
+                .get(lp.common.lv.world.block(at[0], at[1], at[2])),
         );
         let mode = if self.model_packs_are_vanilla()
-            && self.common.pl.player.is_some()
+            && lp.common.pl.player.is_some()
             && !camera_inside_opaque
         {
             self.client.settings.sunrise.particle_culling
@@ -48,11 +48,11 @@ impl ClientGame<'_> {
         )
     }
 
-    pub(in crate::game::client_side) fn finish_async_particle_culling(&self) {
+    pub(in crate::game::client_side) fn finish_async_particle_culling(&self, lp: &crate::game::ClientTurn) {
         self.client
             .async_particle_culler
             .0
             .borrow_mut()
-            .finish_frame(&self.common.lv.world, self.common.res.facts());
+            .finish_frame(&lp.common.lv.world, self.common.res.facts());
     }
 }

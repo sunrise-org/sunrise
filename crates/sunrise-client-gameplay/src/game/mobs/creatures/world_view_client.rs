@@ -20,23 +20,23 @@ static EMPTY_LID_OPENERS: OnceLock<HashMap<(i32, i32, i32), i32>> = OnceLock::ne
 
 impl SideLevel for crate::game::client_side::ClientAt<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        client_game_side!(self.g, self.g.side_game_side_meta()).is_raining_at(world, pos)
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        client_game_side!(self.g, self.g.side_game_side_meta()).features
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        client_game_side!(self.g, self.g.side_game_side_meta()).tag_items
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
-        sunrise_gameplay_common::acting_equipment!(self.g.pl)
+        sunrise_gameplay_common::acting_equipment!(self.lp.common.pl)
     }
 
     fn living_target_alive(&self, id: u32) -> bool {
-        self.g.side_living_target_alive(id)
+        self.g.side_living_target_alive(&*self.lp, id)
     }
 
     fn damage_types(&self) -> &sunrise_world::damage_source::Catalog {
@@ -44,7 +44,7 @@ impl SideLevel for crate::game::client_side::ClientAt<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        client_game_side!(self.g, self.g.side_game_side_meta()).block_entity(world, pos)
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).block_entity(world, pos)
     }
 
     fn block_entity_data(
@@ -53,7 +53,7 @@ impl SideLevel for crate::game::client_side::ClientAt<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        client_game_side!(self.g, self.g.side_game_side_meta())
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp))
             .block_entity_data(world, registry, entity)
     }
 
@@ -67,8 +67,8 @@ impl SideLevel for crate::game::client_side::ClientAt<'_, '_> {
 }
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn client_player_view(&self) -> Option<PlayerView> {
-        let p = self.common.pl.player.as_ref()?;
+    pub(in crate::game) fn client_player_view(&self, lp: &crate::game::ClientTurn) -> Option<PlayerView> {
+        let p = lp.common.pl.player.as_ref()?;
         let w = f64::from(p.dimensions.width) / 2.0;
         let bounds = Aabb::new(
             Vec3::new(p.position.x - w, p.position.y, p.position.z - w),
@@ -84,18 +84,14 @@ impl crate::game::ClientGame<'_> {
             .items()
             .item_tags
             .get("minecraft:piglin_safe_armor");
-        let gold_armor = self
-            .common
-            .pl
+        let gold_armor = lp.common.pl
             .armor
             .iter()
             .rev()
             .flatten()
             .any(|s| gold_tag.is_some_and(|t| t.contains(&*s.item)));
-        let vehicle = self.common.pl.riding.and_then(|id| {
-            if let Some(b) = self
-                .common
-                .lv
+        let vehicle = lp.common.pl.riding.and_then(|id| {
+            if let Some(b) = lp.common.lv
                 .entities
                 .boats
                 .iter()
@@ -119,9 +115,7 @@ impl crate::game::ClientGame<'_> {
                     velocity: b.core.velocity,
                 });
             }
-            let m = self
-                .common
-                .lv
+            let m = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -144,35 +138,31 @@ impl crate::game::ClientGame<'_> {
             invulnerable: p.invulnerable
                 || p.health.permanently_invulnerable
                 || p.health.invulnerable_time > 0,
-            creative: self.common.pl.creative || self.common.spectator(),
+            creative: lp.common.pl.creative || self.common.spectator(&lp.common),
             sneaking: self.held_mapping(Action::Sneak),
             swimming: p.swimming,
-            look: view_vector(self.common.pl.yaw, self.common.pl.pitch),
-            main_hand: self.common.held().map(|s| s.item.clone()),
-            off_hand: self.common.pl.offhand.as_ref().map(|s| s.item.clone()),
-            head: self.common.pl.armor[0].as_ref().map(|s| s.item.clone()),
-            chest: self.common.pl.armor[1].as_ref().map(|s| s.item.clone()),
-            legs: self.common.pl.armor[2].as_ref().map(|s| s.item.clone()),
-            feet: self.common.pl.armor[3].as_ref().map(|s| s.item.clone()),
-            armor_cover: self.common.pl.armor.iter().filter(|a| a.is_some()).count() as f32 / 4.0,
-            invisible: self.common.pl.potion_effects.get("invisibility").is_some(),
-            spectator: self.common.spectator(),
+            look: view_vector(lp.common.pl.yaw, lp.common.pl.pitch),
+            main_hand: self.common.held(&lp.common).map(|s| s.item.clone()),
+            off_hand: lp.common.pl.offhand.as_ref().map(|s| s.item.clone()),
+            head: lp.common.pl.armor[0].as_ref().map(|s| s.item.clone()),
+            chest: lp.common.pl.armor[1].as_ref().map(|s| s.item.clone()),
+            legs: lp.common.pl.armor[2].as_ref().map(|s| s.item.clone()),
+            feet: lp.common.pl.armor[3].as_ref().map(|s| s.item.clone()),
+            armor_cover: lp.common.pl.armor.iter().filter(|a| a.is_some()).count() as f32 / 4.0,
+            invisible: lp.common.pl.potion_effects.get("invisibility").is_some(),
+            spectator: self.common.spectator(&lp.common),
             gold_armor,
             hurt_by: None,
             last_hurt: p.health.last_hurt_mob,
             velocity: p.velocity,
-            yaw: self.common.pl.yaw,
+            yaw: lp.common.pl.yaw,
             sprinting: p.sprinting,
-            riding: self.common.pl.riding.is_some(),
-            hero: self
-                .common
-                .pl
+            riding: lp.common.pl.riding.is_some(),
+            hero: lp.common.pl
                 .potion_effects
                 .get("hero_of_the_village")
                 .is_some(),
-            effects: self
-                .common
-                .pl
+            effects: lp.common.pl
                 .potion_effects
                 .list
                 .iter()
@@ -181,25 +171,25 @@ impl crate::game::ClientGame<'_> {
             uuid: self.common.level.player_uuid.unwrap_or([0; 4]),
             allies: Arc::new(HashSet::new()),
             remote: true,
-            sleeping: self.common.pl.sleeping.is_some(),
-            sleep_timer: self.common.pl.sleep_timer,
-            passenger: self.common.pl.riding.is_some(),
-            riding_vehicle: self.common.pl.riding,
+            sleeping: lp.common.pl.sleeping.is_some(),
+            sleep_timer: lp.common.pl.sleep_timer,
+            passenger: lp.common.pl.riding.is_some(),
+            riding_vehicle: lp.common.pl.riding,
             vehicle,
         })
     }
 
-    pub(in crate::game) fn client_mob_side(
-        &self,
+    pub(in crate::game) fn client_mob_side<'a>(
+        &self, lp: &'a crate::game::ClientTurn,
     ) -> sunrise_gameplay_common::game::native_surface::GameSide<'_> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = self.common.lv.dim.key();
+            let key = lp.common.lv.dim.key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
         sunrise_gameplay_common::game::native_surface::GameSide {
-            dim: self.common.lv.dim,
+            dim: lp.common.lv.dim,
             level,
             facts: self.common.res.facts(),
             tables: BlockTables::new(&self.common.res, &self.common.pack),
@@ -215,21 +205,21 @@ impl crate::game::ClientGame<'_> {
             items: self.common.res.items(),
             damage_types: &self.common.health_resources.damage,
             player_equipment: [
-                self.common.pl.inventory[self.common.pl.selected].as_ref(),
-                self.common.pl.offhand.as_ref(),
-                self.common.pl.armor[3].as_ref(),
-                self.common.pl.armor[2].as_ref(),
-                self.common.pl.armor[1].as_ref(),
-                self.common.pl.armor[0].as_ref(),
-                self.common.pl.equipment.get(BODY),
-                self.common.pl.equipment.get(SADDLE),
+                lp.common.pl.inventory[lp.common.pl.selected].as_ref(),
+                lp.common.pl.offhand.as_ref(),
+                lp.common.pl.armor[3].as_ref(),
+                lp.common.pl.armor[2].as_ref(),
+                lp.common.pl.armor[1].as_ref(),
+                lp.common.pl.armor[0].as_ref(),
+                lp.common.pl.equipment.get(BODY),
+                lp.common.pl.equipment.get(SADDLE),
             ],
             hit_borrows: sunrise_gameplay_common::game::native_surface::HitBorrows {
                 living_types: self.common.res.living_type_keys(),
                 attributes: self.common.motion.attributes(),
-                player_effects: &self.common.pl.potion_effects,
+                player_effects: &lp.common.pl.potion_effects,
                 player_uuid: None,
-                player_attachments: &self.common.pl.player_attachments,
+                player_attachments: &lp.common.pl.player_attachments,
                 entity_attachments: &self.common.entity_attachments,
             },
             tag_items: self
@@ -241,26 +231,24 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_mob_world_base<'s>(
-        &'s self,
+        &'s self, lp: &'s crate::game::ClientTurn,
         others: &'s [Seen],
         side: &'s dyn sunrise_sim::motion::SideLevel,
     ) -> MobWorld<'s> {
-        let at = self
-            .common
-            .pl
+        let at = lp.common.pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
-        self.mob_world_base_with(
+        self.mob_world_base_with(lp, 
             others,
             MobWorldSideParams {
                 side,
                 variant_tables: None,
                 trading_players: None,
-                player: self.client_player_view(),
+                player: self.client_player_view(lp),
                 player_identity: None,
                 leash_boats: &[],
-                teams: Arc::new(self.client_mob_teams()),
+                teams: Arc::new(self.client_mob_teams(lp)),
                 lid_openers: EMPTY_LID_OPENERS.get_or_init(HashMap::new),
                 mod_effects: None,
                 mob_hooks: None,
@@ -269,7 +257,7 @@ impl crate::game::ClientGame<'_> {
                 asks_living_destroy_block: false,
                 asks_baby_spawn: false,
                 who_lookup: None,
-                difficulty: self.common.local_difficulty(at),
+                difficulty: self.common.local_difficulty(&lp.common, at),
             },
         )
     }

@@ -18,10 +18,10 @@ impl crate::game::ClientGame<'_> {
     /// resource-query builds skip it when the stack hides its entire tooltip. Reentrant line
     /// queries do not dispatch it. Client-side, only while a mod listens.
     pub(in crate::game) fn native_add_attribute_tooltips(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         call: mod_api::__private::AddAttributeTooltipsCall<'_>,
     ) {
-        self.fire_add_attribute_tooltips(call);
+        self.fire_add_attribute_tooltips(lp, call);
     }
 }
 
@@ -33,16 +33,17 @@ impl crate::game::ClientGame<'_> {
 pub(in crate::game) struct HookedAttributeTooltips<'a, 'g> {
     game: &'a crate::game::ClientGame<'g>,
     player: Option<(u128, i32)>,
+    pub lp: &'a crate::game::ClientTurn,
 }
 
 #[cfg(feature = "client")]
 impl<'a, 'g> HookedAttributeTooltips<'a, 'g> {
     #[cfg(feature = "client")]
-    pub(in crate::game) fn new(
+    pub(in crate::game) fn new(lp: &'a crate::game::ClientTurn, 
         game: &'a crate::game::ClientGame<'g>,
         player: Option<(u128, i32)>,
     ) -> Self {
-        Self { game, player }
+        Self { game, player, lp: &*lp }
     }
 }
 
@@ -53,7 +54,7 @@ impl AttributeTooltipListener for HookedAttributeTooltips<'_, '_> {
             return AttributeFilter::default();
         };
         let (mut skip_all, mut ids, mut groups) = (false, Vec::new(), Vec::new());
-        self.game.native_gather_skipped_attribute_tooltips(
+        self.game.native_gather_skipped_attribute_tooltips(self.lp, 
             mod_api::__private::GatherSkippedAttributeTooltipsCall {
                 player: self.player.map(|p| p.0),
                 player_entity_id: self.player.map(|p| p.1),
@@ -83,7 +84,7 @@ impl AttributeTooltipListener for HookedAttributeTooltips<'_, '_> {
         };
         let mut lines = Vec::new();
         self.game
-            .native_add_attribute_tooltips(mod_api::__private::AddAttributeTooltipsCall {
+            .native_add_attribute_tooltips(self.lp, mod_api::__private::AddAttributeTooltipsCall {
                 player: self.player.map(|p| p.0),
                 player_entity_id: self.player.map(|p| p.1),
                 stack: &stack,

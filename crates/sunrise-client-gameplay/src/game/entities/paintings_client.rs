@@ -9,15 +9,15 @@ pub(in crate::game) fn faces_camera(corners: &[glam::DVec3; 4], normal: glam::DV
 impl crate::game::ClientGame<'_> {
     /// PaintingRenderer: variant on the front, back texture behind and on the edges.
     pub(in crate::game) fn painting_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
         let sprites = &self.client.gui.atlas.sprites;
         let partial = alpha as f32;
-        for p in &self.common.lv.entities.paintings {
-            if self.hides_as_camera(p.id) {
+        for p in &lp.common.lv.entities.paintings {
+            if self.hides_as_camera(lp, p.id) {
                 continue;
             }
             // EntityRenderer.shouldRender: default range measured from the box centre.
@@ -74,7 +74,7 @@ impl crate::game::ClientGame<'_> {
                         equipment: None,
                     }
                     .into();
-                self.apply_render_state_modifiers(
+                self.apply_render_state_modifiers(lp, 
                     "minecraft:painting",
                     None,
                     (p.id != 0).then_some(p.id),
@@ -86,9 +86,9 @@ impl crate::game::ClientGame<'_> {
                         entity_start,
                         sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(p.id),
                     );
-                    let light = self.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
+                    let light = lp.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
                     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-                    if self.mod_entity_renderer_geometry_prepared(
+                    if self.mod_entity_renderer_geometry_prepared(lp, 
                         &resolved,
                         &entity,
                         "minecraft:painting",
@@ -139,7 +139,7 @@ impl crate::game::ClientGame<'_> {
                 entity_start,
                 sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(p.id),
             );
-            let light = self.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
+            let light = lp.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let mut quad =
                 |corners: [glam::DVec3; 4], normal: glam::DVec3, uv: [[f32; 2]; 4], shade: f32| {

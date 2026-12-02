@@ -321,7 +321,7 @@ impl crate::game::ClientGame<'_> {
     /// Resolves the registered renderers against the entity types of the resources now loaded, then
     /// asks for the living renderers' layers: at the first load and on every reload after it. A
     /// registration for no entity type is logged with its id.
-    pub fn resolve_entity_renderers(&self) {
+    pub fn resolve_entity_renderers(&self, lp: &mut crate::game::ClientTurn) {
         let registered = REGISTERED.get().unwrap_or(&NO_RENDERERS);
         let rows = super::entity_type_rows::entity_type_rows(&self.common.options.resources);
         let catalog = general_type_catalog();
@@ -356,7 +356,7 @@ impl crate::game::ClientGame<'_> {
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
-        self.resolve_entity_layers(&rows, registered);
+        self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);
     }
 
@@ -367,7 +367,7 @@ impl crate::game::ClientGame<'_> {
     /// returns an `Err` (which does not disable it for later draws) or panics (which disables only
     /// this renderer for the rest of the session through its [`CallbackOwner`]).
     pub(in crate::game) fn mod_entity_renderer_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -380,7 +380,7 @@ impl crate::game::ClientGame<'_> {
         let camera = world_origin
             .map(|origin| origin - at)
             .unwrap_or_else(|| DVec3::from_array(entity.position) - at);
-        self.mod_entity_renderer_geometry_with_view(
+        self.mod_entity_renderer_geometry_with_view(lp, 
             resolved,
             entity,
             entity_type,
@@ -398,7 +398,7 @@ impl crate::game::ClientGame<'_> {
     /// (for screen scenes, GUI entity previews, and secondary views).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_entity_renderer_geometry_with_view(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -411,8 +411,8 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) -> bool {
         let entity_id = (world_origin.is_some() && entity.id != 0).then_some(entity.id);
-        let entity = self.project_render_state(entity_type, None, entity_id, entity);
-        self.mod_entity_renderer_geometry_prepared(
+        let entity = self.project_render_state(lp, entity_type, None, entity_id, entity);
+        self.mod_entity_renderer_geometry_prepared(lp, 
             resolved,
             &entity,
             entity_type,
@@ -431,7 +431,7 @@ impl crate::game::ClientGame<'_> {
     /// state across its replacement renderer and entity layers.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_entity_renderer_geometry_prepared(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -444,7 +444,7 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) -> bool {
         let pose = Mat4::from_translation(at.as_vec3());
-        self.guarded_entity_draw(
+        self.guarded_entity_draw(lp, 
             resolved.owner.as_ref(),
             "entity renderer",
             "EntityRenderer::submit",
@@ -469,7 +469,7 @@ impl crate::game::ClientGame<'_> {
     /// session.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn guarded_entity_draw(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         owner: Option<&CallbackOwner>,
         kind: &'static str,
         operation: &'static str,
@@ -488,13 +488,13 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         let start = out.len();
-        self.with_world_view(camera, partial, explicit_view, |view| {
+        self.with_world_view(lp, camera, partial, explicit_view, |view| {
             let mut surface = BlockEntityDraw::posed_with_view(
                 view,
                 light,
                 block,
                 pose,
-                diffuse_lights(self.nether_lighting()),
+                diffuse_lights(self.nether_lighting(lp)),
                 std::mem::take(out),
             )
             .with_quad_budget(
@@ -507,7 +507,7 @@ impl crate::game::ClientGame<'_> {
             let run = || {
                 submit(&mut GameBlockEntityDrawContext {
                     game: self,
-                    surface: &mut surface,
+                    surface: &mut surface, lp: &*lp
                 })
             };
             let outcome = match owner {
@@ -516,7 +516,7 @@ impl crate::game::ClientGame<'_> {
             };
             match outcome {
                 Ok(Ok(())) => {
-                    let light_at = |[x, y, z]: [i32; 3]| self.common.lv.world.light(x, y, z);
+                    let light_at = |[x, y, z]: [i32; 3]| lp.common.lv.world.light(x, y, z);
                     let level = world_origin.map(|origin| LevelLight {
                         origin,
                         light_at: &light_at,

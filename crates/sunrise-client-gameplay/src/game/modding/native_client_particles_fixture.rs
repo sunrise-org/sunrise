@@ -14,7 +14,7 @@ use sunrise_game_data::Result;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::motion::PlayerMotion;
 
-fn add(
+fn add(lp: &mut crate::game::ClientTurn, 
     game: &mut crate::game::ClientGame<'_>,
     options: &ParticleOptions,
     at: [f64; 3],
@@ -24,14 +24,14 @@ fn add(
     let Ok(options) = options.try_into_api() else {
         return false;
     };
-    let host: &mut dyn ClientHost = game;
+    let host: &mut dyn ClientHost = &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp };
     host.add_particle(&options, at, velocity)
 }
 
 impl ClientGame<'_> {
-    fn particle_fixture_tick(&mut self) {
+    fn particle_fixture_tick(&mut self, lp: &mut crate::game::ClientTurn) {
         let level = ParticleLevel {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             facts: self.common.res.facts(),
             collision: self.common.collision,
             player: None,
@@ -41,7 +41,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn run_native_client_particles_fixture(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         directory: &Path,
     ) -> Result<()> {
         // The fixture stands in for a joined client level, where the mods' calls run in the
@@ -49,9 +49,9 @@ impl ClientGame<'_> {
         let at = [0.0, 100.0, 0.0];
         let smoke = ParticleOptions::simple(ParticleType::Smoke);
         self.client.particles.0.requested = Some(Vec::new());
-        self.common.pl.player = None;
-        assert!(!add(self, &smoke, at, [0.0; 3]), "menu has no client level");
-        self.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player = None;
+        assert!(!add(lp, self, &smoke, at, [0.0; 3]), "menu has no client level");
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
         )));
@@ -59,7 +59,7 @@ impl ClientGame<'_> {
         let mut custom = ParticleOptions::named("fixture:encoded");
         custom.color = [0.1, 0.2, 0.3, 0.4];
         custom.scale = 2.5;
-        assert!(add(self, &custom, at, encoded));
+        assert!(add(lp, self, &custom, at, encoded));
         let requests = self.client.particles.0.requested.take().unwrap();
         assert_eq!(requests.len(), 1, "menu and server guards queued nothing");
         assert_eq!(requests[0].0.color, custom.color);
@@ -75,15 +75,15 @@ impl ClientGame<'_> {
         );
         self.client.particles.0.requested = Some(Vec::new());
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(!add(self, &smoke, [invalid, 100.0, 0.0], [0.0; 3]));
-            assert!(!add(self, &smoke, at, [0.0, invalid, 0.0]));
+            assert!(!add(lp, self, &smoke, [invalid, 100.0, 0.0], [0.0; 3]));
+            assert!(!add(lp, self, &smoke, at, [0.0, invalid, 0.0]));
         }
         let mut invalid_options = smoke.clone();
         invalid_options.color[1] = f32::NAN;
-        assert!(!add(self, &invalid_options, at, [0.0; 3]));
+        assert!(!add(lp, self, &invalid_options, at, [0.0; 3]));
         invalid_options = smoke.clone();
         invalid_options.scale = f32::INFINITY;
-        assert!(!add(self, &invalid_options, at, [0.0; 3]));
+        assert!(!add(lp, self, &invalid_options, at, [0.0; 3]));
 
         assert!(
             self.client.particles.0.requested.take().unwrap().is_empty(),
@@ -121,13 +121,13 @@ impl ClientGame<'_> {
             .0
             .set_block_state_source(super::native_client_particles::particle_block_states);
         self.client.particles.0.camera = at;
-        assert!(add(self, &smoke, at, [0.0; 3]));
+        assert!(add(lp, self, &smoke, at, [0.0; 3]));
         assert_eq!(
             self.client.particles.0.len(),
             0,
             "engine defers pending spawns until its tick"
         );
-        self.particle_fixture_tick();
+        self.particle_fixture_tick(lp);
         assert_eq!(
             self.client.particles.0.len(),
             1,
@@ -147,33 +147,33 @@ impl ClientGame<'_> {
             "vanilla particle reaches ordinary render data"
         );
         self.client.particles.0.clear();
-        assert!(add(self, &smoke, [64.0, 100.0, 0.0], [0.0; 3]));
-        self.particle_fixture_tick();
+        assert!(add(lp, self, &smoke, [64.0, 100.0, 0.0], [0.0; 3]));
+        self.particle_fixture_tick(lp);
         assert!(
             self.client.particles.0.is_empty(),
             "ordinary camera-distance limiter is retained"
         );
         self.client.particles.0.particle_level = 2;
-        assert!(add(self, &smoke, at, [0.0; 3]));
-        self.particle_fixture_tick();
+        assert!(add(lp, self, &smoke, at, [0.0; 3]));
+        self.particle_fixture_tick(lp);
         assert!(
             self.client.particles.0.is_empty(),
             "ordinary minimal setting is retained"
         );
         self.client.particles.0.particle_level = 0;
-        assert!(add(
+        assert!(add(lp, 
             self,
             &ParticleOptions::named("fixture:spark"),
             at,
             [0.0; 3]
         ));
-        self.particle_fixture_tick();
+        self.particle_fixture_tick(lp);
         assert_eq!(
             self.client.particles.0.len(),
             1,
             "existing named provider reached the live queue"
         );
-        self.particle_fixture_tick();
+        self.particle_fixture_tick(lp);
         vertices.clear();
         self.client.particles.0.render(
             glam::DVec3::from_array(at),
@@ -190,7 +190,7 @@ impl ClientGame<'_> {
             "named behavior moved the real particle: {center_x}"
         );
         for _ in 0..10 {
-            self.particle_fixture_tick();
+            self.particle_fixture_tick(lp);
         }
         assert!(
             self.client.particles.0.is_empty(),

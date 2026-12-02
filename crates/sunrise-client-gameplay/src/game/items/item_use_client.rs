@@ -14,11 +14,11 @@ impl crate::game::ClientGame<'_> {
     /// remainder of a stack that is not emptied goes to the inventory on the
     /// server and arrives with its inventory update.
     pub(in crate::game::client_side) fn finish_result(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         info: &ItemInfo,
     ) -> Option<ItemStack> {
-        if self.common.pl.creative || self.consumable(stack).is_none() {
+        if lp.common.pl.creative || self.consumable(stack).is_none() {
             return Some(stack.clone());
         }
         let mut left = stack.clone();
@@ -36,35 +36,35 @@ impl crate::game::ClientGame<'_> {
     /// sends no creative packet in vanilla (its inventory-slot edits go out
     /// through the open creative screen's `CreativeInventoryListener`), so the
     /// slot counts as synced for this client's creative sync.
-    pub fn remote_use_item_finished(&mut self, slot: usize, stack: &ItemStack, info: &ItemInfo) {
-        self.client_apply_use_cooldown(stack);
-        let mut result = self.finish_result(stack, info);
+    pub fn remote_use_item_finished(&mut self, lp: &mut crate::game::ClientTurn, slot: usize, stack: &ItemStack, info: &ItemInfo) {
+        self.client_apply_use_cooldown(lp, stack);
+        let mut result = self.finish_result(lp, stack, info);
         let hand = hand_of(Some((slot, 0))).unwrap_or(self.common.hand);
-        self.native_living_entity_use_item_finish(
+        self.native_living_entity_use_item_finish(lp, 
             stack,
-            Some(self.own_entity_id()),
+            Some(self.own_entity_id(lp)),
             hand,
             0,
             &mut result,
         );
-        let before = self.creative_stacks();
+        let before = self.creative_stacks(lp);
         'write: {
-            if !self.common.pl.creative && stack.count == 1 && self.consumable(stack).is_some() {
+            if !lp.common.pl.creative && stack.count == 1 && self.consumable(stack).is_some() {
                 // A listener replaced the used-up stack: its stack stays, and only the
                 // hand write is skipped. `stopUsingItem` still ends the use below.
-                if self.common.stack_in(slot) != Some(stack) {
+                if self.common.stack_in(&lp.common, slot) != Some(stack) {
                     break 'write;
                 }
-                *self.common.stack_in_mut(slot) = None;
-                self.player_item_destroyed(stack, Some(hand));
+                *self.common.stack_in_mut(&lp.common, slot) = None;
+                self.player_item_destroyed(lp, stack, Some(hand));
             }
-            *self.common.stack_in_mut(slot) = result.filter(|s| s.count > 0);
-            self.remote_synced_since(&before);
+            *self.common.stack_in_mut(&lp.common, slot) = result.filter(|s| s.count > 0);
+            self.remote_synced_since(lp, &before);
         }
-        self.stopped_using(stack, Some(self.own_entity_id()), hand, 0);
+        self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, 0);
     }
     /// Client-side `UseCooldown.apply`: updates local cooldowns until server sync confirms or clears.
-    pub(in crate::game) fn client_apply_use_cooldown(&mut self, stack: &ItemStack) {
+    pub(in crate::game) fn client_apply_use_cooldown(&mut self, lp: &mut crate::game::ClientTurn, stack: &ItemStack) {
         let default = self
             .common
             .res
@@ -75,10 +75,10 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let group = sunrise_items::cooldowns::group(stack, default.as_ref());
-        self.common.pl.cooldowns.add(group, component.ticks());
+        lp.common.pl.cooldowns.add(group, component.ticks());
     }
-    pub(in crate::game) fn client_consume_held_slot(&mut self, amount: u32) {
-        let cell = self.common.held_mut();
+    pub(in crate::game) fn client_consume_held_slot(&mut self, lp: &mut crate::game::ClientTurn, amount: u32) {
+        let cell = self.common.held_mut(&lp.common);
         if let Some(stack) = cell.as_mut() {
             stack.count = stack.count.saturating_sub(amount);
             if stack.count == 0 {

@@ -65,12 +65,12 @@ impl crate::game::ClientGame<'_> {
     /// `MobEffectInstance.tickClient`): they count down and blend, and the
     /// server removes them. Their modifiers and flags move the predicted
     /// player.
-    pub fn tick_client_effects(&mut self) {
+    pub fn tick_client_effects(&mut self, lp: &mut crate::game::ClientTurn) {
         client_tick_effects(
-            &mut self.common.pl.potion_effects,
+            &mut lp.common.pl.potion_effects,
             &mut self.client.darkness_blend,
         );
-        self.apply_effect_status();
+        self.apply_effect_status(lp);
     }
     #[inline(always)]
     fn with_lifted_remote_thrown(&mut self, work: impl FnOnce(&mut Self, &mut Vec<ThrownPotion>)) {
@@ -81,18 +81,18 @@ impl crate::game::ClientGame<'_> {
     /// `ThrowableProjectile.tick` on a server's client: it falls and moves
     /// by itself between the server's updates and stops at a block; only
     /// the server breaks it.
-    pub fn step_remote_thrown(&mut self) {
+    pub fn step_remote_thrown(&mut self, lp: &mut crate::game::ClientTurn) {
         self.with_lifted_remote_thrown(|game, thrown| {
             for t in thrown {
                 t.previous = t.position;
                 t.age += 1;
-                game.common.thrown_potion_motion(t);
+                game.common.thrown_potion_motion(&lp.common, t);
                 let next = Vec3::new(
                     t.position.x + t.velocity.x,
                     t.position.y + t.velocity.y,
                     t.position.z + t.velocity.z,
                 );
-                let state = game.common.lv.world.block(
+                let state = lp.common.lv.world.block(
                     next.x.floor() as i32,
                     next.y.floor() as i32,
                     next.z.floor() as i32,
@@ -109,14 +109,14 @@ impl crate::game::ClientGame<'_> {
     /// experience bottles: the item (GROUND) facing the camera at scale 1,
     /// lit at the light probe (the eye, 0.85 of the 0.25 height).
     pub(in crate::game::client_side) fn thrown_potion_geometry(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        let orientation = glam::Mat4::from_quat(self.camera_orientation());
+        let orientation = glam::Mat4::from_quat(self.camera_orientation(lp));
         for t in &self.common.potions.thrown {
-            if self.hides_as_camera(t.id) {
+            if self.hides_as_camera(lp, t.id) {
                 continue;
             }
             let previous = glam::DVec3::new(t.previous.x, t.previous.y, t.previous.z);
@@ -139,7 +139,7 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             let p = previous.lerp(position, alpha);
-            self.run_stock_render_state_modifiers(&t.stack.item, t.id, || {
+            self.run_stock_render_state_modifiers(lp, &t.stack.item, t.id, || {
                 let partial = alpha as f32;
                 super::native_render_state_modifiers::basic_entity_render_state(
                     t.id,
@@ -155,12 +155,12 @@ impl crate::game::ClientGame<'_> {
             });
             let mut owner = owner_at(p.to_array(), 0.0, &t.stack.item);
             owner.entity_id = (t.id != 0).then_some(t.id);
-            let state = self.resolve_item(&t.stack, DisplayContext::Ground, Some(&owner), 0);
+            let state = self.resolve_item(lp, &t.stack, DisplayContext::Ground, Some(&owner), 0);
             if state.is_empty() {
                 continue;
             }
             let pose = glam::Mat4::from_translation((p - camera).as_vec3()) * orientation;
-            let light = self.common.lv.world.light(
+            let light = lp.common.lv.world.light(
                 p.x.floor() as i32,
                 (p.y + 0.2125).floor() as i32,
                 p.z.floor() as i32,
@@ -173,7 +173,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(t.id)
             };
             self.mark_motion(out.len(), motion);
-            self.submit_item_world(&state, pose, vertex_light(light), out);
+            self.submit_item_world(lp, &state, pose, vertex_light(light), out);
         }
         self.mark_motion(out.len(), 0);
     }
@@ -181,16 +181,16 @@ impl crate::game::ClientGame<'_> {
     /// draw their own effect list when `EffectsInInventory.canSeeEffects`
     /// (32 or more pixels right of the screen).
     pub(in crate::game::client_side) fn screen_shows_active_effects(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> bool {
         let (ox, image_width) = match self.client.screen {
             Screen::Inventory
-                if self.common.pl.container.is_none()
-                    && self.common.pl.craft_size == 2
+                if lp.common.pl.container.is_none()
+                    && lp.common.pl.craft_size == 2
                     && !self.mount_active() =>
             {
-                (self.inventory_origin(batch).0, 176)
+                (self.inventory_origin(lp, batch).0, 176)
             }
             Screen::Creative => (
                 Self::creative_origin(batch).0,
@@ -202,14 +202,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// `Hud.extractEffects`: icons top-right, beneficial row then harmful row;
     /// every screen but the inventories keeps them.
-    pub(in crate::game::client_side) fn draw_effect_icons(&self, batch: &mut HudBatch) {
-        if self.common.pl.potion_effects.list.is_empty() || self.screen_shows_active_effects(batch)
+    pub(in crate::game::client_side) fn draw_effect_icons(&self, lp: &crate::game::ClientTurn, batch: &mut HudBatch) {
+        if lp.common.pl.potion_effects.list.is_empty() || self.screen_shows_active_effects(lp, batch)
         {
             return;
         }
-        let icons: Vec<hud_overlays::EffectIcon> = self
-            .common
-            .pl
+        let icons: Vec<hud_overlays::EffectIcon> = lp.common.pl
             .potion_effects
             .list
             .iter()
@@ -223,7 +221,7 @@ impl crate::game::ClientGame<'_> {
     /// `ScreenEvent.RenderInventoryMobEffects` fires when the build lays the
     /// panels out once a frame, and its answer is kept in the build.
     pub(in crate::game::client_side) fn draw_inventory_effects(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         origin: (f32, f32),
         image_width: i32,
@@ -233,43 +231,43 @@ impl crate::game::ClientGame<'_> {
             || inventory_effects::EffectsLayout::vanilla(space.available()),
             |layout| layout.effects_layout,
         );
-        let panels = self.effect_panels(&space, &layout);
+        let panels = self.effect_panels(lp, &space, &layout);
         let hovered = inventory_effects::paint(
             batch,
             &self.client.gui.atlas,
             &panels,
             [self.client.cursor.0 as i32, self.client.cursor.1 as i32],
         )?;
-        Some(self.effect_tooltip(batch, hovered))
+        Some(self.effect_tooltip(lp, batch, hovered))
     }
     /// A hovered panel's tooltip lines, after `GatherEffectScreenTooltipsEvent`
     /// (fired only while a mod listens).
     pub(in crate::game::client_side) fn effect_tooltip(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         hovered: inventory_effects::HoveredEffectPanel<'_, '_>,
     ) -> Vec<(Text, u32)> {
         let panel = hovered.panel;
         let mut lines = inventory_effects::tooltip(hovered);
         if mod_api::__private::listened(mod_api::HookId::GatherEffectScreenTooltips) {
-            let view = self.screen_view(batch, self.client.screen);
+            let view = self.screen_view(lp, batch, self.client.screen);
             let effect =
                 sunrise_gameplay_common::game::native_living_body::active_effect(panel.effect);
-            self.native_gather_effect_screen_tooltips(&view, &effect, &mut lines);
+            self.native_gather_effect_screen_tooltips(lp, &view, &effect, &mut lines);
         }
         lines
     }
     /// The rectangle `draw_inventory_effects` covers, none with no effects
     /// or too little room right of the window, laid out as `layout` says.
     pub(in crate::game::client_side) fn inventory_effects_rect(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         origin: [f32; 2],
         image_width: f32,
         layout: &inventory_effects::EffectsLayout,
     ) -> Option<[f32; 4]> {
         let space = Self::effects_space(batch, origin, image_width);
-        let panels = self.effect_panels(&space, layout);
+        let panels = self.effect_panels(lp, &space, layout);
         let first = panels.first()?;
         let width = panels.iter().map(|p| p.width).max()?;
         let height = (panels.len() as i32 - 1) * first.spacing + 32;
@@ -288,15 +286,15 @@ impl crate::game::ClientGame<'_> {
             image_width: image_width as i32,
         }
     }
-    pub(in crate::game::client_side) fn effect_panels(
-        &self,
+    pub(in crate::game::client_side) fn effect_panels<'a>(
+        &self, lp: &'a crate::game::ClientTurn,
         space: &inventory_effects::EffectsSpace,
         layout: &inventory_effects::EffectsLayout,
     ) -> Vec<inventory_effects::EffectPanel<'_>> {
         inventory_effects::panels(
             space,
             layout,
-            &self.common.pl.potion_effects.list,
+            &lp.common.pl.potion_effects.list,
             self.common.clock.rate(),
             &|key| self.common.pack.names.display_get(key),
             &|text| self.client.gui.atlas.font.width(text).ceil() as i32,
@@ -309,12 +307,12 @@ impl crate::game::ClientGame<'_> {
     /// builds twice in one frame (`apply_ui_settings` then `observe_screen`),
     /// and the second build reuses the first one's answer.
     pub(in crate::game::client_side) fn inventory_effects_layout(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         space: &inventory_effects::EffectsSpace,
         rect: [f32; 4],
     ) -> inventory_effects::EffectsLayout {
         let mut layout = inventory_effects::EffectsLayout::vanilla(space.available());
-        if self.common.pl.potion_effects.list.is_empty()
+        if lp.common.pl.potion_effects.list.is_empty()
             || space.available() < 32
             || !mod_api::__private::listened(mod_api::HookId::ScreenRenderInventoryMobEffects)
         {
@@ -329,10 +327,10 @@ impl crate::game::ClientGame<'_> {
         }
         // Asked while the screen is laid out: nothing is drawn beside it yet.
         let view = super::screen_backgrounds::without_regions(
-            &self.screen_view_at(self.client.screen, rect),
+            &self.screen_view_at(lp, self.client.screen, rect),
         );
         let mut canceled = false;
-        self.native_screen_render_inventory_mob_effects(
+        self.native_screen_render_inventory_mob_effects(lp, 
             &view,
             space.available(),
             &mut layout.compact,
@@ -348,9 +346,9 @@ impl crate::game::ClientGame<'_> {
         );
         layout
     }
-    pub(in crate::game::client_side) fn effects_json(&self) -> serde_json::Value {
+    pub(in crate::game::client_side) fn effects_json(&self, lp: &crate::game::ClientTurn) -> serde_json::Value {
         serde_json::json!({
-            "active": self.pl.potion_effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
+            "active": lp.common.pl.potion_effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
             "thrown": self.potions.thrown.iter().map(|t| [t.position.x, t.position.y, t.position.z]).collect::<Vec<_>>(),
         })
     }

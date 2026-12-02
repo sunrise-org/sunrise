@@ -14,10 +14,8 @@ impl ClientGame<'_> {
     /// the player head at `pos`. The skin download is started here; while it
     /// is in flight (or when it cannot be got) the profile's default skin
     /// stands in. A head with no profile answers None: `SKIN_BY_TYPE`.
-    pub(in crate::game::client_side) fn skull_skin_at(&self, pos: [i32; 3]) -> Option<String> {
-        let Some(BlockEntity::Skull(skull)) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn skull_skin_at(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Option<String> {
+        let Some(BlockEntity::Skull(skull)) = lp.common.lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -71,7 +69,7 @@ impl ClientGame<'_> {
         Some(skin.fallback.to_owned())
     }
     /// `BellBlockEntity.updateEntities` on the client: entities within 48 blocks.
-    pub(in crate::game) fn client_bell_gather(&self, pos: [i32; 3]) -> Vec<u64> {
+    pub(in crate::game) fn client_bell_gather(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Vec<u64> {
         let area = Aabb::new(
             Vec3::new(
                 f64::from(pos[0]) - 48.0,
@@ -86,12 +84,12 @@ impl ClientGame<'_> {
         );
         let mut out = Vec::new();
         if self
-            .client_player_view()
+            .client_player_view(lp)
             .is_some_and(|p| p.bounds.intersects(area))
         {
             out.push(PLAYER);
         }
-        for m in &self.common.lv.entities.mobs {
+        for m in &lp.common.lv.entities.mobs {
             if !m.removed && m.bounds().intersects(area) {
                 out.push(u64::from(m.core.id));
             }
@@ -100,16 +98,16 @@ impl ClientGame<'_> {
     }
     /// `BellBlockEntity.clientTick`: resonance particles on the client copy.
     pub(in crate::game) fn client_tick_bell(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         tags: &sunrise_items::items::EntityTypeTags,
     ) {
-        let player = self.client_player_view().map(|p| BellEntity {
+        let player = self.client_player_view(lp).map(|p| BellEntity {
             position: [p.position.x, p.position.y, p.position.z],
             alive: p.alive,
             raider: false,
         });
-        let mobs = &self.common.lv.entities.mobs;
+        let mobs = &lp.common.lv.entities.mobs;
         let entity = |h: u64| {
             if h == PLAYER {
                 return player;
@@ -145,10 +143,8 @@ impl ClientGame<'_> {
         }
     }
     /// Client conduit target resolution from `BlockEntity::Conduit(uuid)` + remote UUID table.
-    fn client_conduit_target(&self, pos: [i32; 3]) -> Option<ConduitTarget> {
-        let Some(BlockEntity::Conduit(Some(uuid))) = self
-            .common
-            .lv
+    fn client_conduit_target(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> Option<ConduitTarget> {
+        let Some(BlockEntity::Conduit(Some(uuid))) = lp.common.lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -163,17 +159,14 @@ impl ClientGame<'_> {
             .and_then(|r| r.level_uuids.get(&u).copied())
             .map(|id| id as u32)
             .or_else(|| {
-                self.common
-                    .lv
+                lp.common.lv
                     .persist
                     .uuids
                     .iter()
                     .find(|&(_, v)| v == uuid)
                     .map(|(&id, _)| id)
             })?;
-        let m = self
-            .common
-            .lv
+        let m = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -188,19 +181,19 @@ impl ClientGame<'_> {
     /// The client ticker of the animated block entity at `pos` (`ClientLevel.tickBlockEntities`),
     /// in the ticker list's order with every other client ticker.
     pub(in crate::game) fn tick_block_entity_anim(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: [i32; 3],
         ticker: Ticker,
         anim: &mut AnimTick,
     ) {
-        self.claim_anim(pos);
+        self.claim_anim(lp, pos);
         {
             match ticker {
                 Ticker::Lid => self.tick_chest_lid(pos),
                 Ticker::Book => {
                     // The player where earlier tickers (a lid's push) left it.
-                    let player = match &self.common.pl.player {
-                        Some(p) if !self.common.spectator() => {
+                    let player = match &lp.common.pl.player {
+                        Some(p) if !self.common.spectator(&lp.common) => {
                             Some([p.position.x, p.position.y, p.position.z])
                         }
                         _ => None,
@@ -227,9 +220,9 @@ impl ClientGame<'_> {
                         // The lid pushes at its turn, so later tickers read the pushed player.
                         if let Some(push) = tick.push {
                             if let Some(shulker) = self.client.be_anims.shulkers.get(&pos) {
-                                self.common.lv.world.shulkers.insert(pos, shulker.clone());
+                                lp.common.lv.world.shulkers.insert(pos, shulker.clone());
                             }
-                            self.push_shulker_local(vec![(pos, facing, push)]);
+                            self.push_shulker_local(lp, vec![(pos, facing, push)]);
                         }
                     }
                 }
@@ -245,7 +238,7 @@ impl ClientGame<'_> {
                     // Server bells tick independently; clients animate their copy.
                     if !self.common.is_logical_server() {
                         let tags = self.items().entity_type_tags.clone();
-                        self.client_tick_bell(pos, &tags);
+                        self.client_tick_bell(lp, pos, &tags);
                     }
                 }
                 Ticker::Conduit => {
@@ -258,8 +251,8 @@ impl ClientGame<'_> {
                             .cloned()
                             .unwrap_or_default()
                     });
-                    let target = self.client_conduit_target(pos);
-                    let world = &self.common.lv.world;
+                    let target = self.client_conduit_target(lp, pos);
+                    let world = &lp.common.lv.world;
                     let facts = self.common.res.facts();
                     let registry = self.common.pack.assets.registry;
                     let is_water = |p: [i32; 3]| {
@@ -290,7 +283,7 @@ impl ClientGame<'_> {
                 Ticker::Gateway => {
                     // The server's portalTick (`tick_end_gateway`) already ran:
                     // its block event reaches this copy before it ticks.
-                    let initial = self.common.gateway_loaded(pos);
+                    let initial = self.common.gateway_loaded(&lp.common, pos);
                     self.client
                         .be_anims
                         .gateways

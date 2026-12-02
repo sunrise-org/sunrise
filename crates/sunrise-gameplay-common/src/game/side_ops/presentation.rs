@@ -66,13 +66,13 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     #[allow(dead_code)]
     #[inline(always)]
-    fn side_expire_cracks(&mut self) {
-        <Self::State as SideOps>::side_expire_cracks(self)
+    fn side_expire_cracks(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_expire_cracks(lp, self)
     }
 
     #[inline(always)]
-    fn side_update_spawner_display(&mut self, key: (i32, i32, i32)) -> bool {
-        <Self::State as SideOps>::side_update_spawner_display(self, key)
+    fn side_update_spawner_display(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, key: (i32, i32, i32)) -> bool {
+        <Self::State as SideOps>::side_update_spawner_display(lp, self, key)
     }
 
     #[allow(dead_code)]
@@ -112,8 +112,8 @@ pub trait PresentationSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_outline_camera_kind(&self) -> EntityContextKind {
-        <Self::State as SideOps>::side_outline_camera_kind(self)
+    fn side_outline_camera_kind(&self, lp: &crate::game::Turn<Self::TurnSide>) -> EntityContextKind {
+        <Self::State as SideOps>::side_outline_camera_kind(lp, self)
     }
 
     #[inline(always)]
@@ -135,8 +135,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_has_singleplayer_server(game: &Self::Game<'_>) -> bool;
     fn side_is_published(game: &Self::Game<'_>) -> bool;
     fn side_clear_render_caches(game: &mut Self::Game<'_>);
-    fn side_expire_cracks(game: &mut Self::Game<'_>);
-    fn side_update_spawner_display(game: &mut Self::Game<'_>, key: (i32, i32, i32)) -> bool;
+    fn side_expire_cracks(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_update_spawner_display(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, key: (i32, i32, i32)) -> bool;
     fn side_memory_inputs(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> MemoryInputs;
     fn side_memory_report(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> MemoryReport;
     fn side_test_holder_padding(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32;
@@ -144,6 +144,6 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_pick_camera_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u32>;
     fn side_live_remote_camera_id(game: &Self::Game<'_>) -> Option<u32>;
     fn side_is_pick_camera(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> bool;
-    fn side_outline_camera_kind(game: &Self::Game<'_>) -> EntityContextKind;
+    fn side_outline_camera_kind(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> EntityContextKind;
     fn side_close_container(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
 }

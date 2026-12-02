@@ -6,12 +6,10 @@ use sunrise_sim::mobs::{Species, panda};
 impl ClientGame<'_> {
     /// What a window draws of its pandas: the crumbs of a bite
     /// (`addEatingParticles`) and the sneeze's particle.
-    pub(in crate::game::client_side) fn panda_effects(&mut self) {
+    pub(in crate::game::client_side) fn panda_effects(&mut self, lp: &mut crate::game::ClientTurn) {
         let mut bites = Vec::new();
         let mut sneezes = Vec::new();
-        for m in self
-            .common
-            .lv
+        for m in lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -27,7 +25,7 @@ impl ClientGame<'_> {
             sneezes.extend(sneeze);
         }
         for (item, crumbs) in bites {
-            let options = self.item_particle(&ItemStack::new(&item, 1));
+            let options = self.item_particle(lp, &ItemStack::new(&item, 1));
             for (at, velocity) in crumbs {
                 self.client.particles.0.add(&options, at, velocity);
             }

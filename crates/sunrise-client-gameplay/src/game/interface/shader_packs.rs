@@ -497,14 +497,14 @@ fn serve_hdr(hdr: Option<Tonemap>, macros: &mut Macros, inputs: &mut sunrise_sha
 /// The shader pack key (Sunrise Settings' Shaders page), by identity: the translated key's
 /// vanilla name against the bound one, so a rebind never becomes another mapping's default.
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn shader_pack_key_press(&mut self, name: &str) -> bool {
+    pub(in crate::game::client_side) fn shader_pack_key_press(&mut self, lp: &mut crate::game::ClientTurn, name: &str) -> bool {
         if self.client.screen != Screen::Playing
             || name == "key.keyboard.unknown"
             || self.client.settings.extras.shader_pack_key != name
         {
             return false;
         }
-        self.toggle_shader_pack();
+        self.toggle_shader_pack(lp);
         true
     }
 
@@ -521,9 +521,9 @@ impl crate::game::ClientGame<'_> {
     /// `RenderAssets::shader_pack_block_id`: the running `shaders/` pack's `block.properties` id
     /// for the block state at registry index `state_idx`, or `None` while no pack runs (the
     /// panorama and a pack still loading included) or the pack gives it none.
-    pub(in crate::game) fn active_block_state_id(&self, state_idx: usize) -> Option<i32> {
+    pub(in crate::game) fn active_block_state_id(&self, lp: &crate::game::ClientTurn, state_idx: usize) -> Option<i32> {
         running_block_state_id(
-            self.shader_pack_active(),
+            self.shader_pack_active(lp),
             self.client
                 .renderer
                 .0
@@ -1102,13 +1102,13 @@ fn pack_tags<'a>(
 
 impl crate::game::ClientGame<'_> {
     /// Drops the running or building pack when the pick changed to `picked`.
-    fn apply_shader_pack_pick(&mut self, picked: &str) {
+    fn apply_shader_pack_pick(&mut self, lp: &mut crate::game::ClientTurn, picked: &str) {
         if self.client.native_shaders.picked != picked {
             picked.clone_into(&mut self.client.native_shaders.picked);
             self.client.native_shaders.identity_build = None;
             self.client.native_shaders.identity_seen = None;
             self.client.native_shaders.identity_recheck = false;
-            self.set_translucent_layers(Vec::new());
+            self.set_translucent_layers(lp, Vec::new());
             self.client.pack_ids = None;
             if let Some(renderer) = &mut self.client.renderer.0 {
                 renderer.drop_shader_packs();
@@ -1119,9 +1119,9 @@ impl crate::game::ClientGame<'_> {
     /// the settings still drop the pack now, and the cancelled builds that have ended are joined,
     /// as `shader_pack_inputs` does in a world, so neither keeps its GPU objects until a world
     /// draws.
-    pub(in crate::game::client_side) fn shader_pack_title_frame(&mut self) {
+    pub(in crate::game::client_side) fn shader_pack_title_frame(&mut self, lp: &mut crate::game::ClientTurn) {
         if picked_pack(&self.client.settings).is_empty() {
-            self.apply_shader_pack_pick("");
+            self.apply_shader_pack_pick(lp, "");
         }
         if let Some(renderer) = &self.client.renderer.0 {
             renderer.reap_pack_builds();
@@ -1158,7 +1158,7 @@ impl crate::game::ClientGame<'_> {
     /// Loads the pack for the current dimension when it changed, and returns this frame's
     /// inputs to the pack's uniforms.
     pub(in crate::game::client_side) fn shader_pack_inputs(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
         eye: glam::DVec3,
         partial: f32,
@@ -1173,13 +1173,13 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|ids| !ids.old_lighting);
         if self.client.streaming.shader_pack_lighting != pack_lighting {
             self.client.streaming.shader_pack_lighting = pack_lighting;
-            self.all_sections_changed();
+            self.all_sections_changed(lp);
         }
         // Any `shaders/` pack (its `oldLighting` too) draws fluid tops split as Iris does.
         let shader_pack = self.client.pack_ids.is_some();
         if self.client.streaming.shader_pack != shader_pack {
             self.client.streaming.shader_pack = shader_pack;
-            self.all_sections_changed();
+            self.all_sections_changed(lp);
         }
         // The renderer keeps the meshes' sources while they carry them, and frees them after.
         if let Some(renderer) = &mut self.client.renderer.0 {
@@ -1192,11 +1192,11 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|ids| ids.separate_ao);
         if self.client.streaming.separate_ao != separate_ao {
             self.client.streaming.separate_ao = separate_ao;
-            self.all_sections_changed();
+            self.all_sections_changed(lp);
         }
         // Its `layer.*` rules (4.2), none without a pack: in the frame after it loads or drops, as
         // the flags above, so one meshing of every section takes them all.
-        self.sync_pack_layers();
+        self.sync_pack_layers(lp);
         // Its ids, before this frame's held items and entities read them.
         self.sync_pack_ids();
         let selected = picked_pack(&self.client.settings).to_owned();
@@ -1204,7 +1204,7 @@ impl crate::game::ClientGame<'_> {
         let path = dir.join(&selected);
         let unsupported = sunrise_client::shader_pack_list::unsupported(&dir, &selected);
         if unsupported {
-            self.shader_pack_unsupported(&selected);
+            self.shader_pack_unsupported(lp, &selected);
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         let picked = if selected.is_empty()
@@ -1215,8 +1215,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             path.to_string_lossy().into_owned()
         };
-        self.apply_shader_pack_pick(&picked);
-        let dimension = match self.common.lv.dim {
+        self.apply_shader_pack_pick(lp, &picked);
+        let dimension = match lp.common.lv.dim {
             Dim::Overworld | Dim::Extra(_) => 0,
             Dim::Nether => -1,
             Dim::End => 1,
@@ -1286,7 +1286,7 @@ impl crate::game::ClientGame<'_> {
                     for note in refused.notes {
                         log::warn!("shader pack {name}: {note}");
                     }
-                    self.shader_pack_failed(&name, dimension, &refused.reason);
+                    self.shader_pack_failed(lp, &name, dimension, &refused.reason);
                 }
             }
         }
@@ -1295,7 +1295,7 @@ impl crate::game::ClientGame<'_> {
         }
         if !sunrise_client::sprites::labpbr_maps() {
             sunrise_client::sprites::set_labpbr_maps(true);
-            self.reload_packs();
+            self.reload_packs(lp);
             return PackInputs::default();
         }
         let name = selected.clone();
@@ -1362,7 +1362,7 @@ impl crate::game::ClientGame<'_> {
                                 .collect(),
                         );
                         let folder =
-                            dimension_folder_named(&pack, self.common.lv.dim.id(), dimension);
+                            dimension_folder_named(&pack, lp.common.lv.dim.id(), dimension);
                         // Its terrain programs read the section arena's pages, or else the
                         // normal stream, where they still fit the vertex stage with them.
                         renderer.set_pack_terrain_bindings(
@@ -1459,22 +1459,20 @@ impl crate::game::ClientGame<'_> {
             });
             // A pack that can't run is turned off like one that panics.
             if let Err(error) = loaded.flatten() {
-                self.shader_pack_failed(name, dimension, &error);
+                self.shader_pack_failed(lp, name, dimension, &error);
             }
         }
         let lerp = |(old, new): (f32, f32)| old + (new - old) * partial;
         let at = camera.floor().as_ivec3();
-        let light = self.common.lv.world.light(at.x, at.y, at.z);
-        let biome = self
-            .common
-            .lv
+        let light = lp.common.lv.world.light(at.x, at.y, at.z);
+        let biome = lp.common.lv
             .world
             .chunks
             .get(&(at.x >> 4, at.z >> 4))
             .map(|c| c.biome(at.x, at.y, at.z));
-        let (held_items, held_light) = self.held_for_pack();
-        let status = self.pack_player_status();
-        let (end_flash, end_flash_direction) = self.end_flash_for_pack(partial);
+        let (held_items, held_light) = self.held_for_pack(lp);
+        let status = self.pack_player_status(lp);
+        let (end_flash, end_flash_direction) = self.end_flash_for_pack(lp, partial);
         let info = biome.map(|b| world_biomes!(self).get(b));
         let dimension = self.client.remote.as_ref().map(|r| &r.dimension);
         PackInputs {
@@ -1483,18 +1481,18 @@ impl crate::game::ClientGame<'_> {
             day_time: if dimension.is_some_and(|d| d.default_clock.is_none()) {
                 0
             } else {
-                self.common.lv.world.day_time
+                lp.common.lv.world.day_time
             },
-            rain: lerp(self.common.lv.world.weather.rain_level),
-            thunder: lerp(self.common.lv.world.weather.thunder_level),
-            eye_in: match self.camera_fluid(camera.to_array()) {
+            rain: lerp(lp.common.lv.world.weather.rain_level),
+            thunder: lerp(lp.common.lv.world.weather.thunder_level),
+            eye_in: match self.camera_fluid(lp, camera.to_array()) {
                 CameraFluid::None => 0,
                 CameraFluid::Water => 1,
                 CameraFluid::Lava => 2,
                 CameraFluid::PowderSnow => 3,
             },
             blindness: f32::from(u8::from(
-                self.common.pl.potion_effects.get("blindness").is_some(),
+                lp.common.pl.potion_effects.get("blindness").is_some(),
             )),
             eye_light: [i32::from(light & 15), i32::from(light >> 4)],
             hide_gui: self.client.chat_ui.hide_gui,
@@ -1513,27 +1511,23 @@ impl crate::game::ClientGame<'_> {
             held_items,
             held_light,
             right_handed: !self.client.settings.main_hand_left,
-            on_ground: self
-                .common
-                .pl
+            on_ground: lp.common.pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.ground.on_ground),
-            min_y: self.common.lv.world.shape.min_y,
-            height: self.common.lv.world.shape.height,
-            logical_height: self.common.lv.world.shape.logical_height,
-            has_skylight: self.common.lv.world.shape.sky_light,
-            has_ceiling: self.common.lv.world.shape.has_ceiling,
-            elytra_flying: self
-                .common
-                .pl
+            min_y: lp.common.lv.world.shape.min_y,
+            height: lp.common.lv.world.shape.height,
+            logical_height: lp.common.lv.world.shape.logical_height,
+            has_skylight: lp.common.lv.world.shape.sky_light,
+            has_ceiling: lp.common.lv.world.shape.has_ceiling,
+            elytra_flying: lp.common.pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.fall_flying),
             cloud_height: sunrise_client::gfx::pack_uniforms::cloud_height(sky.cloud_height),
             // Vanilla's drift in float, times its 0.030000001F blocks a tick.
             cloud_time: sunrise_client::clouds::drift(
-                self.common.lv.world.game_time,
+                lp.common.lv.world.game_time,
                 f64::from(partial),
                 self.client.client_pack.clouds.0,
             ) as f32
@@ -1543,8 +1537,8 @@ impl crate::game::ClientGame<'_> {
             end_flash_direction,
             ambient_light: dimension.map_or(0.0, |d| d.ambient_light),
             boss_battle: self.client.boss_overlay.boss_battle(),
-            view: self.pack_view_entity(eye, partial),
-            still_ticks: self.common.clock.still().then(|| self.visual_ticks()),
+            view: self.pack_view_entity(lp, eye, partial),
+            still_ticks: self.common.clock.still().then(|| self.visual_ticks(lp)),
             frame_timing: None,
         }
     }
@@ -1555,11 +1549,11 @@ impl crate::game::ClientGame<'_> {
     /// ones the lightmap, the HUD and the cave ambience have; another living entity's are the
     /// effects the server sent for it (its `CameraFogEffects`, the same the fog reads); an
     /// entity that isn't living has none and looks nowhere.
-    pub fn pack_view_entity(&self, eye: glam::DVec3, partial: f32) -> ViewEntity {
+    pub fn pack_view_entity(&self, lp: &crate::game::ClientTurn, eye: glam::DVec3, partial: f32) -> ViewEntity {
         let at = eye.floor().as_ivec3();
-        let light = self.common.lv.world.light(at.x, at.y, at.z);
+        let light = lp.common.lv.world.light(at.x, at.y, at.z);
         let eye_light = [i32::from(light & 15), i32::from(light >> 4)];
-        let other = self.camera_subject().filter(|c| !c.is_local_player);
+        let other = self.camera_subject(lp).filter(|c| !c.is_local_player);
         let (living, effects, night_vision, mood) = match &other {
             Some(c) => {
                 let fx = c.fog_effects;
@@ -1571,10 +1565,10 @@ impl crate::game::ClientGame<'_> {
             None => (
                 true,
                 CameraFogEffects::from_effects(
-                    &self.common.pl.potion_effects,
+                    &lp.common.pl.potion_effects,
                     self.client.darkness_blend,
                 ),
-                self.night_vision_intensity(partial),
+                self.night_vision_intensity(lp, partial),
                 self.client.ambience.moodiness,
             ),
         };
@@ -1597,13 +1591,13 @@ impl crate::game::ClientGame<'_> {
     /// custom uniforms read (D-2 in `docs/cleanroom/decisions.md`), each as its vanilla method
     /// answers on a client. Asked only while a pack is picked ([`Self::shader_pack_inputs`]
     /// returns before it otherwise).
-    pub fn pack_player_status(&mut self) -> PlayerStatus {
-        let spectator = self.common.spectator();
-        let survival = !self.common.pl.creative && !spectator;
-        let invisible = self.own_invisible();
-        let riding = self.common.pl.riding.is_some();
-        let (glowing, ridden, wet) = self.pack_player_booleans();
-        let Some(p) = &mut self.common.pl.player else {
+    pub fn pack_player_status(&mut self, lp: &mut crate::game::ClientTurn) -> PlayerStatus {
+        let spectator = self.common.spectator(&lp.common);
+        let survival = !lp.common.pl.creative && !spectator;
+        let invisible = self.own_invisible(lp);
+        let riding = lp.common.pl.riding.is_some();
+        let (glowing, ridden, wet) = self.pack_player_booleans(lp);
+        let Some(p) = &mut lp.common.pl.player else {
             return PlayerStatus::default();
         };
         PlayerStatus {
@@ -1637,13 +1631,13 @@ impl crate::game::ClientGame<'_> {
 
     /// `Entity.isCurrentlyGlowing`, `Entity.isVehicle` and `Entity.isInWaterOrRain` of the
     /// window's player, as a client answers them, read without changing anything.
-    pub(in crate::game::client_side) fn pack_player_booleans(&self) -> (bool, bool, bool) {
-        let id = self.own_entity_id() as u32;
+    pub(in crate::game::client_side) fn pack_player_booleans(&self, lp: &crate::game::ClientTurn) -> (bool, bool, bool) {
+        let id = self.own_entity_id(lp) as u32;
         // `Entity.isCurrentlyGlowing` on a client: shared flag 6 from a server, else the
         // Glowing effect `LivingEntity.isCurrentlyGlowing` sets it from.
         let glowing = self
             .remote_glowing(id)
-            .unwrap_or_else(|| self.common.pl.potion_effects.get("glowing").is_some());
+            .unwrap_or_else(|| lp.common.pl.potion_effects.get("glowing").is_some());
         // `Entity.isVehicle`: the server's passenger list, else the passengers here.
         let ridden = self
             .client
@@ -1651,7 +1645,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.has_passengers(id));
         // `Entity.isInWaterOrRain`: `isInWater`, else `isInRain`.
-        let wet = self.common.pl.player.as_ref().is_some_and(|p| {
+        let wet = lp.common.pl.player.as_ref().is_some_and(|p| {
             let bp = sunrise_core::position::BlockPos::new(
                 p.position.x.floor() as i32,
                 p.position.y.floor() as i32,
@@ -1662,7 +1656,7 @@ impl crate::game::ClientGame<'_> {
                 p.bounds().max_position().y.floor() as i32,
                 bp.z,
             );
-            p.fluids.was_touching_water || self.raining_at(bp) || self.raining_at(up)
+            p.fluids.was_touching_water || self.raining_at(lp, bp) || self.raining_at(lp, up)
         });
         (glowing, ridden, wet)
     }
@@ -1728,7 +1722,7 @@ impl crate::game::ClientGame<'_> {
     /// it is no longer the picked pack (so the next start does not load it again), and the chat
     /// says so.
     pub(in crate::game::client_side) fn shader_pack_failed(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         name: &str,
         dimension: i32,
         error: &str,
@@ -1749,7 +1743,7 @@ impl crate::game::ClientGame<'_> {
                 .settings
                 .save(&sunrise_gameplay_common::game::options_path());
         }
-        self.client_system_message(Text::colored(
+        self.client_system_message(lp, Text::colored(
             format!("Shader pack {name} could not be loaded and was turned off"),
             0xFF5555,
         ));
@@ -1758,7 +1752,7 @@ impl crate::game::ClientGame<'_> {
     /// Turns off the pick `name` in the removed WGSL format: no pack runs in its place, and the
     /// chat says so once. A saved pick falls back to no pack and is saved so; the developer
     /// override (`SUNRISE_SHADER_PACK`) stays as it is.
-    fn shader_pack_unsupported(&mut self, name: &str) {
+    fn shader_pack_unsupported(&mut self, lp: &mut crate::game::ClientTurn, name: &str) {
         if dev_pack().is_none() {
             self.client.settings.set_shader_pick("");
             self.client
@@ -1768,7 +1762,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.native_shaders.noted != name {
             self.client.native_shaders.noted = name.to_owned();
             log::warn!("shader pack {name}: no longer supported (the WGSL format)");
-            self.client_system_message(Text::tr(
+            self.client_system_message(lp, Text::tr(
                 sunrise_client::shader_pack_list::UNSUPPORTED_NOTE,
                 &[&name],
             ));
@@ -1793,7 +1787,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `heldItemId(2)` and `heldBlockLightValue(2)`: main hand, then off hand (5.2, 5.3).
-    pub(in crate::game::client_side) fn held_for_pack(&mut self) -> ([i32; 2], [i32; 2]) {
+    pub(in crate::game::client_side) fn held_for_pack(&mut self, lp: &mut crate::game::ClientTurn) -> ([i32; 2], [i32; 2]) {
         if self.client.pack_ids.is_none() {
             return ([0; 2], [0; 2]);
         }
@@ -1802,11 +1796,11 @@ impl crate::game::ClientGame<'_> {
             return ([0; 2], [0; 2]);
         };
         let hands = [
-            self.common.pl.selected,
+            lp.common.pl.selected,
             sunrise_gameplay_common::game::held_items::OFFHAND_SLOT,
         ]
         .map(|slot| {
-            let item = self.common.stack_in(slot).map(|s| &*s.item);
+            let item = self.common.stack_in(&lp.common, slot).map(|s| &*s.item);
             let id = item.and_then(|i| ids.named.items.get(i).copied());
             (
                 id.unwrap_or(ids.named.missing_item),

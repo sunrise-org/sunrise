@@ -27,9 +27,9 @@ pub struct ClientPick {
 impl crate::game::ClientGame<'_> {
     /// A window always has a decision, including before the first pick (a miss).
     /// None in the outer option means a server ray or the current pick computation.
-    pub(in crate::game) fn cached_entity_pick(&self) -> Option<Option<(EntityRef, f64, [f64; 3])>> {
+    pub(in crate::game) fn cached_entity_pick(&self, lp: &mut crate::game::ClientTurn) -> Option<Option<(EntityRef, f64, [f64; 3])>> {
         self.side_uses_stored_pick()
-            .then(|| match self.crosshair_target() {
+            .then(|| match self.crosshair_target(lp) {
                 Some(CrosshairTarget::Entity { entity, point }) => {
                     Some((entity, self.pick_distance(point), point))
                 }
@@ -37,12 +37,11 @@ impl crate::game::ClientGame<'_> {
             })
     }
 
-    pub(in crate::game) fn pick_target_live(&self, result: CrosshairTarget) -> bool {
+    pub(in crate::game) fn pick_target_live(&self, lp: &crate::game::ClientTurn, result: CrosshairTarget) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         match result {
             CrosshairTarget::Block { pos, state, .. } => {
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .block(pos.x, pos.y, pos.z)
                     .try_into_api()
@@ -50,20 +49,20 @@ impl crate::game::ClientGame<'_> {
                     == Some(state)
             }
             CrosshairTarget::Entity { entity, .. } => {
-                self.native_client_entity_target(entity).is_some()
+                self.native_client_entity_target(lp, entity).is_some()
             }
             _ => false,
         }
     }
 
     pub(in crate::game) fn ask_can_rider_interact(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         subject: mod_api::EntityRef,
         allowed: &mut bool,
     ) {
         let mut access = ClientPickEntityAccess {
             game: self,
-            subject,
+            subject, lp: &mut *lp
         };
         native_can_rider_interact(mod_api::__private::CanRiderInteractCall {
             subject: mod_api::EntityClientScope::new(&mut access),
@@ -72,10 +71,10 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn native_client_pick(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         call: mod_api::__private::ClientPickCall<'_>,
     ) {
-        self.fire_client_pick(call);
+        self.fire_client_pick(lp, call);
     }
 }
 
@@ -110,27 +109,28 @@ impl mod_api::ResidentClientEntity for ResidentClientPickEntity {
 pub(in crate::game) struct ClientPickEntityAccess<'g, 'w> {
     pub(in crate::game) game: &'g mut crate::game::ClientGame<'w>,
     pub(in crate::game) subject: mod_api::EntityRef,
+    pub lp: &'g mut crate::game::ClientTurn,
 }
 
 impl mod_api::EntityClientAccess for ClientPickEntityAccess<'_, '_> {
     fn route_kind(&self) -> Option<mod_api::EntityTypeKey> {
-        self.game.client_pick_route_kind(self.subject)
+        self.game.client_pick_route_kind(&*self.lp, self.subject)
     }
 
     fn with_view(&mut self, call: &mut dyn FnMut(mod_api::EntityClientView<'_>)) {
-        let Some(data) = self.game.client_pick_entity_view(self.subject) else {
+        let Some(data) = self.game.client_pick_entity_view(self.lp, self.subject) else {
             return;
         };
         call(mod_api::EntityClientView::new(self.subject, &data));
     }
 
-    fn host(&mut self) -> &mut dyn mod_api::ClientHost {
-        self.game
+    fn host<'a>(&mut self) -> &'a mut dyn mod_api::ClientHost {
+        &mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }
     }
 }
 impl crate::game::ClientGame<'_> {
     /// The sole mod-output geometry boundary. Occlusion is intentionally not reapplied.
-    pub(crate) fn accept_client_pick(&self, result: CrosshairTarget) -> bool {
+    pub(crate) fn accept_client_pick(&self, lp: &crate::game::ClientTurn, result: CrosshairTarget) -> bool {
         let (point, reach) = match result {
             CrosshairTarget::Block { hit, .. } => {
                 if !matches!(
@@ -139,14 +139,14 @@ impl crate::game::ClientGame<'_> {
                 ) {
                     return false;
                 }
-                (hit.point, self.common.pl.block_reach)
+                (hit.point, lp.common.pl.block_reach)
             }
             CrosshairTarget::Entity { point, .. } => (point, self.client.client_pick.entity_reach),
             _ => return false,
         };
         point.iter().all(|v| v.is_finite())
             && self.pick_distance(point) <= reach
-            && self.pick_target_live(result)
+            && self.pick_target_live(lp, result)
     }
     /// How many picks (a tick's or a frame's) have been taken: an agent command that turned
     /// waits for the count to move before it reads the target.
@@ -159,15 +159,15 @@ impl crate::game::ClientGame<'_> {
             .sum::<f64>()
             .sqrt()
     }
-    pub(crate) fn publish_client_pick(&mut self, result: Option<CrosshairTarget>) {
+    pub(crate) fn publish_client_pick(&mut self, lp: &mut crate::game::ClientTurn, result: Option<CrosshairTarget>) {
         self.client.client_pick.result = result;
         self.client.client_pick.entity_metadata = match result {
             Some(CrosshairTarget::Entity { entity, .. }) => (
                 !self.client.interactions.contains_key(&(entity.id() as i32))
                     && sunrise_gameplay_common::game::pick_entity_common::has_pick_result(
-                        self.native_client_entity_target(entity),
+                        self.native_client_entity_target(lp, entity),
                     ),
-                self.common.lv.entities.dragon.as_ref().is_none_or(|d| {
+                lp.common.lv.entities.dragon.as_ref().is_none_or(|d| {
                     sunrise_gameplay_common::game::dragon_common::dragon_part_index(
                         d.id,
                         entity.id(),
@@ -179,15 +179,14 @@ impl crate::game::ClientGame<'_> {
         };
     }
 
-    fn client_target_kind_name(&self, target: Target) -> Option<&str> {
+    fn client_target_kind_name<'a>(&self, lp: &'a crate::game::ClientTurn, target: Target) -> Option<&'a str> {
         Some(match target {
             Target::Player | Target::Guest(_) => {
                 sunrise_gameplay_common::game::native_living_body::PLAYER
             }
             Target::Mob(id) => sunrise_gameplay_common::game::native_living_body::body_kind_name(
                 sunrise_sim::health::LivingBody::Mob(
-                    self.common
-                        .lv
+                    lp.common.lv
                         .entities
                         .mobs
                         .iter()
@@ -196,9 +195,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Item(_) => "minecraft:item",
             Target::Orb(_) => "minecraft:experience_orb",
-            Target::Projectile(id) => self
-                .common
-                .lv
+            Target::Projectile(id) => lp.common.lv
                 .entities
                 .projectiles
                 .iter()
@@ -214,9 +211,7 @@ impl crate::game::ClientGame<'_> {
                 .get(&(id as i32))?
                 .kind(),
             Target::Frame(id) => {
-                if self
-                    .common
-                    .lv
+                if lp.common.lv
                     .entities
                     .item_frames
                     .iter()
@@ -228,17 +223,13 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             Target::Painting(_) => "minecraft:painting",
-            Target::Boat(id) => self
-                .common
-                .lv
+            Target::Boat(id) => lp.common.lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)?
                 .entity_type_name(),
-            Target::Cart(id) => self
-                .common
-                .lv
+            Target::Cart(id) => lp.common.lv
                 .entities
                 .carts
                 .iter()
@@ -270,13 +261,12 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    fn client_target_kind_key(&self, target: Target) -> Option<mod_api::EntityTypeKey> {
+    fn client_target_kind_key(&self, lp: &crate::game::ClientTurn, target: Target) -> Option<mod_api::EntityTypeKey> {
         let keys = self.common.res.living_type_keys();
         match target {
             Target::Player | Target::Guest(_) => keys.player,
             Target::Mob(id) => {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -287,63 +277,49 @@ impl crate::game::ClientGame<'_> {
             Target::Stand(_) => keys.armor_stand,
             Target::Dragon(_) | Target::DragonPart(_) => keys.ender_dragon,
             target => {
-                mod_api::__private::resolved_entity_type_key(self.client_target_kind_name(target)?)
+                mod_api::__private::resolved_entity_type_key(self.client_target_kind_name(lp, target)?)
             }
         }
     }
 
-    fn client_target_position(&self, target: Target) -> Option<[f64; 3]> {
+    fn client_target_position(&self, lp: &crate::game::ClientTurn, target: Target) -> Option<[f64; 3]> {
         match target {
-            Target::Player => self
-                .common
-                .pl
+            Target::Player => lp.common.pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]),
             Target::Guest(_) => None,
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
                 .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z]),
-            Target::Item(id) => self
-                .common
-                .lv
+            Target::Item(id) => lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .find(|i| i.core.id == id)
                 .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
-            Target::Orb(id) => self
-                .common
-                .lv
+            Target::Orb(id) => lp.common.lv
                 .entities
                 .orbs
                 .iter()
                 .find(|o| o.core.id == id)
                 .map(|o| [o.core.position.x, o.core.position.y, o.core.position.z]),
-            Target::Projectile(id) => self
-                .common
-                .lv
+            Target::Projectile(id) => lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .find(|a| a.core.id == id)
                 .map(|a| [a.core.position.x, a.core.position.y, a.core.position.z]),
-            Target::Stand(id) => self
-                .common
-                .lv
+            Target::Stand(id) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
                 .find(|a| a.core.id == id)
                 .map(|a| [a.core.position.x, a.core.position.y, a.core.position.z]),
-            Target::Frame(id) => self
-                .common
-                .lv
+            Target::Frame(id) => lp.common.lv
                 .entities
                 .item_frames
                 .iter()
@@ -356,9 +332,7 @@ impl crate::game::ClientGame<'_> {
                         (lo[2] + hi[2]) / 2.0,
                     ]
                 }),
-            Target::Painting(id) => self
-                .common
-                .lv
+            Target::Painting(id) => lp.common.lv
                 .entities
                 .paintings
                 .iter()
@@ -371,17 +345,13 @@ impl crate::game::ClientGame<'_> {
                         (lo[2] + hi[2]) / 2.0,
                     ]
                 }),
-            Target::Boat(id) => self
-                .common
-                .lv
+            Target::Boat(id) => lp.common.lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)
                 .map(|b| [b.core.position.x, b.core.position.y, b.core.position.z]),
-            Target::Cart(id) => self
-                .common
-                .lv
+            Target::Cart(id) => lp.common.lv
                 .entities
                 .carts
                 .iter()
@@ -399,70 +369,54 @@ impl crate::game::ClientGame<'_> {
                         .tracked(id as i32)
                         .map(|(_, p)| p)
                 }),
-            Target::Crystal(id) => self
-                .common
-                .lv
+            Target::Crystal(id) => lp.common.lv
                 .entities
                 .crystals
                 .iter()
                 .find(|c| c.id == id)
                 .map(|c| [c.position.x, c.position.y, c.position.z]),
-            Target::Dragon(id) => self
-                .common
-                .lv
+            Target::Dragon(id) => lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
                 .filter(|d| d.id == id)
                 .map(|d| [d.position.x, d.position.y, d.position.z]),
-            Target::Cushion(id) => self
-                .common
-                .lv
+            Target::Cushion(id) => lp.common.lv
                 .entities
                 .cushions
                 .iter()
                 .find(|c| c.id == id)
                 .map(|c| [c.position.x, c.position.y, c.position.z]),
-            Target::DragonPart(id) => self.common.lv.entities.dragon.as_ref().and_then(|d| {
+            Target::DragonPart(id) => lp.common.lv.entities.dragon.as_ref().and_then(|d| {
                 let i = sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)?;
                 let p = d.parts[i].0;
                 Some([p.x, p.y, p.z])
             }),
-            Target::Tnt(id) => self
-                .common
-                .lv
+            Target::Tnt(id) => lp.common.lv
                 .entities
                 .tnts
                 .iter()
                 .find(|t| t.core.id == id)
                 .map(|t| [t.core.position.x, t.core.position.y, t.core.position.z]),
-            Target::Falling(id) => self
-                .common
-                .lv
+            Target::Falling(id) => lp.common.lv
                 .entities
                 .falling
                 .iter()
                 .find(|f| f.core.id == id)
                 .map(|f| [f.core.position.x, f.core.position.y, f.core.position.z]),
-            Target::Rocket(id) => self
-                .common
-                .lv
+            Target::Rocket(id) => lp.common.lv
                 .entities
                 .rockets
                 .iter()
                 .find(|r| r.core.id == id)
                 .map(|r| [r.core.position.x, r.core.position.y, r.core.position.z]),
-            Target::Cloud(id) => self
-                .common
-                .lv
+            Target::Cloud(id) => lp.common.lv
                 .entities
                 .breath_clouds
                 .iter()
                 .find(|c| c.id == id)
                 .map(|c| c.at),
-            Target::Bolt(id) => self
-                .common
-                .lv
+            Target::Bolt(id) => lp.common.lv
                 .entities
                 .bolts
                 .iter()
@@ -481,26 +435,20 @@ impl crate::game::ClientGame<'_> {
                         .tracked(id as i32)
                         .map(|(_, p)| p)
                 }),
-            Target::Trident(id) => self
-                .common
-                .lv
+            Target::Trident(id) => lp.common.lv
                 .entities
                 .tridents
                 .iter()
                 .find(|t| t.core.id == id)
                 .map(|t| [t.core.position.x, t.core.position.y, t.core.position.z]),
-            Target::Fangs(id) => self
-                .common
-                .lv
+            Target::Fangs(id) => lp.common.lv
                 .entities
                 .fangs
                 .list
                 .iter()
                 .find(|f| f.id == id)
                 .map(|f| f.pos),
-            Target::Spawner(id) => self
-                .common
-                .lv
+            Target::Spawner(id) => lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -523,11 +471,10 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    fn client_target_rotation(&self, target: Target) -> [f32; 2] {
+    fn client_target_rotation(&self, lp: &crate::game::ClientTurn, target: Target) -> [f32; 2] {
         use sunrise_sim::entity_nbt::loaded_rotation;
         let saved_rotation = |id| {
-            self.common
-                .lv
+            lp.common.lv
                 .persist
                 .raw
                 .get(&id)
@@ -541,59 +488,45 @@ impl crate::game::ClientGame<'_> {
                 .map_or([0.0; 2], |t| [t.yaw, t.pitch])
         };
         match target {
-            Target::Player => [self.common.pl.yaw, self.common.pl.pitch],
+            Target::Player => [lp.common.pl.yaw, lp.common.pl.pitch],
             Target::Guest(_) => [0.0; 2],
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.head_pitch]),
-            Target::Item(id) => self
-                .common
-                .lv
+            Target::Item(id) => lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| a.rotation),
-            Target::Orb(id) => self
-                .common
-                .lv
+            Target::Orb(id) => lp.common.lv
                 .entities
                 .orbs
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| a.rotation),
-            Target::Projectile(id) => self
-                .common
-                .lv
+            Target::Projectile(id) => lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Stand(id) => self
-                .common
-                .lv
+            Target::Stand(id) => lp.common.lv
                 .entities
                 .armor_stands
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Frame(id) => self
-                .common
-                .lv
+            Target::Frame(id) => lp.common.lv
                 .entities
                 .item_frames
                 .iter()
                 .find(|a| a.id == id)
                 .map_or([0.0; 2], sunrise_sim::entities::ItemFrame::entity_rotation),
-            Target::Painting(id) => self
-                .common
-                .lv
+            Target::Painting(id) => lp.common.lv
                 .entities
                 .paintings
                 .iter()
@@ -601,99 +534,75 @@ impl crate::game::ClientGame<'_> {
                 .map_or([0.0; 2], |a| {
                     [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
                 }),
-            Target::Boat(id) => self
-                .common
-                .lv
+            Target::Boat(id) => lp.common.lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Cart(id) => self
-                .common
-                .lv
+            Target::Cart(id) => lp.common.lv
                 .entities
                 .carts
                 .iter()
                 .find(|c| c.core.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Fangs(id) => self
-                .common
-                .lv
+            Target::Fangs(id) => lp.common.lv
                 .entities
                 .fangs
                 .list
                 .iter()
                 .find(|f| f.id == id)
                 .map_or([0.0; 2], |f| [f.yaw, saved_rotation(id)[1]]),
-            Target::Crystal(id) => self
-                .common
-                .lv
+            Target::Crystal(id) => lp.common.lv
                 .entities
                 .crystals
                 .iter()
                 .find(|c| c.id == id)
                 .map_or([0.0; 2], |c| c.rotation),
             Target::Cloud(id) => saved_rotation(id),
-            Target::Bolt(id) => self
-                .common
-                .lv
+            Target::Bolt(id) => lp.common.lv
                 .entities
                 .bolts
                 .iter()
                 .find(|b| b.id == id)
                 .map_or([0.0; 2], |b| b.rotation),
-            Target::Dragon(id) => self
-                .common
-                .lv
+            Target::Dragon(id) => lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
                 .filter(|a| a.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Tnt(id) => self
-                .common
-                .lv
+            Target::Tnt(id) => lp.common.lv
                 .entities
                 .tnts
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| a.rotation),
-            Target::Cushion(id) => self
-                .common
-                .lv
+            Target::Cushion(id) => lp.common.lv
                 .entities
                 .cushions
                 .iter()
                 .find(|a| a.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
-            Target::Falling(id) => self
-                .common
-                .lv
+            Target::Falling(id) => lp.common.lv
                 .entities
                 .falling
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| a.rotation),
-            Target::Rocket(id) => self
-                .common
-                .lv
+            Target::Rocket(id) => lp.common.lv
                 .entities
                 .rockets
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| a.rotation),
-            Target::Trident(id) => self
-                .common
-                .lv
+            Target::Trident(id) => lp.common.lv
                 .entities
                 .tridents
                 .iter()
                 .find(|a| a.core.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Spawner(id) => self
-                .common
-                .lv
+            Target::Spawner(id) => lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -717,11 +626,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_pick_route_kind(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         subject: mod_api::EntityRef,
     ) -> Option<mod_api::EntityTypeKey> {
-        if let Some(target) = self.native_client_entity_target(subject) {
-            return self.client_target_kind_key(target);
+        if let Some(target) = self.native_client_entity_target(lp, subject) {
+            return self.client_target_kind_key(lp, target);
         }
         if let Ok((remote, id)) = self.native_client_entity_context(subject)
             && let Some(row) = remote.general.rows.get(&id)
@@ -732,16 +641,16 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_pick_entity_view(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         subject: mod_api::EntityRef,
     ) -> Option<ResidentClientPickEntity> {
         let (kind, position, rotation) =
-            if let Some(target) = self.native_client_entity_target(subject) {
-                let position = self.client_target_position(target)?;
+            if let Some(target) = self.native_client_entity_target(lp, subject) {
+                let position = self.client_target_position(lp, target)?;
                 (
-                    self.client_target_kind_key(target),
+                    self.client_target_kind_key(lp, target),
                     position,
-                    self.client_target_rotation(target),
+                    self.client_target_rotation(lp, target),
                 )
             } else if let Ok((remote, id)) = self.native_client_entity_context(subject)
                 && let Some(row) = remote.general.rows.get(&id)
@@ -779,8 +688,7 @@ impl crate::game::ClientGame<'_> {
                 .or_else(|| r.general.rows.get(&id).map(|row| row.uuid))
                 .or_else(|| r.level_player(id).map(|(uuid, _)| uuid))
                 .or_else(|| {
-                    self.common
-                        .lv
+                    lp.common.lv
                         .persist
                         .uuids
                         .get(&subject.id())
@@ -796,30 +704,26 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
-    pub(crate) fn client_entity_interaction_kind(&self, id: i32) -> Option<String> {
+    pub(crate) fn client_entity_interaction_kind(&self, lp: &crate::game::ClientTurn, id: i32) -> Option<String> {
         let entity = EntityRef::new(
             self.common.native_lifecycle.epoch()?,
             u32::try_from(id).ok()?,
         );
-        if let Some(target) = self.native_client_entity_target(entity) {
+        if let Some(target) = self.native_client_entity_target(lp, entity) {
             return match target {
-                Target::Mob(uid) => self
-                    .common
-                    .lv
+                Target::Mob(uid) => lp.common.lv
                     .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == uid)
                     .map(|m| sunrise_command::args::normalize(&m.kind.id)),
-                Target::Boat(uid) => self
-                    .common
-                    .lv
+                Target::Boat(uid) => lp.common.lv
                     .entities
                     .boats
                     .iter()
                     .find(|b| b.core.id == uid)
                     .map(|b| b.entity_type()),
-                other => self.client_target_kind_name(other).map(str::to_owned),
+                other => self.client_target_kind_name(lp, other).map(str::to_owned),
             };
         }
         if let Ok((remote, id)) = self.native_client_entity_context(entity)
@@ -830,17 +734,17 @@ impl crate::game::ClientGame<'_> {
         self.native_client_tracked(entity)
             .map(|(kind, _)| kind.to_owned())
     }
-    pub fn refresh_client_pick(&mut self, partial_tick: f32) {
+    pub fn refresh_client_pick(&mut self, lp: &mut crate::game::ClientTurn, partial_tick: f32) {
         if !self.common.native_window()
             || self.client.title.0.is_some()
-            || self.common.pl.player.is_none()
+            || lp.common.pl.player.is_none()
             || self.common.native_lifecycle.epoch().is_none()
         {
             return;
         }
         let Some(camera) = self
-            .spectated_camera_snapshot()
-            .or_else(|| self.player_camera_entity())
+            .spectated_camera_snapshot(lp)
+            .or_else(|| self.player_camera_entity(lp))
         else {
             return;
         };
@@ -860,10 +764,10 @@ impl crate::game::ClientGame<'_> {
         self.client.client_pick.ray = Some((origin, direction));
         self.client.client_pick.origin = origin;
         self.client.client_pick.epoch = self.common.native_lifecycle.epoch();
-        self.client.client_pick.dimension = Some(self.common.lv.dim);
+        self.client.client_pick.dimension = Some(lp.common.lv.dim);
         let from = sunrise_core::geometry::Vec3::new(origin[0], origin[1], origin[2]);
-        let max_distance = self.common.pl.block_reach.max(self.common.pl.entity_reach);
-        let block_hit = self.pick_unfiltered();
+        let max_distance = lp.common.pl.block_reach.max(lp.common.pl.entity_reach);
+        let block_hit = self.pick_unfiltered(lp);
         // LocalPlayer.pick: on a block hit, blockDistanceSq shortens both the ray and search bound;
         // on a block miss, search uses nominal maxDistance^2 while final comparison uses to.distanceToSqr(from).
         let (entity_max_distance, search_max_distance_sq, block_distance_sq) = match block_hit {
@@ -894,14 +798,14 @@ impl crate::game::ClientGame<'_> {
                     hit.point[0],
                     hit.point[1],
                     hit.point[2],
-                )) < self.common.pl.block_reach * self.common.pl.block_reach
+                )) < lp.common.pl.block_reach * lp.common.pl.block_reach
             })
-            .and_then(|hit| self.crosshair_block_target(hit));
-        let camera_id = self.pick_camera_id();
+            .and_then(|hit| self.crosshair_block_target(lp, hit));
+        let camera_id = self.pick_camera_id(lp);
         let attack_result = self
             .common
-            .active_attack_range()
-            .map(|range| self.attack_range_pick_result(&range));
+            .active_attack_range(&lp.common)
+            .map(|range| self.attack_range_pick_result(lp, &range));
         let mut entity_in_range = None;
         let original = match attack_result {
             Some(
@@ -920,27 +824,27 @@ impl crate::game::ClientGame<'_> {
                 sunrise_gameplay_common::game::pick_entity_common::AttackRangePickResult::Block(
                     hit,
                 ),
-            ) => self.crosshair_block_target(hit),
+            ) => self.crosshair_block_target(lp, hit),
             None
             | Some(
                 sunrise_gameplay_common::game::pick_entity_common::AttackRangePickResult::Miss,
             ) => {
                 let raw_entity_hit =
-                    self.pick_entity_candidate_within(entity_max_distance, search_max_distance_sq);
+                    self.pick_entity_candidate_within(lp, entity_max_distance, search_max_distance_sq);
                 // Refuse the pick if a rider listener changed camera, epoch, or dimension.
-                if camera_id != self.pick_camera_id()
+                if camera_id != self.pick_camera_id(lp)
                     || self.client.client_pick.epoch != self.common.native_lifecycle.epoch()
-                    || self.client.client_pick.dimension != Some(self.common.lv.dim)
+                    || self.client.client_pick.dimension != Some(lp.common.lv.dim)
                 {
                     self.client.client_pick.ray = None;
-                    self.publish_client_pick(None);
+                    self.publish_client_pick(lp, None);
                     return;
                 }
                 entity_in_range = raw_entity_hit.filter(|target| match target {
                     CrosshairTarget::Entity { point, .. } => {
                         from.distance_squared(sunrise_core::geometry::Vec3::new(
                             point[0], point[1], point[2],
-                        )) < self.common.pl.entity_reach * self.common.pl.entity_reach
+                        )) < lp.common.pl.entity_reach * lp.common.pl.entity_reach
                     }
                     _ => false,
                 });
@@ -956,7 +860,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
         };
-        self.publish_client_pick(original);
+        self.publish_client_pick(lp, original);
         self.client.client_pick.taken += 1;
         if !mod_api::__private::listened(mod_api::HookId::ClientPick) {
             self.client.client_pick.ray = None;
@@ -982,23 +886,23 @@ impl crate::game::ClientGame<'_> {
                 )
             )
         {
-            let independent = self.pick_entity_candidate_within(
-                self.common.pl.entity_reach,
-                self.common.pl.entity_reach * self.common.pl.entity_reach,
+            let independent = self.pick_entity_candidate_within(lp, 
+                lp.common.pl.entity_reach,
+                lp.common.pl.entity_reach * lp.common.pl.entity_reach,
             );
-            if camera_id != self.pick_camera_id()
+            if camera_id != self.pick_camera_id(lp)
                 || self.client.client_pick.epoch != self.common.native_lifecycle.epoch()
-                || self.client.client_pick.dimension != Some(self.common.lv.dim)
+                || self.client.client_pick.dimension != Some(lp.common.lv.dim)
             {
                 self.client.client_pick.ray = None;
-                self.publish_client_pick(None);
+                self.publish_client_pick(lp, None);
                 return;
             }
             independent.filter(|target| match target {
                 CrosshairTarget::Entity { point, .. } => {
                     from.distance_squared(sunrise_core::geometry::Vec3::new(
                         point[0], point[1], point[2],
-                    )) < self.common.pl.entity_reach * self.common.pl.entity_reach
+                    )) < lp.common.pl.entity_reach * lp.common.pl.entity_reach
                 }
                 _ => false,
             })
@@ -1008,11 +912,11 @@ impl crate::game::ClientGame<'_> {
         self.client.client_pick.ray = None;
         // Capture the same forward-movement envelope as the vanilla item ray,
         // before listeners can change the player or held item.
-        self.client.client_pick.entity_reach = self.client_pick_entity_reach(direction);
-        self.storage_scope(|game, lp, _| {
+        self.client.client_pick.entity_reach = self.client_pick_entity_reach(lp, direction);
+        self.storage_scope(lp, |game, lp, _| {
             game.client.client_pick.dispatching = true;
             let mut result = original;
-            game.native_client_pick(mod_api::__private::ClientPickCall {
+            game.native_client_pick(lp, mod_api::__private::ClientPickCall {
                 partial_tick,
                 origin,
                 original,
@@ -1022,22 +926,22 @@ impl crate::game::ClientGame<'_> {
             });
             game.client.client_pick.dispatching = false;
             let valid_context = game.client.client_pick.epoch == game.native_lifecycle.epoch()
-                && game.client.client_pick.dimension == Some(game.lv.dim);
+                && game.client.client_pick.dimension == Some(lp.common.lv.dim);
             let result = result.filter(|&result| {
-                valid_context && (Some(result) == original || game.accept_client_pick(result))
+                valid_context && (Some(result) == original || game.accept_client_pick(lp, result))
             });
-            game.publish_client_pick(result);
+            game.publish_client_pick(lp, result);
             ((), true)
         });
     }
     /// Consumers read the stored hit as-is until the next pick. In particular,
     /// a block broken earlier in a tick is still that tick's use target.
-    pub fn stored_client_pick(&self) -> Option<CrosshairTarget> {
+    pub fn stored_client_pick(&self, lp: &crate::game::ClientTurn) -> Option<CrosshairTarget> {
         if self.client.client_pick.dispatching {
             return self.client.client_pick.result;
         }
         (self.client.client_pick.epoch == self.common.native_lifecycle.epoch()
-            && self.client.client_pick.dimension == Some(self.common.lv.dim))
+            && self.client.client_pick.dimension == Some(lp.common.lv.dim))
         .then_some(())?;
         self.client.client_pick.result
     }

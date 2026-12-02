@@ -59,8 +59,8 @@ pub trait TablesSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_resolve_enchant_particles(&self) {
-        <Self::State as SideOps>::side_resolve_enchant_particles(self)
+    fn side_resolve_enchant_particles(&self, lp: &crate::game::Turn<Self::TurnSide>) {
+        <Self::State as SideOps>::side_resolve_enchant_particles(lp, self)
     }
 
     #[inline(always)]
@@ -126,7 +126,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     ) -> Option<&'__side_g sunrise_sim::block_transform::Transformers>;
     fn side_acting_player_uuid(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> Option<u128>;
     fn side_tags_ready(game: &Self::Game<'_>) -> bool;
-    fn side_resolve_enchant_particles(game: &Self::Game<'_>);
+    fn side_resolve_enchant_particles(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>);
     fn side_resolve_block_paths(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>);
     fn side_resolve_primary_items_server(lp: &crate::game::Turn<Self::TurnSide>, 
         game: &Self::Game<'_>,

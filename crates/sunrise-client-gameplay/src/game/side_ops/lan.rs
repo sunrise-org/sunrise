@@ -10,11 +10,11 @@ impl SideOps for crate::game::client_side::ClientState {
         std::iter::empty()
     }
 
-    fn side_object_target(
+    fn side_object_target(lp: &crate::game::ClientTurn, 
         game: &Self::Game<'_>,
         id: i32,
     ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
-        game.client_object_target(id)
+        game.client_object_target(lp, id)
     }
 }
 use sunrise_gameplay_common::game::side_ops::lan::SideOps;

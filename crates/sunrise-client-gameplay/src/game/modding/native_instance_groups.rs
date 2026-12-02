@@ -449,14 +449,14 @@ impl ClientGame<'_> {
     /// Resolve `stack`'s item render state once for `display` and `seed`
     /// (`ClientRenderClientHost::prepare_item`).
     pub(in crate::game) fn prepare_item(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         stack: &sunrise_items::items::ItemStack,
         display: ItemDisplayContext,
         seed: i32,
     ) -> Result<PreparedItemRef, ModelError> {
         let display = sunrise_gameplay_common::game::api_values::engine_display_context(display)
             .ok_or(ModelError::UnknownModel)?;
-        let state = self.resolve_item(stack, display, None, seed);
+        let state = self.resolve_item(lp, stack, display, None, seed);
         if state.is_empty() {
             return Err(ModelError::UnknownModel);
         }
@@ -490,14 +490,14 @@ impl ClientGame<'_> {
     /// Draw a retained [`PreparedItemRef`] under `draw`'s active pose
     /// (`BlockEntityDrawContext::prepared_item`).
     pub(in crate::game) fn native_draw_prepared_item(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         draw: &mut BlockEntityDraw<'_>,
         handle: PreparedItemRef,
     ) -> Result<(), ModelError> {
         let resource_generation = self.client.standalone_geometry.generation();
         let storage = self.client.prepared_items.borrow();
         let entry = prepared_item(&storage, handle, resource_generation)?;
-        self.submit_draw_item(draw, &entry.state, true);
+        self.submit_draw_item(lp, draw, &entry.state, true);
         Ok(())
     }
 }

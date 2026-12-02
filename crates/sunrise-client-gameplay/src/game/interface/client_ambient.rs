@@ -16,7 +16,7 @@ use sunrise_sim::motion::{LAVA, WATER};
 use sunrise_sim::pose::Pose;
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn tick_client_ambient(&mut self) {
+    pub(in crate::game::client_side) fn tick_client_ambient(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.common.options.dedicated.is_some() {
             return;
         }
@@ -27,9 +27,7 @@ impl ClientGame<'_> {
         let following = self.client.remote.is_some();
         let mut events = Vec::new();
         let random = self.client.particles.0.level_random();
-        for m in self
-            .common
-            .lv
+        for m in lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -76,21 +74,21 @@ impl ClientGame<'_> {
                 _ => {}
             }
         }
-        self.eye_particles();
-        self.panda_effects();
-        self.sprint_dust();
-        self.effect_swirls();
+        self.eye_particles(lp);
+        self.panda_effects(lp);
+        self.sprint_dust(lp);
+        self.effect_swirls(lp);
     }
 
     /// `Entity.baseTick`'s `spawnSprintParticle` on a client: dust of the
     /// block under a sprinting player's feet streams back from them every
     /// tick, for the window's own player and for the other players it sees.
-    fn sprint_dust(&mut self) {
+    fn sprint_dust(&mut self, lp: &mut crate::game::ClientTurn) {
         // Each runner's feet, movement, supporting block, box width and index
         // in `mobs` (none for the window's own player).
         let mut runners: Vec<(Vec3, Vec3, Option<[i32; 3]>, f64, Option<usize>)> = Vec::new();
         // Entity.canSpawnSprintParticle.
-        if let Some(p) = self.common.pl.player.as_ref()
+        if let Some(p) = lp.common.pl.player.as_ref()
             && p.sprinting
             && !p.spectator
             && p.pose != Pose::Crouching
@@ -106,7 +104,7 @@ impl ClientGame<'_> {
         // IronGolem.canSpawnSprintParticle replaces the sprinting test: one
         // tick in five while it moves at all, in water or not, drawn from the
         // golem's own random as its client copy's Entity.baseTick does.
-        for (i, m) in self.common.lv.entities.mobs.iter_mut().enumerate() {
+        for (i, m) in lp.common.lv.entities.mobs.iter_mut().enumerate() {
             if &*m.kind.id != "minecraft:iron_golem" {
                 continue;
             }
@@ -123,7 +121,7 @@ impl ClientGame<'_> {
                 ));
             }
         }
-        for (i, m) in self.common.lv.entities.mobs.iter().enumerate() {
+        for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
             // Another player's fluids aren't known here: none where they stand.
             let feet = [
                 m.core.position.x.floor() as i32,
@@ -142,7 +140,7 @@ impl ClientGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.lv.world.block(feet[0], feet[1], feet[2]))
+                    .get(lp.common.lv.world.block(feet[0], feet[1], feet[2]))
                     .fluid_level
                     == 0
             {
@@ -150,12 +148,12 @@ impl ClientGame<'_> {
             }
         }
         for (position, movement, support, width, mob) in runners {
-            self.sprint_particle(position, movement, support, width, |game| {
+            self.sprint_particle(lp, position, movement, support, width, |game| {
                 // this.random: a mob's own, so one walking out of sight leaves
                 // the particles' random alone. The window's player has none of
                 // its own here; the particles' random stands in for it.
                 let r = match mob {
-                    Some(i) => &mut game.lv.entities.mobs.get_mut(i)?.random,
+                    Some(i) => &mut lp.common.lv.entities.mobs.get_mut(i)?.random,
                     None => game.client.particles.0.random(),
                 };
                 Some((r.next_double(), r.next_double()))
@@ -166,31 +164,27 @@ impl ClientGame<'_> {
     /// Spawn sprint particles when called explicitly by a client mod. A
     /// valid entity returns true even if the block beneath it is invisible.
     /// Returns false for stale, untracked, server-side, or unsupported entities.
-    pub(in crate::game) fn entity_sprint_particles(&mut self, entity: EntityRef) -> bool {
+    pub(in crate::game) fn entity_sprint_particles(&mut self, lp: &mut crate::game::ClientTurn, entity: EntityRef) -> bool {
         use sunrise_gameplay_common::game::commands_common::Target;
-        let Some(target) = self.native_client_entity_target(entity) else {
+        let Some(target) = self.native_client_entity_target(lp, entity) else {
             return false;
         };
-        let Some([x, y, z]) = self.entity_position(entity) else {
+        let Some([x, y, z]) = self.entity_position(lp, entity) else {
             return false;
         };
-        let Some([vx, vy, vz]) = self.entity_delta_movement(entity) else {
+        let Some([vx, vy, vz]) = self.entity_delta_movement(lp, entity) else {
             return false;
         };
-        let Some([min, max]) = self.entity_bounding_box(entity) else {
+        let Some([min, max]) = self.entity_bounding_box(lp, entity) else {
             return false;
         };
         let support = match target {
-            Target::Player => self
-                .common
-                .pl
+            Target::Player => lp.common.pl
                 .player
                 .as_ref()
                 .and_then(|p| p.ground.supporting_block)
                 .map(|p| [p.x, p.y, p.z]),
-            Target::Mob(id) => self
-                .common
-                .lv
+            Target::Mob(id) => lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -203,7 +197,7 @@ impl ClientGame<'_> {
             Target::Mob(id) => Some(id),
             _ => None,
         };
-        self.sprint_particle(
+        self.sprint_particle(lp, 
             Vec3::new(x, y, z),
             Vec3::new(vx, vy, vz),
             support,
@@ -214,7 +208,7 @@ impl ClientGame<'_> {
                         &mut game
                             .common
                             .mob_index
-                            .get_mut(&mut game.common.lv.entities.mobs, id)?
+                            .get_mut(&mut lp.common.lv.entities.mobs, id)?
                             .random
                     }
                     None => game.client.particles.0.random(),
@@ -230,7 +224,7 @@ impl ClientGame<'_> {
     /// unless that block is invisible. `offsets` draws the two random
     /// `nextDouble`s for x and z (the entity's random in vanilla).
     pub(in crate::game::client_side) fn sprint_particle(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         position: Vec3,
         movement: Vec3,
         support: Option<[i32; 3]>,
@@ -240,7 +234,7 @@ impl ClientGame<'_> {
         // Entity.getOnPosLegacy: getOnPos(0.2).
         let below = (position.y - f64::from(0.2f32)).floor() as i32;
         let tall = |game: &Self, s: [i32; 3]| {
-            let name = game.block_name(s);
+            let name = game.block_name(lp, s);
             [
                 "minecraft:fences",
                 "minecraft:walls",
@@ -254,11 +248,11 @@ impl ClientGame<'_> {
             Some(s) => [s[0], below, s[2]],
             None => [position.x.floor() as i32, below, position.z.floor() as i32],
         };
-        let state = self.common.lv.world.block(at[0], at[1], at[2]);
+        let state = lp.common.lv.world.block(at[0], at[1], at[2]);
         if self.common.res.facts().get(state).render_shape == RenderShape::Invisible {
             return;
         }
-        let Some((sprite, tint)) = self.particle_sprite(state, at) else {
+        let Some((sprite, tint)) = self.particle_sprite(lp, state, at) else {
             return;
         };
         let Some((rx, rz)) = offsets(self) else {
@@ -286,26 +280,26 @@ impl ClientGame<'_> {
     /// window's player has its own effects, a server's mobs and players the
     /// list the server sent, and the mobs and guests of a game in the frame
     /// theirs.
-    pub fn effect_swirls(&mut self) {
+    pub fn effect_swirls(&mut self, lp: &mut crate::game::ClientTurn) {
         // `ITEM_SLIME` and `ITEM_COBWEB` crumbs draw the item's model, which
         // `BreakingItemParticle`'s providers resolve as they spawn: the sprites
         // are kept per type here, and this resolves them once (it returns at
         // once after).
-        self.ensure_item_particle_sprites();
+        self.ensure_item_particle_sprites(lp);
         let level = ParticleLevel::new(
-            &self.common.lv.world,
+            &lp.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
-        if let Some(p) = self.common.pl.player.as_ref() {
-            let effects = &self.common.pl.potion_effects.list;
+        if let Some(p) = lp.common.pl.player.as_ref() {
+            let effects = &lp.common.pl.potion_effects.list;
             let list: Vec<_> = effects
                 .iter()
                 .filter(|e| e.visible)
                 .filter_map(|e| effect_particle(e.id, e.ambient))
                 .collect();
             let ambient = effects.iter().filter(|e| e.visible).all(|e| e.ambient);
-            let invisible = self.own_invisible();
+            let invisible = self.own_invisible(lp);
             let size = (
                 f64::from(p.dimensions.width),
                 f64::from(p.dimensions.height),
@@ -320,7 +314,7 @@ impl ClientGame<'_> {
                 invisible,
             );
         }
-        for m in self.common.lv.entities.mobs.iter() {
+        for m in lp.common.lv.entities.mobs.iter() {
             // A mob with no effects swirls nothing: skipped before its size
             // is worked out, which every mob in a crowded world would pay
             // for (#14053).

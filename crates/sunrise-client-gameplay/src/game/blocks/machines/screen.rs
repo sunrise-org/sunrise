@@ -3,18 +3,16 @@ use super::*;
 impl crate::game::ClientGame<'_> {
     /// HopperScreen / DispenserScreen background and labels; false for other containers.
     pub(in crate::game) fn draw_machine_screen(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut sunrise_client::hud::HudBatch,
         ox: f32,
         oy: f32,
     ) -> bool {
-        let Some(screen) = self.machine_screen() else {
+        let Some(screen) = self.machine_screen(lp) else {
             return false;
         };
         let atlas = &self.client.gui.atlas;
-        let key_is_cart = self
-            .common
-            .pl
+        let key_is_cart = lp.common.pl
             .container
             .is_some_and(|k| k.1 == sunrise_gameplay_common::game::minecarts::CART_KEY_Y);
         let (texture, height, key, fallback) = match screen {
@@ -50,11 +48,11 @@ impl crate::game::ClientGame<'_> {
             r.v1 = r.v0 + height * dv;
             batch.rect_uv(ox, oy, 176.0, height, r, u32::MAX);
         }
-        self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background);
+        self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
         let grey = sunrise_client::hud::rgba(64, 64, 64, 255);
         let title = &self.remote_menu_title().unwrap_or_else(|| {
             sunrise_game_data::text::Text::literal(
-                self.container_title(self.translate_with_fallback(key, fallback)),
+                self.container_title(lp, self.translate_with_fallback(key, fallback)),
             )
             .resolve_legacy()
         });

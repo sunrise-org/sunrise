@@ -57,7 +57,7 @@ pub(in crate::game) fn finish(lp: &mut crate::game::server_side::ServerTurn, gam
                 .projectile_live
                 .contains(&id)
             {
-                game.entity_section_forget(id);
+                game.entity_section_forget(lp, id);
             }
         }
     } else {

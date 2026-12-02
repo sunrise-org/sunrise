@@ -103,11 +103,9 @@ impl CartLerpClientExt for CartLerp {
 impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleMinecartAlongTrack`: the steps join the ones
     /// the minecart has queued, if it runs `NewMinecartBehavior`.
-    pub(in crate::game) fn remote_move_minecart(&mut self, p: play::MoveMinecartAlongTrack) {
+    pub(in crate::game) fn remote_move_minecart(&mut self, lp: &mut crate::game::ClientTurn, p: play::MoveMinecartAlongTrack) {
         if !self.minecart_improvements()
-            || !self
-                .common
-                .lv
+            || !lp.common.lv
                 .entities
                 .carts
                 .iter()

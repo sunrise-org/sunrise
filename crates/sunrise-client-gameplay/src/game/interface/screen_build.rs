@@ -641,11 +641,11 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// `Screen.init`/`Screen.resize` builds the open screen, and drops it when it closes.
-    pub fn build_screen(&mut self) {
-        self.build_screen_at(self.gui_frame_now().0);
+    pub fn build_screen(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.build_screen_at(lp, self.gui_frame_now().0);
     }
 
-    pub fn build_screen_at(&mut self, framebuffer: [u32; 2]) {
+    pub fn build_screen_at(&mut self, lp: &mut crate::game::ClientTurn, framebuffer: [u32; 2]) {
         let shown = self.client.screen != Screen::Playing
             || self.client.title.0.is_some()
             || self.screen_over_playing();
@@ -659,13 +659,13 @@ impl crate::game::ClientGame<'_> {
             .map(|title| title.mode.id())
             .or_else(|| {
                 self.screen_over_playing()
-                    .then(|| self.observed_screen_view().map(|view| view.id))
+                    .then(|| self.observed_screen_view(lp).map(|view| view.id))
                     .flatten()
             });
         // Validate the assigned mod book before its flags can affect any
         // cached origin, slot rectangles or exclusion areas.
-        if self.native_screen_book().is_some() {
-            self.ensure_mod_book_displays();
+        if self.native_screen_book(lp).is_some() {
+            self.ensure_mod_book_displays(lp);
         }
         // The container screens' layout is a build input: the frame's own
         // state, and the mods' effects answer, compared here so the panels and
@@ -677,7 +677,7 @@ impl crate::game::ClientGame<'_> {
                 framebuffer,
                 self.client.settings.gui_scale_inputs(),
             );
-            self.container_layout_inputs(&batch)
+            self.container_layout_inputs(lp, &batch)
         });
         let container = container.and_then(|inputs| {
             let unchanged = self
@@ -705,7 +705,7 @@ impl crate::game::ClientGame<'_> {
                             })
                 });
             (!unchanged).then(|| {
-                self.build_container_layout(
+                self.build_container_layout(lp, 
                     &sunrise_client::hud::HudBatch::new(
                         framebuffer,
                         self.client.settings.gui_scale_inputs(),
@@ -758,7 +758,7 @@ impl crate::game::ClientGame<'_> {
     /// each creative tab of the page shown, then the effects beside the
     /// window. The book's tabs join them as painted (`publish_screen_regions`).
     fn collect_screen_regions(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         screen: Screen,
         layout: &ContainerLayout,
         width: f32,
@@ -766,7 +766,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         use mod_api::{ScreenRegion, ScreenRegionKind};
         if let Some(book) = layout.book
-            && !self.book_covers_menu(width)
+            && !self.book_covers_menu(lp, width)
         {
             out.push(ScreenRegion::new(ScreenRegionKind::RecipeBook, book));
         }
@@ -793,7 +793,7 @@ impl crate::game::ClientGame<'_> {
     /// Called once the screen has drawn, before `screen_render_post`; the
     /// input hooks then read it until the next draw.
     pub(in crate::game::client_side) fn publish_screen_regions(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         batch: &HudBatch,
         region_screen: Option<Screen>,
     ) {
@@ -805,7 +805,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(screen) = shown
             && let Some(layout) = self.built_container(batch)
         {
-            self.collect_screen_regions(screen, layout, batch.width, &mut regions);
+            self.collect_screen_regions(lp, screen, layout, batch.width, &mut regions);
             if screen == Screen::Inventory
                 && let Some(tabs) = tabs
             {

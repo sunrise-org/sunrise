@@ -31,7 +31,7 @@ impl crate::game::ClientGame<'_> {
     /// `Hud.extractTabList`: the player list while the player-list key is
     /// held. A local world shows it with a joined LAN guest or a `list`
     /// objective.
-    pub(in crate::game::client_side) fn draw_tab_list(&mut self, batch: &mut HudBatch) {
+    pub(in crate::game::client_side) fn draw_tab_list(&mut self, lp: &mut crate::game::ClientTurn, batch: &mut HudBatch) {
         use sunrise_client::tab_list::{self, TabInputs};
         // Player heads and the player list both draw from the same skin
         // slots: a new frame, with what the last one drew.
@@ -59,11 +59,11 @@ impl crate::game::ClientGame<'_> {
         let changed = self.client.tab_list.0.set_visible(shown);
         if !tab_players_needed(shown, changed) {
             // World skins still need download polling and atlas residency checks.
-            self.update_remote_skins();
+            self.update_remote_skins(lp);
             self.publish_tab_object_skins();
             return;
         }
-        let Some((mut players, online_mode, upside_down)) = self.remote_tab_players() else {
+        let Some((mut players, online_mode, upside_down)) = self.remote_tab_players(lp) else {
             return;
         };
         if changed {
@@ -90,7 +90,7 @@ impl crate::game::ClientGame<'_> {
             objective,
             screen_width: batch.width as i32,
             online_mode,
-            gui_ticks: self.visual_ticks() as i64,
+            gui_ticks: self.visual_ticks(lp) as i64,
             // Sunrise has no "chat background only" option: vanilla's default (on).
             background: tab_list::row_background(
                 true,
@@ -154,13 +154,12 @@ impl crate::game::ClientGame<'_> {
         self.own_team()
     }
     /// Client-side `TamableAnimal.getTeam` of an entity id (other players by profile name, mobs by UUID).
-    pub(in crate::game) fn client_mob_team(&self, id: u32) -> Option<&sb::Team> {
+    pub(in crate::game) fn client_mob_team(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<&sb::Team> {
         if self.common.score.board.teams.is_empty() {
             return None;
         }
-        self.client_team_with_owner(id, || {
-            self.common
-                .lv
+        self.client_team_with_owner(lp, id, || {
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -170,22 +169,20 @@ impl crate::game::ClientGame<'_> {
     }
     /// Client-side [`client_mob_team`](Self::client_mob_team) for a mob already in hand.
     pub(in crate::game) fn client_mob_team_of(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         m: &sunrise_sim::mobs::Mob,
     ) -> Option<&sb::Team> {
         if self.common.score.board.teams.is_empty() {
             return None;
         }
-        self.client_team_with_owner(m.core.id, || tame_owner(m))
+        self.client_team_with_owner(lp, m.core.id, || tame_owner(m))
     }
     /// Client-side team snapshot for `MobWorld` (viewer, remote players, and client-tracked mobs).
-    pub(in crate::game) fn client_mob_teams(&self) -> sunrise_sim::mobs::Teams<'_> {
+    pub(in crate::game) fn client_mob_teams(&self, lp: &crate::game::ClientTurn) -> sunrise_sim::mobs::Teams<'_> {
         if self.common.score.board.teams.is_empty() {
             return Default::default();
         }
-        let tame_owners: HashMap<u32, [i32; 4]> = self
-            .common
-            .lv
+        let tame_owners: HashMap<u32, [i32; 4]> = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -204,36 +201,34 @@ impl crate::game::ClientGame<'_> {
         sunrise_sim::mobs::Teams {
             player: self.client_player_team(),
             players,
-            mobs: self
-                .common
-                .lv
+            mobs: lp.common.lv
                 .persist
                 .uuids
                 .keys()
                 .filter_map(|id| {
                     let owner = || tame_owners.get(id).copied();
-                    Some((*id, self.client_team_with_owner(*id, owner)?))
+                    Some((*id, self.client_team_with_owner(lp, *id, owner)?))
                 })
                 .collect(),
         }
     }
     fn client_team_with_owner(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         id: u32,
         owner: impl FnOnce() -> Option<[i32; 4]>,
     ) -> Option<&sb::Team> {
         if let Some(name) = self.remote_player_name(id) {
             return self.common.score.board.players_team(name);
         }
-        let uuid = *self.common.lv.persist.uuids.get(&id)?;
+        let uuid = *lp.common.lv.persist.uuids.get(&id)?;
         let own = uuid_text(uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
         }
-        let owner = owner().and_then(|o| self.client_root_owner_name(o));
+        let owner = owner().and_then(|o| self.client_root_owner_name(lp, o));
         pet_team(&self.common.score.board, &own, owner.as_deref())
     }
-    fn client_root_owner_name(&self, owner: [i32; 4]) -> Option<String> {
+    fn client_root_owner_name(&self, lp: &crate::game::ClientTurn, owner: [i32; 4]) -> Option<String> {
         let pet_owner = |uuid: [i32; 4]| {
             let pet = self
                 .client
@@ -242,15 +237,13 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|r| r.level_uuids.get(&ints_uuid(uuid)).copied())
                 .and_then(|id| u32::try_from(id).ok())
                 .or_else(|| {
-                    self.common
-                        .lv
+                    lp.common.lv
                         .persist
                         .uuids
                         .iter()
                         .find_map(|(&id, &u)| (u == uuid).then_some(id))
                 })?;
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -274,8 +267,7 @@ impl crate::game::ClientGame<'_> {
                 return Some(uuid_text(root));
             }
         }
-        self.common
-            .lv
+        lp.common.lv
             .persist
             .uuids
             .values()

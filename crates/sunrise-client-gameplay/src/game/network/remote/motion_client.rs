@@ -33,18 +33,18 @@ impl crate::game::ClientGame<'_> {
     /// (setOldPosAndRot) before the step in vanilla, so `drive_mount` puts this one
     /// back as the old pose once the tick has run.
     pub(in crate::game::client_side) fn interpolate_driven_mount(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         i: usize,
     ) -> Option<(Vec3, f32, f32)> {
-        let id = self.common.lv.entities.mobs[i].core.id as i32;
+        let id = lp.common.lv.entities.mobs[i].core.id as i32;
         let handler = self
             .client
             .remote
             .as_mut()
             .and_then(|r| r.stepped.get_mut(&id))?;
-        let m = &mut self.common.lv.entities.mobs[i];
+        let m = &mut lp.common.lv.entities.mobs[i];
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &self.common.lv.world,
+            world: &lp.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -59,18 +59,18 @@ impl crate::game::ClientGame<'_> {
         let to = m.core.position;
         if to != before.0 {
             let from = before.0;
-            self.entity_section_step(id as u32, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+            self.entity_section_step(lp, id as u32, [from.x, from.y, from.z], [to.x, to.y, to.z]);
         }
         Some(before)
     }
     /// The mount this client drives teleported to `at` (`moveOrInterpolateTo`):
     /// it eases there over its type's update interval.
     pub(in crate::game::client_side) fn interpolate_driven_mount_to(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         i: usize,
         at: PosRot,
     ) {
-        let m = &mut self.common.lv.entities.mobs[i];
+        let m = &mut lp.common.lv.entities.mobs[i];
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
@@ -92,55 +92,48 @@ impl crate::game::ClientGame<'_> {
     /// whether a living entity more than 64 blocks away is put there at once
     /// (its `snaps`).
     pub(in crate::game) fn move_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         path: Option<Path>,
         rotation: Option<(f32, f32)>,
         on_ground: bool,
         packet: MovePacket,
     ) {
-        self.move_entity_with_old(id, path, rotation, on_ground, packet, None);
+        self.move_entity_with_old(lp, id, path, rotation, on_ground, packet, None);
     }
     /// `Entity.lerpMotion` (and `recreateFromPacket`'s motion) for the
     /// entities whose own tick moves them on a client: dropped items, experience
     /// orbs, falling blocks and primed TNT.
-    pub(in crate::game::client_side) fn remote_motion(&mut self, id: i32, velocity: [f64; 3]) {
-        self.remote_dragon_motion(id, velocity);
+    pub(in crate::game::client_side) fn remote_motion(&mut self, lp: &mut crate::game::ClientTurn, id: i32, velocity: [f64; 3]) {
+        self.remote_dragon_motion(lp, id, velocity);
         let v = Vec3::new(velocity[0], velocity[1], velocity[2]);
         // `falling` and `tnts` are searched from the back: AddEntity calls this right after
         // appending the block or TNT, so a spawn doesn't walk the whole list.
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
         {
             // Squid.aiStep derives its body pitch and roll from network motion.
             m.core.velocity = v;
-        } else if let Some(d) = self
-            .common
-            .lv
+        } else if let Some(d) = lp.common.lv
             .entities
             .dropped
             .iter_mut()
             .find(|d| d.core.id == id as u32)
         {
             d.core.velocity = v;
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .falling
             .iter()
             .rposition(|f| f.core.id == id as u32)
         {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .falling
                 .update(i, |f| f.core.velocity = v);
-        } else if let Some(t) = self
-            .common
-            .lv
+        } else if let Some(t) = lp.common.lv
             .entities
             .tnts
             .iter_mut()
@@ -148,31 +141,24 @@ impl crate::game::ClientGame<'_> {
             .find(|t| t.core.id == id as u32)
         {
             t.core.velocity = v;
-        } else if let Some(o) = self
-            .common
-            .lv
+        } else if let Some(o) = lp.common.lv
             .entities
             .orbs
             .iter_mut()
             .find(|o| o.core.id == id as u32)
         {
             o.core.velocity = v;
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id as u32)
         {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .carts
                 .update(i, |c| c.core.velocity = v);
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -180,20 +166,17 @@ impl crate::game::ClientGame<'_> {
         {
             // Entity.lerpMotion: the boat the player drives floats on from the server's motion
             // (`tick_remote_boat_bubbles` drops it again on a boat nobody here drives).
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .boats
                 .update(i, |b| b.core.velocity = v);
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .projectiles
             .iter()
             .position(|p| p.core.id == id as u32)
         {
-            self.common.lv.entities.projectiles.update(i, |p| {
+            lp.common.lv.entities.projectiles.update(i, |p| {
                 p.core.velocity = v;
                 // AbstractArrow.lerpMotion: the stuck timer restarts, and an
                 // arrow the server set moving leaves the block it was stuck in.
@@ -205,9 +188,7 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
             });
-        } else if let Some(t) = self
-            .common
-            .lv
+        } else if let Some(t) = lp.common.lv
             .entities
             .tridents
             .iter_mut()
@@ -220,16 +201,14 @@ impl crate::game::ClientGame<'_> {
             if t.in_ground && v.length_squared() > 0.0 {
                 t.in_ground = false;
             }
-        } else if let Some(r) = self
-            .common
-            .lv
+        } else if let Some(r) = lp.common.lv
             .entities
             .rockets
             .iter_mut()
             .find(|r| r.core.id == id as u32)
         {
             r.core.velocity = v;
-        } else if self.remote_hook_motion(id as u32, v) {
+        } else if self.remote_hook_motion(lp, id as u32, v) {
         } else if let Some(p) = self
             .client
             .remote
@@ -248,7 +227,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `move_entity` with an explicit old pose (`setValuesFromPositionPacket`'s snapped old pose).
     pub(in crate::game) fn move_entity_with_old(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         id: i32,
         path: Option<Path>,
         rotation: Option<(f32, f32)>,
@@ -260,19 +239,17 @@ impl crate::game::ClientGame<'_> {
         // tick_remote_dragon eases to the server's moves through `lerps`. Its
         // copy in the mob list draws nothing: given the move, it kept the
         // dragon where it spawned (#2083).
-        let dragon = self
-            .common
-            .lv
+        let dragon = lp.common.lv
             .entities
             .dragon
             .as_ref()
             .is_some_and(|d| d.id as i32 == id);
-        let driven = self.driven_mount().is_some_and(|m| m.core.id as i32 == id)
-            || u32::try_from(id).is_ok_and(|id| self.controls_boat(id));
+        let driven = self.driven_mount(lp).is_some_and(|m| m.core.id as i32 == id)
+            || u32::try_from(id).is_ok_and(|id| self.controls_boat(lp, id));
         let mob = self
             .common
             .mob_index
-            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
+            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
             .filter(|_| !dragon);
         let tracked = self
             .client
@@ -350,7 +327,7 @@ impl crate::game::ClientGame<'_> {
                             m.head_pitch = (pitch % 360.0).clamp(-90.0, 90.0);
                         }
                         let _ = m.update_retained_ground(
-                            &self.common.lv.world,
+                            &lp.common.lv.world,
                             self.common.collision,
                             entity_type_tags,
                             on_ground,
@@ -385,7 +362,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     // ClientPacketListener sets onGround after moving or queuing interpolation.
                     let _ = m.update_retained_ground(
-                        &self.common.lv.world,
+                        &lp.common.lv.world,
                         self.common.collision,
                         entity_type_tags,
                         on_ground,
@@ -394,9 +371,7 @@ impl crate::game::ClientGame<'_> {
                     return;
                 }
                 // Armor stands use the same stepped handler in `tick_remote_entities`.
-                if let Some(a) = self
-                    .common
-                    .lv
+                if let Some(a) = lp.common.lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -428,7 +403,7 @@ impl crate::game::ClientGame<'_> {
                         }
                     }
                     let _ = a.update_retained_ground(
-                        &self.common.lv.world,
+                        &lp.common.lv.world,
                         self.common.collision,
                         entity_type_tags,
                         on_ground,
@@ -453,15 +428,13 @@ impl crate::game::ClientGame<'_> {
             // flies them on (`tick_remote_projectiles`). Eased towards it
             // instead, they only moved when an update came, every 10 to 20
             // ticks.
-            if let Some(i) = self
-                .common
-                .lv
+            if let Some(i) = lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .position(|p| p.core.id == id as u32)
             {
-                self.common.lv.entities.projectiles.update(i, |p| {
+                lp.common.lv.entities.projectiles.update(i, |p| {
                     if path.is_some() {
                         p.core.position = Vec3::new(position[0], position[1], position[2]);
                     }
@@ -484,7 +457,7 @@ impl crate::game::ClientGame<'_> {
             // A fishing hook keeps a LinearInterpolationHandler: eased towards the
             // update over three ticks, on top of its own movement (`tick_remote_hooks`).
             if path.is_some() {
-                if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == id as u32) {
+                if let Some(h) = lp.common.pl.hook.as_mut().filter(|h| h.id() == id as u32) {
                     h.move_to(position, on_ground);
                     return;
                 }
@@ -493,9 +466,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             // A thrown trident is an arrow: placed at once, flown on by its tick.
-            if let Some(t) = self
-                .common
-                .lv
+            if let Some(t) = lp.common.lv
                 .entities
                 .tridents
                 .iter_mut()
@@ -512,9 +483,7 @@ impl crate::game::ClientGame<'_> {
             }
             // So does a firework rocket: its own tick flies it on.
             if path.is_some()
-                && let Some(f) = self
-                    .common
-                    .lv
+                && let Some(f) = lp.common.lv
                     .entities
                     .rockets
                     .iter_mut()
@@ -536,9 +505,7 @@ impl crate::game::ClientGame<'_> {
             // at once, and their own tick moves them on between the server's
             // updates (`tick_remote_entities`, `tick_remote_projectiles`).
             let at = Vec3::new(position[0], position[1], position[2]);
-            if let Some(d) = self
-                .common
-                .lv
+            if let Some(d) = lp.common.lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -548,24 +515,19 @@ impl crate::game::ClientGame<'_> {
                 d.ground.on_ground = on_ground;
                 return;
             }
-            if let Some(i) = self
-                .common
-                .lv
+            if let Some(i) = lp.common.lv
                 .entities
                 .falling
                 .iter()
                 .rposition(|f| f.core.id == id as u32)
             {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .falling
                     .update(i, |f| f.core.position = at);
                 return;
             }
-            if let Some(t) = self
-                .common
-                .lv
+            if let Some(t) = lp.common.lv
                 .entities
                 .tnts
                 .iter_mut()
@@ -580,9 +542,7 @@ impl crate::game::ClientGame<'_> {
             // LinearInterpolationHandler: the correction is spread over 3
             // ticks (`tick_remote_entities`), while `ExperienceOrb.tick` keeps
             // moving it.
-            if let Some(o) = self
-                .common
-                .lv
+            if let Some(o) = lp.common.lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -609,15 +569,13 @@ impl crate::game::ClientGame<'_> {
             if has_cart_lerp {
                 // A minecart on NewMinecartBehavior keeps Entity's NO_OP
                 // InterpolationHandler: a teleport puts it there at once.
-                if let Some(i) = self
-                    .common
-                    .lv
+                if let Some(i) = lp.common.lv
                     .entities
                     .carts
                     .iter()
                     .position(|c| c.core.id == id as u32)
                 {
-                    self.common.lv.entities.carts.update(i, |c| {
+                    lp.common.lv.entities.carts.update(i, |c| {
                         if path.is_some() {
                             c.core.position = at;
                         }
@@ -642,23 +600,23 @@ impl crate::game::ClientGame<'_> {
                 );
             }
         }
-        self.turn_remote_object(id, rotation.map(|(yaw, _)| yaw), on_ground);
+        self.turn_remote_object(lp, id, rotation.map(|(yaw, _)| yaw), on_ground);
         match packet {
             MovePacket::PositionSync | MovePacket::PositionSyncSnap => {
-                self.position_sync_remote_text_display(id, position, rotation);
+                self.position_sync_remote_text_display(lp, id, position, rotation);
             }
             MovePacket::Move | MovePacket::Teleport => {
                 self.move_remote_text_display_opt(id, path.is_some().then_some(position), rotation);
             }
         }
-        self.turn_remote_projectile(id, rotation);
+        self.turn_remote_projectile(lp, id, rotation);
     }
 
     /// Vanilla `Entity.canSimulateMovement` on a client: the local player, a vehicle the local
     /// player is driving (`AUTHORITATIVE_SIDE`), and every `SERVER_AND_CLIENT` body (items,
     /// experience orbs, primed TNT, falling blocks, projectiles, tridents, rockets, fishing
     /// hooks, thrown potions, and a dying ender dragon).
-    pub(in crate::game) fn client_can_simulate_movement(&self, entity_id: u32) -> bool {
+    pub(in crate::game) fn client_can_simulate_movement(&self, lp: &crate::game::ClientTurn, entity_id: u32) -> bool {
         let id = entity_id as i32;
         let Some(remote) = self.client.remote.as_ref() else {
             return false;
@@ -666,69 +624,51 @@ impl crate::game::ClientGame<'_> {
         if id == remote.entity_id {
             return true;
         }
-        self.driven_mount().is_some_and(|m| m.core.id == entity_id)
-            || self.controls_boat(entity_id)
-            || self
-                .common
-                .lv
+        self.driven_mount(lp).is_some_and(|m| m.core.id == entity_id)
+            || self.controls_boat(lp, entity_id)
+            || lp.common.lv
                 .entities
                 .dropped
                 .iter()
                 .any(|d| d.core.id == entity_id)
             || remote.pending_items.contains_key(&id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .tnts
                 .iter()
                 .any(|t| t.core.id == entity_id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .falling
                 .iter()
                 .any(|f| f.core.id == entity_id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .orbs
                 .iter()
                 .any(|o| o.core.id == entity_id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == entity_id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == entity_id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .rockets
                 .iter()
                 .any(|f| f.core.id == entity_id)
-            || self
-                .common
-                .pl
+            || lp.common.pl
                 .hook
                 .as_ref()
                 .is_some_and(|h| h.id() == entity_id)
             || self.client.remote_hooks.iter().any(|h| h.id() == entity_id)
             || self.common.potions.has_thrown(entity_id)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
@@ -741,7 +681,7 @@ impl crate::game::ClientGame<'_> {
     /// (`Entity.canSimulateMovement`), non-finite inputs, stale handles and
     /// server-side calls.
     pub(in crate::game) fn entity_interpolate_to(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: mod_api::EntityRef,
         position: [f64; 3],
         rotation: Option<[f32; 2]>,
@@ -758,14 +698,14 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let entity_id = entity.id();
-        if self.resident_dragon_part(entity_id).is_some()
-            || self.client_can_simulate_movement(entity_id)
+        if self.resident_dragon_part(lp, entity_id).is_some()
+            || self.client_can_simulate_movement(lp, entity_id)
             || remote.tracked_entity(id).is_none()
         {
             return false;
         }
-        let on_ground = self.entity_on_ground(entity).unwrap_or(false);
-        self.remote_move_entity_and_file(
+        let on_ground = self.entity_on_ground(lp, entity).unwrap_or(false);
+        self.remote_move_entity_and_file(lp, 
             id,
             Some(Path::Linear(position)),
             rotation.map(|[yaw, pitch]| (yaw, pitch)),

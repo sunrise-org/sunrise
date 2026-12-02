@@ -6,19 +6,19 @@ use sunrise_protocol::packets::configuration::Transfer;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game::client_side) fn client_refresh_infiniburn(&mut self) {
-        self.common.lv.world.infiniburn =
-            Some(self.resolve_level_infiniburn(self.dimension_type()));
+    pub(in crate::game::client_side) fn client_refresh_infiniburn(&mut self, lp: &mut crate::game::ClientTurn) {
+        lp.common.lv.world.infiniburn =
+            Some(self.resolve_level_infiniburn(self.dimension_type(lp)));
     }
     /// Close the transport before finishing any pack feedback, but keep the pack manager's
     /// prompt state until that feedback has been processed.
     pub(in crate::game::client_side) fn close_server_session(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         reason: Option<Text>,
         before_pack_cleanup: impl FnOnce(&mut crate::game::server_packs::ServerPackState),
     ) -> Result<()> {
-        self.client_logging_out();
-        self.finish_leave_server_with(reason, before_pack_cleanup)
+        self.client_logging_out(lp);
+        self.finish_leave_server_with(lp, reason, before_pack_cleanup)
     }
 
     /// Tear down the client's server session without firing `client_logging_out`:
@@ -26,12 +26,12 @@ impl crate::game::ClientGame<'_> {
     /// server close), and for aborted or failed `ConnectScreen` / login-handshake
     /// attempts that never reached `ClientCommonPacketListenerImpl` or
     /// `Minecraft.disconnect`.
-    pub(in crate::game) fn finish_leave_server(&mut self, reason: Option<Text>) -> Result<()> {
-        self.finish_leave_server_with(reason, |_| {})
+    pub(in crate::game) fn finish_leave_server(&mut self, lp: &mut crate::game::ClientTurn, reason: Option<Text>) -> Result<()> {
+        self.finish_leave_server_with(lp, reason, |_| {})
     }
 
     fn finish_leave_server_with(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         reason: Option<Text>,
         before_pack_cleanup: impl FnOnce(&mut crate::game::server_packs::ServerPackState),
     ) -> Result<()> {
@@ -66,7 +66,7 @@ impl crate::game::ClientGame<'_> {
         self.client.world_icon = None;
         // Minecraft.disconnect: the client level goes.
         if self.client.remote.is_some() {
-            self.forget_all_remote_columns();
+            self.forget_all_remote_columns(lp);
         }
         if let Some(old) = self
             .client
@@ -74,8 +74,8 @@ impl crate::game::ClientGame<'_> {
             .as_mut()
             .and_then(|r| r.heard_level.take())
         {
-            self.notify_all_remote_entities_leave(&old);
-            self.native_client_level_unload(&old);
+            self.notify_all_remote_entities_leave(lp, &old);
+            self.native_client_level_unload(lp, &old);
         }
         self.client.packet_holds.borrow_mut().clear();
         self.client.native_client_commands.pending_commands.clear();
@@ -95,10 +95,10 @@ impl crate::game::ClientGame<'_> {
         self.client.audio.0.leave_level();
         self.client.jukebox_sounds.clear();
         self.client.mod_sounds.clear();
-        self.update_window_title();
+        self.update_window_title(lp);
         self.client.gui.atlas.clear_object_skins();
         before_pack_cleanup(&mut self.client.server_packs.0);
-        self.server_packs_disconnect();
+        self.server_packs_disconnect(lp);
         self.client.code_of_conduct = None;
         self.reset_tutorial();
         self.close_dialogs();
@@ -123,36 +123,36 @@ impl crate::game::ClientGame<'_> {
         mod_api::content::crash::clear_detail("Server");
         self.common.clock = Default::default();
         self.common.adv = Default::default();
-        self.common.pl.reset_advancements();
-        self.common.pl.stats = Default::default();
+        lp.common.pl.reset_advancements();
+        lp.common.pl.stats = Default::default();
         self.common.score.board = Default::default();
         self.common.server_items = None;
         self.common.recipe_tables.clear_session();
-        self.reset_client_recipe_book();
+        self.reset_client_recipe_book(lp);
         self.refresh_recipe_property_context();
         self.common.world_biomes = None;
         self.common.world_biomes_base = None;
         self.client.streaming = MeshStreamer::new(Arc::new(NoTerrain), self.worker_context(), 1);
         self.client.streaming.paused = true;
-        self.reset_client_world(0);
-        self.remove_local_player_body();
+        self.reset_client_world(lp, 0);
+        self.remove_local_player_body(lp);
         self.client.post_effects.clear();
         self.clear_spectated_entity_post_effect();
         // The vehicle went with the level: an id kept here would seat the
         // next login on an entity that is not there.
-        self.common.pl.riding = None;
+        lp.common.pl.riding = None;
         // Out of the server's bed: InBedChatScreen goes with the level.
-        self.common.pl.sleeping = None;
-        self.common.pl.sleep_timer = 0;
-        self.client_clear_entities();
+        lp.common.pl.sleeping = None;
+        lp.common.pl.sleep_timer = 0;
+        self.client_clear_entities(lp);
         self.common.score.board = Default::default();
         self.client.tab_list.0 = Default::default();
-        self.common.lv.border = Default::default();
-        self.set_screen(Screen::Playing);
-        self.common.pl.container = None;
+        lp.common.lv.border = Default::default();
+        self.set_screen(lp, Screen::Playing);
+        lp.common.pl.container = None;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.lv.world.layout());
+            r.clear_sections(lp.common.lv.world.layout());
         }
         let saves = std::env::current_dir().unwrap_or_default().join("saves");
         let mut title = self
@@ -163,13 +163,13 @@ impl crate::game::ClientGame<'_> {
         if let Err(err) = stop_result {
             // Always restore the title screen before reporting an integrated-server stop failure.
             title.failed(err.to_string());
-            self.show_title(title);
-            self.capture(false);
+            self.show_title(lp, title);
+            self.capture(lp, false);
             return Err(err);
         }
         if had_integrated && reason.is_none() {
-            self.show_title(title);
-            self.capture(false);
+            self.show_title(lp, title);
+            self.capture(lp, false);
             return Ok(());
         }
         title.mode = sunrise_client::title::Mode::Multiplayer(match reason {
@@ -180,13 +180,13 @@ impl crate::game::ClientGame<'_> {
             },
             None => sunrise_client::multiplayer::Screen::list(&saves),
         });
-        self.show_title(title);
+        self.show_title(lp, title);
         self.offer_retry();
-        self.capture(false);
+        self.capture(lp, false);
         Ok(())
     }
     pub fn connect_remote_session(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         address: &str,
         name: &str,
         local: Option<sunrise_protocol::connection::Pipe>,
@@ -197,21 +197,21 @@ impl crate::game::ClientGame<'_> {
     ) -> Result<()> {
         let opening =
             self.open_remote_session(address, name, local, cookies, lan, true, list_name)?;
-        self.install_remote_session(opening, lan, realm)
+        self.install_remote_session(lp, opening, lan, realm)
     }
     /// Switch to a (possibly new) dimension: a fresh client level.
     pub fn enter_remote_dimension(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         spawn: &play::SpawnInfo,
         entry: RemoteDimensionEntry,
         reason: sunrise_client_render::level_loading::Reason,
     ) {
         // The replacement player starts with its inventory menu, even if the
         // server switched levels without closing the previous container.
-        self.remote_close_local();
-        self.common.pl.carried = None;
-        self.common.pl.craft_grid.fill(None);
-        self.set_screen(Screen::Playing);
+        self.remote_close_local(lp);
+        lp.common.pl.carried = None;
+        lp.common.pl.craft_grid.fill(None);
+        self.set_screen(lp, Screen::Playing);
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
@@ -237,7 +237,7 @@ impl crate::game::ClientGame<'_> {
             entry,
             RemoteDimensionEntry::Respawn | RemoteDimensionEntry::DeathRespawn
         ) {
-            self.common.pl.mode
+            lp.common.pl.mode
         } else {
             sunrise_command::args::GameMode::Survival
         };
@@ -245,9 +245,7 @@ impl crate::game::ClientGame<'_> {
         let previous = spawn
             .previous_game_type
             .map(sunrise_gameplay_common::game_modes::mode_from_id);
-        let body_flight = self
-            .common
-            .pl
+        let body_flight = lp.common.pl
             .player
             .as_ref()
             .map(|p| (p.flying, p.flying_speed));
@@ -273,13 +271,13 @@ impl crate::game::ClientGame<'_> {
                     spawn.seed,
                 );
             world.shape = format.shape;
-            world.game_time = self.common.lv.world.game_time;
+            world.game_time = lp.common.lv.world.game_time;
             r.constructing_level = Some(ConstructingClientLevel {
                 handle,
                 world,
                 facts: format.facts.clone(),
             });
-            self.native_client_level_load(&spawn.dimension);
+            self.native_client_level_load(lp, &spawn.dimension);
             let level = self
                 .client
                 .remote
@@ -288,8 +286,8 @@ impl crate::game::ClientGame<'_> {
                 .constructing_level
                 .take()
                 .unwrap();
-            self.unload_client_level();
-            self.forget_all_remote_columns();
+            self.unload_client_level(lp);
+            self.forget_all_remote_columns(lp);
             Some(level)
         };
         // Keep the retiring level's metadata in place until its Unload has returned.
@@ -306,7 +304,7 @@ impl crate::game::ClientGame<'_> {
         r.synced_type = format.synced_type;
         r.dimension = dimension;
         r.resolve_clocks();
-        self.common.lv.world.day_time = r.clock_time(r.default_clock);
+        lp.common.lv.world.day_time = r.clock_time(r.default_clock);
         r.level = spawn.dimension.clone();
         r.level_key = level_key;
         if new_logical_player {
@@ -325,7 +323,7 @@ impl crate::game::ClientGame<'_> {
         r.loaded_sent = false;
         // A replacement LevelLoadingScreen starts its bar from nothing (the
         // first one carries on from the server's start).
-        if self.common.pl.player.is_some() {
+        if lp.common.pl.player.is_some() {
             self.client.loading_progress = 0.0;
         }
         // startWaitingForNewLevel: `LevelLoadTracker.startClientLoad` and the
@@ -338,8 +336,8 @@ impl crate::game::ClientGame<'_> {
         self.client.ambience.moodiness = 0.0;
         r.position_sender = Default::default();
         r.predictions.clear();
-        self.set_local_mode_with_previous(mode, previous);
-        self.common.lv.dim = Dim::from_id(&spawn.dimension);
+        self.set_local_mode_with_previous(lp, mode, previous);
+        lp.common.lv.dim = Dim::from_id(&spawn.dimension);
         self.build_level_environments();
         self.sync_timeline_registries();
         // ClientPacketListener.handleLogin / handleRespawn: the server's
@@ -360,25 +358,24 @@ impl crate::game::ClientGame<'_> {
             // SpawnInfo already carries the hashed seed the client's BiomeManager holds.
             streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(spawn.seed);
             self.client.streaming = streaming;
-            level.world.day_time = self.common.lv.world.day_time;
-            self.install_client_world(level.world);
+            level.world.day_time = lp.common.lv.world.day_time;
+            self.install_client_world(lp, level.world);
             if let Some(remote) = self.client.remote.as_ref() {
-                self.common
-                    .lv
+                lp.common.lv
                     .world
                     .chunks
                     .track_connection_groups(remote.group_count.clone());
             }
             // The border and weather belong to this ClientLevel, not the connection.
-            self.common.lv.border = Default::default();
+            lp.common.lv.border = Default::default();
             // A same-level respawn keeps the level; a replacement retires the
             // old handles and adopts the epoch already given to Load listeners.
-            self.native_lifecycle_open_at(level.handle.epoch());
-            self.native_lifecycle_world_ready();
-            self.common.lv.entities.mobs.clear();
-            self.clear_remote_objects();
-            self.clear_remote_projectiles();
-            self.common.lv.entities.dropped.clear();
+            self.native_lifecycle_open_at(lp, level.handle.epoch());
+            self.native_lifecycle_world_ready(lp);
+            lp.common.lv.entities.mobs.clear();
+            self.clear_remote_objects(lp);
+            self.clear_remote_projectiles(lp);
+            lp.common.lv.entities.dropped.clear();
             self.clear_client_level_particles();
             let old_dim = self
                 .client
@@ -386,7 +383,7 @@ impl crate::game::ClientGame<'_> {
                 .as_mut()
                 .and_then(|r| r.heard_level.replace(spawn.dimension.clone()));
             if let Some(old_dim) = old_dim {
-                self.notify_all_remote_entities_leave(&old_dim);
+                self.notify_all_remote_entities_leave(lp, &old_dim);
             } else if let Some(r) = self.client.remote.as_mut() {
                 r.entities.clear();
             }
@@ -413,7 +410,7 @@ impl crate::game::ClientGame<'_> {
             }
             self.client.pending_uploads.0.clear();
             if let Some(renderer) = self.client.renderer.0.as_mut() {
-                renderer.clear_sections(self.common.lv.world.layout());
+                renderer.clear_sections(lp.common.lv.world.layout());
             }
             // Minecraft.setLevel -> updateLevelInEngines, after the old-level unload.
             self.stop_sounds_for_new_level();
@@ -426,8 +423,8 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_none_or(|r| r.dimension.has_skylight);
         self.client.streaming.sky_light = has_sky;
-        self.client.streaming.nether_shading = self.nether_lighting();
-        let player = self.common.pl.player.as_ref();
+        self.client.streaming.nether_shading = self.nether_lighting(lp);
+        let player = lp.common.pl.player.as_ref();
         self.client
             .particles
             .0
@@ -435,20 +432,20 @@ impl crate::game::ClientGame<'_> {
                 player.map(|p| player_tracking_body(p))
             });
         if new_logical_player {
-            self.drop_remote_player();
+            self.drop_remote_player(lp);
             // handleLogin / handleRespawn: ClientLevel.addEntity admits the local player
             // now, before the position packet creates its motion body.
             self.common.resident_entities.local_player.renew();
         } else {
-            self.retain_remote_player_on_login();
+            self.retain_remote_player_on_login(lp);
         }
         // handleLogin / handleRespawn: LocalPlayer.setPortalCooldown, so a
         // player who arrives standing in a portal gets no overlay from it.
-        self.common.pl.portal_player.cooldown = spawn.portal_cooldown;
+        lp.common.pl.portal_player.cooldown = spawn.portal_cooldown;
         if let Some(profile) = self.client.remote.as_ref().map(|remote| remote.profile) {
-            self.initialize_entity(Holder::Player(profile), "minecraft:player");
+            self.initialize_entity(lp, Holder::Player(profile), "minecraft:player");
         }
-        self.finish_remote_level();
+        self.finish_remote_level(lp);
         if let Some(registration) = transition_factory
             && registration.factory_owner.is_enabled()
             && let Ok(presentation) = registration.factory_owner.call(
@@ -457,7 +454,7 @@ impl crate::game::ClientGame<'_> {
                 || {
                     sunrise_client_render::dimension_transition::ActiveTransitionScreen::new(
                         registration.draw_owner.clone(),
-                        registration.factory.create(self, reason.into()),
+                        registration.factory.create(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, reason.into()),
                     )
                 },
             )
@@ -466,9 +463,9 @@ impl crate::game::ClientGame<'_> {
             r.level_load.set_transition_screen(presentation);
         }
     }
-    pub(in crate::game::client_side) fn finish_remote_level(&mut self) {
-        self.client_refresh_infiniburn();
-        self.apply_settings();
+    pub(in crate::game::client_side) fn finish_remote_level(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.client_refresh_infiniburn(lp);
+        self.apply_settings(lp);
     }
     /// A joined client's trust keys, fetched off the game thread. Minecraft makes its
     /// services once per run; a new set ends the skin verdicts made with the old one.
@@ -479,7 +476,7 @@ impl crate::game::ClientGame<'_> {
     /// Prepare an offline client session and remote state for packet-driven tests.
     /// A replayed or viewed world checks its players' signed properties as a joined
     /// client does.
-    pub fn init_remote_for_replay(&mut self) -> Result<()> {
+    pub fn init_remote_for_replay(&mut self, lp: &mut crate::game::ClientTurn) -> Result<()> {
         // Resolve fallible resources before mutating state or clearing the title screen.
         let root = self.common.options.resources.clone();
         let builtin = builtin_registries(&root).ok_or("Resources are incomplete")?;
@@ -491,7 +488,7 @@ impl crate::game::ClientGame<'_> {
             Some(remote) => remote.services_keys.clone(),
             None => self.fresh_services_keys(),
         };
-        self.reset_client_item_use();
+        self.reset_client_item_use(lp);
         self.client.realm_session = false;
         self.client.lan_session = false;
         self.reset_tutorial();
@@ -525,36 +522,35 @@ impl crate::game::ClientGame<'_> {
         streaming.remote = true;
         streaming.radius = self.client.settings.render_distance;
         self.client.streaming = streaming;
-        self.reset_client_world(0);
+        self.reset_client_world(lp, 0);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
-        self.common
-            .lv
+        lp.common.lv
             .world
             .chunks
             .track_connection_groups(group_count.clone());
-        self.common.pl.inventory = vec![None; 36];
-        self.common.pl.offhand = None;
-        self.common.pl.armor = [None, None, None, None];
-        self.common.pl.equipment = Default::default();
-        self.common.pl.craft_grid = vec![None; 9];
-        self.common.pl.craft_size = 2;
-        self.remove_local_player_body();
-        self.common.pl.spawn = None;
+        lp.common.pl.inventory = vec![None; 36];
+        lp.common.pl.offhand = None;
+        lp.common.pl.armor = [None, None, None, None];
+        lp.common.pl.equipment = Default::default();
+        lp.common.pl.craft_grid = vec![None; 9];
+        lp.common.pl.craft_size = 2;
+        self.remove_local_player_body(lp);
+        lp.common.pl.spawn = None;
         self.common.level.world_spawn_dimension = None;
-        self.common.lv.entities.mobs.clear();
-        self.clear_remote_objects();
-        self.clear_remote_projectiles();
-        self.common.lv.entities.projectiles.clear();
-        self.common.lv.entities.dropped.clear();
+        lp.common.lv.entities.mobs.clear();
+        self.clear_remote_objects(lp);
+        self.clear_remote_projectiles(lp);
+        lp.common.lv.entities.projectiles.clear();
+        lp.common.lv.entities.dropped.clear();
         self.clear_client_level_particles();
-        self.common.lv.entities.orbs.clear();
-        self.common.lv.entities.falling.clear();
-        self.set_client_mining(None);
-        self.common.pl.container = None;
-        self.common.pl.carried = None;
-        self.common.pl.using = None;
+        lp.common.lv.entities.orbs.clear();
+        lp.common.lv.entities.falling.clear();
+        self.set_client_mining(lp, None);
+        lp.common.pl.container = None;
+        lp.common.pl.carried = None;
+        lp.common.pl.using = None;
 
-        self.common.pl.experience = Experience {
+        lp.common.pl.experience = Experience {
             level: 0,
             progress: 0.0,
             total: 0,
@@ -563,20 +559,20 @@ impl crate::game::ClientGame<'_> {
         self.build_registries();
         self.common.ui.registries.permission = 0;
         self.client.chat_ui.chat.clear();
-        self.set_screen(Screen::Playing);
+        self.set_screen(lp, Screen::Playing);
         self.client.title.0 = None;
-        self.common.lv.dim = Dim::Overworld;
+        lp.common.lv.dim = Dim::Overworld;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.lv.world.layout());
+            r.clear_sections(lp.common.lv.world.layout());
         }
-        self.apply_settings();
+        self.apply_settings(lp);
         self.clear_waypoints();
         self.client.boss_overlay.reset();
 
         self.client.native_client_commands.pending_commands.clear();
         self.client.native_client_commands.pending_chats.clear();
-        let chat_tree = self.chat_tree_for(None);
+        let chat_tree = self.chat_tree_for(lp, None);
 
         self.common.ui.registries.selector_tokens.clear();
         self.client.remote = Some(self.build_remote(RemoteInit {
@@ -593,15 +589,15 @@ impl crate::game::ClientGame<'_> {
             chat_tree,
             player_type,
         }));
-        self.set_local_mode_with_previous(sunrise_command::args::GameMode::Survival, None);
+        self.set_local_mode_with_previous(lp, sunrise_command::args::GameMode::Survival, None);
         self.common.clock = sunrise_sim::clock::FixedStep::client();
         self.common.adv = Default::default();
-        self.common.pl.reset_advancements();
-        self.common.pl.stats = Default::default();
+        lp.common.pl.reset_advancements();
+        lp.common.pl.stats = Default::default();
         Ok(())
     }
     pub(in crate::game::client_side) fn install_remote_session(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         opening: RemoteOpening,
         lan: bool,
         realm: bool,
@@ -617,7 +613,7 @@ impl crate::game::ClientGame<'_> {
             local,
             list_name,
         } = opening;
-        self.reset_client_item_use();
+        self.reset_client_item_use(lp);
         self.client.realm_session = realm;
         self.client.lan_session = lan;
         self.reset_tutorial();
@@ -646,39 +642,38 @@ impl crate::game::ClientGame<'_> {
         streaming.remote = true;
         streaming.radius = self.client.settings.render_distance;
         self.client.streaming = streaming;
-        self.reset_client_world(0);
+        self.reset_client_world(lp, 0);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
-        self.common
-            .lv
+        lp.common.lv
             .world
             .chunks
             .track_connection_groups(group_count.clone());
-        self.common.pl.inventory = vec![None; 36];
-        self.common.pl.offhand = None;
-        self.common.pl.armor = [None, None, None, None];
-        self.common.pl.equipment = Default::default();
-        self.common.pl.craft_grid = vec![None; 9];
-        self.common.pl.craft_size = 2;
-        self.remove_local_player_body();
-        self.common.pl.spawn = None;
+        lp.common.pl.inventory = vec![None; 36];
+        lp.common.pl.offhand = None;
+        lp.common.pl.armor = [None, None, None, None];
+        lp.common.pl.equipment = Default::default();
+        lp.common.pl.craft_grid = vec![None; 9];
+        lp.common.pl.craft_size = 2;
+        self.remove_local_player_body(lp);
+        lp.common.pl.spawn = None;
         self.common.level.world_spawn_dimension = None;
-        self.common.lv.entities.mobs.clear();
-        self.clear_remote_objects();
-        self.clear_remote_projectiles();
-        self.common.lv.entities.projectiles.clear();
-        self.common.lv.entities.dropped.clear();
+        lp.common.lv.entities.mobs.clear();
+        self.clear_remote_objects(lp);
+        self.clear_remote_projectiles(lp);
+        lp.common.lv.entities.projectiles.clear();
+        lp.common.lv.entities.dropped.clear();
         self.clear_client_level_particles();
-        self.common.lv.entities.falling.clear();
-        self.set_client_mining(None);
-        self.common.pl.container = None;
-        self.common.pl.carried = None;
-        self.common.pl.using = None;
+        lp.common.lv.entities.falling.clear();
+        self.set_client_mining(lp, None);
+        lp.common.pl.container = None;
+        lp.common.pl.carried = None;
+        lp.common.pl.using = None;
         self.common.clicks.miss_time = 0;
         // A new LocalPlayer has no effects: the server sends what it has
         // (ClientboundUpdateMobEffectPacket on placement).
         self.common.potions = Default::default();
-        self.common.pl.reset_potions();
-        self.common.pl.experience = Experience {
+        lp.common.pl.reset_potions();
+        lp.common.pl.experience = Experience {
             level: 0,
             progress: 0.0,
             total: 0,
@@ -690,21 +685,21 @@ impl crate::game::ClientGame<'_> {
         self.build_registries();
         self.common.ui.registries.permission = 0;
         self.client.chat_ui.chat.clear();
-        self.set_screen(Screen::Playing);
-        self.hide_title();
-        self.common.lv.dim = Dim::Overworld;
+        self.set_screen(lp, Screen::Playing);
+        self.hide_title(lp);
+        lp.common.lv.dim = Dim::Overworld;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.lv.world.layout());
+            r.clear_sections(lp.common.lv.world.layout());
         }
-        self.apply_settings();
+        self.apply_settings(lp);
         self.clear_waypoints();
         self.client.boss_overlay.reset();
         // The chat's tree until the server sends its own, or forever when it
         // sends none: the game's own, plus the commands native mods own.
         self.client.native_client_commands.pending_commands.clear();
         self.client.native_client_commands.pending_chats.clear();
-        let chat_tree = self.chat_tree_for(None);
+        let chat_tree = self.chat_tree_for(lp, None);
         let services_keys = self.fresh_services_keys();
         self.common.ui.registries.selector_tokens.clear();
         let status = lang
@@ -725,26 +720,26 @@ impl crate::game::ClientGame<'_> {
             chat_tree,
             player_type,
         }));
-        self.set_local_mode_with_previous(sunrise_command::args::GameMode::Survival, None);
+        self.set_local_mode_with_previous(lp, sunrise_command::args::GameMode::Survival, None);
         // The level's TickRateManager follows the server's ticking packets.
         self.common.clock = sunrise_sim::clock::FixedStep::client();
         // The player's advancements and statistics are the server's.
         self.common.adv = Default::default();
-        self.common.pl.reset_advancements();
-        self.common.pl.stats = Default::default();
+        lp.common.pl.reset_advancements();
+        lp.common.pl.stats = Default::default();
         Ok(())
     }
     pub(in crate::game::client_side) fn install_remote_transfer(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         opening: RemoteOpening,
     ) -> Result<()> {
         self.connection_left(sunrise_hooks::connection::Left::Transferred);
-        self.leave_server(None)?;
+        self.leave_server(lp, None)?;
         self.connection_starts(&opening.session.address, &opening.session.name, false);
-        self.install_remote_session(opening, false, false)
+        self.install_remote_session(lp, opening, false, false)
     }
     /// Disconnect and return to the multiplayer screen (DisconnectedScreen).
-    pub fn leave_server(&mut self, reason: Option<Text>) -> Result<()> {
+    pub fn leave_server(&mut self, lp: &mut crate::game::ClientTurn, reason: Option<Text>) -> Result<()> {
         if reason.is_none()
             && self
                 .client
@@ -752,9 +747,9 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|s| !s.stopped())
         {
-            return self.begin_closing_save(false);
+            return self.begin_closing_save(lp, false);
         }
-        self.close_server_session(reason, |_| {})
+        self.close_server_session(lp, reason, |_| {})
     }
     pub(in crate::game::client_side) fn open_remote_session(
         &mut self,
@@ -840,23 +835,23 @@ impl crate::game::ClientGame<'_> {
     }
     /// Refuse invalid server data with the normal connection-error screen.
     pub(in crate::game) fn refuse_remote_input(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         error: impl std::fmt::Display,
     ) -> Result<()> {
         log::warn!("Sunrise: {error}");
-        self.leave_server(Some(Text::translate(
+        self.leave_server(lp, Some(Text::translate(
             "disconnect.genericReason",
             &[Text::literal(error.to_string())],
         )))
     }
     /// `ClientPacketListener.handleLogin` when `Minecraft.player != null`: retain the live player, run `resetPos`, rebind residency, and reset input.
-    pub(in crate::game::client_side) fn retain_remote_player_on_login(&mut self) {
-        self.side_reset_client_item_use();
-        self.common.pl.hook.discard();
+    pub(in crate::game::client_side) fn retain_remote_player_on_login(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.side_reset_client_item_use(lp);
+        lp.common.pl.hook.discard();
         if let Some(r) = self.client.remote.as_mut() {
             r.respawn_velocity = None;
         }
-        let retained_max_health = self.common.pl.player.as_mut().map(|player| {
+        let retained_max_health = lp.common.pl.player.as_mut().map(|player| {
             let _ = player.set_pose(sunrise_sim::pose::Pose::Standing);
             player.velocity = Vec3::ZERO;
             player.pitch = 0.0;
@@ -870,7 +865,7 @@ impl crate::game::ClientGame<'_> {
             max_health
         });
         if let Some(max_health) = retained_max_health {
-            self.common.pl.pitch = 0.0;
+            lp.common.pl.pitch = 0.0;
             if let Some(max) = max_health
                 && let Some(r) = self.client.remote.as_mut()
             {
@@ -878,7 +873,7 @@ impl crate::game::ClientGame<'_> {
             }
             self.client.chat_ui.death_time = 0;
         }
-        self.bind_local_player_residency();
+        self.bind_local_player_residency(lp);
     }
     /// `handleTransfer`: close the old connection and start the new one now.
     /// Keep the old listener installed for the remaining handlers of this bundle.

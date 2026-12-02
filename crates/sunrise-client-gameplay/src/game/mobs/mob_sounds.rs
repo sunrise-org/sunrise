@@ -12,14 +12,11 @@ impl ClientGame<'_> {
     /// `LocalPlayer.startRiding` on a happy ghast or an `AbstractNautilus`:
     /// its riding sound (a minecart's are `start_cart_sounds`'). Then what the
     /// instance reads about the mob the player rides.
-    pub(in crate::game::client_side) fn start_riding_sound(&mut self) -> Option<RiddenSound> {
-        let ridden = self
-            .common
-            .pl
+    pub(in crate::game::client_side) fn start_riding_sound(&mut self, lp: &mut crate::game::ClientTurn) -> Option<RiddenSound> {
+        let ridden = lp.common.pl
             .riding
             .and_then(|id| {
-                self.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -58,7 +55,7 @@ impl ClientGame<'_> {
             } else {
                 SoundInstance::riding_happy_ghast(&sound, random_source::create())
             };
-            self.play_audio_instance(instance, false);
+            self.play_audio_instance(lp, instance, false);
         }
         self.client.riding_sound = started.map(|g| g.id);
         ridden.map(|r| r.1)
@@ -66,12 +63,12 @@ impl ClientGame<'_> {
     /// Start the buzz of each bee that has none (or whose anger changed, which
     /// swaps the flying loop for the aggressive one and back), forget the mobs
     /// that are gone, and read what the instances follow.
-    pub(in crate::game::client_side) fn start_mob_sounds(&mut self) -> Vec<MobSound> {
-        let game_time = self.common.lv.world.game_time;
+    pub(in crate::game::client_side) fn start_mob_sounds(&mut self, lp: &mut crate::game::ClientTurn) -> Vec<MobSound> {
+        let game_time = lp.common.lv.world.game_time;
         let mut mobs = Vec::new();
         let mut bee_indices = Vec::new();
 
-        for m in &self.common.lv.entities.mobs {
+        for m in &lp.common.lv.entities.mobs {
             if m.removed {
                 continue;
             }
@@ -114,7 +111,7 @@ impl ClientGame<'_> {
             if self.client.bee_sounds.get(&sound.id) != Some(&sound.angry) {
                 self.client.bee_sounds.insert(sound.id, sound.angry);
                 let instance = SoundInstance::bee(sound, sound.angry, random_source::create());
-                self.play_audio_instance(instance, false);
+                self.play_audio_instance(lp, instance, false);
             }
         }
         mobs
@@ -122,8 +119,8 @@ impl ClientGame<'_> {
 
     /// `ClientPacketListener.handleEntityEvent` 21 starts a fresh instance
     /// for every guardian attack event, even while an earlier one plays.
-    pub(in crate::game::client_side) fn start_guardian_sound(&mut self, id: u32) {
-        let Some(m) = self.common.lv.entities.mobs.iter().find(|m| {
+    pub(in crate::game::client_side) fn start_guardian_sound(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| {
             m.core.id == id
                 && !m.removed
                 && matches!(m.species(), Species::Guardian | Species::ElderGuardian)
@@ -142,15 +139,13 @@ impl ClientGame<'_> {
             sniffer_digging: false,
         };
         let instance = SoundInstance::guardian_attack(&sound, random_source::create());
-        self.play_audio_instance(instance, false);
+        self.play_audio_instance(lp, instance, false);
     }
 
     /// `ClientPacketListener.handleEntityEvent` 63: a sniffer's digging
     /// sound loop starts (`SnifferSoundInstance`).
-    pub(in crate::game::client_side) fn start_sniffer_digging_sound(&mut self, id: u32) {
-        let Some(m) = self
-            .common
-            .lv
+    pub(in crate::game::client_side) fn start_sniffer_digging_sound(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
+        let Some(m) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -162,6 +157,6 @@ impl ClientGame<'_> {
             return;
         }
         let instance = SoundInstance::sniffer(id, random_source::create());
-        self.play_audio_instance(instance, false);
+        self.play_audio_instance(lp, instance, false);
     }
 }

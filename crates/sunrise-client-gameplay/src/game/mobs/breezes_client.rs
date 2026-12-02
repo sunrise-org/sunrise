@@ -4,12 +4,12 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::mobs::{Species, breeze};
 
 impl ClientGame<'_> {
-    pub fn tick_breeze_effects(&mut self) {
-        let Some(camera) = self.common.pl.player.as_ref().map(|p| p.position) else {
+    pub fn tick_breeze_effects(&mut self, lp: &mut crate::game::ClientTurn) {
+        let Some(camera) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
-        for i in 0..self.common.lv.entities.mobs.len() {
-            let m = &self.common.lv.entities.mobs[i];
+        for i in 0..lp.common.lv.entities.mobs.len() {
+            let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Breeze
                 || !m.alive()
                 || m.core.position.distance_squared(camera) > 32.0 * 32.0
@@ -23,14 +23,14 @@ impl ClientGame<'_> {
                 _ => (1, false),
             };
             if jump_trail {
-                self.common.lv.entities.mobs[i].extra.scratch[1] += 1;
-                if self.common.lv.entities.mobs[i].extra.scratch[1] > 5 {
+                lp.common.lv.entities.mobs[i].extra.scratch[1] += 1;
+                if lp.common.lv.entities.mobs[i].extra.scratch[1] > 5 {
                     continue;
                 }
             } else {
-                self.common.lv.entities.mobs[i].extra.scratch[1] = 0;
+                lp.common.lv.entities.mobs[i].extra.scratch[1] = 0;
             }
-            let (block, state) = self.common.breeze_ground(&self.common.lv.entities.mobs[i]);
+            let (block, state) = self.common.breeze_ground(&lp.common, &lp.common.lv.entities.mobs[i]);
             // `emitGroundParticles` skips an invisible block; the jump trail
             // (`emitJumpTrailParticles`) does not ask.
             if !jump_trail
@@ -38,10 +38,10 @@ impl ClientGame<'_> {
             {
                 continue;
             }
-            let Some((sprite, tint)) = self.particle_sprite(state, block) else {
+            let Some((sprite, tint)) = self.particle_sprite(lp, state, block) else {
                 continue;
             };
-            let m = &self.common.lv.entities.mobs[i];
+            let m = &lp.common.lv.entities.mobs[i];
             let at = if jump_trail {
                 [
                     m.core.position.x + m.core.velocity.x,

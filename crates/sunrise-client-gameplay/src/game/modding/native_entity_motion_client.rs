@@ -15,10 +15,8 @@ use sunrise_sim::motion::{BodyCollision, BodyMotion, player_context};
 use sunrise_world::{entity_move::MoverType, move_gate::MoveGate};
 
 impl crate::game::ClientGame<'_> {
-    fn client_walk_entity(&self, id: u32) -> Option<EntityHandle> {
-        if let Some(i) = self
-            .common
-            .lv
+    fn client_walk_entity(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<EntityHandle> {
+        if let Some(i) = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -26,9 +24,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Mob(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .dropped
             .iter()
@@ -36,9 +32,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Item(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .boats
             .iter()
@@ -46,9 +40,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Boat(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .carts
             .iter()
@@ -56,9 +48,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Cart(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .armor_stands
             .iter()
@@ -66,9 +56,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::ArmorStand(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .tnts
             .iter()
@@ -76,9 +64,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Tnt(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .falling
             .iter()
@@ -86,9 +72,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Falling(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .orbs
             .iter()
@@ -96,9 +80,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Orb(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -106,9 +88,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Projectile(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .rockets
             .iter()
@@ -116,9 +96,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Rocket(i));
         }
-        if let Some(i) = self
-            .common
-            .lv
+        if let Some(i) = lp.common.lv
             .entities
             .tridents
             .iter()
@@ -126,8 +104,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(EntityHandle::Trident(i));
         }
-        self.common
-            .lv
+        lp.common.lv
             .entities
             .general
             .rows
@@ -148,61 +125,49 @@ impl crate::game::ClientGame<'_> {
         Ok((id == remote.entity_id, id))
     }
 
-    fn client_entity_exists(&self, id: i32, uid: u32) -> bool {
-        self.client_walk_entity(uid).is_some()
+    fn client_entity_exists(&self, lp: &crate::game::ClientTurn, id: i32, uid: u32) -> bool {
+        self.client_walk_entity(lp, uid).is_some()
             || self
                 .client
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.tracked_entity(id).is_some() || r.general.rows.contains_key(&id))
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .dragon
                 .as_ref()
                 .is_some_and(|d| d.id == uid)
-            || self.resident_dragon_part(uid).is_some()
-            || self.common.lv.entities.crystals.iter().any(|c| c.id == uid)
-            || self.common.lv.entities.cushions.iter().any(|c| c.id == uid)
-            || self
-                .common
-                .lv
+            || self.resident_dragon_part(lp, uid).is_some()
+            || lp.common.lv.entities.crystals.iter().any(|c| c.id == uid)
+            || lp.common.lv.entities.cushions.iter().any(|c| c.id == uid)
+            || lp.common.lv
                 .entities
                 .item_frames
                 .iter()
                 .any(|f| f.id == uid)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .paintings
                 .iter()
                 .any(|p| p.id == uid)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .fangs
                 .list
                 .iter()
                 .any(|f| f.id == uid)
-            || self.common.lv.entities.bolts.iter().any(|b| b.id == uid)
-            || self
-                .common
-                .lv
+            || lp.common.lv.entities.bolts.iter().any(|b| b.id == uid)
+            || lp.common.lv
                 .entities
                 .breath_clouds
                 .iter()
                 .any(|c| c.id == uid)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .ominous_spawners
                 .iter()
                 .any(|s| s.id == uid)
-            || self.common.pl.hook.as_ref().is_some_and(|h| h.id() == uid)
+            || lp.common.pl.hook.as_ref().is_some_and(|h| h.id() == uid)
             || self.client.remote_hooks.iter().any(|h| h.id() == uid)
             || self.common.potions.has_thrown(uid)
             || self.client.interactions.contains_key(&id)
@@ -211,7 +176,7 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::set_pos`]: places the local player or any tracked client
     /// entity at `pos` in place without sending a packet.
     pub fn entity_set_pos(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         pos: [f64; 3],
     ) -> Result<(), MoveWriteError> {
@@ -222,28 +187,22 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let v = Vec3::new(pos[0], pos[1], pos[2]);
         if is_local {
-            let player = self
-                .common
-                .pl
+            let player = lp.common.pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
             let from = player.position;
             player.position = v;
-            self.remote_entity_section_step(uid, from, v);
+            self.remote_entity_section_step(lp, uid, from, v);
             return Ok(());
         }
-        if self.resident_dragon_part(uid).is_some()
-            || self
-                .common
-                .lv
+        if self.resident_dragon_part(lp, uid).is_some()
+            || lp.common.lv
                 .entities
                 .item_frames
                 .iter()
                 .any(|f| f.id == uid)
-            || self
-                .common
-                .lv
+            || lp.common.lv
                 .entities
                 .paintings
                 .iter()
@@ -266,36 +225,32 @@ impl crate::game::ClientGame<'_> {
                 updated = true;
             }
         }
-        if let Some(handle) = self.client_walk_entity(uid) {
+        if let Some(handle) = self.client_walk_entity(lp, uid) {
             match handle {
                 EntityHandle::Mob(i)
-                    if self.common.lv.entities.mobs[i].species()
+                    if lp.common.lv.entities.mobs[i].species()
                         == sunrise_sim::mobs::Species::Shulker =>
                 {
                     sunrise_sim::mobs::shulker::client_set_pos(
-                        &mut self.common.lv.entities.mobs[i],
+                        &mut lp.common.lv.entities.mobs[i],
                         pos[0],
                         pos[1],
                         pos[2],
                     );
                 }
-                _ => with_entity_mut!(self.common, handle, e => *e.position_mut() = v),
+                _ => with_entity_mut!(lp.common, handle, e => *e.position_mut() = v),
             }
             updated = true;
-        } else if let Some(d) = self
-            .common
-            .lv
+        } else if let Some(d) = lp.common.lv
             .entities
             .dragon
             .as_mut()
             .filter(|d| d.id == uid)
         {
             d.position = v;
-            self.common.place_dragon_parts();
+            self.common.place_dragon_parts(&mut lp.common);
             updated = true;
-        } else if let Some(c) = self
-            .common
-            .lv
+        } else if let Some(c) = lp.common.lv
             .entities
             .crystals
             .iter_mut()
@@ -303,9 +258,7 @@ impl crate::game::ClientGame<'_> {
         {
             c.position = v;
             updated = true;
-        } else if let Some(c) = self
-            .common
-            .lv
+        } else if let Some(c) = lp.common.lv
             .entities
             .cushions
             .iter_mut()
@@ -314,61 +267,50 @@ impl crate::game::ClientGame<'_> {
             c.position = v;
             c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
             updated = true;
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .fangs
             .list
             .iter()
             .position(|f| f.id == uid)
         {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .fangs
                 .list
                 .update(i, |f| f.pos = pos);
             updated = true;
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .bolts
             .iter()
             .position(|b| b.id == uid)
         {
-            self.common.lv.entities.bolts.update(i, |b| b.at = pos);
+            lp.common.lv.entities.bolts.update(i, |b| b.at = pos);
             updated = true;
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .breath_clouds
             .iter()
             .position(|c| c.id == uid)
         {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .breath_clouds
                 .update(i, |c| c.at = pos);
             updated = true;
-        } else if let Some(i) = self
-            .common
-            .lv
+        } else if let Some(i) = lp.common.lv
             .entities
             .ominous_spawners
             .iter()
             .position(|s| s.id == uid)
         {
-            self.common
-                .lv
+            lp.common.lv
                 .entities
                 .ominous_spawners
                 .update(i, |s| s.position = pos);
             updated = true;
-        } else if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
+        } else if let Some(h) = lp.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             h.position = v;
             updated = true;
         } else if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {
@@ -390,7 +332,7 @@ impl crate::game::ClientGame<'_> {
         if !updated {
             return Err(MoveWriteError::Stale);
         }
-        self.entity_section_moved_id(uid);
+        self.entity_section_moved_id(lp, uid);
         Ok(())
     }
 
@@ -398,7 +340,7 @@ impl crate::game::ClientGame<'_> {
     /// check only when `cause == MoveCause::SelfMovement`, and runs collided movement without
     /// sending a packet.
     pub fn entity_move_by(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         delta: [f64; 3],
         cause: MoveCause,
@@ -411,33 +353,33 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let [x, y, z] = delta;
         if is_local {
-            if self.common.pl.player.is_none() {
+            if lp.common.pl.player.is_none() {
                 return Err(MoveWriteError::Unavailable);
             }
             return self
-                .client_in_this_levels_colliders(|game| {
-                    game.move_local_player(mover, Vec3::new(x, y, z), false)
+                .client_in_this_levels_colliders(lp, |game| {
+                    game.move_local_player(lp, mover, Vec3::new(x, y, z), false)
                 })
                 .map_err(|_| MoveWriteError::Unavailable)?
                 .map(Vec3::components)
                 .ok_or(MoveWriteError::Unavailable);
         }
-        if !self.client_entity_exists(id, uid) {
+        if !self.client_entity_exists(lp, id, uid) {
             return Err(MoveWriteError::Stale);
         }
-        if cause == MoveCause::SelfMovement && !self.client_can_simulate_movement(uid) {
+        if cause == MoveCause::SelfMovement && !self.client_can_simulate_movement(lp, uid) {
             return Err(MoveWriteError::NotSimulatedHere);
         }
         let handle = self
-            .client_walk_entity(uid)
+            .client_walk_entity(lp, uid)
             .ok_or(MoveWriteError::Unavailable)?;
-        self.client_in_this_levels_colliders(|game| {
-            game.client_move_listed_entity(handle, id, uid, mover, Vec3::new(x, y, z))
+        self.client_in_this_levels_colliders(lp, |game| {
+            game.client_move_listed_entity(lp, handle, id, uid, mover, Vec3::new(x, y, z))
         })
     }
 
     fn client_move_listed_entity(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         handle: EntityHandle,
         id: i32,
         uid: u32,
@@ -445,12 +387,12 @@ impl crate::game::ClientGame<'_> {
         delta: Vec3,
     ) -> Result<[f64; 3], MoveWriteError> {
         let target = MoveWho::Entity(handle);
-        let from = with_entity!(self.common, handle, e => e.position());
-        let body = self.common.listed_body(handle, None);
+        let from = with_entity!(lp.common, handle, e => e.position());
+        let body = self.common.listed_body(&lp.common, handle, None);
         let mut gate = MoveGate::new();
-        if self.common.pushed_no_physics(target) {
-            with_entity_mut!(self.common, handle, e => e.move_entity(&mut gate, delta));
-            let after = with_entity!(self.common, handle, e => e.position());
+        if self.common.pushed_no_physics(&lp.common, target) {
+            with_entity_mut!(lp.common, handle, e => e.move_entity(&mut gate, delta));
+            let after = with_entity!(lp.common, handle, e => e.position());
             if let Some(tracked) = self
                 .client
                 .remote
@@ -459,12 +401,12 @@ impl crate::game::ClientGame<'_> {
             {
                 tracked.position = after.components();
             }
-            self.entity_section_moved_id(uid);
+            self.entity_section_moved_id(lp, uid);
             return Ok(after.subtract(from).components());
         }
         let wanted = if mover == MoverType::Piston {
             self.common
-                .limit_listed_piston(handle, delta)
+                .limit_listed_piston(&mut lp.common, handle, delta)
                 .unwrap_or(Vec3::ZERO)
         } else {
             delta
@@ -472,16 +414,16 @@ impl crate::game::ClientGame<'_> {
         if wanted == Vec3::ZERO {
             return Ok([0.0; 3]);
         }
-        let entities = self.pushed_entity_colliders(target);
-        let living = self.pushed_living_collision(target);
+        let entities = self.pushed_entity_colliders(lp, target);
+        let living = self.pushed_living_collision(lp, target);
         let moved = pushed_movement(
             &mut gate,
             SceneCollisions {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 binding: self.common.collision,
                 subject: living.as_ref().map(|(_, s)| *s),
             },
-            self.common.lv.border.geometry(),
+            lp.common.lv.border.geometry(),
             [body.position.x, body.position.z],
             body.bounds,
             wanted,
@@ -494,9 +436,9 @@ impl crate::game::ClientGame<'_> {
         let placed = moved.length_squared() > 1.0e-7
             || wanted.length_squared() - moved.length_squared() < 1.0e-7;
         if placed {
-            with_entity_mut!(self.common, handle, e => e.move_entity(&mut gate, moved));
+            with_entity_mut!(lp.common, handle, e => e.move_entity(&mut gate, moved));
         }
-        let after = with_entity!(self.common, handle, e => e.position());
+        let after = with_entity!(lp.common, handle, e => e.position());
         if placed
             && let Some(tracked) = self
                 .client
@@ -506,13 +448,13 @@ impl crate::game::ClientGame<'_> {
         {
             tracked.position = after.components();
         }
-        let authoritative = self.client_can_simulate_movement(uid);
-        with_entity_mut!(self.common, handle, e => {
+        let authoritative = self.client_can_simulate_movement(lp, uid);
+        with_entity_mut!(lp.common, handle, e => {
             let (at, bounds, entity_id) = (e.position(), e.bounds(), e.id());
             let context = BodyMotion::entity_context(entity_id, at);
             if let Some(ground) = e.ground_state_mut() {
                 let motion = BodyMotion {
-                    world: &self.common.lv.world,
+                    world: &lp.common.lv.world,
                     collision: self.common.collision,
                     facts: self.common.res.facts(),
                     blocks: Some(&self.common.res.motion().blocks),
@@ -531,14 +473,14 @@ impl crate::game::ClientGame<'_> {
                 );
             }
         });
-        self.entity_section_moved_id(uid);
+        self.entity_section_moved_id(lp, uid);
         Ok(after.subtract(from).components())
     }
 
     /// Client arm of [`EntityRef::set_delta_movement`]: replaces the client copy's velocity
     /// without sending a packet.
     pub fn entity_set_delta_movement(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         velocity: [f64; 3],
     ) -> Result<(), MoveWriteError> {
@@ -549,17 +491,15 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let v = Vec3::new(velocity[0], velocity[1], velocity[2]);
         if is_local {
-            let player = self
-                .common
-                .pl
+            let player = lp.common.pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
             player.velocity = v;
             return Ok(());
         }
-        if let Some(handle) = self.client_walk_entity(uid) {
-            with_entity_mut!(self.common, handle, e => *e.velocity_mut() = v);
+        if let Some(handle) = self.client_walk_entity(lp, uid) {
+            with_entity_mut!(lp.common, handle, e => *e.velocity_mut() = v);
             return Ok(());
         }
         if let Some(pending) = self
@@ -571,7 +511,7 @@ impl crate::game::ClientGame<'_> {
             pending.velocity = v;
             return Ok(());
         }
-        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
+        if let Some(h) = lp.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             h.velocity = v;
             return Ok(());
         }
@@ -583,7 +523,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Ok(());
         }
-        if self.client_entity_exists(id, uid) {
+        if self.client_entity_exists(lp, id, uid) {
             Err(MoveWriteError::Unavailable)
         } else {
             Err(MoveWriteError::Stale)
@@ -593,7 +533,7 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::push`]: adds `delta` to the client copy's velocity without
     /// sending a packet.
     pub fn entity_push(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         delta: [f64; 3],
     ) -> Result<(), MoveWriteError> {
@@ -604,9 +544,7 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let add = Vec3::new(delta[0], delta[1], delta[2]);
         if is_local {
-            let player = self
-                .common
-                .pl
+            let player = lp.common.pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -617,12 +555,12 @@ impl crate::game::ClientGame<'_> {
             player.velocity = next;
             return Ok(());
         }
-        if let Some(handle) = self.client_walk_entity(uid) {
-            let next = with_entity!(self.common, handle, e => e.velocity().add_vector(add));
+        if let Some(handle) = self.client_walk_entity(lp, uid) {
+            let next = with_entity!(lp.common, handle, e => e.velocity().add_vector(add));
             if !next.is_finite() {
                 return Err(MoveWriteError::NotFinite);
             }
-            with_entity_mut!(self.common, handle, e => *e.velocity_mut() = next);
+            with_entity_mut!(lp.common, handle, e => *e.velocity_mut() = next);
             return Ok(());
         }
         if let Some(pending) = self
@@ -638,7 +576,7 @@ impl crate::game::ClientGame<'_> {
             pending.velocity = next;
             return Ok(());
         }
-        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
+        if let Some(h) = lp.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             let next = h.velocity.add_vector(add);
             if !next.is_finite() {
                 return Err(MoveWriteError::NotFinite);
@@ -654,7 +592,7 @@ impl crate::game::ClientGame<'_> {
             h.velocity = next;
             return Ok(());
         }
-        if self.client_entity_exists(id, uid) {
+        if self.client_entity_exists(lp, id, uid) {
             Err(MoveWriteError::Unavailable)
         } else {
             Err(MoveWriteError::Stale)
@@ -664,31 +602,29 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`EntityRef::set_on_ground`]: updates the client copy's ground flag and
     /// retained supporting block without moving it or sending a packet.
     pub fn entity_set_on_ground(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         entity: EntityRef,
         on_ground: bool,
     ) -> Result<(), MoveWriteError> {
         let (is_local, id) = self.client_move_write_context(entity)?;
         let uid = entity.id();
         if is_local {
-            let Some(body) = self.common.pl.player.as_ref() else {
+            let Some(body) = lp.common.pl.player.as_ref() else {
                 return Err(MoveWriteError::Unavailable);
             };
             let position = body.position;
             let bounds = body.bounds();
             let descending = body.shift_key_down;
-            let held = self
-                .common
-                .pl
+            let held = lp.common.pl
                 .inventory
-                .get(self.common.pl.selected)
+                .get(lp.common.pl.selected)
                 .and_then(Option::as_ref)
                 .map(|s| s.item.as_ref());
             let mut subject = body.powder_snow_subject();
             subject.leather_boots =
-                sunrise_gameplay_common::worn_boots::leather_boots(&self.common.pl.armor);
+                sunrise_gameplay_common::worn_boots::leather_boots(&lp.common.pl.armor);
             let mut scene = SceneCollisions {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 binding: self.common.collision,
                 subject: Some(subject),
             };
@@ -701,14 +637,14 @@ impl crate::game::ClientGame<'_> {
                 None,
                 player_context(uid, position.y, descending, held),
             );
-            let Some(body) = self.common.pl.player.as_mut() else {
+            let Some(body) = lp.common.pl.player.as_mut() else {
                 return Err(MoveWriteError::Unavailable);
             };
             body.ground = ground;
             return scan.map_err(|_| MoveWriteError::Unavailable);
         }
-        if let Some(handle) = self.client_walk_entity(uid) {
-            return with_entity_mut!(self.common, handle, e => {
+        if let Some(handle) = self.client_walk_entity(lp, uid) {
+            return with_entity_mut!(lp.common, handle, e => {
                 let entity_type_tags = &self
                     .common
                     .server_items
@@ -716,7 +652,7 @@ impl crate::game::ClientGame<'_> {
                     .unwrap_or_else(|| self.common.res.items())
                     .entity_type_tags;
                 match e.update_retained_ground(
-                    &self.common.lv.world,
+                    &lp.common.lv.world,
                     self.common.collision,
                     entity_type_tags,
                     on_ground,
@@ -727,11 +663,11 @@ impl crate::game::ClientGame<'_> {
                 }
             });
         }
-        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
+        if let Some(h) = lp.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             let (at, bounds, mut ground) = (h.position, h.bounds(), h.ground);
             ground.on_ground = on_ground;
             let mut scene = SceneCollisions {
-                world: &self.common.lv.world,
+                world: &lp.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             };
@@ -745,7 +681,7 @@ impl crate::game::ClientGame<'_> {
             h.ground = ground;
             return scan.map_err(|_| MoveWriteError::Unavailable);
         }
-        if self.client_entity_exists(id, uid) {
+        if self.client_entity_exists(lp, id, uid) {
             Err(MoveWriteError::Unavailable)
         } else {
             Err(MoveWriteError::Stale)
@@ -754,24 +690,22 @@ impl crate::game::ClientGame<'_> {
 
     /// Client arm of [`EntityRef::reset_fall_distance`]: clears the client copy's accumulated
     /// fall distance without sending a packet.
-    pub fn entity_reset_fall_distance(&mut self, entity: EntityRef) -> Result<(), MoveWriteError> {
+    pub fn entity_reset_fall_distance(&mut self, lp: &mut crate::game::ClientTurn, entity: EntityRef) -> Result<(), MoveWriteError> {
         let (is_local, id) = self.client_move_write_context(entity)?;
         let uid = entity.id();
         if is_local {
-            let player = self
-                .common
-                .pl
+            let player = lp.common.pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
             player.fall_distance = 0.0;
             return Ok(());
         }
-        if let Some(handle) = self.client_walk_entity(uid) {
-            with_entity_mut!(self.common, handle, e => e.reset_fall_distance());
+        if let Some(handle) = self.client_walk_entity(lp, uid) {
+            with_entity_mut!(lp.common, handle, e => e.reset_fall_distance());
             return Ok(());
         }
-        if self.client_entity_exists(id, uid) {
+        if self.client_entity_exists(lp, id, uid) {
             Ok(())
         } else {
             Err(MoveWriteError::Stale)
@@ -779,14 +713,14 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_delta_movement(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<[f64; 3]> {
-        let t = self.native_client_entity_target(entity)?;
+        let t = self.native_client_entity_target(lp, entity)?;
         let v = match t {
-            Target::Player => self.common.pl.player.as_ref()?.velocity,
-            _ => match self.client_walk_entity(entity.id()) {
-                Some(h) => with_entity!(self, h, e => e.velocity()),
+            Target::Player => lp.common.pl.player.as_ref()?.velocity,
+            _ => match self.client_walk_entity(lp, entity.id()) {
+                Some(h) => with_entity!(lp.common, h, e => e.velocity()),
                 None => Vec3::ZERO,
             },
         };
@@ -794,7 +728,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_entity_bounding_box(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<[[f64; 3]; 2]> {
         if let Some(pos) = self.side_client_display_position(entity) {
@@ -805,13 +739,13 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(corners(row.bounds()));
         }
-        let t = self.native_client_entity_target(entity)?;
+        let t = self.native_client_entity_target(lp, entity)?;
         if t == Target::Player && self.client.remote.is_some() {
-            return Some(corners(self.common.pl.player.as_ref()?.bounds()));
+            return Some(corners(lp.common.pl.player.as_ref()?.bounds()));
         }
-        if let Some(h) = self.client_walk_entity(entity.id()) {
-            return Some(corners(with_entity!(self, h, e => {
-                self.client_copy_box(e.id(), e.position(), e.bounds())
+        if let Some(h) = self.client_walk_entity(lp, entity.id()) {
+            return Some(corners(with_entity!(lp.common, h, e => {
+                self.client_copy_box(lp, e.id(), e.position(), e.bounds())
             })));
         }
         let (lo, hi) = match t {
@@ -820,7 +754,7 @@ impl crate::game::ClientGame<'_> {
                 return Some(corners(i.bounds()));
             }
             Target::DragonPart(id) => {
-                let dragon = self.common.lv.entities.dragon.as_ref()?;
+                let dragon = lp.common.lv.entities.dragon.as_ref()?;
                 let part =
                     sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon.id, id)?;
                 return DragonPartRef::new(id, dragon, part)
@@ -828,21 +762,19 @@ impl crate::game::ClientGame<'_> {
                     .map(corners);
             }
             Target::Crystal(id) => {
-                let c = self
-                    .common
-                    .lv
+                let c = lp.common.lv
                     .entities
                     .crystals
                     .iter()
                     .find(|c| c.id == id)?;
-                return Some(corners(self.client_copy_box(
+                return Some(corners(self.client_copy_box(lp, 
                     id,
                     c.projected_position(),
                     c.projected_bounds()?,
                 )));
             }
             Target::Cushion(_) | Target::Frame(_) | Target::Painting(_) => {
-                with_common_entity_projection(&self.common, t, |entity| {
+                with_common_entity_projection(&lp.common, &self.common, t, |entity| {
                     entity.projected_raw_bounds()
                 })
                 .flatten()?
@@ -855,9 +787,9 @@ impl crate::game::ClientGame<'_> {
         Some([lo, hi])
     }
 
-    pub(in crate::game) fn client_entity_eye_height(&self, entity: EntityRef) -> Option<f64> {
-        if let Some(target) = self.native_client_entity_target(entity) {
-            return Some(self.target_eye_height(target));
+    pub(in crate::game) fn client_entity_eye_height(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<f64> {
+        if let Some(target) = self.native_client_entity_target(lp, entity) {
+            return Some(self.target_eye_height(lp, target));
         }
         let (remote, id) = self.native_client_entity_context(entity).ok()?;
         remote.tracked(id)?;

@@ -19,10 +19,10 @@ use sunrise_sim::{
 };
 
 impl ClientGame<'_> {
-    pub(in crate::game) fn entity_client_nbt(&self, entity: EntityRef) -> Option<Compound> {
+    pub(in crate::game) fn entity_client_nbt(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<Compound> {
         let (remote, _) = self.native_client_entity_context(entity).ok()?;
-        let target = self.native_client_entity_target(entity);
-        let mut tag = self.client_entity_own_nbt(remote, entity.id(), target)?;
+        let target = self.native_client_entity_target(lp, entity);
+        let mut tag = self.client_entity_own_nbt(lp, remote, entity.id(), target)?;
         // Match ServerGame::entity_tag_in_level, including its stand exclusion.
         if matches!(
             target,
@@ -40,7 +40,7 @@ impl ClientGame<'_> {
                 },
                 |game, id| {
                     let rider = EntityRef::new(entity.epoch(), id);
-                    let target = game.native_client_entity_target(rider)?;
+                    let target = game.native_client_entity_target(lp, rider)?;
                     // Server put_passengers_for writes only mob and saved general rows.
                     match target {
                         Target::Mob(_) => {}
@@ -54,7 +54,7 @@ impl ClientGame<'_> {
                         }
                         _ => return None,
                     }
-                    game.client_entity_own_nbt(remote, id, Some(target))
+                    game.client_entity_own_nbt(lp, remote, id, Some(target))
                 },
             );
         }
@@ -66,7 +66,7 @@ impl ClientGame<'_> {
     }
 
     fn client_entity_own_nbt(
-        &self,
+        &self, lp: &crate::game::ClientTurn,
         remote: &Remote,
         id: u32,
         target: Option<Target>,
@@ -96,7 +96,7 @@ impl ClientGame<'_> {
         };
         let items = self.items();
         let registry = c.pack.assets.registry;
-        let stored_uuid = |id: u32| c.lv.persist.uuids.get(&id).copied();
+        let stored_uuid = |id: u32| lp.common.lv.persist.uuids.get(&id).copied();
         let holder_tag = |holder| {
             leash::to_nbt(
                 holder,
@@ -110,7 +110,7 @@ impl ClientGame<'_> {
 
         let mut tag = match target {
             Some(Target::Mob(_)) => {
-                let m = c.mob_index.get_ref(&c.lv.entities.mobs, id)?;
+                let m = c.mob_index.get_ref(&lp.common.lv.entities.mobs, id)?;
                 let mut out = EntityTagWriter::new(None);
                 if let Some(value) = m.extra.leash.and_then(holder_tag) {
                     out.insert("leash".into(), value);
@@ -124,14 +124,14 @@ impl ClientGame<'_> {
                     items,
                     MobSave {
                         include_id: true,
-                        game_time: c.lv.world.game_time,
+                        game_time: lp.common.lv.world.game_time,
                         variants: Some(self.world_variants()),
                     },
                 );
                 out.finish()
             }
             Some(Target::Stand(_)) => entity_nbt::armor_stand_to_nbt(
-                c.lv.entities
+                lp.common.lv.entities
                     .armor_stands
                     .iter()
                     .find(|a| a.core.id == id)?,
@@ -140,24 +140,24 @@ impl ClientGame<'_> {
                 items,
             ),
             Some(Target::Frame(_)) => entity_nbt::item_frame_to_nbt(
-                c.lv.entities.item_frames.iter().find(|f| f.id == id)?,
+                lp.common.lv.entities.item_frames.iter().find(|f| f.id == id)?,
                 uuid,
                 None,
                 items,
             ),
             Some(Target::Painting(_)) => entity_nbt::painting_to_nbt(
-                c.lv.entities.paintings.iter().find(|p| p.id == id)?,
+                lp.common.lv.entities.paintings.iter().find(|p| p.id == id)?,
                 uuid,
                 None,
             ),
             Some(Target::Item(_)) => entity_nbt::item_entity_to_nbt(
-                c.lv.entities.dropped.iter().find(|e| e.core.id == id)?,
+                lp.common.lv.entities.dropped.iter().find(|e| e.core.id == id)?,
                 uuid,
                 None,
                 items,
             ),
             Some(Target::Boat(_)) => {
-                let b = c.lv.entities.boats.iter().find(|b| b.core.id == id)?;
+                let b = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id)?;
                 let raw = b
                     .leash
                     .and_then(holder_tag)
@@ -165,17 +165,17 @@ impl ClientGame<'_> {
                 b.to_nbt(uuid, raw.as_ref(), items)
             }
             Some(Target::Cart(_)) => {
-                c.lv.entities
+                lp.common.lv.entities
                     .carts
                     .iter()
                     .find(|c| c.core.id == id)?
                     .to_nbt(uuid, None, items)
             }
             Some(Target::Orb(_)) => {
-                entity_nbt::orb_to_nbt(c.lv.entities.orbs.iter().find(|o| o.core.id == id)?, uuid)
+                entity_nbt::orb_to_nbt(lp.common.lv.entities.orbs.iter().find(|o| o.core.id == id)?, uuid)
             }
             Some(Target::Projectile(_)) => {
-                let p = c.lv.entities.projectiles.iter().find(|p| p.core.id == id)?;
+                let p = lp.common.lv.entities.projectiles.iter().find(|p| p.core.id == id)?;
                 let block = p
                     .arrow
                     .as_ref()
@@ -188,7 +188,7 @@ impl ClientGame<'_> {
                     .or_else(|| entity_nbt::spit_or_bullet_to_nbt(p, uuid, owner, None, None))?
             }
             Some(Target::Trident(_)) => {
-                let t = c.lv.entities.tridents.iter().find(|t| t.core.id == id)?;
+                let t = lp.common.lv.entities.tridents.iter().find(|t| t.core.id == id)?;
                 let mut tag = t.to_nbt(uuid, registry, None, items);
                 if let Some(owner) = stored_uuid(t.owner).or_else(|| {
                     (t.owner as i32 == remote.entity_id).then(|| uuid_ints(remote.profile))
@@ -199,14 +199,14 @@ impl ClientGame<'_> {
                 tag
             }
             Some(Target::Rocket(_)) => {
-                c.lv.entities
+                lp.common.lv.entities
                     .rockets
                     .iter()
                     .find(|r| r.core.id == id)?
                     .to_nbt(uuid, None, None, items)
             }
             Some(Target::Tnt(_)) => {
-                let t = c.lv.entities.tnts.iter().find(|t| t.core.id == id)?;
+                let t = lp.common.lv.entities.tnts.iter().find(|t| t.core.id == id)?;
                 entity_nbt::tnt_to_nbt(
                     t.core.position,
                     t.core.velocity,
@@ -222,7 +222,7 @@ impl ClientGame<'_> {
                 )
             }
             Some(Target::Falling(_)) => {
-                let f = c.lv.entities.falling.iter().find(|f| f.core.id == id)?;
+                let f = lp.common.lv.entities.falling.iter().find(|f| f.core.id == id)?;
                 let mut tag = entity_nbt::falling_block_to_nbt(
                     c.state_to_nbt(f.state),
                     f.core.position,
@@ -241,7 +241,7 @@ impl ClientGame<'_> {
                 tag
             }
             Some(Target::Fangs(_)) => {
-                let f = c.lv.entities.fangs.list.iter().find(|f| f.id == id)?;
+                let f = lp.common.lv.entities.fangs.list.iter().find(|f| f.id == id)?;
                 entity_nbt::evoker_fangs_to_nbt(
                     vec3(f.pos),
                     f.motion,
@@ -254,26 +254,26 @@ impl ClientGame<'_> {
                 )
             }
             Some(Target::Crystal(_)) => {
-                c.lv.entities
+                lp.common.lv.entities
                     .crystals
                     .iter()
                     .find(|e| e.id == id)?
                     .to_nbt(uuid, None)
             }
             Some(Target::Dragon(_)) => {
-                c.lv.entities
+                lp.common.lv.entities
                     .dragon
                     .as_ref()
                     .filter(|d| d.id == id)?
                     .to_nbt(uuid, None, items)
             }
             Some(Target::Cushion(_)) => entity_nbt::cushion_to_nbt(
-                c.lv.entities.cushions.iter().find(|e| e.id == id)?,
+                lp.common.lv.entities.cushions.iter().find(|e| e.id == id)?,
                 uuid,
                 None,
             ),
             Some(Target::Spawner(_)) => {
-                let s = c.lv.entities.ominous_spawners.iter().find(|s| s.id == id)?;
+                let s = lp.common.lv.entities.ominous_spawners.iter().find(|s| s.id == id)?;
                 entity_nbt::ominous_item_spawner_to_nbt(
                     &s.item,
                     vec3(s.position),
@@ -285,11 +285,11 @@ impl ClientGame<'_> {
                 )
             }
             Some(Target::Bolt(_)) => {
-                let b = c.lv.entities.bolts.iter().find(|b| b.id == id)?;
+                let b = lp.common.lv.entities.bolts.iter().find(|b| b.id == id)?;
                 b.to_nbt(b.at, uuid, true, None)
             }
             Some(Target::Cloud(_)) => area_effect_cloud_to_nbt(
-                c.lv.entities.breath_clouds.iter().find(|c| c.id == id)?,
+                lp.common.lv.entities.breath_clouds.iter().find(|c| c.id == id)?,
                 uuid,
                 None,
             ),
@@ -451,11 +451,11 @@ impl ClientGame<'_> {
             // for a rider while retaining the rider's vertical position.
             if let Some(vehicle) = remote.passenger_vehicle(id) {
                 let position = if vehicle as i32 == remote.entity_id {
-                    c.pl.player
+                    lp.common.pl.player
                         .as_ref()
                         .map(|p| [p.position.x, p.position.y, p.position.z])
                 } else {
-                    self.remote_simulated_entity_position(vehicle as i32)
+                    self.remote_simulated_entity_position(lp, vehicle as i32)
                 };
                 if let Some([x, _, z]) = position
                     && let Some(Tag::List(pos)) = fields.get_mut(&"Pos".into())

@@ -9,17 +9,17 @@ impl crate::game::ClientGame<'_> {
     /// the event's answer, and the stack as the mods left it, which goes
     /// back in the hand (`useItemOn` puts a creative player's count back).
     pub(in crate::game) fn held_bonemeal(
-        &mut self,
+        &mut self, lp: &mut crate::game::ClientTurn,
         pos: BlockPos,
         stack: &ItemStack,
     ) -> (BonemealAsk, ItemStack) {
         let mut held = stack.clone();
-        let ask = self.bonemeal(pos, true, &mut held);
+        let ask = self.bonemeal(lp, pos, true, &mut held);
         if held != *stack {
-            if self.common.pl.creative {
+            if lp.common.pl.creative {
                 held.count = stack.count;
             }
-            *self.common.held_mut() = (held.count > 0).then(|| held.clone());
+            *self.common.held_mut(&lp.common) = (held.count > 0).then(|| held.clone());
         }
         (ask, held)
     }

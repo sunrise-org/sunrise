@@ -17,7 +17,7 @@ impl ClientGame<'_> {
     /// The `AdvancementToast` or `RecipeToast` in its slot at `y`; the rectangle drawn,
     /// `[x, y, width, height]`.
     pub fn draw_advancement_toast(
-        &self,
+        &self, lp: &mut crate::game::ClientTurn,
         batch: &mut HudBatch,
         t: &Toast,
         y: f32,
@@ -39,9 +39,9 @@ impl ClientGame<'_> {
             batch.text_styled(atlas, title, x + 30.0, y + 7.0, 0xFF50_0050, false);
             batch.text_styled(atlas, description, x + 30.0, y + 18.0, 0xFF00_0000, false);
             let start = batch.vertices.len();
-            self.draw_item_model(batch, &ItemStack::new(station, 1), x + 3.0, y + 3.0, 0);
+            self.draw_item_model(lp, batch, &ItemStack::new(station, 1), x + 3.0, y + 3.0, 0);
             batch.scale_since(start, x, y, 0.6, 0.6);
-            self.draw_item_model(batch, item, x + 8.0, y + 8.0, 0);
+            self.draw_item_model(lp, batch, item, x + 8.0, y + 8.0, 0);
             return rect;
         }
         let atlas = &self.client.gui.atlas;
@@ -78,13 +78,13 @@ impl ClientGame<'_> {
                 }
             }
         }
-        self.draw_item(batch, icon, x + 8.0, y + 8.0);
+        self.draw_item(lp, batch, icon, x + 8.0, y + 8.0);
         rect
     }
     /// `ClientAdvancements.update`: update the tree before applying progress.
-    pub fn remote_advancements(&mut self, p: sunrise_protocol::packets::play::UpdateAdvancements) {
+    pub fn remote_advancements(&mut self, lp: &mut crate::game::ClientTurn, p: sunrise_protocol::packets::play::UpdateAdvancements) {
         if p.reset {
-            self.common.pl.adv_progress = Progress::default();
+            lp.common.pl.adv_progress = Progress::default();
         }
         if self.common.adv.remote_tree.is_none()
             || p.reset
@@ -99,7 +99,7 @@ impl ClientGame<'_> {
                 log::warn!("Server sent progress for unknown advancement {id}");
                 continue;
             };
-            self.common.pl.adv_progress.set_remote(
+            lp.common.pl.adv_progress.set_remote(
                 a,
                 criteria
                     .into_iter()
@@ -107,10 +107,10 @@ impl ClientGame<'_> {
             );
             if !p.reset
                 && p.show
-                && self.common.pl.adv_progress.done(a)
+                && lp.common.pl.adv_progress.done(a)
                 && let Some(d) = a.display.as_ref().filter(|d| d.show_toast)
             {
-                self.add_advancement_toast(Toast {
+                self.add_advancement_toast(lp, Toast {
                     icon: d.icon.clone(),
                     frame: d.frame,
                     title: Text::translate(toast_label(d.frame).0, &[]),
@@ -122,7 +122,7 @@ impl ClientGame<'_> {
                 });
             }
         }
-        self.remote_advancement_tabs_updated(p.reset);
+        self.remote_advancement_tabs_updated(lp, p.reset);
     }
     /// `AdvancementTree.remove` and `AdvancementTree.addAll`: prune subtrees, then admit additions.
     pub(in crate::game) fn update_remote_advancement_tree(
@@ -223,13 +223,13 @@ impl ClientGame<'_> {
         self.common.adv.tree = Arc::new(tree);
         self.common.adv.remote_tree = Some(remote);
     }
-    pub fn add_advancement_toast(&mut self, mut toast: Toast) {
+    pub fn add_advancement_toast(&mut self, lp: &mut crate::game::ClientTurn, mut toast: Toast) {
         let kind = if toast.is_recipe() {
             mod_api::ToastKind::Recipe
         } else {
             mod_api::ToastKind::Advancement
         };
-        if self.admit_toast(kind, &mut toast.title, &mut toast.description) {
+        if self.admit_toast(lp, kind, &mut toast.title, &mut toast.description) {
             let clock = sunrise_client::toasts::ToastClock::of(self.common.clock.still());
             self.client
                 .toast_manager
