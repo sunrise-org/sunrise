@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
         let outcome = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
-            let outcome = decision::run(lp, &mut host, &target, |_, _| Plan, |host| fire(host.game));
+            let outcome = decision::run(lp, &mut host, &target, |_, _| Plan, |host, lp| fire(host.game, lp));
             let commit = matches!(outcome, Ok(Outcome::Applied));
             (outcome, commit)
         });
