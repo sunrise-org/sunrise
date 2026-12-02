@@ -879,7 +879,7 @@ impl crate::game::ServerGame<'_> {
             // Stage 3's save owns the general record; none is saved here.
             Target::General(_) => return None,
             Target::Guest(_) => {
-                let mut tag = self.for_player(t, |g| g.player_nbt()).flatten()?;
+                let mut tag = self.for_player(t, |g, lp| g.player_nbt()).flatten()?;
                 // A mob a mod seated on the guest rides it; the player file
                 // holds no passenger list, so only this read adds one.
                 if let Some(id) = self.player_vehicle_id(t) {

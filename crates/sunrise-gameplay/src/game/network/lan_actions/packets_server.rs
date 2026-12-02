@@ -91,12 +91,12 @@ impl crate::game::ServerGame<'_> {
     /// is selected, else a creative player gets the item; the held slot is sent
     /// back and the changed slots follow with the tick's inventory changes.
     pub(in crate::game::server_side) fn guest_pick_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         from_entity: bool,
         pos: [i32; 3],
         entity_id: i32,
-        stack: impl FnOnce(&mut Self) -> Option<ItemStack>,
+        stack: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Option<ItemStack>,
     ) {
         let Some((uuid, name)) = self
             .server
@@ -107,8 +107,8 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let picked = self.as_guest(conn, |g| {
-            let stack = stack(g)?;
+        let picked = self.as_guest(conn, |g, lp| {
+            let stack = stack(g, lp)?;
             let infinite = g.pl.creative;
             let mut cancel = false;
             g.native_player_pick_item(uuid, &name, from_entity, pos, entity_id, &mut cancel);
@@ -183,7 +183,7 @@ impl crate::game::ServerGame<'_> {
             });
             return;
         }
-        self.as_guest(conn, |game| {
+        self.as_guest(conn, |game, lp| {
             game.place_player_teleport_in_level(
                 Vec3::new(at[0], at[1], at[2]),
                 Some([yaw, pitch]),
@@ -453,7 +453,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut cancel = false;
         // With the guest's state swapped in, so that the helpers reach them.
-        self.as_guest(conn, |g| {
+        self.as_guest(conn, |g, lp| {
             g.native_player_toggle_flight(uuid, &name, flying, &mut cancel);
         });
         if !cancel {
@@ -634,7 +634,7 @@ impl crate::game::ServerGame<'_> {
                     // Native mods, once the dig may start: a canceled click
                     // attacks, digs and breaks nothing (the ack puts the
                     // block back on the client).
-                    let canceled = self.as_guest(conn, |g| {
+                    let canceled = self.as_guest(conn, |g, lp| {
                         let state = g.lv.world.block(a.pos[0], a.pos[1], a.pos[2]);
                         let mut canceled = false;
                         g.native_left_click_block(a.pos, face, state, &mut canceled);
@@ -663,7 +663,7 @@ impl crate::game::ServerGame<'_> {
                         /// With the mining record of the dig it replaces.
                         Accepted(Option<Mining>),
                     }
-                    let start = self.as_guest(conn, |g| {
+                    let start = self.as_guest(conn, |g, lp| {
                         if g.pl.creative {
                             let _ = g.break_block(pos);
                             return StartDig::Creative;
@@ -712,7 +712,7 @@ impl crate::game::ServerGame<'_> {
                     // and an instant one leave no block behind for a later STOP.
                     if let Some(StartDig::Accepted(earlier)) = start {
                         let one_hit = self
-                            .as_guest(conn, |g| {
+                            .as_guest(conn, |g, lp| {
                                 let per_tick = g.destroy_progress(pos);
                                 if let Some(mining) = g.pl.mining.as_mut() {
                                     mining.per_tick = per_tick;
@@ -728,7 +728,7 @@ impl crate::game::ServerGame<'_> {
                             // START), even when the destroy is refused (#7119).
                             // `destroyAndAck` ("insta mine") breaks the block and sends no
                             // crack packet: the observers never saw a crack to clear.
-                            let _ = self.as_guest_at(gi, conn, |g| {
+                            let _ = self.as_guest_at(gi, conn, |g, lp| {
                                 let _ = g.break_block(pos);
                             });
                             let (digging, destroy_pos) = previous.unwrap_or_default();
@@ -797,7 +797,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // RELEASE_USE_ITEM: ServerPlayer.releaseUsingItem.
                 6 => {
-                    self.as_guest(conn, |g| {
+                    self.as_guest(conn, |g, lp| {
                         g.release_using_item();
                     });
                 }
@@ -823,7 +823,7 @@ impl crate::game::ServerGame<'_> {
                     let mut chosen = heard.clone();
                     let cancel = match chosen.as_mut() {
                         Some((to_main, to_off)) => self
-                            .as_guest(conn, |g| {
+                            .as_guest(conn, |g, lp| {
                                 let mut cancel = false;
                                 g.native_player_swap_hands(
                                     uuid,
@@ -874,7 +874,7 @@ impl crate::game::ServerGame<'_> {
                         Some((old_off, old_main)) => (old_off.as_ref(), old_main.as_ref()),
                         None => (main.as_ref(), offhand.as_ref()),
                     };
-                    self.as_guest(conn, |g| {
+                    self.as_guest(conn, |g, lp| {
                         g.player_on_equip("offhand", old_off, offhand.as_ref());
                         g.player_on_equip("mainhand", old_main, main.as_ref());
                         match used {
@@ -937,7 +937,7 @@ impl crate::game::ServerGame<'_> {
                         return;
                     }
                 }
-                self.as_guest(conn, |g| {
+                self.as_guest(conn, |g, lp| {
                     if changed
                         && g.pl
                             .using
@@ -974,7 +974,7 @@ impl crate::game::ServerGame<'_> {
                     let g = &host.hub.guests[gi];
                     (g.uuid, g.name.clone())
                 };
-                self.as_guest(conn, |g| {
+                self.as_guest(conn, |g, lp| {
                     g.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
                     g.reset_attack_strength();
                 });
@@ -1055,7 +1055,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 }
                 play.server.creative_drops += 20;
-                self.as_guest(conn, |g| g.player_drop(stack));
+                self.as_guest(conn, |g, lp| g.player_drop(stack));
             }
             S::SetCreativeModeSlot(p) => {
                 // Slot 0 is the crafting result: not a slot to set.
@@ -1103,7 +1103,7 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 };
                 if let Some(equipment) = equipment {
-                    self.as_guest(conn, |g| {
+                    self.as_guest(conn, |g, lp| {
                         g.player_on_equip(equipment, old.as_ref(), item.as_ref());
                     });
                 }
@@ -1111,7 +1111,7 @@ impl crate::game::ServerGame<'_> {
             // ServerboundPlayerCommandPacket OPEN_INVENTORY: the ridden
             // mount's inventory (`HasCustomInventoryScreen`).
             S::PlayerCommand(p) if p.action == 5 => {
-                self.as_guest(conn, |g| {
+                self.as_guest(conn, |g, lp| {
                     // HasCustomInventoryScreen: a tamed mount's horse
                     // inventory, or a chest boat's chest.
                     if !g.server_open_ridden_mount_menu() {
@@ -1137,7 +1137,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let guest = &host.hub.guests[gi];
                 let (uuid, name) = (guest.uuid, guest.name.clone());
-                self.as_guest(conn, |g| {
+                self.as_guest(conn, |g, lp| {
                     g.native_resource_pack_status(uuid, &name, r.action);
                 });
             }
@@ -1149,7 +1149,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let guest = &host.hub.guests[gi];
                 let (uuid, name) = (guest.uuid, guest.name.clone());
-                self.as_guest(conn, |g| {
+                self.as_guest(conn, |g, lp| {
                     g.native_player_sprint(uuid, &name, p.action == 1);
                 });
             }
@@ -1362,7 +1362,7 @@ impl crate::game::ServerGame<'_> {
                     .ok()
                     .and_then(|index| sunrise_command::args::GameMode::ALL.get(index))
                 {
-                    let lines = self.as_guest(conn, |g| {
+                    let lines = self.as_guest(conn, |g, lp| {
                         g.server.chat_capture = Some(Vec::new());
                         g.server_change_game_mode(*mode);
                         g.server
@@ -1468,7 +1468,7 @@ impl crate::game::ServerGame<'_> {
             // handlePickItemFromBlock: a block within the block reach plus 1, its
             // data only with infinite materials.
             S::PickItemFromBlock(p) => {
-                self.guest_pick_item(conn, false, p.pos, 0, |g| {
+                self.guest_pick_item(conn, false, p.pos, 0, |g, lp| {
                     // handlePickItemFromBlock: within reach and loaded.
                     if !g.lv.world.loaded(p.pos[0], p.pos[2]) {
                         return None;
@@ -1501,7 +1501,7 @@ impl crate::game::ServerGame<'_> {
             }
             // handlePickItemFromEntity.
             S::PickItemFromEntity(p) => {
-                self.guest_pick_item(conn, true, [0; 3], p.id, |g| {
+                self.guest_pick_item(conn, true, [0; 3], p.id, |g, lp| {
                     g.within_entity_range(p.id)
                         .then(|| g.pick_result_of(p.id))
                         .flatten()
@@ -1526,7 +1526,7 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.conn);
         let mut tag = match player {
             Some(player) => self
-                .as_guest(player, |g| g.command_target_nbt(Target::Player))
+                .as_guest(player, |g, lp| g.command_target_nbt(Target::Player))
                 .flatten()?,
             None => {
                 let target = self.level_entity(id)?;
@@ -1582,7 +1582,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerGamePacketListenerImpl.wasBlockPlacementAttempt`: a block item,
     /// or a bucket with something in it, that is not cooling down.
     pub(in crate::game::server_side) fn was_block_placement_attempt(&mut self, hand: Hand) -> bool {
-        let Some(stack) = self.with_hand(hand, |g| g.held().cloned()) else {
+        let Some(stack) = self.with_hand(hand, |g, lp| g.held().cloned()) else {
             return false;
         };
         let Some(info) = self.items().get(&stack.item).cloned() else {

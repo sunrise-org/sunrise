@@ -449,7 +449,7 @@ impl crate::game::ServerGame<'_> {
             Some(self.common.lv.entities.armor_stands[i].core.id),
         );
         let sweep = self.sweep_before_hit("minecraft:armor_stand", crit);
-        let hurt = self.hit_armor_stand(i, |g, area, id| {
+        let hurt = self.hit_armor_stand(i, |g, lp, area, id| {
             let knockback = if admitted {
                 g.extra_knockback("minecraft:armor_stand", id, scale, None)
                     .0
@@ -486,9 +486,9 @@ impl crate::game::ServerGame<'_> {
     /// the stand as a living target: the held weapon's hit and post-attack
     /// effects.
     pub(in crate::game::server_side) fn hit_armor_stand(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         i: usize,
-        before_weapon: impl FnOnce(&mut Self, Aabb, u32),
+        before_weapon: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, Aabb, u32),
     ) -> bool {
         // The stand's box, id and place, before the hit may remove it.
         let (area, id) = (
@@ -1053,7 +1053,7 @@ impl crate::game::ServerGame<'_> {
                         .find(|a| a.core.id == id)
                     {
                         let at = a.core.position.components();
-                        self.remove_armor_stand_after(id, |game| {
+                        self.remove_armor_stand_after(id, |game, lp| {
                             game.lan_entity_event(id as i32, 60, at);
                             let (x, z) = (at[0].floor() as i32, at[2].floor() as i32);
                             game.lv.world.modified.insert((x >> 4, z >> 4));
@@ -1289,15 +1289,15 @@ impl crate::game::ServerGame<'_> {
                 .map(|(stack, at)| (stack, at, 0))
                 .collect(),
             10,
-            |_| None,
+            |_, lp| None,
         );
     }
     pub(in crate::game) fn remove_armor_stand_after(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        effects: impl FnOnce(&mut Self),
+        effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        self.with_vehicle_removal_effects(super::commands::Target::Stand(id), effects, |game| {
+        self.with_vehicle_removal_effects(super::commands::Target::Stand(id), effects, |game, lp| {
             if let Some(i) = game
                 .lv
                 .entities
@@ -1552,7 +1552,7 @@ impl crate::game::ServerGame<'_> {
         let a = self.common.lv.entities.armor_stands[i].clone();
         let id = a.core.id;
         let at = a.core.position.components();
-        let removed = self.remove_armor_stand_after(id, |game| {
+        let removed = self.remove_armor_stand_after(id, |game, lp| {
             game.server_play_sound("minecraft:entity.armor_stand.break", at, 1.0, 1.0);
             game.armor_stand_death_drops(&a, damage_type, causing);
             let (pos, drops) = broken_armor_stand_equipment(a);
@@ -1585,7 +1585,7 @@ impl crate::game::ServerGame<'_> {
         if creative {
             let id = self.common.lv.entities.armor_stands[i].core.id;
             let (width, height) = stand_box(&self.common.lv.entities.armor_stands[i]);
-            if !self.remove_armor_stand_after(id, |game| {
+            if !self.remove_armor_stand_after(id, |game, lp| {
                 game.server_play_sound("minecraft:entity.armor_stand.break", at, 1.0, 1.0);
                 game.show_breaking_particles(at, f64::from(width), f64::from(height));
             }) {
@@ -1601,7 +1601,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let a = self.common.lv.entities.armor_stands[i].clone();
-        let removed = self.remove_armor_stand_after(a.core.id, |game| {
+        let removed = self.remove_armor_stand_after(a.core.id, |game, lp| {
             let (width, height) = stand_box(&a);
             let center = [at[0], at[1] + if a.small { 0.4875 } else { 0.9875 }, at[2]];
             let mut stand = ItemStack::new("minecraft:armor_stand", 1);

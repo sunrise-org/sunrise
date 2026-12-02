@@ -207,7 +207,7 @@ impl crate::game::ServerGame<'_> {
                     self.entity_section_moved_id(entity.id());
                     self.tell_entity_sections();
                 } else {
-                    let _ = self.in_target_level(t, |game| {
+                    let _ = self.in_target_level(t, |game, lp| {
                         game.entity_section_moved_id(entity.id());
                         game.tell_entity_sections();
                     });
@@ -366,8 +366,8 @@ impl crate::game::ServerGame<'_> {
                 _ => return Err(MoveWriteError::Unavailable),
             };
             return self
-                .in_target_level(t, |game| {
-                    game.in_this_levels_colliders(|game| {
+                .in_target_level(t, |game, lp| {
+                    game.in_this_levels_colliders(|game, lp| {
                         game.move_player_by(t, conn, entity.id(), mover, delta)
                     })
                 })
@@ -400,7 +400,7 @@ impl crate::game::ServerGame<'_> {
         let pitch = entity_pitch(pitch);
         match t {
             Target::Player | Target::Guest(_) => {
-                self.for_player(t, |g| {
+                self.for_player(t, |g, lp| {
                     if g.pl.player.is_none() {
                         return false;
                     }

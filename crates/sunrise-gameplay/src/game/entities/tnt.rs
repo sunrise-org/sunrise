@@ -176,7 +176,7 @@ impl ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn take_removed_tnt(&mut self, id: u32) -> Option<PrimedTnt> {
-        self.with_destroying_vehicle(super::commands::Target::Tnt(id), |game| {
+        self.with_destroying_vehicle(super::commands::Target::Tnt(id), |game, lp| {
             let i = game.lv.entities.tnts.iter().position(|t| t.core.id == id)?;
             crate::game::record_departure!(
                 game.common.lv.dim,
@@ -212,7 +212,7 @@ impl ServerGame<'_> {
             self.post_landing_event(position, bounds, false);
         }
         let Some(i) =
-            super::native_ticks::place(&self.common.lv.entities.tnts, i, |t| t.core.id == id)
+            super::native_ticks::place(&self.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
         else {
             return Ok(());
         };
@@ -220,7 +220,7 @@ impl ServerGame<'_> {
             .move_restitution(self.common.body_motion(&game_side!(self)), movement);
         let mut velocity = self.finish_body_restitution((id, "minecraft:tnt"), position, response);
         let Some(i) =
-            super::native_ticks::place(&self.common.lv.entities.tnts, i, |t| t.core.id == id)
+            super::native_ticks::place(&self.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
         else {
             return Ok(());
         };
@@ -266,7 +266,7 @@ impl ServerGame<'_> {
             self.bubble_column_particles(pos);
         }
         let Some(i) =
-            super::native_ticks::place(&self.common.lv.entities.tnts, i, |t| t.core.id == id)
+            super::native_ticks::place(&self.common.lv.entities.tnts, i, |t, lp| t.core.id == id)
         else {
             return Ok(());
         };
@@ -301,7 +301,7 @@ impl ServerGame<'_> {
             self.server.pl.combat.0.explosion_in_water = in_water;
             self.server.pl.combat.0.explosion_direct = Some((id, "minecraft:tnt"));
             self.set_blast_owner(owner, guest);
-            let result = self.with_hive_emptying_blast(|g| {
+            let result = self.with_hive_emptying_blast(|g, lp| {
                 g.server_explode_from(
                     center,
                     power,

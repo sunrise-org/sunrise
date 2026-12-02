@@ -99,7 +99,7 @@ pub trait ScratchGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         stack: ItemStack,
         f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext, &'loan ItemPlace) -> bool,
     ) -> Result<Option<Scratch>, TransactionScopeError> {
-        let (_, settled) = self.run_storage_scope(|game, frame| {
+        let (_, settled) = self.run_storage_scope(|game, lp, frame| {
             let slot = game.transactions.insert_scratch(Scratch {
                 item,
                 stack: Some(stack),

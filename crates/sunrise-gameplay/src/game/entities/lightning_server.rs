@@ -512,7 +512,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 if let Some(cause) = cause {
                     let who = cause.map_or(Target::Player, Target::Guest);
-                    self.for_player(who, |g| g.trigger_channeled_lightning(&struck));
+                    self.for_player(who, |g, lp| g.trigger_channeled_lightning(&struck));
                 }
             }
             // Entity.rideTick: vehicle.positionRider(this).
@@ -643,7 +643,7 @@ impl crate::game::ServerGame<'_> {
                 && p[1] >= at[1] - 3.0
                 && p[1] <= at[1] + 9.0
         };
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             let Some(p) = g.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
                 return;
             };
@@ -652,7 +652,7 @@ impl crate::game::ServerGame<'_> {
                 viewers.push(g.player_entity_for("minecraft:lightning_strike"));
             }
         });
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             let Some(p) = g.pl.player.as_ref().map(|p| p.position) else {
                 return;
             };
@@ -822,7 +822,7 @@ impl crate::game::ServerGame<'_> {
                     preserve_can_pick_up_loot: old.species() == Species::Pig,
                 };
                 if self
-                    .convert_to(&old, outcome, params, false, |_, _| {})
+                    .convert_to(&old, outcome, params, false, |_, lp, _| {})
                     .is_some()
                 {
                     continue;

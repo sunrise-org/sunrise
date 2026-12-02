@@ -28,13 +28,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// Runs `f` with the player a handle names acting, None when it didn't run.
     pub(in crate::game::server_side) fn native_living_as_player<T>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
-        f: impl FnOnce(&mut Self) -> T,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> Option<T> {
         let uuid = self.native_living_player(living)?;
         let mut out = None;
-        self.native_as_player(uuid, |game| out = Some(f(game)));
+        self.native_as_player(uuid, |game, lp| out = Some(f(game, lp)));
         out
     }
     /// What is stuck in the player or the mob a handle names.
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 let mut started = false;
-                self.native_as_player(uuid, |game| {
+                self.native_as_player(uuid, |game, lp| {
                     let before = game.pl.swings_started;
                     game.swing_hand(hand, SwingAnimation::DEFAULT);
                     started = game.pl.swings_started != before;
@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
         match self.native_living_target(living) {
             Some(Target::Mob(id)) => self.start_mob_using_item(id, hand),
             Some(Target::Player | Target::Guest(_)) => self
-                .native_living_as_player(living, |game| {
+                .native_living_as_player(living, |game, lp| {
                     game.with_hand(hand, Self::start_using_item)
                 })
                 .unwrap_or(false),
@@ -265,7 +265,7 @@ impl crate::game::ServerGame<'_> {
         if !damage.is_finite() {
             return false;
         }
-        self.native_living_as_player(living, |game| {
+        self.native_living_as_player(living, |game, lp| {
             let Some(p) = game.pl.player.as_mut() else {
                 return false;
             };

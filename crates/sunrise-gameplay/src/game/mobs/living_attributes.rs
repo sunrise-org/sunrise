@@ -497,7 +497,7 @@ impl ServerGame<'_> {
         };
         match t {
             Target::Player | Target::Guest(_) => self
-                .for_player(t, |g| {
+                .for_player(t, |g, lp| {
                     let live = &mut g.pl.player.as_mut()?.attributes;
                     let handle = live.get_instance(Some(live.key(name)?)).ok()??;
                     live.edit(&handle, |value, observer| {

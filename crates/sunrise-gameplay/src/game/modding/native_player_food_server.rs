@@ -11,7 +11,7 @@ impl ServerGame<'_> {
     }
 
     /// Runs `f` with `player`'s state in place, when the handle is current and they are alive.
-    fn native_player_write(&mut self, player: PlayerRef, f: impl FnOnce(&mut Self)) -> bool {
+    fn native_player_write(&mut self, lp: &mut crate::game::server_side::ServerTurn, player: PlayerRef, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn)) -> bool {
         self.native_player_valid(player) && self.native_as_player_handle(player, f)
     }
 
@@ -27,7 +27,7 @@ impl ServerGame<'_> {
         nutrition: i32,
         saturation_modifier: f32,
     ) -> bool {
-        self.native_player_write(player, |game| {
+        self.native_player_write(player, |game, lp| {
             if let Some(food) = game.native_food_mut() {
                 food.eat(nutrition, saturation_modifier);
             }
@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         amount: f32,
     ) -> bool {
-        self.native_player_write(player, |game| {
+        self.native_player_write(player, |game, lp| {
             if let Some(p) = game.pl.player.as_mut() {
                 p.cause_food_exhaustion(amount);
             }
@@ -49,7 +49,7 @@ impl ServerGame<'_> {
 
     /// `FoodData.setFoodLevel`.
     pub fn player_set_food_level(&mut self, player: PlayerRef, level: i32) -> bool {
-        self.native_player_write(player, |game| {
+        self.native_player_write(player, |game, lp| {
             if let Some(food) = game.native_food_mut() {
                 food.food = level;
             }
@@ -62,7 +62,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         saturation: f32,
     ) -> bool {
-        self.native_player_write(player, |game| {
+        self.native_player_write(player, |game, lp| {
             if let Some(food) = game.native_food_mut() {
                 food.saturation = saturation;
             }
@@ -75,7 +75,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         exhaustion: f32,
     ) -> bool {
-        self.native_player_write(player, |game| {
+        self.native_player_write(player, |game, lp| {
             if let Some(food) = game.native_food_mut() {
                 food.exhaustion = exhaustion;
             }
@@ -88,7 +88,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         points: i32,
     ) -> bool {
-        self.native_player_write(player, |game| {
+        self.native_player_write(player, |game, lp| {
             let limit = Experience::needed(game.pl.experience.level) as f32;
             let max = (limit - 1.0) / limit;
             // Mth.clamp delegates to Math.min for the upper bound, preserving NaN.
@@ -105,30 +105,30 @@ impl ServerGame<'_> {
 
     /// `ServerPlayer.setExperienceLevels`.
     pub fn player_set_experience_levels(&mut self, player: PlayerRef, levels: i32) -> bool {
-        self.native_player_write(player, |game| game.set_experience_levels(levels))
+        self.native_player_write(player, |game, lp| game.set_experience_levels(levels))
     }
 
     /// `Player.totalExperience`.
     pub fn player_set_total_experience(&mut self, player: PlayerRef, total: i32) -> bool {
-        self.native_player_write(player, |game| game.pl.experience.total = total)
+        self.native_player_write(player, |game, lp| game.pl.experience.total = total)
     }
 
     /// `ServerPlayer.giveExperiencePoints`: adds or takes signed points. Mending is part of
     /// `ExperienceOrb.playerTouch`, not this write.
     pub fn player_give_experience_points(&mut self, player: PlayerRef, points: i32) -> bool {
-        self.native_player_write(player, |game| game.give_experience_points(points))
+        self.native_player_write(player, |game, lp| game.give_experience_points(points))
     }
 
     /// `ExperienceOrb.repairPlayerItems` for `player` (#5593): the orb pickup's Mending, the
     /// points left over.
     pub fn player_repair_items_with_xp(&mut self, player: PlayerRef, points: i32) -> Option<i32> {
         let mut rest = None;
-        self.native_player_write(player, |game| rest = Some(game.mending(points)));
+        self.native_player_write(player, |game, lp| rest = Some(game.mending(points)));
         rest
     }
 
     /// `Player.giveExperienceLevels`.
     pub fn player_give_levels(&mut self, player: PlayerRef, levels: i32) -> bool {
-        self.native_player_write(player, |game| game.give_levels(levels))
+        self.native_player_write(player, |game, lp| game.give_levels(levels))
     }
 }

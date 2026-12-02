@@ -39,9 +39,9 @@ impl ServerGame<'_> {
 
     #[inline(always)]
     fn with_lifted_fangs<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::ResidentList<Fangs>) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::ResidentList<Fangs>) -> R,
     ) -> R {
         let mut list = self.common.lv.entities.fangs.list.lift();
         let result = work(self, &mut list);
@@ -57,7 +57,7 @@ impl ServerGame<'_> {
         let through = self.server.ticked_entities_through;
         self.with_lifted_fangs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, list| {
+            |game, lp, list| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]

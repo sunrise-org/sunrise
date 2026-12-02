@@ -130,7 +130,7 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return;
         }
         let body = incoming.take_body();
-        let (failure, reason) = self.storage_scope(|game, _| {
+        let (failure, reason) = self.storage_scope(|game, lp, _| {
             let mut context = MainContext {
                 game,
                 epoch: &incoming.epoch,

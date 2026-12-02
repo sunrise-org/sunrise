@@ -93,12 +93,12 @@ impl crate::game::ServerGame<'_> {
     /// ComponentSlotCollection.modifySlots: visit occupied slots only, then
     /// commit the component through the same live parent slot.
     pub(in crate::game::server_side) fn modify_contents(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         parent: &Slot,
         component: Component,
         candidate: &SlotCandidate,
         selected: &mut usize,
-        mut modifier: impl FnMut(&mut Self, ItemStack) -> Option<ItemStack>,
+        mut modifier: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, ItemStack) -> Option<ItemStack>,
     ) -> i32 {
         let Some(mut stack) = self.slot_get(parent) else {
             return 0;

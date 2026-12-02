@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
             Some(LevelWriteError::InTransaction),
-            |game| {
+            |game, lp| {
                 let epoch = game
                     .common
                     .native_lifecycle
@@ -892,7 +892,7 @@ mod tests {
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
 
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 assert_eq!(
                     overworld.summon(game, "minecraft:pig", [1.5, 70.0, 1.5], Compound::new()),
                     Err(LevelWriteError::InTransaction)

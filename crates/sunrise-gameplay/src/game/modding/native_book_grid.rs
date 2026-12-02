@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
             return Err(Refusal::Unsupported);
         }
         let mut placement = RecipeBookPlacement::Nothing;
-        let ran = self.native_as_player(uuid, |game| {
+        let ran = self.native_as_player(uuid, |game, lp| {
             game.native_recipe_book_place(mod_api::__private::RecipeBookPlaceCall {
                 menu: menu_id,
                 recipe,

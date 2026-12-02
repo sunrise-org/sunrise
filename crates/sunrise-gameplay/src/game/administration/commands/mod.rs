@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
     /// (the entity ids are unique across the loaded levels) and put the
     /// level back afterwards. `f` does not run when no level holds the
     /// entity.
-    pub fn in_target_level<R>(&mut self, t: Target, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+    pub fn in_target_level<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
         self.with_level_in_place(self.resident_target_dimension(t)?, f)
     }
     /// EntityArgument.getEntities / getPlayers / getEntity / getPlayer.
@@ -371,7 +371,7 @@ impl crate::game::ServerGame<'_> {
                     .ui
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::SEND_COMMAND_FEEDBACK);
-            let changed = self.for_player(t, |g| {
+            let changed = self.for_player(t, |g, lp| {
                 if !g.set_game_mode(mode) {
                     return false;
                 }
@@ -502,7 +502,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Guest(_) => {
-                self.for_player(t, |g| {
+                self.for_player(t, |g, lp| {
                     g.teleport_to_relative(Target::Player, pos, rotation, relative, turn_riders)
                 });
             }
@@ -1151,7 +1151,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub fn kill_target(&mut self, t: Target) -> bool {
         // An entity in another level is killed in the level that holds it.
-        self.in_target_level(t, |g| g.kill_target_in_level(t))
+        self.in_target_level(t, |g, lp| g.kill_target_in_level(t))
             .unwrap_or(false)
     }
     pub(in crate::game::server_side) fn cmd_kill(&mut self, ctx: &Context) -> R<i32> {
@@ -1164,7 +1164,7 @@ impl crate::game::ServerGame<'_> {
             let t = targets[0];
             // The identity of an entity in another level is read there before
             // `kill_target` removes it from that level.
-            match self.in_target_level(t, |g| g.capture_kill_display(t)) {
+            match self.in_target_level(t, |g, lp| g.capture_kill_display(t)) {
                 Some(captured) => captured,
                 None => self.capture_kill_display(t),
             }
@@ -1571,7 +1571,7 @@ impl crate::game::ServerGame<'_> {
                 )));
             }
             // AdvancementCommands.performCriterion: each selected player's own turn.
-            let results = self.advancement_turns(&targets, |g| {
+            let results = self.advancement_turns(&targets, |g, lp| {
                 i32::from(if grant {
                     g.grant_advancement(i, Some(criterion))
                 } else {
@@ -1622,7 +1622,7 @@ impl crate::game::ServerGame<'_> {
         };
         let quiet = index.is_none();
         // AdvancementCommands.perform: Action.perform for each selected player.
-        let results = self.advancement_turns(&targets, |g| {
+        let results = self.advancement_turns(&targets, |g, lp| {
             let was_quiet = std::mem::replace(&mut g.adv.quiet, quiet);
             let mut count = 0;
             for &i in &list {
@@ -1660,9 +1660,9 @@ impl crate::game::ServerGame<'_> {
     /// Run `f` as each selected player's own turn and collect what it changed;
     /// a target without a turn counts as unchanged, like in `cmd_clear`.
     pub(in crate::game) fn advancement_turns(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         targets: &[Target],
-        f: impl Fn(&mut Self) -> i32,
+        f: impl Fn(&mut Self, &mut crate::game::server_side::ServerTurn) -> i32,
     ) -> Vec<(Target, i32)> {
         targets
             .iter()
@@ -1691,7 +1691,7 @@ impl crate::game::ServerGame<'_> {
             let target = self.entities(ctx, "target", true)?[0];
             // ExperienceCommand.queryExperience: the target's own level or points.
             let value = self
-                .for_player(target, |g| {
+                .for_player(target, |g, lp| {
                     let e = &g.pl.experience;
                     if levels {
                         e.level
@@ -1716,7 +1716,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .copied()
             .filter(|&t| {
-                self.for_player(t, |g| g.change_experience(add, levels, amount)) == Some(true)
+                self.for_player(t, |g, lp| g.change_experience(add, levels, amount)) == Some(true)
             })
             .collect();
         if changed.is_empty() {
@@ -1822,7 +1822,7 @@ impl crate::game::ServerGame<'_> {
         // SetSpawnCommand: a forced point in the source's level, for each target.
         let level = self.common.lv.dim;
         for &t in &targets {
-            self.for_player(t, |g| {
+            self.for_player(t, |g, lp| {
                 g.set_respawn_point(Some(super::respawn_anchor::RespawnConfig::forced(
                     level, pos, yaw, pitch,
                 )));
@@ -2056,7 +2056,7 @@ impl crate::game::ServerGame<'_> {
         let mut found = Vec::new();
         for &t in &targets {
             let n = self
-                .for_player(t, |g| g.clear_matching(&predicate, max))
+                .for_player(t, |g, lp| g.clear_matching(&predicate, max))
                 .unwrap_or(0);
             removed += n;
             if n != 0 {

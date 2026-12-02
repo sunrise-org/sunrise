@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
             .last()?
             .dimension
             .unwrap_or(self.common.lv.dim);
-        if let Some(settlement) = self.with_effect_level(owner, |game| {
+        if let Some(settlement) = self.with_effect_level(owner, |game, lp| {
             game.close_storage_transaction_in_place(commit)
         }) {
             settlement
@@ -453,7 +453,7 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|dim| entities::open_in(&mut self.common.transactions, dim))
                 {
                     Some(enclosing) => enclosing.lifetimes.merge(lifetimes),
-                    None => self.commit_entity_journal(lifetimes, |game| {
+                    None => self.commit_entity_journal(lifetimes, |game, lp| {
                         if let Some(local) = independent {
                             game.server_tx_root_commit(local);
                         }
@@ -463,7 +463,7 @@ impl crate::game::ServerGame<'_> {
             (true, None) => {
                 // The commit is in place before the effects run: a join one causes (a placed
                 // item's leftover spawning) never announces what the transaction added and removed.
-                self.commit_entity_journal(lifetimes, |game| game.server_tx_root_commit(level));
+                self.commit_entity_journal(lifetimes, |game, lp| game.server_tx_root_commit(level));
                 self.common
                     .transactions
                     .snapshot_journals
@@ -1427,7 +1427,7 @@ impl crate::game::ServerGame<'_> {
         // attribute writes survive an abort, and no item query runs here.
         let equipment = std::mem::take(&mut level.equipment);
         for ((dim, id), kept) in equipment {
-            let _ = self.with_effect_level(dim, |game| match kept {
+            let _ = self.with_effect_level(dim, |game, lp| match kept {
                 KeptEquipment::Mob { slots, gear } => {
                     if let Some(mob) = game
                         .lv
@@ -1455,7 +1455,7 @@ impl crate::game::ServerGame<'_> {
         }
 
         for ((dim, id), kept) in level.mob_effects {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 if let Some(mob) = game
                     .lv
                     .entities
@@ -1472,7 +1472,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for ((dim, id), kept) in level.effect_modifiers.into_iter().rev() {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 if let Some(mob) = game
                     .lv
                     .entities
@@ -1485,7 +1485,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for ((dim, id), changes) in std::mem::take(&mut level.modifier_changes) {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 let common = &mut game.common;
                 if let Some(mob) = common
                     .lv
@@ -1624,7 +1624,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for ((dim, (qx, qy, qz)), biome) in level.biomes {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 let bottom_quart = game.lv.world.bottom_y() >> 2;
                 if let Some(chunk) = game.lv.world.chunks.get_mut(&(qx >> 2, qz >> 2)) {
                     std::sync::Arc::make_mut(chunk).set_biome_cell(
@@ -1678,7 +1678,7 @@ impl crate::game::ServerGame<'_> {
                 .extend(randoms);
         }
         for ((dim, id), kept) in level.entities {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 game.edit_entity_slots(id, |slots, _| {
                     for (slot, kept) in slots.iter_mut().zip(kept) {
                         *slot = kept;
@@ -1687,7 +1687,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for ((dim, id), len) in level.mob_lengths {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
                     m.extra.items.truncate(len);
                 }
@@ -1714,7 +1714,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for ((dim, join), kept) in level.orbs {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 if let Some(i) = game.lv.entities.orbs.locate(join) {
                     let orb = &mut game.lv.entities.orbs[i];
                     (orb.value, orb.count, orb.age) = kept;
@@ -1785,7 +1785,7 @@ impl crate::game::ServerGame<'_> {
         for (key, kept) in level.attachments {
             match key {
                 AttachmentKey::Level(dim, holder) => {
-                    let _ = self.with_effect_level(dim, |game| {
+                    let _ = self.with_effect_level(dim, |game, lp| {
                         if let Ok(map) =
                             game.attachment_slot(holder, mod_api::AttachmentAccess::Existing)
                         {
@@ -1816,7 +1816,7 @@ impl crate::game::ServerGame<'_> {
             self.common.lv.world.modified.restore(chunk, mark);
         }
         for ((dim, id), kept) in level.mob_health {
-            let _ = self.with_effect_level(dim, |game| {
+            let _ = self.with_effect_level(dim, |game, lp| {
                 if let Some(mob) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
                     mob.health = kept.health;
                     mob.absorption = kept.absorption;
@@ -1842,7 +1842,7 @@ impl crate::game::ServerGame<'_> {
                 None
             };
             if let Some(target) = target {
-                self.for_player(target, |g| {
+                self.for_player(target, |g, lp| {
                     if let Some(player) = g.pl.player.as_mut() {
                         player.health.data = kept.data;
                         player.events.truncate(kept.events_len);
@@ -2092,7 +2092,7 @@ impl crate::game::ServerGame<'_> {
                 sound,
                 equips,
             } => {
-                let _ = self.with_effect_level(dim, |game| {
+                let _ = self.with_effect_level(dim, |game, lp| {
                     if let Some((sound, center)) = sound {
                         assert!(
                             game.is_logical_server(),
@@ -2126,7 +2126,7 @@ impl crate::game::ServerGame<'_> {
                     key,
                     amount,
                 } => {
-                    self.native_as_player(player, |g| g.award_custom_stat(key, amount));
+                    self.native_as_player(player, |g, lp| g.award_custom_stat(key, amount));
                 }
                 DeferredEffect::ItemStat {
                     player,
@@ -2134,7 +2134,7 @@ impl crate::game::ServerGame<'_> {
                     item,
                     amount,
                 } => {
-                    self.native_as_player(player, |g| g.award_stat(stat, &item, amount));
+                    self.native_as_player(player, |g, lp| g.award_stat(stat, &item, amount));
                 }
                 DeferredEffect::Sound {
                     sound,
@@ -2173,7 +2173,7 @@ impl crate::game::ServerGame<'_> {
                 dim,
                 prototype,
             } => {
-                self.native_as_player(uuid, |g| {
+                self.native_as_player(uuid, |g, lp| {
                     let back = g.enter_command_level(dim);
                     if g.lv.dim == dim {
                         g.give_pickup(prototype);
@@ -2184,7 +2184,7 @@ impl crate::game::ServerGame<'_> {
                 });
             }
             After::InventoryTrigger(uuid) => {
-                self.native_as_player(uuid, |g| g.check_inventory_trigger());
+                self.native_as_player(uuid, |g, lp| g.check_inventory_trigger());
             }
             After::GrindstoneEvent(pos) => self.server_level_event_at(1042, pos, 0),
             After::StationContent(conn, owner, window) => {
@@ -2209,7 +2209,7 @@ impl crate::game::ServerGame<'_> {
                 eye,
             } => {
                 let mut rest = Some(rest);
-                self.native_as_player(uuid, |g| {
+                self.native_as_player(uuid, |g, lp| {
                     let back = g.enter_command_level(dim);
                     if let Some(rest) = rest.take() {
                         g.give_remainder(rest, owner);
@@ -2227,13 +2227,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             After::PlayerEquip(uuid, slot, stack) => {
-                self.native_as_player(uuid, |g| {
+                self.native_as_player(uuid, |g, lp| {
                     g.player_equipped(&slot, stack.as_ref());
                     g.apply_equipment();
                 });
             }
             After::PlayerDrop(uuid, stack) => {
-                self.native_as_player(uuid, |g| {
+                self.native_as_player(uuid, |g, lp| {
                     g.drop_plain(stack);
                 });
             }
@@ -2282,9 +2282,9 @@ impl crate::game::ServerGame<'_> {
     /// `effects` is what the root transaction's other deferred effects do (`root_commit`): it runs
     /// with the commit in place, so a join it causes waits behind the commit's own batches.
     pub(in crate::game) fn commit_entity_journal(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         journal: entities::EntityJournal,
-        effects: impl FnOnce(&mut Self),
+        effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         let removed: Vec<u32> = (journal.removals.iter())
             .map(|removal| match removal {
@@ -2299,7 +2299,7 @@ impl crate::game::ServerGame<'_> {
         {
             commit.removed.extend(removed);
             commit.queue.extend(steps);
-            effects(self);
+            effects(self, lp);
             return;
         }
         let commit = entities::Committing {

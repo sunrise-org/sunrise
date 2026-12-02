@@ -882,7 +882,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn run_dedicated_with_setup(&mut self, setup: Setup) -> Result<()> {
-        self.run_server_lifecycle(true, |game| game.run_dedicated_inner(setup))
+        self.run_server_lifecycle(true, |game, lp| game.run_dedicated_inner(setup))
     }
 
     fn run_dedicated_inner(
@@ -1798,7 +1798,7 @@ impl crate::game::ServerGame<'_> {
     /// level the last server tick left in place (the last one ticked, often
     /// the nether). Its commands run there and the level in place is put back
     /// afterwards.
-    pub fn as_console_in_spawn_level<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn as_console_in_spawn_level<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
         let back = console_level(self.common.lv.dim, self.world_spawn_level())
             .and_then(|dim| self.enter_command_level(dim));
         let source = super::commands::execute::Source {
@@ -1827,7 +1827,7 @@ impl crate::game::ServerGame<'_> {
         let lit = |s: &str| Text::literal(s.to_owned());
         #[cfg(feature = "state-digest")]
         if command == "digest-sync" {
-            match self.as_console_in_spawn_level(|g| g.state_digest_sync(&rest)) {
+            match self.as_console_in_spawn_level(|g, lp| g.state_digest_sync(&rest)) {
                 Ok(()) => log("INFO", "digest-sync done"),
                 Err(e) => log("WARN", &format!("digest-sync: {e}")),
             }
@@ -2178,7 +2178,7 @@ impl crate::game::ServerGame<'_> {
         // A command a native mod registered goes to the mods first,
         // looked up by the same first word the match above read.
         if !self.perform_native_console_command(line.trim()) {
-            self.as_console_in_spawn_level(|g| g.run_command(line));
+            self.as_console_in_spawn_level(|g, lp| g.run_command(line));
         }
         for text in self.server.chat_capture.take().unwrap_or_default() {
             log("INFO", &format!("System chat: {}", text.plain()));

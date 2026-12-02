@@ -12,9 +12,9 @@ use sunrise_level::containers::BlockEntity;
 impl ServerGame<'_> {
     #[inline(always)]
     fn with_extracted_cart_global_lease<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
-        work: impl FnOnce(&mut Self, &mut Minecart) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Minecart) -> R,
     ) -> R {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut cart = self
@@ -230,7 +230,7 @@ impl ServerGame<'_> {
             let tnt_prime = self.common.lv.entities.carts[i].kind == CartKind::Tnt
                 && (fire || speed >= f64::from(0.01f32));
             if tnt_prime {
-                self.with_extracted_cart_global_lease(i, |game, c| {
+                self.with_extracted_cart_global_lease(i, |game, lp, c| {
                     // MinecartTNT.destroy: prime instead of breaking.
                     if c.fuse < 0 {
                         game.prime_cart(c);

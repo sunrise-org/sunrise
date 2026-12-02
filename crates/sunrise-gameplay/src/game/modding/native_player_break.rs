@@ -60,14 +60,14 @@ impl ServerGame<'_> {
             return false;
         }
         let mut broke = false;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             if !game.acting_in_level_in_place() {
                 return;
             }
             // Only this break owns these drops. Other breaks, including ones made by
             // callbacks, cannot inherit this destination, even if this call unwinds.
             let mut drops = into_inventory.then(Vec::new);
-            let result = game.with_hand(Hand::Main, |game| {
+            let result = game.with_hand(Hand::Main, |game, lp| {
                 game.player_break_block(pos, drops.as_mut())
             });
             for stack in drops.into_iter().flatten() {
@@ -89,7 +89,7 @@ impl ServerGame<'_> {
         }
         let _nested = NestedBreak::enter()?;
         let mut canceled = None;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             if game.acting_in_level_in_place() && game.lv.world.loaded(pos[0], pos[2]) {
                 canceled = game
                     .break_block_allowed(pos)
@@ -120,7 +120,7 @@ impl ServerGame<'_> {
         let normal = block_face_direction(face).normal();
         let against = [0, 1, 2].map(|axis| pos[axis].wrapping_sub(normal[axis]));
         let mut canceled = None;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             if game.acting_in_level_in_place()
                 && game.lv.world.loaded(pos[0], pos[2])
                 && game.lv.world.loaded(against[0], against[2])

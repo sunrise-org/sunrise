@@ -833,7 +833,7 @@ impl crate::game::ServerGame<'_> {
                     raider::state_mut(m).ticks_outside_raid = ticks;
                 }
             }
-            Action::Victory { heroes, amplifier } => self.for_each_raid_hero(&heroes, |g| {
+            Action::Victory { heroes, amplifier } => self.for_each_raid_hero(&heroes, |g, lp| {
                 let mut effect =
                     EffectInstance::new("hero_of_the_village", raid::HERO_DURATION, amplifier);
                 effect.visible = false;
@@ -847,9 +847,9 @@ impl crate::game::ServerGame<'_> {
     /// Raid.tick resolves and rewards each living hero in the set's traversal
     /// order, not in the level's player order.
     pub(in crate::game::server_side) fn for_each_raid_hero(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         heroes: &[[i32; 4]],
-        mut reward: impl FnMut(&mut Self),
+        mut reward: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         for &hero in heroes {
             let uuid = ints_uuid(hero);
@@ -865,7 +865,7 @@ impl crate::game::ServerGame<'_> {
                     && !self.common.spectator()
                     && !p.health.dead_or_dying()
                 {
-                    reward(self);
+                    reward(self, lp);
                 }
                 continue;
             }

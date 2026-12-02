@@ -49,10 +49,10 @@ impl crate::game::ServerGame<'_> {
     /// in-place mutation on return, and never resurrects an item removed from
     /// `self.common.entities.dropped`. Returns `(result, still_present_in_items, removed)`.
     fn lend_lifted_item<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         items: &mut JoinList<ItemEntity>,
         index: usize,
-        notice: impl FnOnce(&mut Self) -> R,
+        notice: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> (R, bool, bool) {
         let (id, join) = (items[index].core.id, items[index].join_seq());
         let lent = items.extract(join).expect("in its pass");
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .dropped
             .put_back(self.common.lv.entities.dropped.len(), lent);
-        let result = notice(self);
+        let result = notice(self, lp);
         let removed = self.common.lv.persist.removals.contains(&Target::Item(id));
         if let Some(back) = self.common.lv.entities.dropped.extract(join) {
             items.put_back(index, back);
@@ -270,11 +270,11 @@ impl crate::game::ServerGame<'_> {
         let answer = if listens_pre {
             let (answer, present, removed) = match &mut slot {
                 PickupSlot::Lifted { items, index } => {
-                    self.lend_lifted_item(items, **index, |game| game.native_pickup_answer(id))
+                    self.lend_lifted_item(items, **index, |game, lp| game.native_pickup_answer(id))
                 }
                 PickupSlot::Resident { conn, .. } => {
                     let Some(answer) =
-                        self.as_guest_here(*conn, |game| game.native_pickup_answer(id))
+                        self.as_guest_here(*conn, |game, lp| game.native_pickup_answer(id))
                     else {
                         return;
                     };
@@ -335,7 +335,7 @@ impl crate::game::ServerGame<'_> {
             PickupSlot::Lifted { .. } => self.native_pickup_insert(&captured),
             PickupSlot::Resident { conn, .. } => {
                 let Some(rest) =
-                    self.as_guest_here(*conn, |game| game.native_pickup_insert(&captured))
+                    self.as_guest_here(*conn, |game, lp| game.native_pickup_insert(&captured))
                 else {
                     return;
                 };
@@ -377,7 +377,7 @@ impl crate::game::ServerGame<'_> {
             let rest_before = rest.clone();
             let (told, present, removed) = match &mut slot {
                 PickupSlot::Lifted { items, index } => {
-                    self.lend_lifted_item(items, **index, |game| {
+                    self.lend_lifted_item(items, **index, |game, lp| {
                         game.native_pickup_post(id, &captured, rest)
                     })
                 }
@@ -386,7 +386,7 @@ impl crate::game::ServerGame<'_> {
                     // the insert above. A refused turn heard nothing: what `Inventory.add` left
                     // stays the remainder, never "all of it fit".
                     let told = self
-                        .as_guest_here(*conn, |game| game.native_pickup_post(id, &captured, rest))
+                        .as_guest_here(*conn, |game, lp| game.native_pickup_post(id, &captured, rest))
                         .unwrap_or_else(|| rest_before.clone());
                     let present = self
                         .common
@@ -515,7 +515,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             PickupSlot::Resident { conn, .. } => {
-                let _ = self.as_guest_here(*conn, |game| {
+                let _ = self.as_guest_here(*conn, |game, lp| {
                     game.award_stat("picked_up", kind, count as i32);
                     if let Some(thrower) = thrower {
                         game.trigger_thrown_picked_up_by_player(picked, thrower);

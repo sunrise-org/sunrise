@@ -1524,8 +1524,8 @@ macro_rules! define_server_entity_handles {
             /// Lends every typed entity list out for a pass and restores survivors before spawns.
             #[inline(always)]
             pub fn with_taken_entities<R>(
-                &mut self,
-                work: impl FnOnce(&mut Self, &mut TakenEntities) -> R,
+                &mut self, lp: &mut crate::game::server_side::ServerTurn,
+                work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut TakenEntities) -> R,
             ) -> R {
                 let mut taken = self.take_entities();
                 let result = work(self, &mut taken);
@@ -1603,9 +1603,9 @@ entity_lists!(crate::game::entity_server::define_server_entity_handles,);
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn with_lifted_mobs<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::JoinList<Mob>) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::JoinList<Mob>) -> R,
     ) -> R {
         let mut mobs = self.common.lv.entities.mobs.lift();
         let result = work(self, &mut mobs);
@@ -1615,9 +1615,9 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn with_lifted_projectiles<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::JoinList<Projectile, false>) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::JoinList<Projectile, false>) -> R,
     ) -> R {
         let mut projectiles = self.common.lv.entities.projectiles.lift();
         let result = work(self, &mut projectiles);
@@ -1631,8 +1631,8 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn with_lifted_dropped<R>(
-        &mut self,
-        work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::JoinList<ItemEntity>) -> R,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::JoinList<ItemEntity>) -> R,
     ) -> R {
         let mut items = self.common.lv.entities.dropped.lift();
         let result = work(self, &mut items);
@@ -1642,10 +1642,10 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn with_lifted_breath_clouds<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
         work: impl FnOnce(
-            &mut Self,
+            &mut Self, &mut crate::game::server_side::ServerTurn,
             &mut sunrise_sim::join_seq::ResidentList<
                 sunrise_gameplay_common::game::dragon_common::Breath,
             >,
@@ -1659,17 +1659,17 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     pub(in crate::game) fn hand_back_projectile_pass<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         projectiles: &mut sunrise_sim::join_seq::JoinList<Projectile, false>,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
         self.common
             .lv
             .entities
             .projectiles
             .restore(projectiles.take_owned_pass(), order);
-        let result = work(self);
+        let result = work(self, lp);
         *projectiles = self.common.lv.entities.projectiles.lift();
         result
     }

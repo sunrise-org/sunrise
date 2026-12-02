@@ -622,7 +622,7 @@ impl ServerGame<'_> {
         if push.attacker.is_some() {
             self.smash_push_player(push);
         }
-        self.each_guest_hit_except(push.attacker, |g| g.smash_push_player(push));
+        self.each_guest_hit_except(push.attacker, |g, lp| g.smash_push_player(push));
     }
     /// The pushes guests' smashes put off.
     pub(in crate::game::server_side) fn flush_smash_pushes(&mut self) {

@@ -285,9 +285,9 @@ impl crate::game::ServerGame<'_> {
     /// skipped. Mob victims take their attack explicitly (`DamageLevel::attacked_by`); this is
     /// the one implicit scope left, because the player-victim path (`hurt_player_from`,
     /// `mob_hits_player`) has ~30 callers that would all pass it through.
-    pub fn with_attack<R>(&mut self, attack: Attack, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn with_attack<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, attack: Attack, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> R {
         let outer = std::mem::replace(&mut self.server.pl.combat.0.attack, attack);
-        let result = f(self);
+        let result = f(self, lp);
         self.server.pl.combat.0.attack = outer;
         result
     }

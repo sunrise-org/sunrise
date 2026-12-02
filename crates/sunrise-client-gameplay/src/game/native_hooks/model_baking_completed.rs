@@ -6,7 +6,7 @@ impl crate::game::ClientGame<'_> {
     /// `client_setup`, after a successful reload before `client_resources_reloaded`.
     pub(in crate::game) fn native_model_baking_completed(&mut self) {
         mod_api::dispatch_model_baking_completed(|call| {
-            self.storage_scope(|game, _| {
+            self.storage_scope(|game, lp, _| {
                 let commit = call(game);
                 ((), commit)
             });

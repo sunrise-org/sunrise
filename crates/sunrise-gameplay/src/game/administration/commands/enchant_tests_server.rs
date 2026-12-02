@@ -15,7 +15,7 @@ pub fn enchant_outcome(
     let command = format!("enchant {target} {RIPTIDE} {level}");
     game.server.chat_capture = Some(Vec::new());
     let (ok, outcome) =
-        game.recording_command_outcome(|g| g.as_console(|g| g.run_command(&command)));
+        game.recording_command_outcome(|g, lp| g.as_console(|g, lp| g.run_command(&command)));
     let feedback = game.server.chat_capture.take().unwrap();
     assert_eq!(
         (ok, outcome),

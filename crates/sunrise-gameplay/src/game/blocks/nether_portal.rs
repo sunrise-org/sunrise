@@ -2222,7 +2222,7 @@ impl crate::game::ServerGame<'_> {
                 self.common.lv.entities.tnts[i].used_portal = true;
             }
         } else {
-            self.with_lifted_dropped(|game, items| {
+            self.with_lifted_dropped(|game, lp, items| {
                 let mut arrival = None;
                 let mut removed: Vec<_> = items
                     .iter()
@@ -2287,7 +2287,7 @@ impl crate::game::ServerGame<'_> {
         let allowed = if f.core.id == 0 {
             self.may_enter(plan.dim)
         } else {
-            self.with_entity_held_out(f.core.id, |game| game.may_travel_through(f.core.id, &plan))
+            self.with_entity_held_out(f.core.id, |game, lp| game.may_travel_through(f.core.id, &plan))
         };
         if !allowed {
             return None;

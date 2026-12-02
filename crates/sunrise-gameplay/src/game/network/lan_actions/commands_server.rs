@@ -249,7 +249,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         c: GuestCommand,
     ) -> Option<(bool, Vec<sunrise_game_data::text::Text>)> {
-        let (ok, mut lines) = self.with_guest_swap(c.conn, self.common.lv.dim, |game| {
+        let (ok, mut lines) = self.with_guest_swap(c.conn, self.common.lv.dim, |game, lp| {
             game.server.chat_capture = Some(Vec::new());
             let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
             let ok = match game.perform_native_command(c.conn, c.permission, &c.command, c.quiet) {

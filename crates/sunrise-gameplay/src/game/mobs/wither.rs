@@ -408,8 +408,8 @@ impl ServerGame<'_> {
             self.server.pl.combat.0.blast_resistance_cap = Some(0.8);
         }
         self.server.pl.combat.0.explosion_direct = Some((p.core.id, p.entity_type()));
-        let result = self.with_impacting_projectile(p, |g| {
-            g.with_hive_emptying_blast(|g| {
+        let result = self.with_impacting_projectile(p, |g, lp| {
+            g.with_hive_emptying_blast(|g, lp| {
                 g.explode(
                     Some(p.core.id),
                     at,
@@ -438,12 +438,12 @@ impl ServerGame<'_> {
     /// it. The row returns under its own id and join (`push` keeps a numbered
     /// join), and leaves again afterwards.
     fn with_impacting_projectile<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         p: &Projectile,
-        blast: impl FnOnce(&mut Self) -> R,
+        blast: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
         self.common.lv.entities.projectiles.push(p.clone());
-        let result = blast(self);
+        let result = blast(self, lp);
         let row = self
             .common
             .lv

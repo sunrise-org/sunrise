@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
         let (ctx, _) = parse.executable()?;
         let ctx = ctx.clone();
         let root = parse.context.clone();
-        self.with_source(source, |g| g.run_chain(&root, &ctx))
+        self.with_source(source, |g, lp| g.run_chain(&root, &ctx))
     }
     pub(in crate::game::server_side) fn store_value(&mut self, target: &StoreTarget, value: i32) {
         match target {

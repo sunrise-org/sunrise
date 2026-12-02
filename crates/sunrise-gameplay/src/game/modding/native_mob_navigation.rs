@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
         // the mob tick does. No mod hook fires during pathfinding.
         self.with_lifted_mobs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, mobs| {
+            |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 mobs[index].nav_move_to(&game.mob_world_base(&[]), at, speed)
@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
         // mob tick does. No mod hook fires during classification.
         let followed = self.with_lifted_mobs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, mobs| {
+            |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 mobs[index].nav_move_to_supplied(&game.mob_world_base(&[]), &nodes, speed)

@@ -91,10 +91,10 @@ impl crate::game::ServerGame<'_> {
     fn serve_control_request(&mut self, request: ControlRequest) {
         match request {
             ControlRequest::Blocks { lo, hi, reply } => {
-                let _ = reply.send(self.in_owner_level(|g| g.blocks_json(lo, hi)));
+                let _ = reply.send(self.in_owner_level(|g, lp| g.blocks_json(lo, hi)));
             }
             ControlRequest::Simulation(reply) => {
-                let _ = reply.send(self.in_owner_level(|g| {
+                let _ = reply.send(self.in_owner_level(|g, lp| {
                     json!({ "game_time": g.lv.world.game_time, "projectiles": g.projectiles_status() })
                 }));
             }
@@ -115,7 +115,7 @@ impl crate::game::ServerGame<'_> {
                 baby,
                 reply,
             } => {
-                let id = self.in_owner_level(|g| {
+                let id = self.in_owner_level(|g, lp| {
                     g.summon_command_mob(&kind, Some(at), baby)
                         .map_err(|e| e.to_string())
                 });
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
                 center,
                 reply,
             } => {
-                let _ = reply.send(self.in_owner_level(|g| g.control_mobs_at(radius, center)));
+                let _ = reply.send(self.in_owner_level(|g, lp| g.control_mobs_at(radius, center)));
             }
             ControlRequest::HurtLog(reply) => {
                 let _ = reply.send(self.control_hurt_log());
@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             ControlRequest::BlockCommand { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let out = self
-                    .in_owner_level(|g| g.block_command_local(&words).map_err(|e| e.to_string()));
+                    .in_owner_level(|g, lp| g.block_command_local(&words).map_err(|e| e.to_string()));
                 let _ = reply.send(out);
             }
             ControlRequest::ServerSide(reply) => {
@@ -155,18 +155,18 @@ impl crate::game::ServerGame<'_> {
                 let _ = copied.recv();
             }
             ControlRequest::ShieldCooldown(reply) => {
-                let out = self.in_owner_guest_turn(|g| g.shield_cooldown());
+                let out = self.in_owner_guest_turn(|g, lp| g.shield_cooldown());
                 let _ = reply.send(out);
             }
             ControlRequest::Sculk { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let out = self
-                    .in_owner_guest_turn(|g| g.sculk_command(&words).map_err(|e| e.to_string()))
+                    .in_owner_guest_turn(|g, lp| g.sculk_command(&words).map_err(|e| e.to_string()))
                     .and_then(|res| res);
                 let _ = reply.send(out);
             }
             ControlRequest::DragonHurt { amount, reply } => {
-                let out = self.in_owner_guest_turn(|g| {
+                let out = self.in_owner_guest_turn(|g, lp| {
                     let _ = g.hit_special(
                         sunrise_gameplay_common::game::dragon_common::SPECIAL,
                         amount,
@@ -178,18 +178,18 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(out);
             }
             ControlRequest::StatusExtras(reply) => {
-                let out = self.in_owner_guest_turn(|g| (g.hook_status(), g.dragon_status()));
+                let out = self.in_owner_guest_turn(|g, lp| (g.hook_status(), g.dragon_status()));
                 let _ = reply.send(out);
             }
             ControlRequest::GiveLevels { levels, reply } => {
-                let out = self.in_owner_guest_turn(|g| {
+                let out = self.in_owner_guest_turn(|g, lp| {
                     g.give_levels(levels);
                     g.pl.experience.level
                 });
                 let _ = reply.send(out);
             }
             ControlRequest::StationEffect { effect, reply } => {
-                let out = self.in_owner_guest_turn(|g| match effect {
+                let out = self.in_owner_guest_turn(|g, lp| match effect {
                     None => {
                         let _ = g.remove_player_effects(None);
                     }
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
     ) -> (bool, Option<u16>) {
         if wanted.difficulty != before.difficulty {
             let name = sunrise_sim::world_options::DIFFICULTIES[usize::from(wanted.difficulty) & 3];
-            self.as_console(|g| g.run_command(&format!("difficulty {name}")));
+            self.as_console(|g, lp| g.run_command(&format!("difficulty {name}")));
         }
         if wanted.locked && !before.locked {
             self.common.level.difficulty_locked = true;

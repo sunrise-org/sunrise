@@ -1803,7 +1803,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.as_guest(conn, |game| {
+                        self.as_guest(conn, |game, lp| {
                             game.native_player_toggle_sneak(uuid, &name, sneaking);
                         });
                     }
@@ -1825,7 +1825,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .is_some_and(|host| host.hub.guest(conn).is_some())
                     {
-                        self.as_guest(conn, |game| {
+                        self.as_guest(conn, |game, lp| {
                             game.native_player_kicked(player, &name, &reason);
                         });
                     } else {
@@ -1844,7 +1844,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.as_guest(conn, |game| {
+                        self.as_guest(conn, |game, lp| {
                             game.native_player_input(uuid, &name, flags);
                         });
                     }
@@ -4068,7 +4068,7 @@ pub(in crate::game) mod tests {
                 .hub
                 .guests
                 .update(0, |g| g.fall_flying = true);
-            game.as_guest(1, |game| {
+            game.as_guest(1, |game, lp| {
                 let player = game.player.as_mut().unwrap();
                 let side = game_side!(game);
                 MotionWorld {
@@ -6177,7 +6177,7 @@ pub(in crate::game) mod merchant_packet_tests {
             };
             let buyer_hit = |game: &mut crate::game::ServerGame<'_>, amount| {
                 assert_eq!(
-                    game.as_guest(1, |g| g.hurt_by_player(0, amount, Damage::player(at))),
+                    game.as_guest(1, |g, lp| g.hurt_by_player(0, amount, Damage::player(at))),
                     Some((true, false))
                 );
             };
@@ -6194,8 +6194,8 @@ pub(in crate::game) mod merchant_packet_tests {
                         let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
                         inner.dimension = "minecraft:overworld".into();
                         game.server.lan.as_mut().unwrap().hub.guests.push(inner);
-                        game.as_guest(1, |game| {
-                            game.as_guest(2, |game| {
+                        game.as_guest(1, |game, lp| {
+                            game.as_guest(2, |game, lp| {
                                 // A player-owned event (such as a cloud) can refresh prices
                                 // even when that player isn't the current actor.
                                 sunrise_sim::mobs::villager::ext_mut(&mut game.lv.entities.mobs[0])

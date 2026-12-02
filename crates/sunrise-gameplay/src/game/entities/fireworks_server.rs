@@ -218,7 +218,7 @@ impl crate::game::ServerGame<'_> {
                 self.rocket_hurt_player(from, damage);
             }
             if let Some(conn) = boosted {
-                self.as_guest(conn, |g| g.rocket_hurt_player(from, damage));
+                self.as_guest(conn, |g, lp| g.rocket_hurt_player(from, damage));
             }
             let reach = r.bounds().inflate(Vec3::new(5.0, 5.0, 5.0));
             enum SplashTarget {
@@ -315,7 +315,7 @@ impl crate::game::ServerGame<'_> {
                 match target {
                     SplashTarget::Host => self.rocket_blast_player(from, damage),
                     SplashTarget::Guest(conn) => {
-                        self.as_guest(conn, |g| g.rocket_blast_player(from, damage));
+                        self.as_guest(conn, |g, lp| g.rocket_blast_player(from, damage));
                     }
                     SplashTarget::Mob(id) => {
                         let hit = {
@@ -349,7 +349,7 @@ impl crate::game::ServerGame<'_> {
                             let hits = [hit];
                             if let Some(conn) = r.guest.filter(|_| owner.is_some()) {
                                 let ran = self
-                                    .as_guest(conn, |g| {
+                                    .as_guest(conn, |g, lp| {
                                         g.rocket_hurt_mobs(&hits, r.core.id, owner, at)
                                     })
                                     .is_some();
@@ -517,7 +517,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(conn) = guest.filter(|conn| self.server.pl.lan_acting != Some(*conn)) {
             let posted = self
-                .as_guest(conn, |g| {
+                .as_guest(conn, |g, lp| {
                     let ctx = g.who_context(owner, None);
                     g.post_game_event("minecraft:explode", at, ctx);
                 })
@@ -822,7 +822,7 @@ impl crate::game::ServerGame<'_> {
         mut r: Rocket,
     ) -> bool {
         let (id, join) = (r.core.id, r.core.join);
-        let hit = self.with_entity_held_out(id, |game| game.advance_rocket(&mut r));
+        let hit = self.with_entity_held_out(id, |game, lp| game.advance_rocket(&mut r));
         let deflected = matches!(hit, ProjectileHit::Entity { who: Who::Mob(id), .. }
             if self.lv.entities.mobs.iter().any(|m| m.core.id == id && m.alive() && m.species() == Species::Breeze));
         let canceled =

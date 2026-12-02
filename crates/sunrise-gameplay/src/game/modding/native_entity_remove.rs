@@ -102,8 +102,8 @@ impl crate::game::ServerGame<'_> {
         if matches!(t, Target::Boat(_) | Target::Cart(_)) {
             self.with_vehicle_removal_effects(
                 t,
-                |game| game.prepare_vehicle_removal(t, id),
-                |game| {
+                |game, lp| game.prepare_vehicle_removal(t, id),
+                |game, lp| {
                     // Keep the logical removal visible after the guard is released.
                     game.lv.persist.removals.push(t);
                     game.lv.persist.notified_vehicle_removals.insert(id);
@@ -203,15 +203,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// A mob leaves the level: its effects act first when it was killed.
     pub fn remove_mob_now(&mut self, id: u32, killed: bool) {
-        self.remove_mob_after(id, killed, |_| {});
+        self.remove_mob_after(id, killed, |_, lp| {});
     }
 
     /// Run the caller's preparation and the killed effects while the mob still resolves.
     pub(in crate::game::server_side) fn remove_mob_after(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         killed: bool,
-        prepare: impl FnOnce(&mut Self),
+        prepare: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         if !self
             .common
@@ -224,8 +224,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if self
-            .with_removal_preparation(Target::Mob(id), |game| {
-                prepare(game);
+            .with_removal_preparation(Target::Mob(id), |game, lp| {
+                prepare(game, lp);
                 if killed {
                     game.mob_removal_effects(id);
                 }
@@ -1016,7 +1016,7 @@ mod tests {
             let nether = super::super::Dim::Nether;
             game.enter_command_level(nether).unwrap();
 
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 assert_eq!(cow.kill(game), Err(LevelWriteError::InTransaction));
                 ((), false)
             });

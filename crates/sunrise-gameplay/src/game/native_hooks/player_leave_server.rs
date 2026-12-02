@@ -55,7 +55,7 @@ impl ServerGame<'_> {
         guest: Box<Guest>,
     ) -> Box<Guest> {
         let (uuid, name) = (guest.uuid, guest.name.clone());
-        self.with_relisted_departing_guest(guest, |game| game.native_player_logged_out(uuid, &name))
+        self.with_relisted_departing_guest(guest, |game, lp| game.native_player_logged_out(uuid, &name))
     }
 
     /// `PlayerContainerEvent.Close` for the menu a departing guest held when their level could
@@ -68,7 +68,7 @@ impl ServerGame<'_> {
         generation: u64,
     ) -> Box<Guest> {
         let conn = guest.conn;
-        self.with_relisted_departing_guest(guest, |game| {
+        self.with_relisted_departing_guest(guest, |game, lp| {
             game.player_menu_closing(conn, window, generation)
         })
     }
@@ -76,9 +76,9 @@ impl ServerGame<'_> {
     /// Run `tell` with the departing guest listed in join order and reachable as online
     /// (`Hub::departing`), then take them out again.
     fn with_relisted_departing_guest(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut guest: Box<Guest>,
-        tell: impl FnOnce(&mut Self),
+        tell: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> Box<Guest> {
         let conn = guest.conn;
         let Some(host) = self.server.lan.as_mut() else {
@@ -94,7 +94,7 @@ impl ServerGame<'_> {
             .map_or(0, |i| i + 1);
         host.hub.guests.insert(at, *guest);
         host.hub.departing = Some(conn);
-        tell(self);
+        tell(self, lp);
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a tick; closes are deferred")
         };

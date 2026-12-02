@@ -412,7 +412,7 @@ impl crate::game::ServerGame<'_> {
         asked.emitter = emitter;
         let dim = super::Dim::from_id(sound.dimension);
         let heard =
-            self.with_effect_level(dim, |game| game.ask_level_sound(sound.dimension, asked))??;
+            self.with_effect_level(dim, |game, lp| game.ask_level_sound(sound.dimension, asked))??;
         let (edited_name, source, volume, pitch) = (
             match heard.name {
                 std::borrow::Cow::Borrowed(_) => None,

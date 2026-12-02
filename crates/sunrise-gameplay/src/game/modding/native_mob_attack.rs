@@ -47,7 +47,7 @@ impl ServerGame<'_> {
             Some(Target::Mob(other)) => {
                 // As a fake player's `perform_action`, beside a level tick listener's
                 // transaction.
-                return self.beside_listener_journal(|game| {
+                return self.beside_listener_journal(|game, lp| {
                     let _acting = Acting::start(&game.server.fake_action.0);
                     let (events, answer) = game
                         .mob_strike(id, Who::Mob(other))
@@ -71,7 +71,7 @@ impl ServerGame<'_> {
         if !in_place {
             return Err(AttackRefused::OtherLevel);
         }
-        self.beside_listener_journal(|game| game.mob_strike_on_guest(id, conn))
+        self.beside_listener_journal(|game, lp| game.mob_strike_on_guest(id, conn))
     }
 
     /// Mob `id`'s strike on guest `conn`: it sees the guest as its player, and what it does to
@@ -80,12 +80,12 @@ impl ServerGame<'_> {
     fn mob_strike_on_guest(&mut self, id: u32, conn: u32) -> Result<bool, AttackRefused> {
         let _acting = Acting::start(&self.server.fake_action.0);
         let (events, answer) = self
-            .as_guest(conn, |g| g.mob_strike(id, Who::Player))
+            .as_guest(conn, |g, lp| g.mob_strike(id, Who::Player))
             .flatten()
             .ok_or(AttackRefused::Stale)?;
         let (on_player, events): (Vec<_>, Vec<_>) = events.into_iter().partition(acts_on_player);
         let _ = self.handle_mob_events(events);
-        let landed = self.guest_hit_by(conn, |g| {
+        let landed = self.guest_hit_by(conn, |g, lp| {
             g.server.pl.combat.0.hit_landed = false;
             for e in on_player {
                 g.guest_mob_event(id, e);
@@ -116,7 +116,7 @@ impl ServerGame<'_> {
             .collect();
         let (events, answer) = self.with_lifted_mobs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lifted| {
+            |game, lp, lifted| {
                 let mut lent = sunrise_sim::health::LentLevel::take(&mut game.common.lv.world);
                 let mut w = game.mob_world_base(&snapshot);
                 let pos = lifted[index].core.position;
@@ -215,7 +215,7 @@ mod tests {
             let striker = mob(game, zombie);
             assert_eq!(striker.do_hurt_target(game, player), Ok(true));
             assert_eq!(
-                game.as_guest(conn, |g| g
+                game.as_guest(conn, |g, lp| g
                     .common
                     .pl
                     .player

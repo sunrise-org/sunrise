@@ -52,12 +52,12 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_lifecycle_world_closed(&mut self) {
         self.server.levels.0.clear();
         self.finish_world_closed_common(
-            |game| {
+            |game, lp| {
                 game.clear_all_async_chunk_requests();
                 game.close_all_saved_chunk_readers();
                 game.close_all_detached_generators();
             },
-            |game| game.clear_composter_randoms(),
+            |game, lp| game.clear_composter_randoms(),
         );
     }
 

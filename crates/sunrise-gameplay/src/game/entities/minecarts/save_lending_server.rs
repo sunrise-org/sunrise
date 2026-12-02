@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         // looks for entities, so it can't hit itself.
         let silent = explodes && self.entity_silent(c.core.id);
         if self
-            .with_destroying_vehicle(target, |game| {
+            .with_destroying_vehicle(target, |game, lp| {
                 if game
                     .lv
                     .entities
@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
         self.server.pl.combat.0.rail_proof_blast = c.fuse >= 0;
         self.server.pl.combat.0.explosion_in_water = self.bounds_in_water(c.bounds());
         self.server.pl.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
-        let _ = self.with_hive_emptying_blast(|g| {
+        let _ = self.with_hive_emptying_blast(|g, lp| {
             g.server_explode_from(
                 at,
                 power,

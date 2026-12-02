@@ -151,7 +151,7 @@ impl crate::game::ServerGame<'_> {
         };
         let quick_move = QuickMove { slot, source, held };
         let admitted = Admitted::of(self, conn, pos, size, window)?;
-        let outcome = self.as_guest(conn, |game| {
+        let outcome = self.as_guest(conn, |game, lp| {
             game.run_mod_quick_move(&admitted, menu_type, kind, (subject, state), quick_move)
         });
         if !self
@@ -256,7 +256,7 @@ impl crate::game::ServerGame<'_> {
         let changed_menu = take_menu.filter(|menu| {
             mod_api::__private::menu_listens(mod_api::HookId::MenuSlotChanged, menu.id)
         });
-        let (result, notices) = self.collect_quick_move_notices(|game| {
+        let (result, notices) = self.collect_quick_move_notices(|game, lp| {
             game.storage_transaction(|game, _| {
                 game.transactions.last_mut().unwrap().menu_click_active = Some(conn);
                 // Only a listening menu pays for the snapshot.

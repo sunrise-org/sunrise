@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             };
             // Capture and post inside the same guest scope: Who::Player and the
             // cause id must still identify the acting guest when listeners run.
-            return self.native_as_player(uuid, |game| {
+            return self.native_as_player(uuid, |game, lp| {
                 let context = game.player_context(state);
                 game.post_game_event(event, at, context);
             });

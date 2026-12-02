@@ -8,9 +8,9 @@ impl crate::game::ServerGame<'_> {
     /// not a reachable player or their level cannot be entered.
     /// What `f` tells the player (`system_message`) goes to their chat; the
     /// command's own feedback is the caller's to send.
-    pub fn for_player<T>(&mut self, t: Target, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
+    pub fn for_player<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, t: Target, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> Option<T> {
         let conn = match t {
-            Target::Player => return Some(f(self)),
+            Target::Player => return Some(f(self, lp)),
             // Their body is already in place, but a nested call can reach here in another
             // level than theirs: run in theirs, with no second body swap.
             Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) => {
@@ -19,13 +19,13 @@ impl crate::game::ServerGame<'_> {
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
                 if theirs == back {
-                    return Some(f(self));
+                    return Some(f(self, lp));
                 }
                 if let Err(e) = self.enter_level(theirs) {
                     log::error!("could not open {}: {e}", theirs.id());
                     return None;
                 }
-                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp)));
                 if self.common.lv.dim != back
                     && let Err(e) = self.enter_level(back)
                 {
@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
                 log::error!("could not open {}: {e}", theirs.id());
                 return None;
             }
-            self.with_guest_swap(conn, back, |game| {
+            self.with_guest_swap(conn, back, |game, lp| {
                 let (result, told) = game.capture_guest_messages(f);
                 messages = told;
                 if result.is_err() {

@@ -566,7 +566,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let player = menu.fields().player;
         match self.menu_slot_backing(menu, slot) {
-            Some(MenuSlotBacking::Player(index)) => self.native_as_player_handle(player, |game| {
+            Some(MenuSlotBacking::Player(index)) => self.native_as_player_handle(player, |game, lp| {
                 game.journal_player(player.uuid());
                 let held = match index {
                     0..36 => &mut game.pl.inventory[index],

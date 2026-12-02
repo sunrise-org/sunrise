@@ -145,7 +145,7 @@ impl crate::game::ServerGame<'_> {
                 self.trigger_killed_as("minecraft:kill_mob_near_sculk_catalyst", &view, Some(&blow))
             }
             Some(kconn) => {
-                self.as_guest(kconn, |g| {
+                self.as_guest(kconn, |g, lp| {
                     g.trigger_killed_as(
                         "minecraft:kill_mob_near_sculk_catalyst",
                         &view,
@@ -225,7 +225,7 @@ impl crate::game::ServerGame<'_> {
     fn guest_kill_experience(&mut self, conn: u32, killer: Option<u32>, amount: i32) -> i32 {
         let Some(killer) = killer else { return amount };
         let mut value = amount;
-        self.with_dying_guest(conn, |game| {
+        self.with_dying_guest(conn, |game, lp| {
             let Some(victim) = game.common.pl.player.as_ref() else {
                 return;
             };
@@ -335,7 +335,7 @@ impl crate::game::ServerGame<'_> {
             // ServerPlayer.die opens with `gameEvent(ENTITY_DIE)` at the player:
             // sculk sensors and wardens hear the death.
             if here {
-                self.with_dying_guest(conn, |game| {
+                self.with_dying_guest(conn, |game, lp| {
                     let ctx = game.player_context(None);
                     game.post_game_event("minecraft:entity_die", at, ctx);
                 });
@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
             // does for a mob.
             let killing_entity = killing.as_ref().and_then(|(_, attacker)| *attacker);
             let mut catalyst_xp = 0;
-            let consumed = self.catalyst_takes_experience(at, |game| {
+            let consumed = self.catalyst_takes_experience(at, |game, lp| {
                 catalyst_xp = game
                     .guest_kill_experience(conn, killing_entity, reward as i32)
                     .max(0) as u32;
@@ -468,7 +468,7 @@ impl crate::game::ServerGame<'_> {
             // ServerPlayer.die: the drops, the deathCount objectives, the
             // experience (`dropAllDeathLoot`), then a kill credit's `killed_by`,
             // awardKillScore and wither rose, then `deaths` and the two timers.
-            self.with_dying_guest(conn, |game| {
+            self.with_dying_guest(conn, |game, lp| {
                 if let Some(eyes) = drops {
                     game.drop_inventory(eyes, &dropping);
                 }
@@ -487,7 +487,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.guest_killed_player_trigger(conn, at, killing);
             self.guest_award_kill_score(conn, at);
-            self.with_dying_guest(conn, |game| {
+            self.with_dying_guest(conn, |game, lp| {
                 game.award_custom_stat("deaths", 1);
                 game.pl.stats.reset_death_timers();
             });
@@ -620,7 +620,7 @@ impl crate::game::ServerGame<'_> {
             conn,
             to.dim,
             was_death,
-            |g| {
+            |g, lp| {
                 let previous = g.motion.take();
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|body| body.health.food))
@@ -682,7 +682,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             },
-            |game| {
+            |game, lp| {
                 if !copy_spawn {
                     return;
                 }
@@ -699,7 +699,7 @@ impl crate::game::ServerGame<'_> {
                         )
                     })
                 });
-                let accepted = game.as_guest(conn, |g| {
+                let accepted = game.as_guest(conn, |g, lp| {
                     if !g.set_respawn_point(config) {
                         return false;
                     }
@@ -778,11 +778,11 @@ impl crate::game::ServerGame<'_> {
             && let Some(guest) = self.command_guest(conn)
         {
             let (uuid, name) = (guest.uuid, guest.name.clone());
-            self.as_guest(conn, |g| g.native_player_respawned(uuid, &name, !was_death));
+            self.as_guest(conn, |g, lp| g.native_player_respawned(uuid, &name, !was_death));
         }
         self.adopt_respawned_body(conn);
         if !was_death {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 g.trigger_changed_dimension(
                     sunrise_gameplay_common::game::Dim::End,
                     sunrise_gameplay_common::game::Dim::Overworld,
@@ -903,9 +903,9 @@ impl crate::game::ServerGame<'_> {
     }
     /// Run part of `ServerPlayer.die` on the victim's body. A hit that already
     /// has the body installed must not try to enter the same guest again.
-    pub(in crate::game) fn with_dying_guest(&mut self, conn: u32, f: impl FnOnce(&mut Self)) {
+    pub(in crate::game) fn with_dying_guest(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn)) {
         if self.server.pl.lan_acting == Some(conn) {
-            f(self);
+            f(self, lp);
         } else {
             self.as_guest(conn, f);
         }

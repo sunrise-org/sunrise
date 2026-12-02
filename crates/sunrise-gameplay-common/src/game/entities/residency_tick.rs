@@ -3,11 +3,11 @@ use crate::game::SideGame;
 
 pub trait ResidencyTickGameExt<'g>: SideGame<'g> {
     fn with_residency_tick(
-        &mut self,
-        tick: impl FnOnce(&mut Self) -> super::Result<()>,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        tick: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>) -> super::Result<()>,
     ) -> super::Result<()> {
         use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-        let result = catch_unwind(AssertUnwindSafe(|| tick(self)));
+        let result = catch_unwind(AssertUnwindSafe(|| tick(self, lp)));
         // Always drain and expire pass markers, preserving the original panic
         // when interrupted actor work and completion both fail.
         let finished = catch_unwind(AssertUnwindSafe(|| {

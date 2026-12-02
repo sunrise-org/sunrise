@@ -9,7 +9,7 @@ impl crate::game::ServerGame<'_> {
         if g.abilities.flying || g.on_ground || g.vehicle.is_some() {
             return Some(false);
         }
-        self.as_guest(conn, |game| {
+        self.as_guest(conn, |game, lp| {
             game.glider_worn() && game.pl.potion_effects.get("levitation").is_none()
         })
     }
@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        self.as_guest(conn, |game| {
+        self.as_guest(conn, |game, lp| {
             let Some(p) = game.pl.player.as_mut() else {
                 return;
             };
@@ -134,7 +134,7 @@ impl crate::game::ServerGame<'_> {
         };
         let start = !g.fall_flying && self.guest_can_glide(conn) == Some(true);
         let in_liquid = self
-            .as_guest(conn, |game| {
+            .as_guest(conn, |game, lp| {
                 game.pl
                     .player
                     .as_ref()
@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
     /// server plays is broadcast to the players near the mount, the rider
     /// included (their own client plays none).
     pub(in crate::game::server_side) fn lan_start_riding_jump(&mut self, conn: u32, data: i32) {
-        let index = self.as_guest(conn, |g| g.mount_index());
+        let index = self.as_guest(conn, |g, lp| g.mount_index());
         let Some(Some(index)) = index else {
             return;
         };

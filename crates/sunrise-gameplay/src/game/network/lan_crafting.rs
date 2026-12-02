@@ -321,7 +321,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|host| host.hub.guests.iter().find(|g| g.uuid == uuid))
                 .map(|g| g.conn);
             if let Some(conn) = conn {
-                self.as_guest(conn, |game| game.award_recipes(&recipes));
+                self.as_guest(conn, |game, lp| game.award_recipes(&recipes));
             }
         }
         if !smelted.is_empty()
@@ -386,14 +386,14 @@ impl crate::game::ServerGame<'_> {
         // `ItemStack.onCraftedBy`'s `Stats.ITEM_CRAFTED` count, before the
         // recipe the take used.
         if !crafted_counts.is_empty() {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 for (item, count) in crafted_counts {
                     g.award_stat("crafted", &item, count);
                 }
             });
         }
         if !brewed.is_empty() || !brewed_potion_takes.is_empty() {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 for stack in &brewed_potion_takes {
                     g.native_player_brewed_potion(uuid, entity_id, stack);
                 }
@@ -403,10 +403,10 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if !crafted.is_empty() {
-            self.as_guest(conn, |g| g.award_crafted(&crafted));
+            self.as_guest(conn, |g, lp| g.award_crafted(&crafted));
         }
         if !item_crafted.is_empty() {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 let player = g.native_acting_id();
                 for (recipe, stack, inputs) in &item_crafted {
                     g.native_item_crafted(player, recipe, stack, inputs);
@@ -414,7 +414,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if !equipped.is_empty() {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 for (slot, stack) in equipped {
                     g.player_equipped(slot, stack.as_ref());
                 }
@@ -651,7 +651,7 @@ impl crate::game::ServerGame<'_> {
                         // click goes on: the next step sees the next result.
                         let menu_live = if let Some(take) = menu.take_notice() {
                             let before_take = menu.container_items();
-                            if game.as_guest(conn, |game| {
+                            if game.as_guest(conn, |game, lp| {
                                 game.mod_menu_slot_take(None, target_uuid, layout.id, &take)
                             }) != Some(true)
                             {
@@ -1083,7 +1083,7 @@ impl crate::game::ServerGame<'_> {
                                 }
                                 let menu_live = if let Some(take) = menu.take_notice() {
                                     let before_take = menu.container_items();
-                                    if game.as_guest(conn, |game| {
+                                    if game.as_guest(conn, |game, lp| {
                                         game.mod_menu_slot_take(Some(pos), uuid, &menu_id, &take)
                                     }) != Some(true)
                                     {
@@ -1847,7 +1847,7 @@ impl crate::game::ServerGame<'_> {
         if self.guest_may_open(conn, "minecraft:crafting", Some(pos)) != Some(true) {
             return;
         }
-        self.guest_replace_menu(conn, false, |game| {
+        self.guest_replace_menu(conn, false, |game, lp| {
             let Some(host) = game.server.lan.as_mut() else {
                 return;
             };

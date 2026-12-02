@@ -395,8 +395,8 @@ mod tests {
                     .collect(),
             };
 
-            game.storage_scope(|game, _| {
-                game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
+                game.storage_scope(|game, lp, _| {
                     assert_eq!(level.edit_blocks(game, &edit), Ok(2));
                     ((), true)
                 });
@@ -420,7 +420,7 @@ mod tests {
             }
 
             let (lease, entity) = game.lv.world.block_entities.take(&(1, 64, 0)).unwrap();
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 assert_eq!(level.edit_blocks(game, &edit), Ok(2));
                 ((), true)
             });
@@ -491,8 +491,8 @@ mod tests {
             game.lv.world.block_log.as_mut().unwrap().clear();
 
             for commit in [false, true] {
-                game.storage_scope(|game, _| {
-                    game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
+                    game.storage_scope(|game, lp, _| {
                         assert_eq!(level.edit_blocks(game, &edit), Ok(2));
                         ((), true)
                     });
@@ -616,7 +616,7 @@ mod tests {
                 }],
             };
 
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 // Only the overworld transaction is open. The parked nether commits immediately.
                 assert_eq!(nether.edit_blocks(game, &edit), Ok(1));
                 let back = game.enter_command_level(Dim::Nether).unwrap();
@@ -631,7 +631,7 @@ mod tests {
                 assert!(parked.bulk_log.is_empty());
 
                 // A nether transaction commits its own edits even with an overworld parent.
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     let reset = BlockEdit {
                         palette: vec![dirt.try_into_api().unwrap()],
                         ..edit

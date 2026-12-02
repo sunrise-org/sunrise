@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
     /// the menu they had open closes as `ServerPlayer.openMenu` closes it, and the slots are
     /// the guest's own 27 (`Slots::Ender`, no block), which the game's container clicks move.
     fn open_ender_menu(&mut self, conn: u32, title: Tag) -> bool {
-        self.in_menu_owner_level(conn, |game| game.install_ender_menu(conn, title))
+        self.in_menu_owner_level(conn, |game, lp| game.install_ender_menu(conn, title))
             .unwrap_or(false)
     }
 
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        self.guest_replace_menu(conn, true, |game| {
+        self.guest_replace_menu(conn, true, |game, lp| {
             let Some(host) = game.server.lan.as_mut() else {
                 return false;
             };

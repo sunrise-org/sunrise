@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return (false, Vec::new());
                 };
-                self.as_guest(conn, |game| {
+                self.as_guest(conn, |game, lp| {
                     game.run_command_as_player(uuid, line, permission, suppress_output)
                 })
                 .unwrap_or_default()

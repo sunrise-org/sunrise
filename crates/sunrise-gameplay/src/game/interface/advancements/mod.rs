@@ -2501,7 +2501,7 @@ impl crate::game::ServerGame<'_> {
             .map(|m| (m.core.id, m.extra.mount))
             .collect();
         let aboard = super::boarding::passenger_vehicles(vehicle, &mounts);
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             if g.pl.riding.is_some_and(|v| aboard.contains(&v)) {
                 g.trigger_player("minecraft:started_riding");
             }

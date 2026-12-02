@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         pos: [i32; 3],
     ) -> Result<Option<(BlockStateId, Option<u32>)>> {
-        self.with_hand(Hand::Main, |game| {
+        self.with_hand(Hand::Main, |game, lp| {
             let state = game.common.lv.world.block(pos[0], pos[1], pos[2]);
             let mut canceled = game.break_block_precanceled(pos, state)?;
             let mut exp_to_drop = None;
@@ -1269,7 +1269,7 @@ impl crate::game::ServerGame<'_> {
                         pos,
                         state,
                         self.common.lv.world.block(pos.x, pos.y, pos.z),
-                        |_| true,
+                        |_, lp| true,
                     );
                 }
                 LevelEvent::GrowTree { .. }

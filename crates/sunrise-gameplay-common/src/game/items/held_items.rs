@@ -450,9 +450,9 @@ impl crate::game::CommonGame<'_> {
 
 pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Run `f` with `hand` acting (`held`, `consume_held`, `swing_arm`).
-    fn with_hand<T>(&mut self, hand: Hand, f: impl FnOnce(&mut Self) -> T) -> T {
+    fn with_hand<T>(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, hand: Hand, f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>) -> T) -> T {
         let prior = std::mem::replace(&mut self.hand, hand);
-        let out = f(self);
+        let out = f(self, lp);
         self.hand = prior;
         out
     }

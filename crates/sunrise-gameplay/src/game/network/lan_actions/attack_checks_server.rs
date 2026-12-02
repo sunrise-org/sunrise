@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
         };
         if !guest.client_loaded()
             || !self.inside_border(&target)
-            || self.as_guest_at(gi, conn, |g| {
+            || self.as_guest_at(gi, conn, |g, lp| {
                 g.within_attack_range(&target) && !g.holds_piercing_weapon()
             }) != Ok(true)
         {

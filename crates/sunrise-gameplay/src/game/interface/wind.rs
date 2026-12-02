@@ -669,7 +669,7 @@ impl ServerGame<'_> {
                 .map(|g| g.conn)
                 .collect();
             for conn in guests {
-                let push = self.as_guest(conn, |g| {
+                let push = self.as_guest(conn, |g, lp| {
                     g.wind_push_player(center, radius, multiplier, src, blocks)
                 });
                 if let Some(Some(push)) = push {
@@ -790,7 +790,7 @@ impl ServerGame<'_> {
         if late.is_empty() {
             return;
         }
-        self.with_taken_entities(|_, entities| {
+        self.with_taken_entities(|_, lp, entities| {
             for_each_entity_mut!(entities, entity => {
                 // Every burst of the tick pushed it, one after the other.
                 let id = entity.id();

@@ -22,7 +22,7 @@ impl ServerGame<'_> {
         };
         let id = ResourceId::from_registered_book(book);
         let mut publish = false;
-        if !self.native_as_player_handle(player, |game| {
+        if !self.native_as_player_handle(player, |game, lp| {
             if game.common.level.recipe_book.custom.get(id.as_str()) != flags {
                 let deferred = game.journal_player_book(player, book);
                 publish = game.common.level.recipe_book.custom.set(&id, flags) && !deferred;

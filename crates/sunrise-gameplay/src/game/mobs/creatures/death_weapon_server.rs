@@ -186,7 +186,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         if self.server.pl.combat.0.attack().projectile != Some(projectile.core.id as i32) {
             let attack = self.projectile_attack(projectile);
-            return self.with_attack(attack, |game| {
+            return self.with_attack(attack, |game, lp| {
                 game.damage_projectile_with_weapon(projectile, id, amount, source, aim)
             });
         }
@@ -506,7 +506,7 @@ impl crate::game::ServerGame<'_> {
             recently_hit: player_killed,
         };
         let orbs = self.death_experience(m, player_uuid, player_killed, consumed);
-        self.drop_death_items(&dying, stacks, 10, |_| None);
+        self.drop_death_items(&dying, stacks, 10, |_, lp| None);
         orbs
     }
     /// Evaluate weapon `minecraft:damage` modifier for `shot` without drawing crit RNG.

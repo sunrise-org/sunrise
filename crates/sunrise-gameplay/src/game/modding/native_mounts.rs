@@ -39,9 +39,9 @@ impl crate::game::ServerGame<'_> {
     /// Run effects before `Entity.setRemoved`. Keep the entity accessible to
     /// callbacks, but refuse another removal of it while the effects run.
     pub(in crate::game::server_side) fn with_removal_preparation(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        effects: impl FnOnce(&mut Self),
+        effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> Option<()> {
         if self.target_removed(&target)
             || !self
@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| effects(self)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| effects(self, lp)));
         self.common
             .lv
             .persist
@@ -66,9 +66,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn with_vehicle_removal_effects<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        effects: impl FnOnce(&mut Self),
+        effects: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
         remove: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
         self.with_removal_preparation(target, effects)?;
@@ -78,9 +78,9 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.setRemoved` makes a vehicle invisible before notifying riders.
     /// The owning list is kept stable while callbacks run.
     pub(in crate::game::server_side) fn with_destroying_vehicle<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        action: impl FnOnce(&mut Self) -> R,
+        action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let id = self.network_entity_id(target)? as u32;
         let y = self.target_position(target)?[1];
@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
             if !self.common.lv.persist.notified_vehicle_removals.remove(&id) {
                 self.dismount_removed_passengers(id, y);
             }
-            action(self)
+            action(self, lp)
         }));
         self.common.lv.persist.destroying_vehicles.remove(&target);
         match result {

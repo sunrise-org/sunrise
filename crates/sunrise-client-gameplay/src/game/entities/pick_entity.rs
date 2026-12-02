@@ -158,7 +158,7 @@ impl ClientGame<'_> {
         };
         self.collect_pick_candidates_within(max_distance, &mut pick);
         if subscribed {
-            self.storage_scope(|game, _| {
+            self.storage_scope(|game, lp, _| {
                 game.client.client_pick.rider_candidates = pick.dispatch(game);
                 ((), true)
             });

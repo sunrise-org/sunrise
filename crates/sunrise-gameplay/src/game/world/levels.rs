@@ -67,7 +67,7 @@ pub trait LevelScopeTestExt {
 
 #[cfg(feature = "test-support")]
 impl LevelScopeTestExt for crate::game::ServerGame<'_> {
-    fn with_level_in_place<R>(&mut self, dim: Dim, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+    fn with_level_in_place<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
         crate::game::ServerGame::with_level_in_place(self, dim, f)
     }
 }
@@ -1731,15 +1731,15 @@ impl crate::game::ServerGame<'_> {
     /// Run an action with `dim` in place, then restore the caller's level.
     /// Transactions and entity admission consult the level in place during the action.
     pub(super) fn with_level_in_place<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
-        f: impl FnOnce(&mut Self) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         if dim == self.lv.dim {
-            return Some(f(self));
+            return Some(f(self, lp));
         }
         let back = self.enter_command_level(dim)?;
-        let result = f(self);
+        let result = f(self, lp);
         self.enter_command_level(back);
         Some(result)
     }
@@ -1747,7 +1747,7 @@ impl crate::game::ServerGame<'_> {
     /// Tick shared functions before levels, then player connections, between the server tick hooks.
     pub fn tick_server(&mut self, paused: bool) -> Result<()> {
         let rng_tick = crate::rng_count::begin_tick();
-        let result = self.with_residency_tick(|game| game.tick_server_body(paused));
+        let result = self.with_residency_tick(|game, lp| game.tick_server_body(paused));
         if result.is_ok() {
             rng_tick.publish();
         }

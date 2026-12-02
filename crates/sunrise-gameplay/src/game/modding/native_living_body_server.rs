@@ -122,7 +122,7 @@ mod issue_6336_tests {
                         false,
                     );
                     // The next hit reads Entity.getId from the guest's acting victim body.
-                    game.as_guest(CONN, |game| game.hurt_player_by("minecraft:generic", 1.0))
+                    game.as_guest(CONN, |game, lp| game.hurt_player_by("minecraft:generic", 1.0))
                         .unwrap();
                 });
             });

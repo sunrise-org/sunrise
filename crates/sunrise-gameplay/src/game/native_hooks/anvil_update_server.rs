@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         let entity =
             sunrise_gameplay_common::game::entity_ids::wire_entity_id(player.entity().id());
         let mut answer = None;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             answer = run_player_anvil_update(game, player, entity, pos, inputs);
         });
         answer

@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
             // ServerRecipeBook: a guest's is swapped in for the call, and the
             // packets go to its client.
             let n = self
-                .for_player(t, |g| g.change_recipes(give, &recipes))
+                .for_player(t, |g, lp| g.change_recipes(give, &recipes))
                 .unwrap_or(0);
             tracker.track(&h, n);
         }
@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
         }
         let attacker = cause.and_then(|t| self.network_entity_id(t));
         let attack = self.command_attack(attacker.unwrap_or(0), by);
-        self.with_attack(attack, |g| {
+        self.with_attack(attack, |g, lp| {
             g.hurt_target_from_source(target, amount, ty, by, cause, from)
         })
     }
@@ -469,11 +469,11 @@ impl crate::game::ServerGame<'_> {
         // be in another one than the command's (EntitySelector.findEntities,
         // AttributeCommand acting on the entity itself).
         let reply = if matches!(target, Target::Guest(_)) {
-            self.for_player(target, |g| {
+            self.for_player(target, |g, lp| {
                 g.attribute_in_level(id, ctx, Target::Player, &attribute)
             })
         } else {
-            self.in_target_level(target, |g| {
+            self.in_target_level(target, |g, lp| {
                 g.attribute_in_level(id, ctx, target, &attribute)
             })
         }
@@ -1072,7 +1072,7 @@ impl crate::game::ServerGame<'_> {
         if id == "ride.dismount" {
             let not_riding = || err("commands.ride.not_riding", &[&name.plain()]);
             let vehicle_name = self
-                .for_player(target, |g| {
+                .for_player(target, |g, lp| {
                     let vehicle = g.ride_vehicle(Target::Player)?;
                     let vehicle_name = g.target_name(vehicle);
                     g.stop_riding();
@@ -1091,7 +1091,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(0);
         };
         let vehicle_name = self.target_name(vehicle);
-        self.for_player(target, |g| g.ride_mount(Target::Player, vehicle))
+        self.for_player(target, |g, lp| g.ride_mount(Target::Player, vehicle))
             .unwrap_or_else(|| {
                 Err(err(
                     "commands.ride.mount.failure.generic",

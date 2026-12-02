@@ -525,12 +525,12 @@ impl ServerGame<'_> {
     /// active level on exit (including unwind). Never opens an unloaded level from disk; returns
     /// `None` if `level` is neither active nor parked.
     pub(in crate::game) fn with_effect_level<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: super::Dim,
-        f: impl FnOnce(&mut Self) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         if self.common.lv.dim == level {
-            return Some(f(self));
+            return Some(f(self, lp));
         }
         if self.common.options.execution_role.is_client()
             || !self.server.levels.0.parked.contains_key(&level)
@@ -600,7 +600,7 @@ impl ServerGame<'_> {
     fn publish_level_effect(&mut self, write: PendingWrite, deliver_now: bool) {
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     game.common.lv.block_ticks.schedule_block(
                         game.common.lv.world.game_time,
                         pos,
@@ -611,7 +611,7 @@ impl ServerGame<'_> {
                 });
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     game.common.lv.block_ticks.schedule_fluid_with_priority(
                         game.common.lv.world.game_time,
                         pos,
@@ -650,7 +650,7 @@ impl ServerGame<'_> {
                 pos,
                 data,
             } => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     if deliver_now {
                         game.deliver_level_event(id, pos, data);
                     } else {
@@ -664,7 +664,7 @@ impl ServerGame<'_> {
                 pos,
                 data,
             } => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     if deliver_now {
                         game.deliver_global_level_event(id, pos, data);
                     } else {
@@ -678,7 +678,7 @@ impl ServerGame<'_> {
                 event,
                 at,
             } => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     if deliver_now {
                         game.deliver_entity_event(entity_id, event, at);
                     } else {
@@ -695,7 +695,7 @@ impl ServerGame<'_> {
                 volume,
                 pitch,
             } => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     let Some(target) = game.native_player_sound_target(player) else {
                         return;
                     };
@@ -709,7 +709,7 @@ impl ServerGame<'_> {
                 sound,
                 source,
             } => {
-                let _ = self.with_effect_level(level, |game| {
+                let _ = self.with_effect_level(level, |game, lp| {
                     let Some(target) = game.native_player_sound_target(player) else {
                         return;
                     };
@@ -742,7 +742,7 @@ impl ServerGame<'_> {
             // For a player bucket this can be the root scope; the fluid
             // utility already has an outer transaction. Unwinding aborts this
             // scope before the owner dispatcher catches a Part panic.
-            self.storage_scope(|game, _| {
+            self.storage_scope(|game, lp, _| {
                 let reply = JournalLevelWrite::new(game, level)
                     .and_then(|mut host| part.place_liquid(&mut host, event));
                 (reply, true)

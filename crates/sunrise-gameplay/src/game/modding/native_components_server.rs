@@ -84,7 +84,7 @@ impl ServerGame<'_> {
                 if !here {
                     return Err(Unavailable);
                 }
-                self.for_player(target, |game| {
+                self.for_player(target, |game, lp| {
                     game.damage_stack_worn(stack, amount, Wearer::Player)
                 })
                 .ok_or(Unavailable)?

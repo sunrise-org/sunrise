@@ -47,7 +47,7 @@ impl ServerGame<'_> {
             if !was && is {
                 self.beacon_sound([x, y, z], "minecraft:block.beacon.activate");
                 let levels = b.levels;
-                self.for_each_player(|g| g.beacon_constructed([x, y, z], levels));
+                self.for_each_player(|g, lp| g.beacon_constructed([x, y, z], levels));
             } else if was && !is {
                 self.beacon_sound([x, y, z], "minecraft:block.beacon.deactivate");
             }
@@ -89,7 +89,7 @@ impl ServerGame<'_> {
 
     /// `BeaconBlockEntity.applyEffects`: every player in range.
     fn beacon_effects(&mut self, p: [i32; 3], b: &Beacon) {
-        self.for_each_player(|g| g.beacon_effects_on_player(p, b));
+        self.for_each_player(|g, lp| g.beacon_effects_on_player(p, b));
     }
 
     fn beacon_effects_on_player(&mut self, p: [i32; 3], b: &Beacon) {

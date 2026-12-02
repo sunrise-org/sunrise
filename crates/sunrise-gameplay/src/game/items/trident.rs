@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
             self.settle_dealt_absorbed(true);
             return;
         };
-        let entered = self.as_guest(conn, |g| g.settle_dealt_absorbed(true));
+        let entered = self.as_guest(conn, |g, lp| g.settle_dealt_absorbed(true));
         if entered.is_none() {
             self.settle_dealt_absorbed(false);
         }
@@ -294,7 +294,7 @@ impl crate::game::ServerGame<'_> {
             self.player_hit(victim, "minecraft:trident", Some(direct), damage);
             return;
         };
-        self.as_guest(conn, |g| {
+        self.as_guest(conn, |g, lp| {
             g.player_hit(victim, "minecraft:trident", Some(direct), damage)
         });
     }
@@ -331,8 +331,8 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
             .map(|g| g.entity_id as u32);
-        let hurt = self.guest_hit_by(conn, |g| {
-            g.with_attack(attack.clone(), |g| {
+        let hurt = self.guest_hit_by(conn, |g, lp| {
+            g.with_attack(attack.clone(), |g, lp| {
                 g.server.pl.combat.0.refuse_player_hit = refused;
                 g.server.pl.combat.0.projectile_attacker = shooter;
                 let hurt = g.mob_hits_player(damage, from, "minecraft:trident");
@@ -448,7 +448,7 @@ impl crate::game::ServerGame<'_> {
 
     pub fn tick_tridents(&mut self) {
         if !self.common.lv.entities.tridents.is_empty() {
-            self.with_late_storage_scope(|game, transaction| {
+            self.with_late_storage_scope(|game, lp, transaction| {
                 game.tick_tridents_in_scope(transaction)
             });
         }
@@ -795,7 +795,7 @@ impl crate::game::ServerGame<'_> {
                         match who {
                             Who::Player => {
                                 let from_pos = [t.previous.x, t.previous.y, t.previous.z];
-                                hurt_player = self.with_attack(attack.clone(), |g| {
+                                hurt_player = self.with_attack(attack.clone(), |g, lp| {
                                     g.mob_hits_player(damage, from_pos, "minecraft:trident")
                                 });
                             }
@@ -1236,7 +1236,7 @@ impl crate::game::ServerGame<'_> {
             let rest = match by.guest {
                 None => self.add_stack_to_inventory(t.stack.clone()),
                 Some(conn) => {
-                    let rest = self.as_guest(conn, |g| g.add_stack_to_inventory(t.stack.clone()));
+                    let rest = self.as_guest(conn, |g, lp| g.add_stack_to_inventory(t.stack.clone()));
                     let Some(rest) = rest else {
                         return false;
                     };

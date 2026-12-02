@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
     /// The slots a name (or wildcard group) addresses on an owner.
     pub fn slots_named(&mut self, owner: &Owner, name: &str) -> Vec<Slot> {
         if let Owner::Entity(Target::Guest(conn)) = *owner {
-            let slots = self.for_player(Target::Guest(conn), |g| {
+            let slots = self.for_player(Target::Guest(conn), |g, lp| {
                 g.slots_named(&Owner::Entity(Target::Player), name)
             });
             return slots

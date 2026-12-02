@@ -292,7 +292,7 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let statue_at = self.with_entity_held_out(id, |game| {
+        let statue_at = self.with_entity_held_out(id, |game, lp| {
             let mut m = game.lv.entities.mobs[i].clone();
             let became_statue = game.golem_turn_to_statue(&mut m);
             let position = m.core.position.components();

@@ -631,8 +631,8 @@ impl crate::game::ServerGame<'_> {
         };
         self.with_vehicle_removal_effects(
             target,
-            |game| game.prepare_vehicle_removal(target, id),
-            |game| game.take_destroyed_vehicle_row(target, id),
+            |game, lp| game.prepare_vehicle_removal(target, id),
+            |game, lp| game.take_destroyed_vehicle_row(target, id),
         )
         .is_some()
     }

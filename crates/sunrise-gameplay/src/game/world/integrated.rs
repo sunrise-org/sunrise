@@ -64,7 +64,7 @@ pub fn run_test_owner_tasks(
     game: &mut crate::game::ServerGame<'_>,
     handoff: &mut ClientHandoff<'_>,
 ) {
-    game.drain_owner_tasks(|game, request| game.dispatch_owner_request(request, handoff));
+    game.drain_owner_tasks(|game, lp, request| game.dispatch_owner_request(request, handoff));
 }
 
 /// The server thread's side of the window's handle (`Game::serving`).
@@ -207,7 +207,7 @@ impl crate::game::ServerGame<'_> {
             launch.owner,
             launch.owner_profile.as_deref(),
         ));
-        let result = self.run_server_lifecycle(false, |game| {
+        let result = self.run_server_lifecycle(false, |game, lp| {
             game.run_integrated_inner(launch, flags, tasks, ready, opening)
         });
         self.finish_server_capture();
@@ -589,10 +589,10 @@ impl crate::game::ServerGame<'_> {
             let (back, theirs) = (self.common.lv.dim, super::Dim::from_id(&g.dimension));
             let entered = theirs == back || self.enter_level(theirs).is_ok();
             if entered
-                && let Some((lines, ran)) = self.with_guest_swap(conn, back, |game| {
+                && let Some((lines, ran)) = self.with_guest_swap(conn, back, |game, lp| {
                     let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                    game.recording_command_outcome(|game| {
-                        game.as_console(|g| {
+                    game.recording_command_outcome(|game, lp| {
+                        game.as_console(|g, lp| {
                             g.server.chat_capture = Some(Vec::new());
                             // A command a native mod registered goes to the mods
                             // first, as the owner's own chat does (the console is
@@ -644,8 +644,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Run `f` inside the placed single-player owner guest's turn and dimension.
     pub(in crate::game::server_side) fn in_owner_guest_turn<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> T,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, String> {
         let owner = self
             .server
@@ -683,8 +683,8 @@ impl crate::game::ServerGame<'_> {
     /// Run `f` with the owner's level in place (the server holds one per
     /// dimension), then put back the level that was.
     pub(in crate::game::server_side) fn in_owner_level<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> T,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> T {
         let owner = self.server.serving.as_ref().map(|s| s.owner);
         let dim = self.server.lan.as_ref().and_then(|h| {
@@ -692,7 +692,7 @@ impl crate::game::ServerGame<'_> {
             Some(super::Dim::from_id(&g.dimension))
         });
         let back = dim.and_then(|d| self.enter_command_level(d));
-        let out = f(self);
+        let out = f(self, lp);
         if let Some(back) = back {
             self.enter_command_level(back);
         }
@@ -705,7 +705,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn drain_owner_tasks(&mut self, mut dispatch: impl FnMut(&mut Self, OwnerRequest)) {
+    fn drain_owner_tasks(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut dispatch: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, OwnerRequest)) {
         let requests: Vec<OwnerRequest> = match &self.server.serving {
             Some(s) => s.tasks.try_iter().collect(),
             None => return,

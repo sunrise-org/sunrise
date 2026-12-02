@@ -156,7 +156,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
                 .unwrap()
                 .clone();
             for (id, acting) in [(80, Some(13)), (81, None)] {
-                game.as_guest(12, |g| {
+                game.as_guest(12, |g, lp| {
                     g.common.pl.inventory[g.common.pl.selected] = Some(hand.clone());
                 })
                 .unwrap();
@@ -168,7 +168,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
                     sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
                 );
                 if let Some(conn) = acting {
-                    game.as_guest(conn, |g| g.mob_die(&victim)).unwrap();
+                    game.as_guest(conn, |g, lp| g.mob_die(&victim)).unwrap();
                 } else {
                     assert!(game.server.pl.lan_acting.is_none());
                     game.mob_die(&victim);

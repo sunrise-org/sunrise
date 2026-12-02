@@ -302,10 +302,10 @@ impl crate::game::ServerGame<'_> {
 
     /// An explicit DamageSource must not inherit an enclosing blast's cause.
     pub(in crate::game::server_side) fn with_explosion_cause<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         cause: Option<ExplosionCause>,
         direct_source: (u32, Text),
-        run: impl FnOnce(&mut Self) -> R,
+        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
         // The DamageSource retains the removed mob's display name. This is
         // deliberately not added to exploded_kinds: its EntityReference no
@@ -358,7 +358,7 @@ impl crate::game::ServerGame<'_> {
             .0
             .explicit_explosion_cause
             .replace(cause);
-        let result = run(self);
+        let result = run(self, lp);
         self.server.pl.combat.0.explicit_explosion_cause = outer;
         self.server.pl.combat.0.explosion_source = source;
         self.server.pl.combat.0.explosion_owner = owner;
@@ -1026,7 +1026,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|g| g.conn)
                 .collect();
             for conn in guests {
-                let push = self.as_guest(conn, |g| {
+                let push = self.as_guest(conn, |g, lp| {
                     g.explosion_hurt_player(
                         context,
                         blast_attack,
@@ -1974,11 +1974,11 @@ impl crate::game::ServerGame<'_> {
     /// (`BeehiveBlock.getDrops`: primed TNT, creeper, wither skull, wither,
     /// TNT minecart).
     pub(in crate::game::server_side) fn with_hive_emptying_blast<R>(
-        &mut self,
-        blast: impl FnOnce(&mut Self) -> R,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        blast: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
         self.server.pl.combat.0.hive_emptying_blast = true;
-        let result = blast(self);
+        let result = blast(self, lp);
         self.server.pl.combat.0.hive_emptying_blast = false;
         result
     }

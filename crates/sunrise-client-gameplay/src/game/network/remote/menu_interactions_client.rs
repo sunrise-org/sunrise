@@ -768,7 +768,7 @@ impl crate::game::ClientGame<'_> {
             self.remote_menu().1.as_str(),
             "inventory" | "minecraft:crafting"
         );
-        let outcome = self.storage_scope(|game, _| {
+        let outcome = self.storage_scope(|game, lp, _| {
             let mut all_predicted: Vec<Predicted> = Vec::with_capacity(clicks.len());
             let mut threw = false;
 
@@ -799,8 +799,8 @@ impl crate::game::ClientGame<'_> {
                     let pickup = game.stacked_pickup(
                         local_pickup_id(),
                         frozen.clone(),
-                        move |game| (game.pl.carried == carried).then(|| frozen.clone()),
-                        |game, carried, clicked| {
+                        move |game, lp| (game.pl.carried == carried).then(|| frozen.clone()),
+                        |game, lp, carried, clicked| {
                             let mut took = false;
                             let _ = game.menu_session(|menu, env, _| {
                                 if let Some((_, prefix)) = gesture.split_last() {
@@ -822,7 +822,7 @@ impl crate::game::ClientGame<'_> {
                             });
                             took
                         },
-                        |game, answer| {
+                        |game, lp, answer| {
                             let player = game.native_acting_id();
                             game.journal_player(player);
                             if let Some(key) = game.pl.container {

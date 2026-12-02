@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
         if self.guest_may_open(conn, "minecraft:horse_inventory", None) != Some(true) {
             return;
         }
-        self.guest_replace_menu(conn, false, |game| {
+        self.guest_replace_menu(conn, false, |game, lp| {
             let Some(host) = game.server.lan.as_mut() else {
                 return;
             };
@@ -282,7 +282,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Resolve the same live window and read its final owner and player slots and cursor.
     pub(in crate::game) fn send_settled_mount_reply(&mut self, window: MountClickWindow) {
-        let _ = self.with_effect_level(window.dim, |game| {
+        let _ = self.with_effect_level(window.dim, |game, lp| {
             if game
                 .server
                 .lan

@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         let line = command.strip_prefix('/').unwrap_or(command).to_owned();
         let outer = self.server.cmds.0.results.replace(Vec::new());
         let level = std::mem::replace(&mut self.common.ui.registries.permission, 2);
-        self.with_source(source, |g| g.run_command(&line));
+        self.with_source(source, |g, lp| g.run_command(&line));
         self.common.ui.registries.permission = level;
         let results = std::mem::replace(&mut self.server.cmds.0.results, outer).unwrap_or_default();
         results.iter().filter(|(success, _)| *success).count() as i32
@@ -347,7 +347,7 @@ impl crate::game::ServerGame<'_> {
             auto: p.flags & 4 != 0,
         };
         // The confirmation (`advMode.setCommand.success`) is the editing player's alone.
-        self.as_guest_messaged(conn, |game| {
+        self.as_guest_messaged(conn, |game, lp| {
             if allowed {
                 game.apply_command_block(&edit);
             } else {

@@ -710,7 +710,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             && result.consumes_action()
             && let Some(stack) = stack
         {
-            self.with_hand(hand, |game| {
+            self.with_hand(hand, |game, lp| {
                 game.side_award_stat("used", &stack.item, 1);
                 game.side_apply_after_use_components(stack);
             });
@@ -740,7 +740,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         let state = self.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let click = self.block_click(hit, hand, Some(&snapshot));
-        self.with_block_click_part(&click, state, Some(stack), |game, answer| {
+        self.with_block_click_part(&click, state, Some(stack), |game, lp, answer| {
             crate::game::native_hooks::on_item_use_first::GameHooks::native_on_item_use_first(
                 game, &snapshot, &click, answer,
             );
@@ -768,7 +768,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Ok(None);
         };
         let click = self.block_click(hit, hand, snapshot.as_ref());
-        self.with_block_click_part(&click, state, held, |game, answer| match branch {
+        self.with_block_click_part(&click, state, held, |game, lp, answer| match branch {
             UseBranch::ItemOn => game.native_use_item_on(state, &click, answer),
             UseBranch::WithoutItem => game.native_use_without_item(state, &click, answer),
         })
@@ -778,11 +778,11 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// be applied or retried against a different block or hand. The server's
     /// Parts may write and deliberately do not have this prediction guard.
     fn with_block_click_part(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         click: &BlockClick<'_>,
         state: BlockStateId,
         held: Option<&ItemStack>,
-        dispatch: impl FnOnce(&mut Self, &mut Option<mod_api::InteractionResult>),
+        dispatch: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, &mut Option<mod_api::InteractionResult>),
     ) -> Result<Option<mod_api::InteractionResult>, StaleBlockClick> {
         let predicting = click.side == LogicalSide::Client;
         if predicting

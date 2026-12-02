@@ -180,7 +180,7 @@ impl crate::game::ServerGame<'_> {
         };
         let allowed = g.abilities.instabuild && g.permission >= 2;
         let reply = self
-            .as_guest_messaged(conn, |game| {
+            .as_guest_messaged(conn, |game, lp| {
                 allowed
                     .then(|| game.apply_test_instance_action(&p))
                     .flatten()

@@ -272,7 +272,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn transition_motion(&mut self, t: Target) -> Option<Vec3> {
         let id = sunrise_gameplay_common::game::commands_common::target_id(t)?;
         let motion = self
-            .in_target_level(t, |g| {
+            .in_target_level(t, |g, lp| {
                 let h = g.native_walk_entity(id)?;
                 Some(with_entity!(g, h, e => e.velocity()))
             })
@@ -293,7 +293,7 @@ impl ServerGame<'_> {
         let Some(id) = sunrise_gameplay_common::game::commands_common::target_id(t) else {
             return;
         };
-        let _ = self.in_target_level(t, |g| {
+        let _ = self.in_target_level(t, |g, lp| {
             if let Some(h) = g.native_walk_entity(id) {
                 with_entity_mut!(g, h, e => *e.velocity_mut() = motion);
             }
@@ -398,7 +398,7 @@ impl ServerGame<'_> {
         else {
             return Ok(None);
         };
-        self.in_target_level(target, |game| {
+        self.in_target_level(target, |game, lp| {
             let source = game.lv.dim;
             // Entity.teleportCrossDimension carries the riders; nothing rides
             // these kinds but a mob a server seats on a primed TNT.
@@ -484,7 +484,7 @@ impl ServerGame<'_> {
         let Some(root) = vehicle_id(target) else {
             return Ok(false);
         };
-        self.in_target_level(target, |game| {
+        self.in_target_level(target, |game, lp| {
             let source = game.lv.dim;
             if source == destination {
                 return Ok(false);
@@ -947,13 +947,13 @@ impl ServerGame<'_> {
     /// `Entity.forceSetRotation`: yaw, head yaw, pitch and their old values
     /// only. Position, motion, the vehicle and the riders stay.
     pub(in crate::game::server_side) fn set_rotation(&mut self, t: Target, rotation: [f32; 2]) {
-        let _ = self.in_target_level(t, |g| g.set_rotation_in_level(t, rotation));
+        let _ = self.in_target_level(t, |g, lp| g.set_rotation_in_level(t, rotation));
     }
     fn set_rotation_in_level(&mut self, t: Target, [yaw, pitch]: [f32; 2]) {
         let pitch = absolute_pitch(pitch);
         match t {
             Target::Guest(_) => {
-                self.for_player(t, |g| {
+                self.for_player(t, |g, lp| {
                     g.set_rotation_in_level(Target::Player, [yaw, pitch.unwrap_or(f32::NAN)])
                 });
             }

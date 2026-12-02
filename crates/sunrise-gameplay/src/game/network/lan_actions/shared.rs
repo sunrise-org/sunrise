@@ -568,7 +568,7 @@ pub mod tests {
             };
             let use_menu = |game: &mut crate::game::ServerGame<'_>| {
                 assert_eq!(
-                    game.as_guest(12, |game| game.use_hand(Some(&hit)).unwrap()),
+                    game.as_guest(12, |game, lp| game.use_hand(Some(&hit)).unwrap()),
                     Some(true)
                 );
             };
@@ -650,7 +650,7 @@ pub mod tests {
                         .into(),
                         || {
                             assert_eq!(
-                                game.as_guest(12, |game| {
+                                game.as_guest(12, |game, lp| {
                                     game.spectator_open_menu(at);
                                     game.pl.container == Some(pos)
                                 }),

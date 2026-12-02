@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
                 super::super::commands::Target::Player,
                 super::super::commands::Target::Guest,
             );
-            self.for_player(who, |g| {
+            self.for_player(who, |g, lp| {
                 g.award_custom_stat("animals_bred", 1);
                 g.trigger_bred(&parent_view, &partner_view, child_view.as_ref());
             });

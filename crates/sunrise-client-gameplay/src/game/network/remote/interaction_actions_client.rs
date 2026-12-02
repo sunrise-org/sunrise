@@ -629,7 +629,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(hand) = hand
             && let Some(stack) = self.common.stack_in(slot).cloned()
         {
-            self.with_hand(hand, |g| {
+            self.with_hand(hand, |g, lp| {
                 if g.use_item_stopped(&stack, ticks) {
                     if &*stack.item == "minecraft:trident" {
                         let held_ticks = g.ticks_held(&stack, ticks);

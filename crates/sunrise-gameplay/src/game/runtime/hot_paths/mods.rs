@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|mob| mod_api::Holder::Entity(mob.core.id))
                 .collect();
             // A mod reads and writes attachments from a hook, inside the server's tick.
-            self.with_residency_tick(|game| {
+            self.with_residency_tick(|game, lp| {
                 let mut failed: std::result::Result<(), String> = Ok(());
                 for holder in &holders {
                     COUNTER

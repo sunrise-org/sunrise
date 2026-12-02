@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn finish_world_closed_common(
-        &mut self,
-        close_server_chunk_state: impl FnOnce(&mut Self),
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        close_server_chunk_state: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>),
         clear_composter_randoms: impl FnOnce(&mut Self),
     ) {
         self.lv.world.water_tickets.clear();
@@ -14,7 +14,7 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.creatures.custom_spawners.clear();
         self.attachment_indexes.clear();
         self.passages.retire_world();
-        close_server_chunk_state(self);
+        close_server_chunk_state(self, lp);
         self.resident_entities.table.get_mut().reset();
         crate::game::cauldron_interactions::clear();
         clear_composter_randoms(self);

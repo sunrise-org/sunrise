@@ -767,7 +767,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 let watcher_start = watcher().len();
                 let _recording = Recording::start();
                 let source = game.server_source();
-                game.with_source(source, |game| {
+                game.with_source(source, |game, lp| {
                     assert!(matches!(
                         game.native_command_origin(0).unwrap(),
                         CommandSource::Console { .. }
@@ -839,8 +839,8 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                             || matches!(p, C::BlockChangedAck(_)))
                 );
 
-                game.as_guest(A, |game| {
-                    game.as_guest(B, |game| {
+                game.as_guest(A, |game, lp| {
+                    game.as_guest(B, |game, lp| {
                         let i = game.guest_index(A).unwrap();
                         let player = PlayerId::guest(
                             game.server.lan.as_ref().unwrap().hub.guest(A).unwrap(),
@@ -924,7 +924,7 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
             .spawn_falling_block_entity(sand, at, Default::default(), true, damage)
             .unwrap();
         let join = game.lv.entities.falling[0].core.join;
-        let outcome = game.with_extracted_falling(0, id, join, |game, owner| {
+        let outcome = game.with_extracted_falling(0, id, join, |game, lp, owner| {
             game.enter_level(Dim::Nether).unwrap();
             if level_closes {
                 game.native_level_closed(Dim::Overworld);

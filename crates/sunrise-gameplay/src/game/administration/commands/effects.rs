@@ -62,10 +62,10 @@ impl crate::game::ServerGame<'_> {
         for t in self.living_targets(ctx)? {
             let changed = match (t, effect) {
                 (Target::Player | Target::Guest(_), None) => self
-                    .for_player(t, |g| g.remove_player_effects(None))
+                    .for_player(t, |g, lp| g.remove_player_effects(None))
                     .unwrap_or(false),
                 (Target::Player | Target::Guest(_), Some(e)) => self
-                    .for_player(t, |g| g.remove_player_effects(Some(e.index)))
+                    .for_player(t, |g, lp| g.remove_player_effects(Some(e.index)))
                     .unwrap_or(false),
                 (Target::Mob(id), e) => {
                     match self
@@ -131,15 +131,15 @@ impl crate::game::ServerGame<'_> {
         let mut tracker = Tracker::default();
         for t in targets {
             let changed = match t {
-                Target::Player | Target::Guest(_) => self.for_player(t, |g| {
+                Target::Player | Target::Guest(_) => self.for_player(t, |g, lp| {
                     g.enchant_main_hand(Target::Player, id, level, single)
                 }),
                 Target::Mob(_) | Target::Stand(_) | Target::Dragon(_) => {
-                    self.in_target_level(t, |g| g.enchant_main_hand(t, id, level, single))
+                    self.in_target_level(t, |g, lp| g.enchant_main_hand(t, id, level, single))
                 }
                 _ if single => {
                     let name = self
-                        .in_target_level(t, |g| g.target_name(t))
+                        .in_target_level(t, |g, lp| g.target_name(t))
                         .unwrap_or_else(|| self.target_name(t));
                     return Err(err("commands.enchant.failed.entity", &[&name.plain()]));
                 }
@@ -159,7 +159,7 @@ impl crate::game::ServerGame<'_> {
                 let target = if one.is_player() {
                     self.target_name(*one)
                 } else {
-                    self.in_target_level(*one, |g| g.target_name(*one))
+                    self.in_target_level(*one, |g, lp| g.target_name(*one))
                         .unwrap_or_else(|| self.target_name(*one))
                 };
                 Text::translate("commands.enchant.success.single", &[full, target])
@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
                     // `new MobEffectInstance(effect, duration, amplifier, false, particles)`.
                     let instance = EffectInstance::new(effect.id, duration, amplifier)
                         .with_flags(false, particles);
-                    self.for_player(t, |g| g.add_player_effect_from(instance, source))
+                    self.for_player(t, |g, lp| g.add_player_effect_from(instance, source))
                         .unwrap_or(false)
                 }
                 Target::Mob(id) => {

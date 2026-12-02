@@ -21,7 +21,7 @@ impl ServerGame<'_> {
             mod_api::BlockEditError::Unavailable,
             mod_api::BlockEditError::Stale,
             None,
-            |game| game.apply_block_edit(edit),
+            |game, lp| game.apply_block_edit(edit),
         )?;
         let ms = started.elapsed().as_secs_f32() * 1000.0;
         if self

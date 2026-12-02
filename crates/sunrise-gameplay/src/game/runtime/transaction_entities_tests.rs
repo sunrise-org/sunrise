@@ -216,7 +216,7 @@ fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_spawn_then_abort_leaves_no_entity_map_or_hook";
     with_observer(NAME, |game| {
         let (mobs, next) = (game.lv.entities.mobs.len(), game.server.next_entity);
-        let pig = game.storage_scope(|game, _| {
+        let pig = game.storage_scope(|game, lp, _| {
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
             assert!(game.entity(pig).is_some(), "in the level inside the action");
             assert_eq!(
@@ -248,7 +248,7 @@ fn a_mob_removed_in_a_transaction_leaves_once_at_the_root_commit() {
         assert_eq!(heard().joined, [pig]);
 
         // A removal the transaction takes back never leaves.
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(game.entity(pig).unwrap()));
             assert!(
                 heard().left.is_empty(),
@@ -261,7 +261,7 @@ fn a_mob_removed_in_a_transaction_leaves_once_at_the_root_commit() {
         assert!(heard().left.is_empty(), "an aborted removal is never told");
 
         // A committed one leaves at the root commit, and once.
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(game.entity(pig).unwrap()));
             assert!(
                 heard().left.is_empty(),
@@ -285,7 +285,7 @@ fn a_spawn_joins_at_the_root_commit() {
     const NAME: &str =
         "game::server_side::transaction_entities_tests::a_spawn_joins_at_the_root_commit";
     with_observer(NAME, |game| {
-        let pig = game.storage_scope(|game, _| {
+        let pig = game.storage_scope(|game, lp, _| {
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
             game.native_joins_flush(false, 0);
             assert!(heard().joined.is_empty(), "the join waits");
@@ -312,7 +312,7 @@ fn a_join_cancelled_at_commit_leaves_a_stale_handle() {
         );
         heard();
         let sheep_before = game.lv.entities.mobs.len();
-        let sheep = game.storage_scope(|game, _| {
+        let sheep = game.storage_scope(|game, lp, _| {
             let sheep =
                 summon(game, "minecraft:sheep", "{}").expect("the handle comes back at once");
             assert!(game.entity(sheep).is_some());
@@ -351,7 +351,7 @@ fn a_thrown_spawn_joins_at_the_call_or_the_root_commit() {
         let egg = thrown(game, "minecraft:egg").unwrap();
         assert_eq!(heard().joined, [egg.id()]);
 
-        let (held, kept_out) = game.storage_scope(|game, _| {
+        let (held, kept_out) = game.storage_scope(|game, lp, _| {
             let held = thrown(game, "minecraft:egg").unwrap();
             let kept_out =
                 thrown(game, "minecraft:snowball").expect("the handle comes back at once");
@@ -397,7 +397,7 @@ fn a_removal_then_abort_keeps_the_row_map_and_rider() {
         let pig = game.entity(pig).unwrap();
         mark_key().set(game, Holder::Entity(boat.id()), 7).unwrap();
         heard();
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(boat));
             assert!(game.entity_remove(pig, RemovalReason::Killed));
             assert_eq!(game.entity(boat.id()), None, "stale at once");
@@ -444,7 +444,7 @@ fn a_removal_then_commit_runs_each_effect_once() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_removal_then_commit_runs_each_effect_once";
     with_observer(NAME, |game| {
         let (boat, cow) = boat_with_rider(game);
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(boat));
             ((), true)
         });
@@ -496,7 +496,7 @@ fn a_killed_mobs_oozing_spawns_only_at_commit() {
                 .count()
         };
         let zombie = game.entity(zombie).unwrap();
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_remove(zombie, RemovalReason::Killed));
             assert_eq!(slimes(game), 0);
             ((), true)
@@ -518,8 +518,8 @@ fn a_nested_commit_goes_with_its_parents_abort() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_nested_commit_goes_with_its_parents_abort";
     with_observer(NAME, |game| {
         let (boat, cow) = boat_with_rider(game);
-        let pig = game.storage_scope(|game, _| {
-            let pig = game.storage_scope(|game, _| {
+        let pig = game.storage_scope(|game, lp, _| {
+            let pig = game.storage_scope(|game, lp, _| {
                 let pig = summon(game, "minecraft:pig", "{}").unwrap();
                 assert!(game.entity_discard(boat));
                 (pig, true)
@@ -544,9 +544,9 @@ fn a_nested_abort_takes_back_only_its_own() {
         "game::server_side::transaction_entities_tests::a_nested_abort_takes_back_only_its_own";
     with_observer(NAME, |game| {
         let (boat, cow) = boat_with_rider(game);
-        let (kept, dropped) = game.storage_scope(|game, _| {
+        let (kept, dropped) = game.storage_scope(|game, lp, _| {
             let kept = summon(game, "minecraft:pig", "{}").unwrap();
-            let dropped = game.storage_scope(|game, _| {
+            let dropped = game.storage_scope(|game, lp, _| {
                 let dropped = summon(game, "minecraft:pig", "{}").unwrap();
                 assert!(game.entity_discard(boat));
                 (dropped, false)
@@ -577,7 +577,7 @@ fn a_nested_abort_takes_back_only_its_own() {
 fn a_spawned_then_removed_entity_never_joins_or_leaves() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_spawned_then_removed_entity_never_joins_or_leaves";
     with_observer(NAME, |game| {
-        let kept = game.storage_scope(|game, _| {
+        let kept = game.storage_scope(|game, lp, _| {
             let boat = summon(game, "minecraft:oak_boat", "{}").unwrap();
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
             let kept = summon(game, "minecraft:pig", "{}").unwrap();
@@ -599,7 +599,7 @@ fn another_writer_sees_the_spawn_and_its_writes_roll_back() {
     const NAME: &str = "game::server_side::transaction_entities_tests::another_writer_sees_the_spawn_and_its_writes_roll_back";
     with_observer(NAME, |game| {
         let witness = summon(game, "minecraft:cow", "{}").unwrap();
-        let pig = game.storage_scope(|game, _| {
+        let pig = game.storage_scope(|game, lp, _| {
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
             // A second mod, lent the host inside the same action.
             let host: &mut dyn ServerHost = game;
@@ -623,7 +623,7 @@ fn another_writer_sees_the_spawn_and_its_writes_roll_back() {
 fn ids_never_go_back_and_a_stale_handle_names_no_later_entity() {
     const NAME: &str = "game::server_side::transaction_entities_tests::ids_never_go_back_and_a_stale_handle_names_no_later_entity";
     with_observer(NAME, |game| {
-        let (aborted, handle) = game.storage_scope(|game, _| {
+        let (aborted, handle) = game.storage_scope(|game, lp, _| {
             let aborted = summon(game, "minecraft:pig", "{}").unwrap();
             let handle = game.entity(aborted).unwrap();
             ((aborted, handle), false)
@@ -651,7 +651,7 @@ fn late_id_kinds_spawned_then_aborted_are_removed() {
             ]
         };
         let before = counts(game);
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             for (kind, nbt) in [
                 ("minecraft:tnt", "{fuse:80s}"),
                 (
@@ -694,7 +694,7 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
                 .filter(|d| &*d.stack.item == "minecraft:diamond")
                 .count()
         };
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             // As `/execute in the_nether run tp …` does from inside the action.
             game.enter_level(Dim::Nether).unwrap();
             assert!(game.teleport_to_level(
@@ -725,11 +725,11 @@ fn an_aborted_spawn_is_in_no_tracking_pass() {
             game.lan_entities(&mut states, false, 0, None);
             states.as_slice().iter().any(|e| e.id == id as i32)
         };
-        let aborted = game.storage_scope(|game, _| {
+        let aborted = game.storage_scope(|game, lp, _| {
             let aborted = summon(game, "minecraft:pig", "{}").unwrap();
             (aborted, false)
         });
-        let committed = game.storage_scope(|game, _| {
+        let committed = game.storage_scope(|game, lp, _| {
             let committed = summon(game, "minecraft:pig", "{}").unwrap();
             (committed, true)
         });
@@ -888,7 +888,7 @@ fn an_aborted_spawn_puts_back_the_raw_record_it_wrote_over() {
         // Crystals are kept as raw records by kind and position: a second one at the same place
         // writes over the first's.
         let own = summon(game, "minecraft:end_crystal", r#"{Tags:["own"]}"#).unwrap();
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             summon(game, "minecraft:end_crystal", r#"{Tags:["aborted"]}"#).unwrap();
             ((), false)
         });
@@ -911,7 +911,7 @@ fn a_held_join_keeps_loaded_from_disk() {
     const NAME: &str =
         "game::server_side::transaction_entities_tests::a_held_join_keeps_loaded_from_disk";
     with_observer(NAME, |game| {
-        let fresh = game.storage_scope(|game, _| {
+        let fresh = game.storage_scope(|game, lp, _| {
             let fresh = summon(game, "minecraft:pig", "{}").unwrap();
             let (saved, _) = parse_snbt(r#"{id:"minecraft:cow",Pos:[1.5d,70.0d,1.5d]}"#).unwrap();
             game.spawn_loaded_entity((0, 0), saved, None);
@@ -950,7 +950,7 @@ fn commit_tells_the_joins_before_the_effects_of_the_removals() {
         ));
         let zombie = game.entity(zombie).unwrap();
         heard();
-        let pig = game.storage_scope(|game, _| {
+        let pig = game.storage_scope(|game, lp, _| {
             assert!(game.entity_remove(zombie, RemovalReason::Killed));
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
             (pig, true)
@@ -977,7 +977,7 @@ fn a_pending_boat_removal_is_hidden_from_selectors_until_it_commits() {
         let target = Target::Boat(boat);
         assert!(game.level_candidates(false).contains(&target));
 
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(handle));
             assert_eq!(game.entity(boat), None, "the handle is stale");
             assert!(
@@ -993,7 +993,7 @@ fn a_pending_boat_removal_is_hidden_from_selectors_until_it_commits() {
             "an abort brings it back"
         );
 
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(handle));
             ((), true)
         });
@@ -1010,7 +1010,7 @@ fn a_pending_boat_removal_is_hidden_from_selectors_until_it_commits() {
 fn a_spawn_a_join_listener_makes_during_the_commit_joins_once_after_it() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_spawn_a_join_listener_makes_during_the_commit_joins_once_after_it";
     with_observer(NAME, |game| {
-        let (a, b) = game.storage_scope(|game, _| {
+        let (a, b) = game.storage_scope(|game, lp, _| {
             let a = summon(game, "minecraft:pig", "{}").unwrap();
             let b = summon(game, "minecraft:pig", "{}").unwrap();
             assert!(game.entity_discard(game.entity(b).unwrap()));
@@ -1048,7 +1048,7 @@ fn a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once()
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.enter_level(Dim::Overworld).unwrap();
-        let kept = game.storage_scope(|game, _| {
+        let kept = game.storage_scope(|game, lp, _| {
             // As `/execute in the_nether run summon …` does from inside the action.
             game.enter_level(Dim::Nether).unwrap();
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
@@ -1076,10 +1076,10 @@ fn a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once()
 fn a_level_holds_its_spawns_for_its_own_transaction_under_another_levels() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_level_holds_its_spawns_for_its_own_transaction_under_another_levels";
     with_observer(NAME, |game| {
-        let pig = game.storage_scope(|game, _| {
+        let pig = game.storage_scope(|game, lp, _| {
             // As a command run `in` the nether that opens a transaction of its own does.
             game.enter_level(Dim::Nether).unwrap();
-            let pig = game.storage_scope(|game, _| {
+            let pig = game.storage_scope(|game, lp, _| {
                 game.enter_level(Dim::Overworld).unwrap();
                 // The nether's transaction is the innermost; the overworld's still holds this spawn.
                 let pig = summon(game, "minecraft:pig", "{}").unwrap();
@@ -1115,7 +1115,7 @@ fn a_nested_commit_from_a_join_listener_tells_its_join_before_its_removal() {
         let d = summon(game, "minecraft:oak_boat", "{}").unwrap();
         game.native_joins_flush(false, 0);
         heard();
-        let a = game.storage_scope(|game, _| {
+        let a = game.storage_scope(|game, lp, _| {
             let a = summon(game, "minecraft:pig", "{}").unwrap();
             // a's join listener commits a transaction of its own that spawns c and removes d.
             {
@@ -1161,7 +1161,7 @@ fn a_level_commit_told_inside_another_levels_commit_keeps_its_own_batch() {
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.enter_level(Dim::Overworld).unwrap();
-        let (a, b) = game.storage_scope(|game, _| {
+        let (a, b) = game.storage_scope(|game, lp, _| {
             let a = summon(game, "minecraft:pig", "{}").unwrap();
             let b = summon(game, "minecraft:pig", "{}").unwrap();
             assert!(game.entity_discard(game.entity(b).unwrap()));
@@ -1284,7 +1284,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
                 .is_err()
         );
         game.enter_level(Dim::Overworld).unwrap();
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             assert!(game.entity_discard(game.entity(boat).unwrap()));
             game.enter_level(Dim::Nether).unwrap();
             assert!(
@@ -1328,7 +1328,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
 fn each_spawn_in_a_transaction_is_constructed_at_its_own_call_and_joins_at_the_commit() {
     const NAME: &str = "game::server_side::transaction_entities_tests::each_spawn_in_a_transaction_is_constructed_at_its_own_call_and_joins_at_the_commit";
     with_observer(NAME, |game| {
-        let (a, b) = game.storage_scope(|game, _| {
+        let (a, b) = game.storage_scope(|game, lp, _| {
             let a = summon(game, "minecraft:pig", "{}").unwrap();
             let told = heard();
             assert_eq!(told.constructed, [a], "a is constructed at its call");

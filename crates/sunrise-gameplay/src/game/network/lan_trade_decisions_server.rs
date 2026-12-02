@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         // The crafted stats run in fire for a take and are already consumed in that case.
         let crafted = std::mem::take(&mut plan.menu.crafted_counts);
         if !crafted.is_empty() {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 for (item, count) in crafted {
                     g.award_stat("crafted", &item, count);
                 }
@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Effect::Reward(uuid, advancement) => {
-                self.native_as_player(uuid, |game| game.commit_merchant_reward(&advancement));
+                self.native_as_player(uuid, |game, lp| game.commit_merchant_reward(&advancement));
             }
         }
     }
@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
             .or_default()
             .merchant
             .id();
-        self.storage_scope(|game, _| {
+        self.storage_scope(|game, lp, _| {
             game.journal_guest_merchant(conn);
             let level = game.transactions.last_mut().unwrap();
             level.trades.active = Some(conn);
@@ -216,7 +216,7 @@ impl crate::game::ServerGame<'_> {
                 if self.stacked_pickup(
                     route,
                     frozen,
-                    |game| {
+                    |game, lp| {
                         let host = game.server.lan.as_ref()?;
                         let guest = host.hub.guest(conn)?;
                         let gm = host.menus.get(&conn)?.merchant.as_ref()?;
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
                             && guest.carried == same.carried)
                             .then(|| same.clone())
                     },
-                    |game, carried, clicked| {
+                    |game, lp, carried, clicked| {
                         let mut took = false;
                         let _ = game.lan_merchant_op_with(
                             conn,
@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
                         );
                         took
                     },
-                    |_, answer| stacked = answer.cloned(),
+                    |_, lp, answer| stacked = answer.cloned(),
                 ) == Pickup::Refused
                 {
                     return false;
@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
                     let plan = slot.as_mut().expect("frozen trade");
                     let crafted = std::mem::take(&mut plan.menu.crafted_counts);
                     if !crafted.is_empty() {
-                        game.as_guest(conn, |g| {
+                        game.as_guest(conn, |g, lp| {
                             for (item, count) in crafted {
                                 g.award_stat("crafted", &item, count);
                             }
@@ -363,7 +363,7 @@ impl crate::game::ServerGame<'_> {
                         return Reply::Failed;
                     };
                     let mut answer = (*offer).clone();
-                    let Some(outcome) = game.as_guest(conn, |g| {
+                    let Some(outcome) = game.as_guest(conn, |g, lp| {
                         g.record_merchant_trade(Some(mob), &offer.result);
                         g.native_trade_with_villager(mob, &kind, &mut answer)
                     }) else {

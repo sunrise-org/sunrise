@@ -947,10 +947,10 @@ impl ServerGame<'_> {
     /// source loses nothing: how many went. A part taking none, a part answering more than it
     /// was offered (a mod bug) and a failed `take` undo the move (none went).
     pub(in crate::game::server_side) fn put_into_part(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         part: &Capability<dyn ResourceHandler<ItemResource>>,
         stack: &ItemStack,
-        take: impl FnOnce(&mut Self, u32) -> Option<()>,
+        take: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, u32) -> Option<()>,
     ) -> u32 {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         let Ok(snapshot) = stack.try_into_api() else {
@@ -1113,7 +1113,7 @@ impl ServerGame<'_> {
         match found {
             AutomationEntity::Container(id) => {
                 self.native_hopper_inventory_search([pos.0, pos.1, pos.2], None, Some(id));
-                self.with_entity_container(id, |g, target| g.eject_into(pos, hopper, target, face))
+                self.with_entity_container(id, |g, lp, target| g.eject_into(pos, hopper, target, face))
                     .unwrap_or(false)
             }
             AutomationEntity::Part(entity, part) => {
@@ -1262,7 +1262,7 @@ impl ServerGame<'_> {
             return match found {
                 AutomationEntity::Container(id) => {
                     self.native_hopper_inventory_search([x, y, z], None, Some(id));
-                    self.with_entity_container(id, |g, source| {
+                    self.with_entity_container(id, |g, lp, source| {
                         g.suck_from_slots(None, source, hopper)
                     })
                 }
@@ -1447,10 +1447,10 @@ impl ServerGame<'_> {
     /// Runs `f` on the block container at `pos`, or one entity there, with providers taking
     /// the game's slots' place when registered ahead of them.
     pub(in crate::game::server_side) fn with_container_at<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
         side: Direction,
-        f: impl FnOnce(&mut Self, ContainerTarget<'_>) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, ContainerTarget<'_>) -> R,
     ) -> Option<R> {
         if let Some(part) = self.item_part_at(pos, side) {
             return Some(f(self, ContainerTarget::Part(part)));
@@ -1465,7 +1465,7 @@ impl ServerGame<'_> {
         ];
         match self.automation_entity_at(centre, side)? {
             AutomationEntity::Container(id) => {
-                self.with_entity_container(id, |game, view| f(game, ContainerTarget::View(view)))
+                self.with_entity_container(id, |game, lp, view| f(game, ContainerTarget::View(view)))
             }
             AutomationEntity::Part(_, part) => Some(f(self, ContainerTarget::Part(part))),
         }
@@ -1474,9 +1474,9 @@ impl ServerGame<'_> {
     /// placeholder key its menu uses (the open menu's copy when it is open),
     /// then hands the items back to the entity.
     pub fn with_entity_container<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        f: impl FnOnce(&mut Self, &View) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &View) -> R,
     ) -> Option<R> {
         let mut items = if let Some(i) = self
             .common
@@ -1782,7 +1782,7 @@ impl ServerGame<'_> {
         let target = offset(key, facing);
         let mut remaining = if dropper {
             let side = facing.opposite();
-            let inserted = self.with_container_at(target, side, |game, into| match into {
+            let inserted = self.with_container_at(target, side, |game, lp, into| match into {
                 ContainerTarget::View(into) => {
                     let one = ItemStack {
                         count: 1,

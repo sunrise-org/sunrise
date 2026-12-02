@@ -849,8 +849,8 @@ impl crate::game::ServerGame<'_> {
                 .map(|g| sunrise_gameplay_common::game::combat_common::PlayerCredit(g.uuid));
                 let now = self.common.lv.world.game_time;
                 let attack = self.current_attack();
-                self.for_player(target, |g| {
-                    g.with_attack(attack, |g| {
+                self.for_player(target, |g, lp| {
+                    g.with_attack(attack, |g, lp| {
                         if let Some(name) = named {
                             g.note_direct_entity(ty, name);
                         }
@@ -899,8 +899,8 @@ impl crate::game::ServerGame<'_> {
                 if let Some(conn) = guest {
                     let attack = self.current_attack();
                     let hurt = self
-                        .as_guest(conn, |g| {
-                            g.with_attack(attack, |g| g.command_damage_mob(id, amount, damage))
+                        .as_guest(conn, |g, lp| {
+                            g.with_attack(attack, |g, lp| g.command_damage_mob(id, amount, damage))
                         })
                         .unwrap_or(false);
                     if hurt && let Some(host) = self.server.lan.as_mut() {

@@ -6,7 +6,7 @@ impl ServerGame<'_> {
     /// `DyeItem.interactLivingEntity` on the server: applies wool dye, broadcasts the
     /// sound excluding the actor, and consumes the dye in survival.
     pub(in crate::game) fn server_interact_sheep_dye(&mut self, index: usize, hand: Hand) -> bool {
-        let Some(mut stack) = self.with_hand(hand, |g| g.held().cloned()) else {
+        let Some(mut stack) = self.with_hand(hand, |g, lp| g.held().cloned()) else {
             return false;
         };
         if !sheep_dye::interact(&mut self.common.lv.entities.mobs[index], &mut stack, false) {
@@ -14,7 +14,7 @@ impl ServerGame<'_> {
         }
         self.play_mob_bound_sound(index, "minecraft:item.dye.use", 7, 1.0, 1.0, true);
         if !self.common.pl.creative {
-            self.with_hand(hand, |g| g.consume_player_slot(g.held_slot(), 1));
+            self.with_hand(hand, |g, lp| g.consume_player_slot(g.held_slot(), 1));
         }
         true
     }

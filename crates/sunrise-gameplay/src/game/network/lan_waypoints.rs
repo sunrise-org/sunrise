@@ -8,7 +8,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerLevel.EntityCallbacks.onTrackingStart`: register from the loaded
     /// attributes. Saved equipment contributes modifiers on the first living tick.
     pub fn lan_register_player_waypoint(&mut self, conn: u32) {
-        self.as_guest(conn, |game| {
+        self.as_guest(conn, |game, lp| {
             game.update_waypoint_transmitter(Target::Guest(conn));
         });
     }

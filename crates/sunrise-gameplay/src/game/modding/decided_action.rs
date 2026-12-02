@@ -133,7 +133,7 @@ impl crate::game::ServerGame<'_> {
             }),
         };
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
-        let outcome = self.storage_scope(|game, _| {
+        let outcome = self.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             let outcome = decision::run(&mut host, &target, |_, _| Plan, |host| fire(host.game));
             let commit = matches!(outcome, Ok(Outcome::Applied));
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.native_as_player(uuid, |game| game.journal_player(uuid));
+        self.native_as_player(uuid, |game, lp| game.journal_player(uuid));
         if let Some(player) = self.player(uuid) {
             self.journal_menus(player);
         }

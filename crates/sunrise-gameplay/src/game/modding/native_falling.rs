@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::DimensionKey::END => Dim::End,
             key => Dim::Extra(key),
         };
-        self.with_level_in_place(dim, |game| {
+        self.with_level_in_place(dim, |game, lp| {
             let mut damage = sunrise_sim::falling_block::Damage::falling(
                 &game.common.res.facts().get(state).name,
             );
@@ -1029,7 +1029,7 @@ mod tests {
                         let host: &dyn mod_api::Host = game;
                         let sand = host.block_state_id("minecraft:sand").unwrap();
                         let at = [1.5, 70.0, 1.5];
-                        game.storage_scope(|game, _| {
+                        game.storage_scope(|game, lp, _| {
                             game.enter_level(Dim::Nether).unwrap();
                             let pending = level
                                 .spawn_falling_block(game, sand, at, [0.0; 3], Falling::default())
@@ -1045,7 +1045,7 @@ mod tests {
                         assert!(game.lv.entities.falling.is_empty());
 
                         game.enter_level(Dim::Nether).unwrap();
-                        let joined = game.storage_scope(|game, _| {
+                        let joined = game.storage_scope(|game, lp, _| {
                             let joined = level
                                 .spawn_falling_block(game, sand, at, [0.0; 3], Falling::default())
                                 .unwrap()
@@ -1453,7 +1453,7 @@ mod tests {
                         cancel.store(false, Ordering::Relaxed);
 
                         // Aborted transaction removes the falling block and never announces join.
-                        let aborted = game.storage_scope(|game, _| {
+                        let aborted = game.storage_scope(|game, lp, _| {
                             let aborted = game
                                 .level_spawn_falling_block(
                                     level,
@@ -1492,7 +1492,7 @@ mod tests {
                         heard.lock().unwrap().clear();
 
                         // Committed transaction announces join at commit and keeps the falling block.
-                        let committed = game.storage_scope(|game, _| {
+                        let committed = game.storage_scope(|game, lp, _| {
                             let committed = game
                                 .level_spawn_falling_block(
                                     level,

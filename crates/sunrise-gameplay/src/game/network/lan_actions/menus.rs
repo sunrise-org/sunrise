@@ -234,7 +234,7 @@ impl crate::game::ServerGame<'_> {
         self.guest_replace_menu_then(
             conn,
             false,
-            |game| {
+            |game, lp| {
                 // `createMenu` of an admitted open: `unpackLootTable(player)` with the opener's own
                 // state (their luck, `THIS_ENTITY` and advancements), then the menu reads the slots.
                 if loot {
@@ -319,7 +319,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 Ok(menu_generation)
             },
-            |game, result| {
+            |game, lp, result| {
                 let menu_generation = match result {
                     Ok(generation) => generation,
                     Err(refused) => return refused,
@@ -470,7 +470,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return MenuOpen::Refused;
         };
-        self.guest_replace_menu(conn, false, |game| {
+        self.guest_replace_menu(conn, false, |game, lp| {
             let Some(gi) = game.guest_index(conn) else {
                 return MenuOpen::Refused;
             };
@@ -538,7 +538,7 @@ impl crate::game::ServerGame<'_> {
     /// must be the one in place.
     #[cfg(any(test, feature = "test-support"))]
     pub fn guest_close_all(&mut self, conn: u32) {
-        self.guest_replace_menu(conn, false, |_| ());
+        self.guest_replace_menu(conn, false, |_, lp| ());
     }
 
     /// Finish removal before saving or exporting a live guest. Neither menu's
@@ -571,25 +571,25 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn guest_replace_menu<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         tell: bool,
-        open: impl FnOnce(&mut Self) -> R,
+        open: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        self.guest_replace_menu_then(conn, tell, open, |_, result| result)
+        self.guest_replace_menu_then(conn, tell, open, |_, lp, result| result)
     }
 
     fn guest_replace_menu_then<T, R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         tell: bool,
-        install: impl FnOnce(&mut Self) -> T,
+        install: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
         notify: impl FnOnce(&mut Self, T) -> R,
     ) -> R {
         self.journal_merchant_replacement(conn);
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(conn, MenuRemoval::Live, tell);
-        let installed = install(self);
+        let installed = install(self, lp);
         let hold = self.release_empty_menu_open_hold(hold);
         let result = notify(self, installed);
         if let Some(hold) = hold {
@@ -605,7 +605,7 @@ impl crate::game::ServerGame<'_> {
         generation: u64,
         tell: bool,
     ) {
-        self.in_menu_owner_level(conn, |game| {
+        self.in_menu_owner_level(conn, |game, lp| {
             if let Some(host) = game.server.lan.as_ref()
                 && host.hub.guest(conn).is_some_and(|guest| {
                     guest.menu_generation == generation && !guest.disconnect_pending
@@ -616,7 +616,7 @@ impl crate::game::ServerGame<'_> {
                 } else if super::super::native_menus::open_menu_of(host, conn)
                     .is_some_and(|(active, ..)| active == window)
                 {
-                    game.guest_replace_menu(conn, tell, |_| ());
+                    game.guest_replace_menu(conn, tell, |_, lp| ());
                 }
             }
         });

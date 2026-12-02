@@ -109,9 +109,9 @@ impl ServerGame<'_> {
     }
     #[inline(always)]
     fn with_lifted_ominous_spawners<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::ResidentList<OminousItemSpawner>) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::join_seq::ResidentList<OminousItemSpawner>) -> R,
     ) -> R {
         let mut spawners = self.common.lv.entities.ominous_spawners.lift();
         let result = work(self, &mut spawners);
@@ -132,7 +132,7 @@ impl ServerGame<'_> {
         let through = self.server.ticked_entities_through;
         self.with_lifted_ominous_spawners(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, spawners| {
+            |game, lp, spawners| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]

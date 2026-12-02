@@ -1253,7 +1253,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                 let nether = game.level("minecraft:the_nether").unwrap();
 
                 let block_in = |game: &mut crate::game::ServerGame<'_>, dim: super::Dim| {
-                    game.with_effect_level(dim, |g| g.lv.world.block(pos[0], pos[1], pos[2]))
+                    game.with_effect_level(dim, |g, lp| g.lv.world.block(pos[0], pos[1], pos[2]))
                         .unwrap()
                 };
                 assert_eq!(block_in(game, super::Dim::Overworld), diamond);
@@ -1301,7 +1301,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 2. Direct listener write in Nether when the Overworld transaction ALSO edits the
                     // same coordinates, then ABORTS: Overworld restores diamond_block cleanly while
                     // Nether keeps its unjournaled emerald_block write.
-                    game.with_effect_level(super::Dim::Nether, |g| {
+                    game.with_effect_level(super::Dim::Nether, |g, lp| {
                         g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
@@ -1330,7 +1330,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 
                     // 3. Nested Nether transaction that ABORTS during an Overworld transaction:
                     // rolls back Nether without disturbing Overworld's tentative write.
-                    game.with_effect_level(super::Dim::Nether, |g| {
+                    game.with_effect_level(super::Dim::Nether, |g, lp| {
                         g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
@@ -1391,7 +1391,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 
                     // 5. Nested Nether commit + same-coordinate Overworld write both commit without
                     // deduplicating or clobbering each other across dimensions.
-                    game.with_effect_level(super::Dim::Nether, |g| {
+                    game.with_effect_level(super::Dim::Nether, |g, lp| {
                         g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
@@ -1418,7 +1418,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 
                     let defers_retirement_in =
                         |game: &mut crate::game::ServerGame<'_>, dim: super::Dim| {
-                            game.with_effect_level(dim, |g| {
+                            game.with_effect_level(dim, |g, lp| {
                                 g.lv.world.block_entities.defers_retirement()
                             })
                             .unwrap()
@@ -1430,7 +1430,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // diamond_block and the Overworld item's fields, never restoring Nether's
                     // snapshot into Overworld.
                     game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
-                    game.with_effect_level(super::Dim::Nether, |g| {
+                    game.with_effect_level(super::Dim::Nether, |g, lp| {
                         g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
@@ -1445,7 +1445,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
                         );
-                        game.with_effect_level(super::Dim::Nether, |g| {
+                        game.with_effect_level(super::Dim::Nether, |g, lp| {
                             let _ = g.open_storage_transaction();
                             assert_eq!(
                                 g.level_set_block(
@@ -1492,7 +1492,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
                         );
-                        game.with_effect_level(super::Dim::Nether, |g| {
+                        game.with_effect_level(super::Dim::Nether, |g, lp| {
                             let _ = g.open_storage_transaction();
                             assert_eq!(
                                 g.level_set_block(
@@ -1528,7 +1528,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
                         );
-                        game.with_effect_level(super::Dim::Nether, |g| {
+                        game.with_effect_level(super::Dim::Nether, |g, lp| {
                             let _ = g.open_storage_transaction();
                             assert_eq!(
                                 g.level_set_block(
@@ -1568,7 +1568,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
                         );
-                        game.with_effect_level(super::Dim::Nether, |g| {
+                        game.with_effect_level(super::Dim::Nether, |g, lp| {
                             let _ = g.open_storage_transaction();
                             assert_eq!(
                                 g.level_set_block(
@@ -1604,7 +1604,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // `abort_open_transactions` from Overworld must close the Nether frame in the
                     // Nether and keep Overworld untouched.
                     game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
-                    game.with_effect_level(super::Dim::Nether, |g| {
+                    game.with_effect_level(super::Dim::Nether, |g, lp| {
                         let _ = g.open_storage_transaction();
                         assert_eq!(
                             g.level_set_block(nether, pos, emerald, BlockUpdateFlags::NEIGHBORS),
@@ -1627,7 +1627,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 11. Explicit cross-level commit of a Nether frame while Overworld is active:
                     // commits in the Nether, publishes Nether retirement, and restores Overworld.
                     let nether_frame = game
-                        .with_effect_level(super::Dim::Nether, |g| {
+                        .with_effect_level(super::Dim::Nether, |g, lp| {
                             let frame = g.open_storage_transaction();
                             assert_eq!(
                                 g.level_set_block(
@@ -1789,7 +1789,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                         );
                     }
 
-                    game.as_guest(12, |game| {
+                    game.as_guest(12, |game, lp| {
                         // 1. Direct write in Overworld guest turn + write in Nether sound
                         // listener + abort: repeat across multiple fresh HashMap instances so
                         // hash-order randomization cannot hide duplicate-dimension snapshots.
@@ -1908,7 +1908,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                     }
                     expect_before.store(ORIGINAL, Ordering::SeqCst);
                     let parked_abort = game.storage_transaction(|game, _| {
-                        game.as_guest(12, |game| {
+                        game.as_guest(12, |game, lp| {
                             assert!(game.level_play_sound(
                                 nether,
                                 bell,

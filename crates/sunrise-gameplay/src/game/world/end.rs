@@ -997,7 +997,7 @@ impl crate::game::ServerGame<'_> {
             self.trigger_enter_block(state);
             return;
         };
-        self.as_guest(conn, |g| g.trigger_enter_block(state));
+        self.as_guest(conn, |g, lp| g.trigger_enter_block(state));
     }
 
     /// `Entity.getPortalCooldown` of an ender pearl: only an End gateway gives

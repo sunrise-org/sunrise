@@ -139,7 +139,7 @@ fn scenario(interruption: Interruption) {
 
         let panic = catch_unwind(AssertUnwindSafe(|| {
             if matches!(interruption, Interruption::Nested) {
-                game.as_guest(12, |outer| outer.as_guest(13, taking_turn));
+                game.as_guest(12, |outer, lp| outer.as_guest(13, taking_turn));
             } else {
                 game.as_guest(12, taking_turn);
             }
@@ -177,7 +177,7 @@ fn scenario(interruption: Interruption) {
                 mod_api::ModEntry::new("logouts", Box::new(Logouts(logouts.clone())))
             };
             mod_platform::testing::with_mods(vec![entry].into(), || {
-                game.run_server_lifecycle(true, |_| Ok(super::ServerRunOutcome::Orderly))
+                game.run_server_lifecycle(true, |_, lp| Ok(super::ServerRunOutcome::Orderly))
                     .unwrap();
                 let panics = mod_api::__private::take_hook_panics();
                 if mode_panic {

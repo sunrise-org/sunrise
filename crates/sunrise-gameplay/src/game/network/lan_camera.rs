@@ -180,7 +180,7 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let in_range = self.as_guest(conn, |g| g.within_entity_interaction_range(&bounds, 3.0));
+        let in_range = self.as_guest(conn, |g, lp| g.within_entity_interaction_range(&bounds, 3.0));
         if in_range != Some(true) {
             return;
         }
@@ -241,7 +241,7 @@ impl crate::game::ServerGame<'_> {
         }
         // setCamera calls teleportTo before sending the camera packet: the player
         // dismounts, keeps its look, and zeroes its velocity in the same live body.
-        self.as_guest(conn, |game| {
+        self.as_guest(conn, |game, lp| {
             game.place_player_teleport_in_level(Vec3::new(at[0], at[1], at[2]), None, [false; 3])
         });
         if let Some(host) = self.server.lan.as_mut() {

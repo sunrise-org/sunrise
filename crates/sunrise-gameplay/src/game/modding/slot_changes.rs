@@ -346,7 +346,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         // Outputs land inside the guard too, so writing them reports nothing again.
-        let outcome = self.with_slot_changed_guard(menu.target(), |game| {
+        let outcome = self.with_slot_changed_guard(menu.target(), |game, lp| {
             let writes = game.fire_slot_changed_for_guest(menu, &changed, &context)?;
             game.apply_slot_writes(menu, &writes, live);
             Some(())
@@ -406,9 +406,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn with_slot_changed_guard<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: SlotChangedTarget,
-        f: impl FnOnce(&mut Self) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         if self.server.slot_changed_active.contains(&target) {
             return None;
@@ -430,7 +430,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.pl.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
             self.fire_validated_slot_changed(menu, changed, context)
         } else {
-            self.as_guest(conn, |game| {
+            self.as_guest(conn, |game, lp| {
                 game.fire_validated_slot_changed(menu, changed, context)
             })
             .flatten()

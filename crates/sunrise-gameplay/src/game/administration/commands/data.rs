@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
     /// `NbtPredicate.getEntityTagToCompare`: the entity as saved. An entity
     /// in another level is read in the level that holds it.
     pub fn command_target_nbt(&mut self, t: Target) -> Option<Tag> {
-        self.in_target_level(t, |g| g.entity_nbt_in_level(t))
+        self.in_target_level(t, |g, lp| g.entity_nbt_in_level(t))
             .flatten()
     }
     /// [`Self::entity_nbt`] of the player whose turn it is.
@@ -452,7 +452,7 @@ impl crate::game::ServerGame<'_> {
         match r {
             // EntityDataAccessor.getData: Entity.saveWithoutId.
             DataRef::Entity(t) => self
-                .in_target_level(*t, |g| g.entity_tag_in_level(*t, false))
+                .in_target_level(*t, |g, lp| g.entity_tag_in_level(*t, false))
                 .flatten()
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[])),
             DataRef::Block(p) => self
@@ -644,7 +644,7 @@ impl crate::game::ServerGame<'_> {
         if let DataRef::Entity(t) = &target {
             let t = *t;
             let target = target.clone();
-            return match self.in_target_level(t, |g| g.cmd_data_in(id, ctx, target)) {
+            return match self.in_target_level(t, |g, lp| g.cmd_data_in(id, ctx, target)) {
                 Some(r) => r,
                 None => Err(err("argument.entity.notfound.entity", &[])),
             };

@@ -127,7 +127,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn hot_tick(&mut self) -> Result<()> {
-        self.with_residency_tick(|game| game.tick_world(true))
+        self.with_residency_tick(|game, lp| game.tick_world(true))
     }
 
     /// What the ticks left: where every mob stands and what every container holds.

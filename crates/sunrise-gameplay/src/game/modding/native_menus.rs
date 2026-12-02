@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
         if self.menu_open_waits(conn) {
             return Some((self.defer_menu_open(conn, PendingMenuOpen::Native(open)), 0));
         }
-        self.in_menu_owner_level(conn, |game| game.install_native_menu(conn, open))?
+        self.in_menu_owner_level(conn, |game, lp| game.install_native_menu(conn, open))?
     }
 
     pub(in crate::game) fn install_pending_menu_open(
@@ -168,7 +168,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         request: PendingMenuOpen,
     ) {
-        let opened = self.in_menu_owner_level(conn, |game| match request {
+        let opened = self.in_menu_owner_level(conn, |game, lp| match request {
             PendingMenuOpen::Native(open) => game.install_native_menu(conn, open).is_some(),
             PendingMenuOpen::ModMenu(open) => {
                 matches!(game.finish_open_mod_menu(conn, open), Ok(Some(_)))
@@ -205,7 +205,7 @@ impl crate::game::ServerGame<'_> {
             extra,
             content,
         } = open;
-        self.guest_replace_menu(conn, replace == MenuReplace::CloseFirst, |game| {
+        self.guest_replace_menu(conn, replace == MenuReplace::CloseFirst, |game, lp| {
             let gi = game.guest_index(conn)?;
             // The first contents show the player's own inventory and cursor, in their turn too.
             let opened = game.with_own_record(gi, |lan, _, _| {
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
             let staged = self.defer_menu_open(conn, PendingMenuOpen::ModMenu(open));
             return Ok(Some(menu_ref(player, staged, 0)));
         }
-        self.in_menu_owner_level(conn, |game| game.finish_open_mod_menu(conn, open))
+        self.in_menu_owner_level(conn, |game, lp| game.finish_open_mod_menu(conn, open))
             .ok_or(OpenMenuError::PlayerUnavailable)?
     }
 
@@ -627,7 +627,7 @@ impl crate::game::ServerGame<'_> {
         let uuid = guest.uuid;
         let name = (heard && open).then(|| guest.name.clone());
         let dimension = self.common.lv.dim.id();
-        self.player_hook(conn, move |g| {
+        self.player_hook(conn, move |g, lp| {
             for (pos, generation) in openers.into_iter().flatten() {
                 g.mod_container_player_opener_for(pos, open, Some(generation));
             }
@@ -651,17 +651,17 @@ impl crate::game::ServerGame<'_> {
 
     /// Runs a player hook with the guest's state in place, or as it is when
     /// the guest has no body to swap in.
-    fn player_hook(&mut self, conn: u32, f: impl FnOnce(&mut Self)) {
+    fn player_hook(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn)) {
         let mut f = Some(f);
         if self.server.pl.lan_acting != Some(conn) {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 if let Some(f) = f.take() {
-                    f(g);
+                    f(g, lp);
                 }
             });
         }
         if let Some(f) = f {
-            f(self);
+            f(self, lp);
         }
     }
 

@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
             hardness != 0.0
         };
         let broken = if wears && per_block > 0 && max > 0 {
-            self.with_hand(Hand::Main, |game| {
+            self.with_hand(Hand::Main, |game, lp| {
                 game.apply_held_damage(
                     per_block,
                     sunrise_core::equipment_slot::EquipmentSlot::MainHand,
@@ -90,7 +90,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         collect: Option<&mut Vec<ItemStack>>,
     ) -> Result<bool> {
-        self.with_player_actor(|game| game.break_block_as_player(pos, collect))
+        self.with_player_actor(|game, lp| game.break_block_as_player(pos, collect))
     }
 }
 

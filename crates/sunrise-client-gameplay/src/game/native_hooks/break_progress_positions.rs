@@ -17,7 +17,7 @@ impl crate::game::ClientGame<'_> {
             publish(self, Vec::new());
             return;
         };
-        self.storage_scope(|game, _| {
+        self.storage_scope(|game, lp, _| {
             let mut positions = Vec::new();
             game.native_break_progress_positions(super::fire::BreakProgressPositionsCall {
                 level,

@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
                             position: Some(position),
                             attack: None,
                         };
-                        self.apply_bound_entity_effect(bound, &invocation, &mut |game, effect| {
+                        self.apply_bound_entity_effect(bound, &invocation, &mut |game, lp, effect| {
                             game.apply_spawned_effect(id, effect, level)
                         });
                     } else {

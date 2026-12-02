@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(Refusal::Unchanged);
             }
             return self
-                .native_as_player_handle(player, |game| {
+                .native_as_player_handle(player, |game, lp| {
                     game.run_mod_placement_callback(pos, state, None);
                 })
                 .then_some(())
@@ -96,7 +96,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(Refusal::Unchanged);
             }
             let mut callback = Ok(());
-            if !game.native_as_player_handle(player, |game| {
+            if !game.native_as_player_handle(player, |game, lp| {
                 callback = game.stage_placement_callback(level, pos, state, None);
             }) {
                 return Err(Refusal::Stale);

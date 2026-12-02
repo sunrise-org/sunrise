@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
             self.merchant_closed(&mut state);
             return;
         }
-        self.guest_replace_menu(conn, false, |game| {
+        self.guest_replace_menu(conn, false, |game, lp| {
             let Some(window) = game
                 .server
                 .lan
@@ -337,7 +337,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.register_exploration_maps(made);
         if !crafted_counts.is_empty() {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 for (item, count) in crafted_counts {
                     g.award_stat("crafted", &item, count);
                 }
@@ -373,7 +373,7 @@ impl crate::game::ServerGame<'_> {
         if !traded.is_empty() {
             // The guest's own statistic and advancements.
             let mob = gm.merchant.mob;
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 g.merchant_traded(mob, &mut session.offers, &traded)
             });
         }
@@ -565,7 +565,7 @@ impl crate::game::ServerGame<'_> {
         let pickup = self.stacked_pickup(
             route,
             frozen,
-            move |game| {
+            move |game, lp| {
                 let now = game
                     .server
                     .lan
@@ -577,7 +577,7 @@ impl crate::game::ServerGame<'_> {
                     .clone();
                 (now == carried).then(|| same.clone())
             },
-            |game, carried, clicked| {
+            |game, lp, carried, clicked| {
                 let mut took = false;
                 let _ = game.lan_merchant_op_with(
                     conn,
@@ -596,7 +596,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 took
             },
-            |game, answer| {
+            |game, lp, answer| {
                 game.journal_guest_click(conn);
                 handled = game.lan_merchant_op_with(
                     conn,

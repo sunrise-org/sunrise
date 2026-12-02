@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
         {
             // A canceled destruction dismount still owns the removed object.
             // Retry in the player's tick, not by silently dropping the edge.
-            self.as_guest(conn, |game| game.stop_riding());
+            self.as_guest(conn, |game, lp| game.stop_riding());
             return;
         }
         let (keys, dead) = (input_keys(g.input), g.dead || g.health <= 0.0);
@@ -242,7 +242,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Getting out goes through the put-back at the end of `guest_turn`, which tells the client and
         // teleports it (ServerPlayer.dismountTo).
-        let seat = self.as_guest(conn, |game| {
+        let seat = self.as_guest(conn, |game, lp| {
             // A cushion does not move: the rider sits on it until it sneaks
             // (`Cushion.removePassenger` plays the get-up sound).
             if game
@@ -409,7 +409,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // An animal: the rider sits where `positionRider` puts it.
-        let seat = self.as_guest(conn, |game| {
+        let seat = self.as_guest(conn, |game, lp| {
             game.position_rider();
             game.pl
                 .player

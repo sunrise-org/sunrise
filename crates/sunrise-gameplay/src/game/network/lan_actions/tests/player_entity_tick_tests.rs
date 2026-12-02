@@ -185,7 +185,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                 .unwrap()
                 .hub
                 .update_guest(12, |guest| guest.vehicle = Some(90));
-            game.as_guest(12, |game| {
+            game.as_guest(12, |game, lp| {
                 game.pl.player.as_mut().unwrap().health.invulnerable_time = 8
             })
             .unwrap();

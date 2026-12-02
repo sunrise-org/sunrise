@@ -646,7 +646,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (dim, pos) in cleared {
-            self.in_test_level(dim, |g| {
+            self.in_test_level(dim, |g, lp| {
                 if let Some(area) = g.test_bounding_box(pos) {
                     g.clear_test_space(&area);
                 }
@@ -654,7 +654,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         for (dim, pos) in grid_cleared {
-            self.in_test_level(dim, |g| {
+            self.in_test_level(dim, |g, lp| {
                 if let Some(area) = g.test_bounding_box(pos) {
                     g.clear_test_space(&area);
                 }
@@ -799,7 +799,7 @@ impl crate::game::ServerGame<'_> {
     fn spawn_test(&mut self, info: &mut Info) -> bool {
         let dim = info.dim;
         // The test's own level is in place while it is prepared.
-        match self.in_test_level(dim, |g| g.spawn_test_here(info)) {
+        match self.in_test_level(dim, |g, lp| g.spawn_test_here(info)) {
             Some(spawned) => spawned,
             None => {
                 log::error!("Could not resolve level for dimension: {}", dim.id());
@@ -877,15 +877,15 @@ impl crate::game::ServerGame<'_> {
     /// whose source is there), then put the level back. None when the level
     /// cannot be entered.
     pub(in crate::game::server_side) fn in_test_level<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
-        f: impl FnOnce(&mut Self) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         if dim == self.common.lv.dim {
-            return Some(f(self));
+            return Some(f(self, lp));
         }
         let back = self.enter_command_level(dim)?;
-        let result = f(self);
+        let result = f(self, lp);
         if let Err(e) = self.enter_level(back) {
             log::error!("could not return to {}: {e}", back.id());
         }
@@ -1573,7 +1573,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         continue;
                     }
-                    self.with_source(context.source.clone(), |g| {
+                    self.with_source(context.source.clone(), |g, lp| {
                         g.output_test_summary_coordinates(&context, &dimensions)
                     });
                 }
@@ -1607,8 +1607,8 @@ impl crate::game::ServerGame<'_> {
     /// executing another command or invoking the command's result callbacks.
     pub fn test_source_output(&mut self, context: &SummarySource, kind: SummaryKind, text: Text) {
         if let Some(recipient) = context.recipient {
-            let delivered = self.for_player(recipient, |g| {
-                g.with_source(context.source.clone(), |g| match kind {
+            let delivered = self.for_player(recipient, |g, lp| {
+                g.with_source(context.source.clone(), |g, lp| match kind {
                     SummaryKind::Success { broadcast: true } => g.feedback(text),
                     SummaryKind::Success { broadcast: false } => g.feedback_unbroadcast(text),
                     SummaryKind::Failure => g.command_failure(text),
@@ -1619,7 +1619,7 @@ impl crate::game::ServerGame<'_> {
                 self.send_admin_feedback();
             }
         } else if context.source.native_output.is_some() {
-            self.with_source(context.source.clone(), |g| match kind {
+            self.with_source(context.source.clone(), |g, lp| match kind {
                 SummaryKind::Success { broadcast: true } => {
                     g.feedback(text);
                     g.send_admin_feedback();
@@ -1629,7 +1629,7 @@ impl crate::game::ServerGame<'_> {
                 SummaryKind::System => g.command_system_message(text),
             });
         } else if !context.source.silent {
-            self.with_source(context.source.clone(), |g| {
+            self.with_source(context.source.clone(), |g, lp| {
                 let previous = g.server.console_broadcast;
                 let broadcast = matches!(kind, SummaryKind::Success { broadcast: true });
                 let text = match kind {

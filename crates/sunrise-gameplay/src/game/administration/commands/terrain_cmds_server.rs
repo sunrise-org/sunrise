@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
                 // A connected player is the last damage player, and its own
                 // stack counts; it is in place only to read that stack.
                 let guest = match self.server.command_source.as_ref().map(|s| s.entity) {
-                    Some(Some(Target::Guest(conn))) => self.for_player(Target::Guest(conn), |g| {
+                    Some(Some(Target::Guest(conn))) => self.for_player(Target::Guest(conn), |g, lp| {
                         g.slot_get(&super::items::Slot::Inv(g.pl.selected))
                     }),
                     _ => None,
@@ -194,7 +194,7 @@ impl crate::game::ServerGame<'_> {
                 for &t in &self.entities(ctx, "players", true)? {
                     // LootCommand.playerGive gives to every target player: a
                     // guest gets it with their state in place, as with /give.
-                    let added = self.for_player(t, |g| {
+                    let added = self.for_player(t, |g, lp| {
                         let complete = g.pl.creative;
                         if let Some(rest) = g.add_stack_to_inventory(d.clone()) {
                             let p = g.source_position();

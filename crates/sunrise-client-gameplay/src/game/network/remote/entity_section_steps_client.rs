@@ -18,7 +18,7 @@ pub(in crate::game) fn tick_items(
     game: &mut crate::game::ClientGame<'_>,
     entered: &mut Vec<sunrise_sim::entities::ItemSplash>,
 ) {
-    game.with_lifted_dropped(|game, items| {
+    game.with_lifted_dropped(|game, lp, items| {
         let mut i = 0;
         while i < items.len() {
             let (_, discarded) = game.tick_item_with_block_contacts(

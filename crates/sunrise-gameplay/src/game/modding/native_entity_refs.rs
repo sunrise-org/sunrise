@@ -524,7 +524,7 @@ impl crate::game::ServerGame<'_> {
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
             Some(LevelWriteError::InTransaction),
-            |game| {
+            |game, lp| {
                 if !game.native_level_write_position(level, pos)? {
                     return Ok(false);
                 }

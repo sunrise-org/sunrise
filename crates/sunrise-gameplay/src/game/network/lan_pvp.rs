@@ -335,7 +335,7 @@ impl crate::game::ServerGame<'_> {
         let effect_attacker = self.player_entity_id_by_connection(p.guest);
         let Victim::Guest(conn) = victim;
         let mut landed_arrow = None;
-        self.guest_hit_by(conn, |g| {
+        self.guest_hit_by(conn, |g, lp| {
             g.server.pl.combat.0.refuse_player_hit = refused;
             g.server.pl.combat.0.projectile_attacker = shooter;
             let saved_effect_attacker = std::mem::replace(
@@ -433,7 +433,7 @@ impl crate::game::ServerGame<'_> {
         // Taken here, before the victim is swapped in, so the attacker's hands are found.
         let attack = self.attack_of(attacker_id);
         let land = |g: &mut Self| {
-            g.with_attack(attack.clone(), |g| {
+            g.with_attack(attack.clone(), |g, lp| {
                 g.server.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 if let Some((id, name)) = attacker_note.clone() {
                     g.note_player_attacker(&s.damage_type, id as u32, name, s.item.clone());
@@ -532,7 +532,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 Some(conn) => {
-                    self.as_guest(conn, |g| g.sweep_attack(at, Some(s.from), target, s.scale));
+                    self.as_guest(conn, |g, lp| g.sweep_attack(at, Some(s.from), target, s.scale));
                 }
             }
         }
@@ -589,7 +589,7 @@ impl crate::game::ServerGame<'_> {
                 CombatPlayer::Parked(guest) => match self.outer_depth(guest.conn) {
                     Some(depth) => self.score_displaced_kill(depth, &name),
                     None => {
-                        self.as_guest(guest.conn, |g| {
+                        self.as_guest(guest.conn, |g, lp| {
                             g.award_custom_stat("player_kills", 1);
                             g.score_player_killed_named(Some(name), true);
                         });
@@ -725,7 +725,7 @@ impl crate::game::ServerGame<'_> {
                 .map_or("minecraft:player_attack", |damage| {
                     damage.damage_type.as_str()
                 });
-            g.with_attack(attack.clone(), |g| {
+            g.with_attack(attack.clone(), |g, lp| {
                 if let Some((id, name)) = &attacker {
                     g.note_named_attacker(damage_type, *id, name.clone());
                 }

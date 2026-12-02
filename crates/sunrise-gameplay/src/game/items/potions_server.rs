@@ -564,7 +564,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.potions.thrown.is_empty() {
             return;
         }
-        let _ticking = self.with_lifted_thrown_potions(|game, thrown| {
+        let _ticking = self.with_lifted_thrown_potions(|game, lp, thrown| {
             let mut kept = Vec::with_capacity(thrown.len());
             // ServerLevel.tick: only entities in entity-ticking chunks tick.
             let ticking = game.entity_ticking_area();
@@ -765,9 +765,9 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     fn with_lifted_thrown_potions<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         work: impl FnOnce(
-            &mut Self,
+            &mut Self, &mut crate::game::server_side::ServerTurn,
             Vec<sunrise_gameplay_common::game::potions_common::ThrownPotion>,
         ) -> (
             Vec<sunrise_gameplay_common::game::potions_common::ThrownPotion>,
@@ -1133,7 +1133,7 @@ impl crate::game::ServerGame<'_> {
             client_blend: (false, false),
         };
         match victim {
-            Victim::Player(who) => self.as_fight_player(who, |g| {
+            Victim::Player(who) => self.as_fight_player(who, |g, lp| {
                 let mut attack = g.potion_attack(
                     owner,
                     guest,
@@ -1152,7 +1152,7 @@ impl crate::game::ServerGame<'_> {
                         if let Some(a) =
                             sunrise_level::effects::instant(short, effect.amplifier, 0.5)
                         {
-                            g.with_attack(attack.clone(), |g| {
+                            g.with_attack(attack.clone(), |g, lp| {
                                 g.apply_indirect_effect_action(a, &cloud_owner)
                             });
                         }
@@ -1707,7 +1707,7 @@ impl crate::game::ServerGame<'_> {
         let duration_scale = f64::from(stack.potion_duration_scale());
         // Every player in range (`ThrownSplashPotion.applySplash` over
         // `LivingEntity`s, the players among them).
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             g.splash_on_player(&effects, at, age, potion_id, owner, duration_scale)
         });
         // Mobs take the instant effects (undead invert healing and harming).
@@ -1846,7 +1846,7 @@ impl crate::game::ServerGame<'_> {
                     let instant = brewing::effect(id).is_some_and(|e| e.instant);
                     if instant {
                         if let Some(a) = sunrise_level::effects::instant(id, *amp, intensity) {
-                            self.with_attack(attack.clone(), |g| {
+                            self.with_attack(attack.clone(), |g, lp| {
                                 g.apply_indirect_effect_action(a, owner)
                             });
                         }
@@ -2036,7 +2036,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let (expired, _ticking) = self.with_lifted_breath_clouds(
             sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
-            |game, clouds| {
+            |game, lp, clouds| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 let ticking = game.entity_ticking_area();

@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
         });
         if advanced == Some(None) {
             // Joining players have not borrowed their saved body yet.
-            self.as_guest(conn, |game| {
+            self.as_guest(conn, |game, lp| {
                 if let Some(player) = game.pl.player.as_mut() {
                     player.health.advance_entity_clock();
                 }
@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
     /// `handlePlayerPositionChange` jumps from the pre-move position and yaw.
     /// A later attack packet reads the resulting velocity even before travel.
     pub fn guest_jump(&mut self, conn: u32, from: [f64; 3], yaw: f32) {
-        self.as_guest(conn, |game| {
+        self.as_guest(conn, |game, lp| {
             let Some(player) = game.common.pl.player.as_mut() else {
                 return;
             };
@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::EntityRef::new(epoch, guest.entity_id as u32),
             guest.uuid,
         );
-        let _ = self.as_guest_at(gi, conn, |game| fire(game, player));
+        let _ = self.as_guest_at(gi, conn, |game, lp| fire(game, player));
     }
     /// `LivingEntity.checkAutoSpinAttack` for a server's copy of a Riptide
     /// spinner (it runs before `aiStep`'s countdown clears the damage): the
@@ -151,12 +151,12 @@ impl crate::game::ServerGame<'_> {
                 .map(|guest| guest.motion.as_ref().map(|m| m.health.tick_count));
             match tick_count {
                 Some(Some(tick_count)) if tick_count % 20 == 0 => {
-                    let _ = self.as_guest(conn, |game| game.trigger_location_advancement());
+                    let _ = self.as_guest(conn, |game, lp| game.trigger_location_advancement());
                 }
                 // Joining players have not borrowed their saved body yet: read
                 // its clock through the swap, as `advance_guest_entity_clock` does.
                 Some(None) => {
-                    let _ = self.as_guest(conn, |game| {
+                    let _ = self.as_guest(conn, |game, lp| {
                         if game
                             .pl
                             .player
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 Vec::new()
             };
-            let _ = self.as_guest_at(gi, conn, |g| {
+            let _ = self.as_guest_at(gi, conn, |g, lp| {
                 let outer = std::mem::replace(&mut g.server.stab_players, players);
                 // Player.tick's attackStrengthTicker, part of the body.
                 if body {
@@ -347,7 +347,7 @@ impl crate::game::ServerGame<'_> {
         // armor, experience and level objectives follow the guest.
         let mut recorded =
             std::mem::take(&mut host.play.entry(conn).or_default().server.score_recorded);
-        let _ = self.as_guest_at(gi, conn, |g| {
+        let _ = self.as_guest_at(gi, conn, |g, lp| {
             // Exercise a panic in a normal borrowed tick, not in player placement.
             crate::game::dedicated::crash_fixture("guest", || {
                 let only = std::env::var("SUNRISE_CRASH_FIXTURE_GUEST").ok();
@@ -472,7 +472,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub.here(&host.hub.guests[gi]).then_some(gi)
             })
         {
-            let _ = self.as_guest_at(gi, conn, |g| g.put_equipment_modifiers());
+            let _ = self.as_guest_at(gi, conn, |g, lp| g.put_equipment_modifiers());
         }
     }
     /// Tick each connection once, in hub order. Resolve its level at dispatch
@@ -749,7 +749,7 @@ impl crate::game::ServerGame<'_> {
                         || play.common.mining.is_some()
                         || play.server.destroy_delay > 0
                     {
-                        let _ = self.as_guest_at(gi, conn, |g| {
+                        let _ = self.as_guest_at(gi, conn, |g, lp| {
                             if let Some((pos, face)) = digging {
                                 g.server.forced_hit = Some(Hit {
                                     pos,
@@ -778,7 +778,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     self.guest_delayed_destroy(conn);
                     self.guest_dig_feedback(conn);
-                    let _ = self.as_guest(conn, |g| {
+                    let _ = self.as_guest(conn, |g, lp| {
                         if let Some(player) = g.common.pl.player.as_mut() {
                             player.health.advance_damage_cooldown();
                         }

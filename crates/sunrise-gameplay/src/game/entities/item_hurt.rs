@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        let (hurt, deferred) = self.with_lifted_dropped(|game, items| {
+        let (hurt, deferred) = self.with_lifted_dropped(|game, lp, items| {
             let hurt = game.hurt_lent_item_entity(
                 &mut items[index],
                 amount,

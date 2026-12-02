@@ -62,7 +62,7 @@ impl ServerGame<'_> {
             .into_iter()
             .filter(|p| p.alive && p.bounds.intersects(area))
         {
-            self.as_fight_player(player.who, |g| g.apply_nausea_effect_to_player(source));
+            self.as_fight_player(player.who, |g, lp| g.apply_nausea_effect_to_player(source));
         }
         let mut near = Vec::new();
         if !self.mobs_in_pass(area, &mut near) {

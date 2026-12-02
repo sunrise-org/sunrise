@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             StructureTemplateError::Unavailable,
             StructureTemplateError::Stale,
             Some(StructureTemplateError::InTransaction),
-            |game| {
+            |game, lp| {
                 let transforms = game
                     .state_transforms()
                     .ok_or(StructureTemplateError::Unavailable)?;

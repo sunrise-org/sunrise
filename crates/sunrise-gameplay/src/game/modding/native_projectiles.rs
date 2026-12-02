@@ -155,9 +155,9 @@ impl crate::game::ServerGame<'_> {
     /// Guard just the dispatch: normal completion returns the still-owned pass
     /// to its caller, which restores explicitly at the established tick boundary.
     pub fn with_projectile_dispatch(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pass: &mut JoinList<Projectile, false>,
-        fire: impl FnOnce(&mut Self),
+        fire: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         let mut guard = ProjectileDispatch {
             game: self,
@@ -378,7 +378,7 @@ impl crate::game::ServerGame<'_> {
         let canceled = self.hand_back_projectile_pass(
             projectiles,
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game| {
+            |game, lp| {
                 let mut canceled = Vec::with_capacity(impacts.len());
                 for impact in &impacts {
                     canceled.push(

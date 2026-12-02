@@ -625,7 +625,7 @@ impl ServerGame<'_> {
         }
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g| {
+                .for_player(t, |g, lp| {
                     let max =
                         g.pl.player
                             .as_mut()?
@@ -692,7 +692,7 @@ impl ServerGame<'_> {
         }
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g| {
+                .for_player(t, |g, lp| {
                     g.apply_effect_action(sunrise_level::effects::EffectAction::Heal(amount));
                 })
                 .is_some(),
@@ -966,7 +966,7 @@ impl ServerGame<'_> {
         let target = self.native_living_target(living)?;
         if matches!(target, Target::Player | Target::Guest(_)) {
             return self
-                .for_player(target, |game| game.damage_player_equipment(slot, amount))
+                .for_player(target, |game, lp| game.damage_player_equipment(slot, amount))
                 .flatten();
         }
         let stack = self
@@ -1334,7 +1334,7 @@ impl ServerGame<'_> {
                 item = self.native_mob_drop(id, stack, throw_randomly, include_thrower_name);
             }
             Target::Player | Target::Guest(_) => {
-                self.native_as_living_player(target, |g| {
+                self.native_as_living_player(target, |g, lp| {
                     item = g.native_player_drop(stack, throw_randomly, include_thrower_name);
                 });
             }
@@ -1390,9 +1390,9 @@ impl ServerGame<'_> {
     /// in the level in place through `as_guest` (`native_as_player`). False
     /// when it didn't run.
     pub(in crate::game::server_side) fn native_as_living_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        f: impl FnOnce(&mut Self),
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
         let uuid = match target {
             Target::Guest(conn) => match self.command_guest(conn) {
@@ -1483,7 +1483,7 @@ pub mod tests {
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         game.build_registries();
-        assert!(game.as_console(|game| game.run_command("forceload add 0 0")));
+        assert!(game.as_console(|game, lp| game.run_command("forceload add 0 0")));
         game.enter_level(Dim::Overworld).unwrap();
         fixture_resident_column(&mut game.lv.world, (0, 0));
         let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");

@@ -18,7 +18,7 @@ impl ServerGame<'_> {
             return None;
         }
         let mut answer = None;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             answer = Some(game.destroy_progress_for(pos, state));
         });
         answer
@@ -36,7 +36,7 @@ impl ServerGame<'_> {
             return None;
         }
         let mut answer = None;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             answer = Some(game.acting_can_harvest(pos, state));
         });
         answer

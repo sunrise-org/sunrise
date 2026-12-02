@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
         let Some(hand) = self.common.used_hand() else {
             return false;
         };
-        self.with_hand(hand, |game| {
+        self.with_hand(hand, |game, lp| {
             let Some((slot, ticks)) = game.pl.using.take() else {
                 return false;
             };

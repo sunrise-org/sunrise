@@ -1009,7 +1009,7 @@ impl crate::game::ClientGame<'_> {
         // Capture the same forward-movement envelope as the vanilla item ray,
         // before listeners can change the player or held item.
         self.client.client_pick.entity_reach = self.client_pick_entity_reach(direction);
-        self.storage_scope(|game, _| {
+        self.storage_scope(|game, lp, _| {
             game.client.client_pick.dispatching = true;
             let mut result = original;
             game.native_client_pick(mod_api::__private::ClientPickCall {

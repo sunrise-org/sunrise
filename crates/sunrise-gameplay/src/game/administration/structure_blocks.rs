@@ -506,7 +506,7 @@ impl ServerGame<'_> {
             return;
         };
         let allowed = g.abilities.instabuild && g.permission >= 2;
-        self.as_guest_messaged(conn, |game| {
+        self.as_guest_messaged(conn, |game, lp| {
             if allowed {
                 game.apply_set_structure_block(&p);
             }

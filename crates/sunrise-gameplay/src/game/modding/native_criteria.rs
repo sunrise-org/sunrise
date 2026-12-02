@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
         if adv::is_builtin_trigger(trigger) {
             return Err(TriggerCriterionError::BuiltinTrigger);
         }
-        self.with_criterion_player(player, |g| g.trigger_mod_criteria(trigger, test))?
+        self.with_criterion_player(player, |g, lp| g.trigger_mod_criteria(trigger, test))?
     }
 
     /// Fire only `default_block_use` for a use a mod handled.
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         pos: [i32; 3],
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(player, |g| {
+        self.with_criterion_player(player, |g, lp| {
             g.trigger_block_use("minecraft:default_block_use", pos, None)
         })?
     }
@@ -68,7 +68,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         original: &sunrise_items::items::ItemStack,
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(player, |g| {
+        self.with_criterion_player(player, |g, lp| {
             g.trigger_block_use("minecraft:item_used_on_block", pos, Some(original))
         })?
     }
@@ -79,14 +79,14 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         stack: &sunrise_items::items::ItemStack,
     ) -> Result<(), TriggerCriterionError> {
-        self.with_criterion_player(player, |g| g.trigger_item("minecraft:consume_item", stack))
+        self.with_criterion_player(player, |g, lp| g.trigger_item("minecraft:consume_item", stack))
     }
 
     /// Fire in the player's own level; each predicate decides which world facts it needs.
     fn with_criterion_player<T>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
-        fire: impl FnOnce(&mut Self) -> T,
+        fire: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> Result<T, TriggerCriterionError> {
         if !self.common.is_logical_server() {
             return Err(TriggerCriterionError::NotServer);

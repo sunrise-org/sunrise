@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn entity_extinguish_fire(&mut self, entity: EntityRef) -> bool {
         match self.native_entity_target(entity) {
             Some(target @ (Target::Player | Target::Guest(_))) => self
-                .for_player(target, |game| {
+                .for_player(target, |game, lp| {
                     let Some(player) = game.pl.player.as_ref() else {
                         return false;
                     };

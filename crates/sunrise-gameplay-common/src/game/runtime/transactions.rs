@@ -1433,8 +1433,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// The trident tick opens a frame at contact, then closes it after applying the
     /// decision. The same guard aborts an open frame if dispatch or apply unwinds.
     fn with_late_storage_scope<R>(
-        &mut self,
-        f: impl FnOnce(&mut Self, &mut Option<TransactionFrame>) -> R,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, &mut Option<TransactionFrame>) -> R,
     ) -> R {
         let mut scope = self.storage_scope_guard(false);
         f(&mut *scope.game, &mut scope.frame)
@@ -1442,14 +1442,14 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     /// Runs `f` inside a new (or nested) storage transaction, committing iff `f` returns
     /// `(out, true)` and aborting on `false` or unwind.
-    fn storage_scope<R>(&mut self, f: impl FnOnce(&mut Self, TransactionFrame) -> (R, bool)) -> R {
+    fn storage_scope<R>(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool)) -> R {
         self.run_storage_scope(f).0
     }
 
     /// Also returns the frame's own detached scratch row when it commits.
     fn run_storage_scope<R>(
-        &mut self,
-        f: impl FnOnce(&mut Self, TransactionFrame) -> (R, bool),
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool),
     ) -> (R, StorageSettlement) {
         let frame = self.open_storage_transaction();
         let guard = StorageScope::new(self, Some(frame));
@@ -1467,7 +1467,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.storage_scope(|game, frame| {
+        self.storage_scope(|game, lp, frame| {
             let outcome = frame.lend(|tx| f(game, tx));
             let commit = outcome.is_ok();
             (outcome, commit)
@@ -1479,7 +1479,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext) -> Result<T, E>,
     ) -> Result<T, mod_api::TransactionError<E>> {
-        let (outcome, settled) = self.run_storage_scope(|game, frame| {
+        let (outcome, settled) = self.run_storage_scope(|game, lp, frame| {
             let outcome = frame.lend(|tx| f(game, tx));
             let commit = outcome.is_ok();
             (outcome, commit)
@@ -1497,7 +1497,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext) -> Option<T>,
     ) -> Result<Option<T>, TransactionScopeError> {
-        let (outcome, settled) = self.run_storage_scope(|game, frame| {
+        let (outcome, settled) = self.run_storage_scope(|game, lp, frame| {
             let outcome = frame.lend(|tx| f(game, tx));
             let commit = outcome.is_some();
             (outcome, commit)
@@ -2084,8 +2084,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Collect committed implicit `setChanged` notices while the callback runs without opening
     /// a transaction. Direct calls to `BlockEntityRef::set_changed` remain immediate.
     fn collect_quick_move_notices<R>(
-        &mut self,
-        dispatch: impl FnOnce(&mut Self) -> R,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+        dispatch: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>) -> R,
     ) -> (R, Vec<QuickMoveNotice>) {
         let outer = self.transactions.quick_move_notices.replace(Vec::new());
         let scope = QuickMoveNotices::new(self, outer);

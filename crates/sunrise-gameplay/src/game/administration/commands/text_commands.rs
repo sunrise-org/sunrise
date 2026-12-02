@@ -270,7 +270,7 @@ impl crate::game::ServerGame<'_> {
         let message = self.component_arg(ctx, "message")?;
         // Each player's chat (a guest's through the connection).
         for &t in &players {
-            self.for_player(t, |g| g.server_system_message(message.clone()));
+            self.for_player(t, |g, lp| g.server_system_message(message.clone()));
         }
         Ok(players.len() as i32)
     }

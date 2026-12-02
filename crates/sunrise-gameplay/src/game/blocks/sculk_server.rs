@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             let posted = self
-                .as_guest(conn, |g| {
+                .as_guest(conn, |g, lp| {
                     let ctx = g.player_context(None);
                     g.post_game_event(event, at, ctx);
                 })
@@ -387,17 +387,17 @@ impl crate::game::ServerGame<'_> {
             pos,
             ctx.source.and_then(|source| source.actor()),
         );
-        self.post_game_event_with(event, pos, |_| ctx);
+        self.post_game_event_with(event, pos, |_, lp| ctx);
     }
     /// [`Self::post_game_event`] with the context worked out only when some
     /// listener may hear the event (`GameEventDispatcher.post` visits only the
     /// listeners registered in the sections around it): most of a server's
     /// mobs are near none. A subscribed mod hook still hears every event first.
     pub(in crate::game) fn post_game_event_with(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [f64; 3],
-        mut make_ctx: impl FnMut(&mut Self) -> Context,
+        mut make_ctx: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> Context,
     ) {
         super::dispense_fixture::record(|| {
             format!(
@@ -412,7 +412,7 @@ impl crate::game::ServerGame<'_> {
             "post_game_event_with called on Client role"
         );
         let ctx = if mod_api::__private::listened(mod_api::HookId::VanillaGameEvent) {
-            let ctx = make_ctx(self);
+            let ctx = make_ctx(self, lp);
             let cause = event_cause(ctx.source, self.server.pl.lan_acting_entity);
             let mut cancel = false;
             self.native_vanilla_game_event(
@@ -461,7 +461,7 @@ impl crate::game::ServerGame<'_> {
         if near.is_empty() && mobs.as_ref().is_some_and(Vec::is_empty) {
             return;
         }
-        let ctx = ctx.unwrap_or_else(|| make_ctx(self));
+        let ctx = ctx.unwrap_or_else(|| make_ctx(self, lp));
         let ctx = self.with_vibration_uuids(ctx);
         for key in near {
             self.sculk_listen(key, event, pos, &ctx);
@@ -501,7 +501,7 @@ impl crate::game::ServerGame<'_> {
             guest.filter(|conn| owner.is_some() && self.server.pl.lan_acting != Some(*conn))
         {
             let posted = self
-                .as_guest(conn, |g| {
+                .as_guest(conn, |g, lp| {
                     g.projectile_own_event(event, owner, None, at, state);
                 })
                 .is_some();
@@ -834,9 +834,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Run `f` with the player as the cause of the block changes it makes.
-    pub fn with_player_actor<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn with_player_actor<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
         let prior = self.server.sculk.actor.replace(Who::Player);
-        let out = f(self);
+        let out = f(self, lp);
         self.server.sculk.actor = prior;
         out
     }
@@ -851,7 +851,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let at = [num(2)?, num(3)?, num(4)?];
                 let amount = num(5)? as u32;
-                let taken = self.catalyst_takes_experience(at, |_| amount);
+                let taken = self.catalyst_takes_experience(at, |_, lp| amount);
                 Ok(serde_json::json!({ "ok": true, "taken": taken }))
             }
             Some("dig") => {
@@ -1428,7 +1428,7 @@ impl crate::game::ServerGame<'_> {
             }),
         };
         if let Some(at) = at {
-            self.post_game_event_with(event, at, |g| g.who_context(Some(who), None));
+            self.post_game_event_with(event, at, |g, lp| g.who_context(Some(who), None));
         }
     }
     /// `LevelEvent::GameEvent` from the block behaviour library.
@@ -2077,7 +2077,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `Warden.applyDarknessAround` / `MobEffectUtil.addEffectToPlayersAround`.
     pub(in crate::game) fn apply_darkness(&mut self, at: [f64; 3], radius: f64) {
-        self.for_each_player(|g| g.darkness_on_player(at, radius));
+        self.for_each_player(|g, lp| g.darkness_on_player(at, radius));
     }
     pub(in crate::game::server_side) fn darkness_on_player(&mut self, at: [f64; 3], radius: f64) {
         if self.common.pl.creative || self.common.spectator() {
@@ -2113,9 +2113,9 @@ impl crate::game::ServerGame<'_> {
     /// death of a mob: the nearest catalyst within 8 blocks takes its
     /// experience. Returns whether it was consumed.
     pub(in crate::game) fn catalyst_takes_experience(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         at: [f64; 3],
-        experience: impl FnOnce(&mut Self) -> u32,
+        experience: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> u32,
     ) -> bool {
         // GameEventDispatcher: catalysts are BY_DISTANCE listeners, handled
         // nearest first (exact distance to the block centre); a tie keeps the
@@ -2142,7 +2142,7 @@ impl crate::game::ServerGame<'_> {
         let Some((key, _)) = nearest else {
             return false;
         };
-        let xp = experience(self);
+        let xp = experience(self, lp);
         if xp > 0 {
             // sourcePosition.relative(UP, 0.5)
             let start = BlockPos::new(source[0], (at[1] + 0.5).floor() as i32, source[2]);
@@ -2578,7 +2578,7 @@ impl crate::game::ServerGame<'_> {
                     at[2].floor() as i32,
                 ),
             };
-            self.post_game_event_with("minecraft:hit_ground", at, |g| {
+            self.post_game_event_with("minecraft:hit_ground", at, |g, lp| {
                 g.who_context(Some(who), Some(state))
             });
         }
@@ -2631,7 +2631,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     (move_dist as i32).wrapping_add(1) as f32
                 };
-                self.post_game_event_with("minecraft:step", at, |g| {
+                self.post_game_event_with("minecraft:step", at, |g, lp| {
                     g.who_context(Some(who), Some(state))
                 });
             } else if in_water {

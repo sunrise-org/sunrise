@@ -128,7 +128,7 @@ fn world_saved_panic_during_shutdown() {
                     .block_state_id("minecraft:stone")
                     .unwrap();
 
-                game.run_server_lifecycle(false, |_| Ok(ServerRunOutcome::Orderly))
+                game.run_server_lifecycle(false, |_, lp| Ok(ServerRunOutcome::Orderly))
                     .unwrap();
 
                 assert_eq!(

@@ -609,7 +609,7 @@ impl crate::game::ServerGame<'_> {
                         *component,
                         candidate,
                         &mut selected,
-                        |g, current| {
+                        |g, lp, current| {
                             g.apply_item_modifier(
                                 &modifier,
                                 Some(current),
@@ -745,7 +745,7 @@ impl crate::game::ServerGame<'_> {
                     .flatten()
             }
             Slot::Guest(conn, slot) => self
-                .for_player(Target::Guest(*conn), |g| g.slot_get(slot))
+                .for_player(Target::Guest(*conn), |g, lp| g.slot_get(slot))
                 .flatten(),
             Slot::Inv(i) => self.common.pl.inventory.get(*i).cloned().flatten(),
             Slot::MainHand => self
@@ -842,7 +842,7 @@ impl crate::game::ServerGame<'_> {
                 self.slot_set(parent, Some(outer))
             }
             Slot::Guest(conn, slot) => self
-                .for_player(Target::Guest(*conn), |g| g.slot_set(slot, stack))
+                .for_player(Target::Guest(*conn), |g, lp| g.slot_set(slot, stack))
                 .unwrap_or(false),
             Slot::Inv(i) if *i < self.common.pl.inventory.len() => {
                 self.stop_use_replaced(*i, stack.as_ref());

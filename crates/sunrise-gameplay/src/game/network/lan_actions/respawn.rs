@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let blow = self.guest_killing_blow(blow, at, TRIGGER);
-        self.with_dying_guest(conn, |g| {
+        self.with_dying_guest(conn, |g, lp| {
             g.trigger_killed_as(TRIGGER, &killer, blow.as_ref());
         });
     }

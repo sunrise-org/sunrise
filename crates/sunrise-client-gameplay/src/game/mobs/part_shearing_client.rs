@@ -47,7 +47,7 @@ impl ClientGame<'_> {
     /// shears are damaged there). True when a part sheared the mob, ending the click as the
     /// server's SUCCESS does.
     pub(in crate::game) fn predict_part_shear(&mut self, index: usize, hand: Hand) -> bool {
-        let Some(shears) = self.with_hand(hand, |g| g.common.held().cloned()) else {
+        let Some(shears) = self.with_hand(hand, |g, lp| g.common.held().cloned()) else {
             return false;
         };
         if shears.item.as_ref() != "minecraft:shears" {
@@ -74,7 +74,7 @@ impl ClientGame<'_> {
         {
             return false;
         }
-        self.with_hand(hand, |g| g.swing_arm());
+        self.with_hand(hand, |g, lp| g.swing_arm());
         true
     }
 }

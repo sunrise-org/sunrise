@@ -274,7 +274,7 @@ impl crate::game::ClientGame<'_> {
                 .paintings
                 .iter()
                 .any(|p| p.id as i32 == hit.id);
-            let held = self.with_hand(hand, |g| g.held().cloned());
+            let held = self.with_hand(hand, |g, lp| g.held().cloned());
             let frame_passes = self
                 .common
                 .lv
@@ -455,7 +455,7 @@ impl crate::game::ClientGame<'_> {
                 return true;
             }
             if !player
-                && self.with_hand(hand, |g| {
+                && self.with_hand(hand, |g, lp| {
                     g.item_interact_mob(Some(sunrise_gameplay_common::game::InteractTarget {
                         id,
                         location,
@@ -475,7 +475,7 @@ impl crate::game::ClientGame<'_> {
         attempt: mod_api::InteractionAttempt,
         hit: Option<Hit>,
     ) -> bool {
-        let held = self.with_hand(hand, |g| g.held().cloned());
+        let held = self.with_hand(hand, |g, lp| g.held().cloned());
         if let Some(hit) = hit.or_else(|| self.pick()) {
             use mod_api::InteractionResult as Answer;
             use mod_api::{LogicalSide, TriState};
@@ -563,7 +563,7 @@ impl crate::game::ClientGame<'_> {
             let item_used = canceled.is_none()
                 && use_item.or(true)
                 && (self.may_build()
-                    || self.with_hand(hand, |g| g.can_place_on_in_adventure(hit.pos)))
+                    || self.with_hand(hand, |g, lp| g.can_place_on_in_adventure(hit.pos)))
                 && held
                     .as_ref()
                     .is_none_or(|stack| self.items().get(&stack.item).is_some())
@@ -657,7 +657,7 @@ impl crate::game::ClientGame<'_> {
             let result = if !spectator
                 && vanilla_block
                 && !result.is_some_and(InteractionResult::consumes_action)
-                && self.with_hand(hand, |g| g.predict_campfire_douse(&hit, held.as_ref(), seq))
+                && self.with_hand(hand, |g, lp| g.predict_campfire_douse(&hit, held.as_ref(), seq))
             {
                 Some(InteractionResult::Success)
             } else {
@@ -736,7 +736,7 @@ impl crate::game::ClientGame<'_> {
                 if result.consumes_action() || spectator || !vanilla_block || hand == Hand::Main {
                     result
                 } else {
-                    match self.with_hand(hand, |game| game.cauldron_outcome(hit.pos, held.as_ref()))
+                    match self.with_hand(hand, |game, lp| game.cauldron_outcome(hit.pos, held.as_ref()))
                     {
                         sunrise_sim::cauldron::Outcome::Success => InteractionResult::Success,
                         sunrise_sim::cauldron::Outcome::Consume => InteractionResult::Consume,
@@ -888,7 +888,7 @@ impl crate::game::ClientGame<'_> {
                 return true;
             }
             "minecraft:bone_meal"
-                if self.with_hand(hand, |g| g.remote_bone_meal_succeeds(hit, stack)) =>
+                if self.with_hand(hand, |g, lp| g.remote_bone_meal_succeeds(hit, stack)) =>
             {
                 // BoneMealItem.useOn succeeds here; the server grows the plant.
                 self.with_hand(hand, PresentationSideGameExt::swing_arm);
@@ -923,7 +923,7 @@ impl crate::game::ClientGame<'_> {
                         &self.block_name(hit.pos),
                     )
                     && (self.may_build()
-                        || self.with_hand(hand, |g| g.can_place_on_in_adventure(hit.pos))) =>
+                        || self.with_hand(hand, |g, lp| g.can_place_on_in_adventure(hit.pos))) =>
             {
                 // PotionItem.useOn pours out the bottle and turns the block to
                 // mud locally; sounds and splash particles come from the server.
@@ -938,7 +938,7 @@ impl crate::game::ClientGame<'_> {
                         sunrise_core::position::BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]);
                     self.predict_blocks(&[(pos, mud)], seq);
                 }
-                self.with_hand(hand, |g| {
+                self.with_hand(hand, |g, lp| {
                     g.filled_result(ItemStack::new("minecraft:glass_bottle", 1))
                 });
                 self.with_hand(hand, PresentationSideGameExt::swing_arm);
@@ -946,7 +946,7 @@ impl crate::game::ClientGame<'_> {
             }
             _ => {}
         }
-        if self.with_hand(hand, |g| g.predict_item_on_block(stack, hit))
+        if self.with_hand(hand, |g, lp| g.predict_item_on_block(stack, hit))
             || self.predict_map_on_banner(stack, hit)
         {
             self.with_hand(hand, PresentationSideGameExt::swing_arm);
@@ -966,11 +966,11 @@ impl crate::game::ClientGame<'_> {
                 && self.may_build()
                 && let Some(info) = &consumable
             {
-                self.with_hand(hand, |g| g.client_start_eating(info));
+                self.with_hand(hand, |g, lp| g.client_start_eating(info));
             }
             if let Some(placed) = placed {
                 self.predict_place(&placed, stack, seq);
-                self.with_hand(hand, |g| g.consume_placed(stack));
+                self.with_hand(hand, |g, lp| g.consume_placed(stack));
                 self.with_hand(hand, PresentationSideGameExt::swing_arm);
             }
             // BlockItem.place's FAIL also ends the click.

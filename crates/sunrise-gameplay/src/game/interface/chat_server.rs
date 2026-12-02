@@ -36,9 +36,9 @@ impl ServerGame<'_> {
     }
     /// Commands the game issues itself (the server console, harnesses, the
     /// control socket) run at the owner's level whatever Allow Commands says.
-    pub fn as_console<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn as_console<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
         let level = std::mem::replace(&mut self.common.ui.registries.permission, 4);
-        let out = f(self);
+        let out = f(self, lp);
         self.common.ui.registries.permission = level;
         out
     }

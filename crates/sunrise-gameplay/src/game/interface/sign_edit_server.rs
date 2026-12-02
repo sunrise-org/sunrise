@@ -402,7 +402,7 @@ impl crate::game::ServerGame<'_> {
         {
             let mut lines = p.lines.to_vec();
             let mut cancel = false;
-            self.as_guest_messaged(conn, |game| {
+            self.as_guest_messaged(conn, |game, lp| {
                 game.native_sign_changed(mod_api::__private::SignChangedCall {
                     player: uuid,
                     name: &name,

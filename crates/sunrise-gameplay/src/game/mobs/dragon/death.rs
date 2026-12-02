@@ -111,6 +111,6 @@ impl crate::game::ServerGame<'_> {
             ..Default::default()
         };
         self.post_game_event("minecraft:entity_die", at, ctx);
-        self.catalyst_takes_experience(at, |_| 0);
+        self.catalyst_takes_experience(at, |_, lp| 0);
     }
 }

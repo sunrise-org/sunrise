@@ -285,12 +285,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Runs `f` with this server level's moving colliders and history.
-    pub fn in_this_levels_colliders<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn in_this_levels_colliders<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> R {
         use sunrise_world::moving_colliders::{HistoryScope, Scope};
 
         let level = self.collider_level();
         if level.is_some_and(Scope::covers) {
-            return f(self);
+            return f(self, lp);
         }
         let placed = self.placed_moving_colliders();
         let history = self
@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
             .cloned();
         let _history = HistoryScope::replace(history);
         let _scope = Scope::enter_level(level, placed);
-        f(self)
+        f(self, lp)
     }
 
     /// Records the level's colliders as its tick begins into the level's history and answers it.

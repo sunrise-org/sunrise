@@ -488,7 +488,7 @@ impl ServerGame<'_> {
         frames: usize,
     ) {
         let range = (frames / 7 * 16) as i64;
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             let Some(p) = g.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
                 return;
             };

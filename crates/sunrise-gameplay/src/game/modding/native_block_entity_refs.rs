@@ -1693,7 +1693,7 @@ mod tests {
                         let overworld_ref = game.block_entity(overworld, pos).unwrap();
                         let nether_ref = game.block_entity(nether, pos).unwrap();
                         let settled = game.storage_transaction_settled(|game, _| {
-                            game.with_effect_level(Dim::Nether, |game| {
+                            game.with_effect_level(Dim::Nether, |game, lp| {
                                 game.storage_transaction_settled(|game, _| nether_ref.remove(game))
                                     .unwrap();
                             })
@@ -1708,7 +1708,7 @@ mod tests {
                         assert_eq!(game.block_entity(overworld, pos), Some(overworld_ref));
                         (
                             !game.gateway_available(pos),
-                            game.with_effect_level(Dim::Nether, |game| {
+                            game.with_effect_level(Dim::Nether, |game, lp| {
                                 !game.gateway_available(pos)
                             })
                             .unwrap(),

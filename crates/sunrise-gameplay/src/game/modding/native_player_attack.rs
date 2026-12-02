@@ -60,7 +60,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
-        self.native_as_resident_player(player, |game| game.server.pl.attack_ticks = ticks)
+        self.native_as_resident_player(player, |game, lp| game.server.pl.attack_ticks = ticks)
     }
 
     /// `Player.attack(target)` for a connected or fake player, from its start and without the
@@ -111,7 +111,7 @@ impl ServerGame<'_> {
         }
         let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
         // As a fake player's `perform_action`, beside a level tick listener's transaction.
-        let struck = self.beside_listener_journal(|game| {
+        let struck = self.beside_listener_journal(|game, lp| {
             let _acting = Acting::start_unswung(&game.server.fake_action.0);
             game.guest_player_attack(conn, gi, id, false)
         });
@@ -245,7 +245,7 @@ pub(in crate::game) mod tests {
                 g.inventory[g.selected] = Some(sword);
                 g.on_ground = false;
             });
-            game.as_guest(conn, |g| {
+            game.as_guest(conn, |g, lp| {
                 g.put_equipment_modifiers();
                 g.common.pl.player.as_mut().unwrap().fall_distance = 1.0;
             })
@@ -263,7 +263,7 @@ pub(in crate::game) mod tests {
             assert_eq!(guest.inventory[guest.selected].as_ref().unwrap().damage, 1);
             assert_eq!(player.attack_strength_ticker(game), Some(0));
             assert_eq!(
-                game.as_guest(conn, |g| g.common.pl.swing.current.is_none()),
+                game.as_guest(conn, |g, lp| g.common.pl.swing.current.is_none()),
                 Some(true)
             );
         });
@@ -289,7 +289,7 @@ pub(in crate::game) mod tests {
         with_game(|game| {
             let (_, _, conn) = fake(game, Some("minecraft:diamond_sword"), 0);
             let player = game.player(1).unwrap();
-            game.as_guest(conn, |g| g.put_equipment_modifiers())
+            game.as_guest(conn, |g, lp| g.put_equipment_modifiers())
                 .unwrap();
             assert!(player.set_attack_strength_ticker(game, -7));
             assert_eq!(player.attack_strength_ticker(game), Some(-7));

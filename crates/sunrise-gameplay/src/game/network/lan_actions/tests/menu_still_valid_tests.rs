@@ -447,7 +447,7 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                     None,
                 )
                 .unwrap();
-            game.as_guest(12, |game| {
+            game.as_guest(12, |game, lp| {
                 let body = game.common.pl.player.as_mut().unwrap();
                 let key = body
                     .attributes
@@ -537,7 +537,7 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                             g.menu.as_mut().unwrap().opening_item =
                                 Some((hand, Some(opener.clone())));
                         });
-                        game.as_guest(12, |game| {
+                        game.as_guest(12, |game, lp| {
                             let body = game.common.pl.player.as_mut().unwrap();
                             body.position = Vec3::new(4.0, 65.0, 6.0);
                             body.set_pose(Pose::Crouching).unwrap();

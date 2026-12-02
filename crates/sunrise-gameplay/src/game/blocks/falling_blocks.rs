@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         let mut f = self.common.lv.entities.falling[i].clone();
         let from = f.core.position;
         let (id, join) = (f.core.id, f.core.join);
-        self.with_entity_held_out(id, |game| {
+        self.with_entity_held_out(id, |game, lp| {
             let step = game.fall_step(&mut f, entity_drops, entities)?;
             // Its move is filed at once, also for one that lands or drops.
             let to = f.core.position;
@@ -97,7 +97,7 @@ impl crate::game::ServerGame<'_> {
             }
             // Only terminal owners leave storage. Carry the original lifetime
             // into the final state until placement, drops or travel finish.
-            if let Some(state) = game.with_extracted_falling(i, id, join, |game, mut owner| {
+            if let Some(state) = game.with_extracted_falling(i, id, join, |game, lp, mut owner| {
                 sunrise_sim::join_seq::store_back(&mut owner, f);
                 let mut kept = game.finish_falling_step(step, owner)?;
                 if game
@@ -122,11 +122,11 @@ impl crate::game::ServerGame<'_> {
     /// level, wherever the continuation left the installed one; a level that closed meanwhile takes nothing.
     #[inline(always)]
     pub(in crate::game) fn with_extracted_falling<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
         id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
-        work: impl FnOnce(&mut Self, FallingBlock) -> Option<(FallingBlock, R)>,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, FallingBlock) -> Option<(FallingBlock, R)>,
     ) -> Option<R> {
         let level = LevelId::loaded(self, self.common.lv.dim)?;
         let owner = EntitiesWrite::resolve(self, level)?

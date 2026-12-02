@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     // The lead still ticks too.
                     if ticking(p.x.floor() as i32, p.z.floor() as i32) {
-                        self.with_entity_held_out(id, |game| {
+                        self.with_entity_held_out(id, |game, lp| {
                             let mut b = game.lv.entities.boats[i].clone();
                             game.tick_boat_leash(&mut b);
                             game.store_boat_back(i, b);
@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
                     .update(i, |b| b.wear_off_hurt());
                 // Entity.baseTick burns it before it moves; the fire may break it.
                 if !self.boat_fire_tick(i) && !self.boat_below_world(i) {
-                    let section_step = self.with_entity_held_out(id, |game| {
+                    let section_step = self.with_entity_held_out(id, |game, lp| {
                         let b = game.lv.entities.boats[i].clone();
                         let from = b.core.position;
                         let b = game.tick_boat(b, false);

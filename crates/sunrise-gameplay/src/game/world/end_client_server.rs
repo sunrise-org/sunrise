@@ -89,7 +89,7 @@ impl ServerGame<'_> {
     }
     /// EyeOfEnder.tick: fly, then drop (4 in 5) or shatter after 80 ticks.
     pub(in crate::game::server_side) fn tick_eyes(&mut self) {
-        let (_save_lease, shattered) = self.with_lifted_eyes(|game, eyes| {
+        let (_save_lease, shattered) = self.with_lifted_eyes(|game, lp, eyes| {
             let mut shattered = Vec::new();
             eyes.retain_mut(|eye| {
                 crate::game::record_turn!(
@@ -141,8 +141,8 @@ impl ServerGame<'_> {
 
     #[inline(always)]
     fn with_lifted_eyes<R>(
-        &mut self,
-        work: impl FnOnce(&mut Self, &mut Vec<EyeOfEnder>) -> R,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Vec<EyeOfEnder>) -> R,
     ) -> (sunrise_sim::join_seq::visibility::PassLease, R) {
         let lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut eyes = std::mem::take(&mut self.common.end.eyes);

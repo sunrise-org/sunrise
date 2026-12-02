@@ -296,13 +296,13 @@ mod tests {
                 game.player_simulate_move(player, forward).unwrap()
             };
             let free = run(game);
-            game.as_guest(1, |game| game.pl.using = Some((shield::OFFHAND_SLOT, 0)))
+            game.as_guest(1, |game, lp| game.pl.using = Some((shield::OFFHAND_SLOT, 0)))
                 .unwrap();
             let using = run(game);
             assert!(free.sprinting && !using.sprinting);
             assert!(using.position[2] > 1.5 && using.position[2] < free.position[2]);
 
-            game.as_guest(1, |game| game.pl.using = None).unwrap();
+            game.as_guest(1, |game, lp| game.pl.using = None).unwrap();
             game.server
                 .lan
                 .as_mut()

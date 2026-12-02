@@ -226,7 +226,7 @@ impl crate::game::ServerGame<'_> {
             if !self.inside_border(&target) {
                 return Err(ActionRefused::Protected);
             }
-            if self.as_guest_at(gi, conn, |g| g.within_attack_range(&target)) != Ok(true) {
+            if self.as_guest_at(gi, conn, |g, lp| g.within_attack_range(&target)) != Ok(true) {
                 return Err(ActionRefused::OutOfReach);
             }
         }
@@ -268,7 +268,7 @@ impl crate::game::ServerGame<'_> {
                 })
         };
         if let Some((kind, at)) = aimed
-            && self.as_guest_at(gi, conn, |g| {
+            && self.as_guest_at(gi, conn, |g, lp| {
                 let mut canceled = false;
                 g.native_attack_entity(id, &kind, at, &mut canceled);
                 canceled || g.native_left_click_entity_event(id, &kind)
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(Struck::Stopped);
         }
         if let Some(victim) = self.pvp_victim(conn, id) {
-            let Ok(Some(strike)) = self.as_guest_at(gi, conn, |g| g.pvp_strike(id as u32)) else {
+            let Ok(Some(strike)) = self.as_guest_at(gi, conn, |g, lp| g.pvp_strike(id as u32)) else {
                 return Ok(Struck::Stopped);
             };
             let Some(stops_sprint) = self.pvp_land(victim, &strike) else {
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
             };
             let on_ground = self.pvp_victim_on_ground(victim);
             let sent = self
-                .as_guest_at(gi, conn, |g| {
+                .as_guest_at(gi, conn, |g, lp| {
                     g.remember_player_target(Some(id as u32));
                     g.pvp_hit_after(id as u32, on_ground, stops_sprint, &strike)
                 })
@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(i) = self.lv.entities.projectiles.iter().position(|p| {
             p.core.id != 0 && p.core.id as i32 == id && self.projectile_is_pickable(p)
         }) {
-            let deflected = self.as_guest_at(gi, conn, |g| {
+            let deflected = self.as_guest_at(gi, conn, |g, lp| {
                 if packet && !g.within_interaction_range(i) {
                     return false;
                 }
@@ -351,7 +351,7 @@ impl crate::game::ServerGame<'_> {
             // A mace's smash sets the attacker's velocity and sends it at once, before the
             // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
             let sent = self
-                .as_guest_at(gi, conn, |g| {
+                .as_guest_at(gi, conn, |g, lp| {
                     let marked = g
                         .common
                         .pl
@@ -420,7 +420,7 @@ impl crate::game::ServerGame<'_> {
         // A mace's smash sets the attacker's velocity and sends it at once, before the
         // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
         let sent = self
-            .as_guest_at(gi, conn, |g| {
+            .as_guest_at(gi, conn, |g, lp| {
                 let marked = g
                     .common
                     .pl
@@ -481,7 +481,7 @@ impl crate::game::ServerGame<'_> {
             if !self.inside_border(&target) {
                 return Err(ActionRefused::Protected);
             }
-            if self.as_guest_at(gi, conn, |g| {
+            if self.as_guest_at(gi, conn, |g, lp| {
                 g.within_entity_interaction_range(&target, 3.0)
             }) != Ok(true)
             {
@@ -493,9 +493,9 @@ impl crate::game::ServerGame<'_> {
         // LeashFenceKnotEntity.interact: a knot has no entity here, only its fence.
         if let Some(knot) = self.knot_at_id(id) {
             let used = self
-                .as_guest_at(gi, conn, |g| {
+                .as_guest_at(gi, conn, |g, lp| {
                     let swings = g.pl.swings_started;
-                    let consumed = g.with_hand(hand, |g| g.use_knot(knot, true));
+                    let consumed = g.with_hand(hand, |g, lp| g.use_knot(knot, true));
                     reset_use_attack_strength(
                         &mut g.server.pl.attack_ticks,
                         swings,
@@ -516,7 +516,7 @@ impl crate::game::ServerGame<'_> {
         }
         let target = InteractTarget { id, location };
         let used = self
-            .as_guest_at(gi, conn, |g| {
+            .as_guest_at(gi, conn, |g, lp| {
                 let saved = g.server.guest_use;
                 let failed = std::mem::replace(&mut g.server.use_failed, false);
                 g.server.guest_use = Some(GuestUse::Entity(hand, target));
@@ -549,7 +549,7 @@ impl crate::game::ServerGame<'_> {
         let at = g.position;
         let players = self.stab_players_for(conn);
         let sound = self
-            .guest_hit_by(conn, |g| {
+            .guest_hit_by(conn, |g, lp| {
                 if g.cannot_attack_with_item(g.server.pl.attack_ticks, 5) {
                     None
                 } else {
@@ -708,7 +708,7 @@ impl crate::game::ServerGame<'_> {
         // SpawnEggItem.use calls ServerLevel.mayInteract at its own fluid ray's position.
         if spawn_egg {
             let hit = self
-                .as_guest_at(gi, conn, |g| g.with_hand(hand, |g| g.spawn_egg_fluid_hit()))
+                .as_guest_at(gi, conn, |g, lp| g.with_hand(hand, |g, lp| g.spawn_egg_fluid_hit()))
                 .ok()
                 .flatten();
             if hit.is_some_and(|h| self.under_spawn_protection(gi, h.pos)) {
@@ -717,9 +717,9 @@ impl crate::game::ServerGame<'_> {
         }
         let heard = self.server.pending_sounds.len();
         let used = self
-            .as_guest_at(gi, conn, |g| {
+            .as_guest_at(gi, conn, |g, lp| {
                 // A horn's sound, inline instruments included.
-                let horn = g.with_hand(hand, |g| {
+                let horn = g.with_hand(hand, |g, lp| {
                     let held = g.held()?;
                     g.items().instrument(held).map(|i| i.sound)
                 });
@@ -848,7 +848,7 @@ impl crate::game::ServerGame<'_> {
                 g.server.guest_use = Some(GuestUse::on_block(hand));
                 let swings = g.pl.swings_started;
                 let predicted = g.server.predicted_swings;
-                let result = g.with_block_use_original(hand, |g| {
+                let result = g.with_block_use_original(hand, |g, lp| {
                     let result = g.use_item();
                     if matches!(result, Ok(Some(_))) && !g.server.use_failed {
                         g.finish_block_use(hit.pos, hand);

@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
         let back = self.common.lv.dim;
-        let found = self.in_level_for_read(back, config.map(|c| c.dim), |game| {
+        let found = self.in_level_for_read(back, config.map(|c| c.dim), |game, lp| {
             let c = config.expect("a level only with a point");
             Ok(game.respawn_point_target(c))
         });
@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
             None => false,
         };
         let spawn = self.world_spawn_level();
-        self.in_level_for_read(back, Some(spawn), |game| {
+        self.in_level_for_read(back, Some(spawn), |game, lp| {
             game.world_spawn_target(spawn, missing)
         })
         .expect("a level is named")
@@ -83,10 +83,10 @@ impl crate::game::ServerGame<'_> {
     /// `InPlayerHook` when `dim` is not in place and a player's state is swapped in, and with
     /// `Stale` when a level cannot be put in place.
     fn in_level_for_read<T>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         back: Dim,
         dim: Option<Dim>,
-        read: impl FnOnce(&mut Self) -> Result<T, RespawnTargetUnavailable>,
+        read: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<T, RespawnTargetUnavailable>,
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
         if dim != self.common.lv.dim
@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
             log::error!("could not open {} for a respawn target: {e}", dim.id());
             return Some(Err(RespawnTargetUnavailable::Stale));
         }
-        let answer = read(self);
+        let answer = read(self, lp);
         if let Err(e) = self.enter_level(back) {
             log::error!("could not reopen {} after a respawn target: {e}", back.id());
         }

@@ -100,7 +100,7 @@ impl ServerGame<'_> {
         let outer_exec = std::mem::take(&mut self.server.exec.0);
         let outer_results = self.server.cmds.0.results.take();
         let outer_chat = self.server.chat_capture.take();
-        let success = self.as_console_in_spawn_level(|g| {
+        let success = self.as_console_in_spawn_level(|g, lp| {
             let source = Source {
                 silent,
                 native_output: Some(sink),

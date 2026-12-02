@@ -91,7 +91,7 @@ impl ServerGame<'_> {
                 let id = c.core.id;
                 let join = c.core.join;
                 if !self
-                    .finish_cart_landing(landing, effect, |game, power| game.explode_cart(c, power))
+                    .finish_cart_landing(landing, effect, |game, lp, power| game.explode_cart(c, power))
                     || !self
                         .common
                         .lv

@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
         .inflate(Vec3::new(1.0, 0.5, 1.0));
         let picked = self.with_lifted_projectiles(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, projectiles| {
+            |game, lp, projectiles| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 let mut picked = Vec::new();
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
                         Touch::Take => true,
                         // Inventory.add: a creative player takes what does not fit.
                         Touch::Give(stack) => {
-                            game.as_guest(conn, |g| g.add_stack_to_inventory(stack))
+                            game.as_guest(conn, |g, lp| g.add_stack_to_inventory(stack))
                                 .flatten()
                                 .is_none()
                                 || creative
@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
             let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
             let mut canceled = false;
             let dimension = self.common.lv.dim.id();
-            let called = self.as_guest_here(conn, |game| {
+            let called = self.as_guest_here(conn, |game, lp| {
                 let player = game.native_acting_id();
                 game.native_pickup_xp(player, dimension, orb, &mut canceled);
             });
@@ -233,7 +233,7 @@ impl crate::game::ServerGame<'_> {
             0.1,
             pitch,
         );
-        self.as_guest_here(conn, |game| {
+        self.as_guest_here(conn, |game, lp| {
             let rest = game.mending(orb_value);
             if rest > 0 {
                 game.give_experience_points(rest);

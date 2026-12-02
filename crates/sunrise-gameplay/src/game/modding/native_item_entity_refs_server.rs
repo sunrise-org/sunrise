@@ -244,7 +244,7 @@ mod tests {
             fixture_resident_column(&mut game.lv.world, (0, 0));
             let guest = game.player(12).unwrap();
             let held = |game: &mut crate::game::ServerGame<'_>| {
-                game.as_guest(12, |g| {
+                game.as_guest(12, |g, lp| {
                     g.pl.inventory
                         .iter()
                         .flatten()

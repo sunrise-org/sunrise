@@ -292,9 +292,9 @@ mod tests {
     #[test]
     fn place_finds_an_entity_after_the_list_changed() {
         let list = [10, 20, 30, 40];
-        assert_eq!(place(&list, 1, |&id| id == 30), Some(2));
-        assert_eq!(place(&list, 3, |&id| id == 20), Some(1));
-        assert_eq!(place(&list, 9, |&id| id == 40), Some(3));
-        assert_eq!(place(&list, 0, |&id| id == 50), None);
+        assert_eq!(place(&list, 1, |&id, lp| id == 30), Some(2));
+        assert_eq!(place(&list, 3, |&id, lp| id == 20), Some(1));
+        assert_eq!(place(&list, 9, |&id, lp| id == 40), Some(3));
+        assert_eq!(place(&list, 0, |&id, lp| id == 50), None);
     }
 }

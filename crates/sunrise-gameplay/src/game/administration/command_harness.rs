@@ -53,7 +53,7 @@ pub fn spans(text: &Text) -> Value {
 impl ServerGame<'_> {
     /// The owner's authoritative body and level, using the same swaps as a
     /// server command. Always put them back, also when a script operation fails.
-    fn harness_owner<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    fn harness_owner<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<T>) -> Result<T> {
         let owner = self
             .server
             .serving
@@ -92,7 +92,7 @@ impl ServerGame<'_> {
             .as_ref()
             .ok_or("menu state: no server")?
             .owner;
-        self.in_owner_level(|g| {
+        self.in_owner_level(|g, lp| {
             let host = g.server.lan.as_ref().ok_or("menu state: no hub")?;
             let guest = host
                 .hub
@@ -120,7 +120,7 @@ impl ServerGame<'_> {
     /// The player's portal process finished in the nether portal it stands
     /// in (the oracle's player is not ticked, so neither is the wait).
     fn harness_portal(&mut self) -> Result<()> {
-        let (conn, plan) = self.harness_owner(|g| {
+        let (conn, plan) = self.harness_owner(|g, lp| {
             let p =
                 g.pl.player
                     .as_ref()
@@ -147,7 +147,7 @@ impl ServerGame<'_> {
         })?;
         // Start travel after the turn restores the owner's body to the hub.
         // Otherwise the turn would overwrite the hub record updated by change_level.
-        self.in_owner_level(|g| {
+        self.in_owner_level(|g, lp| {
             if g.server.lan.is_none() {
                 return Err("command harness: no hub".into());
             }
@@ -258,17 +258,17 @@ impl ServerGame<'_> {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        self.harness_owner(|g| g.harness_settle(deadline, None))?;
+        self.harness_owner(|g, lp| g.harness_settle(deadline, None))?;
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_TICK_REFERENCE") {
-            let rows = self.harness_owner(|g| Ok(g.fishing_tick_reference()))?;
+            let rows = self.harness_owner(|g, lp| Ok(g.fishing_tick_reference()))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_BOBBING_REFERENCE") {
-            let rows = self.harness_owner(|g| Ok(g.fishing_bobbing_reference()))?;
+            let rows = self.harness_owner(|g, lp| Ok(g.fishing_bobbing_reference()))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         if let Some(path) = std::env::var_os("SUNRISE_FISHING_FALLBACK_REFERENCE") {
-            let rows = self.harness_owner(|g| Ok(g.fishing_fallback_reference()))?;
+            let rows = self.harness_owner(|g, lp| Ok(g.fishing_fallback_reference()))?;
             std::fs::write(path, serde_json::to_vec(&rows)?)?;
         }
         let mut out = String::new();
@@ -308,7 +308,7 @@ impl ServerGame<'_> {
                     self.server.cmds.0.results = Some(Vec::new());
                     let earlier = self.common.adv.announced.len();
                     self.server.cmds.0.broadcast_announced = earlier;
-                    self.harness_owner(|g| {
+                    self.harness_owner(|g, lp| {
                         let previous = g.server.command_source.clone();
                         if op["source"].as_str() == Some("console") {
                             // Actual server source; permission-only `as_console`
@@ -318,7 +318,7 @@ impl ServerGame<'_> {
                                 ..g.server_source()
                             });
                         }
-                        g.as_console(|g| {
+                        g.as_console(|g, lp| {
                             g.run_command(command.strip_prefix('/').unwrap_or(command))
                         });
                         g.server.command_source = previous;
@@ -432,7 +432,7 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let Some(super::commands::Target::Projectile(id)) = g.target_by_uuid(uuid) else {
                             return Err("projectile type: missing loaded projectile".into());
                         };
@@ -455,7 +455,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "raid_state" => {
-                    let state = self.harness_owner(|g| g.raid_fixture_state(&op))?;
+                    let state = self.harness_owner(|g, lp| g.raid_fixture_state(&op))?;
                     let row = json!({"cmd":format!("#raid_state {} {}",op["label"].as_str().unwrap_or(""),op["id"]),
                         "messages":[],"results":[],"state":state});
                     out.push_str(&row.to_string());
@@ -471,7 +471,7 @@ impl ServerGame<'_> {
                         16,
                     )?;
                     let index = op["index"].as_u64().ok_or("anger state: missing index")? as u8;
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let Some(super::commands::Target::Mob(id)) = g.target_by_uuid(uuid) else {
                             return Err("anger state: UUID is not a loaded mob".into());
                         };
@@ -530,7 +530,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "server_distances" => {
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let hub = &g.server.lan.as_ref().ok_or("no connected hub")?.hub;
                         Ok([hub.config.view_distance, hub.config.simulation_distance])
                     })?;
@@ -548,7 +548,7 @@ impl ServerGame<'_> {
                     let check_entity_ticking = op["entity_ticking"].as_bool() == Some(true);
                     #[cfg(feature = "state-digest")]
                     let mut entity_ticking = false;
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let resident = g.lv.world.chunks.contains_key(&(x, z));
                         #[cfg(feature = "state-digest")]
                         if check_entity_ticking {
@@ -606,7 +606,7 @@ impl ServerGame<'_> {
                             )
                         })
                         .collect();
-                    self.harness_owner(|g| {
+                    self.harness_owner(|g, lp| {
                         loop {
                             g.server_update_world();
                             // The oracle's `wait_chunks` ticks the chunk source (even while
@@ -638,7 +638,7 @@ impl ServerGame<'_> {
                 }
                 "weather_state" => {
                     // Saved state guards, separate from effective-weather predicates.
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let w = g.lv.world.weather;
                         Ok([
                             i32::from(w.raining),
@@ -658,7 +658,7 @@ impl ServerGame<'_> {
                 }
                 "mobs" => {
                     // Observe authoritative AI state without a control-socket race.
-                    let record = self.harness_owner(|g| Ok(g.control_mobs(128.0)))?;
+                    let record = self.harness_owner(|g, lp| Ok(g.control_mobs(128.0)))?;
                     out.push_str(&record.to_string());
                     out.push('\n');
                 }
@@ -700,7 +700,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "player_state" => {
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let p = g.pl.player.as_ref().ok_or("player state: no actor")?;
                         let mut loaded = Vec::new();
                         let mut done = std::collections::BTreeMap::new();
@@ -728,7 +728,7 @@ impl ServerGame<'_> {
                     let target = op["target"]
                         .as_i64()
                         .ok_or("align_game_time: missing target")?;
-                    let current = self.harness_owner(|g| Ok(g.lv.world.game_time))?;
+                    let current = self.harness_owner(|g, lp| Ok(g.lv.world.game_time))?;
                     if current > target {
                         return Err("align_game_time: target is in the past".into());
                     }
@@ -738,7 +738,7 @@ impl ServerGame<'_> {
                         }
                         self.tick_server(false)?;
                     }
-                    if self.harness_owner(|g| Ok(g.lv.world.game_time))? != target {
+                    if self.harness_owner(|g, lp| Ok(g.lv.world.game_time))? != target {
                         return Err("align_game_time: ticks did not reach the target".into());
                     }
                 }
@@ -801,7 +801,7 @@ impl ServerGame<'_> {
                         }
                         std::thread::sleep(Duration::from_millis(2));
                     }
-                    self.harness_owner(|g| g.harness_settle(deadline, op.get("required_chunks")))?;
+                    self.harness_owner(|g, lp| g.harness_settle(deadline, op.get("required_chunks")))?;
                 }
                 "use_item" if op.get("sequence").is_some() => {
                     // Exercise the connected owner's normal server packet route.
@@ -814,7 +814,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         let conn = g
                             .server
                             .lan
@@ -859,7 +859,7 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         let id = g
                             .boat_by_uuid(sunrise_sim::lan::playerdata::uuid_ints(uuid))
                             .ok_or("boat click: missing live boat")?;
@@ -904,7 +904,7 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         let id = g
                             .mob_by_uuid(sunrise_sim::lan::playerdata::uuid_ints(uuid))
                             .filter(|id| {
@@ -961,7 +961,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         let (conn, id) = g
                             .server
                             .lan
@@ -991,7 +991,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         let conn = g
                             .server
                             .lan
@@ -1028,7 +1028,7 @@ impl ServerGame<'_> {
                         16,
                     )?;
                     let map_id = op["id"].as_i64().ok_or("frame map: missing map id")? as i32;
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         let Some(super::commands::Target::Frame(id)) = g.target_by_uuid(uuid) else {
                             return Err("frame map: UUID is not a live frame".into());
                         };
@@ -1070,14 +1070,14 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "map_carried" => {
-                    self.harness_owner(|g| {
+                    self.harness_owner(|g, lp| {
                         g.tick_maps();
                         Ok(())
                     })?;
                 }
                 "craft_menu_click" | "craft_menu_state" | "craft_menu_close" => {
                     let owner = self.server.serving.as_ref().ok_or("no server")?.owner;
-                    let state = self.in_owner_level(|g| -> Result<Value> {
+                    let state = self.in_owner_level(|g, lp| -> Result<Value> {
                         let conn = g.server.lan.as_ref().and_then(|h| h.hub.guests.iter()
                             .find(|p| p.uuid == owner && p.placed).map(|p| p.conn))
                             .ok_or("craft fixture: no connected owner")?;
@@ -1134,7 +1134,7 @@ impl ServerGame<'_> {
                     }
                 }
                 "map_files" => {
-                    let state = self.harness_owner(|g| {
+                    let state = self.harness_owner(|g, lp| {
                         use sunrise_core::nbt::Tag;
                         g.save_maps();
                         let directory = g.server.world_root.join("data/minecraft/maps");
@@ -1169,7 +1169,7 @@ impl ServerGame<'_> {
                 }
                 "map_state" => {
                     let id = op["id"].as_i64().ok_or("command harness: map id")? as i32;
-                    let value = self.harness_owner(|g| {
+                    let value = self.harness_owner(|g, lp| {
                         Ok(match g.map(id) {
                             Some(m) => {
                                 let mut value = format!(
@@ -1198,7 +1198,7 @@ impl ServerGame<'_> {
                     let pos = std::array::from_fn::<_, 3, _>(|i| {
                         op["pos"][i].as_i64().unwrap_or(0) as i32
                     });
-                    let levels = self.harness_owner(|g| {
+                    let levels = self.harness_owner(|g, lp| {
                         use sunrise_sim::mobs::spawn_rules::SpawnLevel;
                         let level = g.natural_level();
                         Ok([
@@ -1212,7 +1212,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "merchant_saved_stats" => {
-                    let (state, raw) = self.harness_owner(|g| {
+                    let (state, raw) = self.harness_owner(|g, lp| {
                         g.load_stats();
                         if !g.pl.stats.loaded { return Err("merchant stats not loaded".into()); }
                         g.save_stats();
@@ -1239,7 +1239,7 @@ impl ServerGame<'_> {
                 }
                 "merchant_action" | "merchant_state" => {
                     let observe = op["op"] == "merchant_state";
-                    let state = self.in_owner_level(|g| -> Result<Value> {
+                    let state = self.in_owner_level(|g, lp| -> Result<Value> {
                         let host = g.server.lan.as_ref().ok_or("merchant oracle: no hub")?;
                         let owner = g
                             .server.serving
@@ -1335,7 +1335,7 @@ impl ServerGame<'_> {
                 }
                 "close_menu" => {
                     let (conn, _, window) = self.harness_owner_menu()?;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         g.lan_guest_packet(
                             conn,
                             sunrise_protocol::packets::play::Serverbound::ContainerClose(
@@ -1358,7 +1358,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(|g| -> Result<()> {
+                    self.in_owner_level(|g, lp| -> Result<()> {
                         let conn = g
                             .server
                             .lan
@@ -1400,7 +1400,7 @@ impl ServerGame<'_> {
                 "crafter_tick" => {
                     let [x, y, z] =
                         std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
-                    self.harness_owner(|g| {
+                    self.harness_owner(|g, lp| {
                         let state = g.lv.world.block(x, y, z);
                         let name = &*g.res.facts().get(state).name;
                         if name != "minecraft:crafter" && name != "minecraft:dispenser" {
@@ -1447,7 +1447,7 @@ impl ServerGame<'_> {
                         ),
                     };
                     sunrise_level::random_source::set_thread_uniquifier(uniquifier)?;
-                    self.harness_owner(|g| {
+                    self.harness_owner(|g, lp| {
                         #[cfg(feature = "state-digest")]
                         if player_seed.is_some() && g.common.pl.player.is_none() {
                             return Err("sync_randoms: player_seed requested with no player".into());
@@ -1476,12 +1476,12 @@ impl ServerGame<'_> {
                 }
                 "break" => {
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
-                    self.harness_owner(|g| g.break_block(pos))?;
+                    self.harness_owner(|g, lp| g.break_block(pos))?;
                 }
                 "portal" => self.harness_portal()?,
                 "destroy_progress" => {
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
-                    let bits = self.harness_owner(|g| {
+                    let bits = self.harness_owner(|g, lp| {
                         if let Some(player) = g.pl.player.as_mut() {
                             player.ground.on_ground = true;
                         }

@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
         let at = [pos.x, pos.y, pos.z];
         // A section listener during the lift can change the decided cell too.
         // Validate after all such callbacks, with no callback between this check and the write.
-        self.push_entities_up(pos, state, base, |game| {
+        self.push_entities_up(pos, state, base, |game, lp| {
             still(game)
                 && if journalled {
                     game.journal_set_block(at, base)

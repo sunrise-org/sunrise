@@ -268,7 +268,7 @@ impl ClientGame<'_> {
     /// `ClientPacketListener.handleOpenBook`: the written book in that hand.
     pub(in crate::game::client_side) fn remote_open_book(&mut self, hand: i32) {
         let hand = if hand == 1 { Hand::Off } else { Hand::Main };
-        let screen = self.with_hand(hand, |g| {
+        let screen = self.with_hand(hand, |g, lp| {
             let stack = g.held().filter(|s| &*s.item == "minecraft:written_book")?;
             g.book_screen(&stack.clone())
         });

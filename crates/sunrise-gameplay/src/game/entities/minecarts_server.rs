@@ -1739,7 +1739,7 @@ impl crate::game::ServerGame<'_> {
             None
         );
         let result =
-            self.with_entity_held_out(id, |game| section_steps::tick_riding(game, id, i, intent));
+            self.with_entity_held_out(id, |game, lp| section_steps::tick_riding(game, id, i, intent));
         // A contact hurt lands on the stored row, not the ticked copy; a
         // breaking hit removes the cart and releases its seat.
         if self.apply_vehicle_contact_hurts(super::commands::Target::Cart(id)) {
@@ -1822,7 +1822,7 @@ impl crate::game::ServerGame<'_> {
             // a mineshaft's chest cart carries its whole roll as NBT. The
             // stored cart keeps its slots for whatever reads them meanwhile.
             let (due, section_step) =
-                self.with_entity_held_out(id, |game| section_steps::tick(game, id, i, &mut index));
+                self.with_entity_held_out(id, |game, lp| section_steps::tick(game, id, i, &mut index));
             // A contact hurt lands on the stored row, not the ticked copy.
             if self.apply_vehicle_contact_hurts(super::commands::Target::Cart(id)) {
                 continue;

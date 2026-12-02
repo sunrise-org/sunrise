@@ -29,7 +29,7 @@ impl ServerGame<'_> {
         let effect = consumable.effects.get(index)?;
         match target {
             t @ (Target::Player | Target::Guest(_)) => self
-                .for_player(t, |g| {
+                .for_player(t, |g, lp| {
                     g.apply_consume_effect(stack, effect, None, living.entity())
                 })
                 .flatten(),
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
         instance.show_icon = effect.show_icon;
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g| g.add_player_effect(instance))
+                .for_player(t, |g, lp| g.add_player_effect(instance))
                 .unwrap_or(false),
             Some(Target::Mob(id)) => self.add_mob_effect(id, instance, None),
             _ => false,
@@ -130,7 +130,7 @@ impl ServerGame<'_> {
         };
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g| g.remove_player_effects(Some(def.index)))
+                .for_player(t, |g, lp| g.remove_player_effects(Some(def.index)))
                 .unwrap_or(false),
             Some(Target::Mob(id)) => self.remove_mob_effect_by_index(id, def.index),
             _ => false,
@@ -144,7 +144,7 @@ impl ServerGame<'_> {
     pub fn living_remove_all_effects(&mut self, living: LivingRef) -> bool {
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
-                .for_player(t, |g| g.remove_player_effects(None))
+                .for_player(t, |g, lp| g.remove_player_effects(None))
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
                 let held: Vec<(usize, i32)> = self

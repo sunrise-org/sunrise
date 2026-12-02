@@ -123,7 +123,7 @@ impl ServerGame<'_> {
             };
             #[cfg(test)]
             GUEST_VIEW_LOANS.set(GUEST_VIEW_LOANS.get() + 1);
-            let lent = self.as_guest(conn, |g| g.player_view());
+            let lent = self.as_guest(conn, |g, lp| g.player_view());
             if CAPTURE {
                 counts[if lent.is_some() { reason as usize } else { 8 }] += 1;
             }
@@ -367,16 +367,16 @@ impl ServerGame<'_> {
 
     /// Runs `f` as each guest in play here, for what strikes every player in
     /// an area (`Level.getEntities`), not only the window's own.
-    pub(in crate::game::server_side) fn each_guest_hit(&mut self, f: impl FnMut(&mut Self)) {
+    pub(in crate::game::server_side) fn each_guest_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn)) {
         self.each_guest_hit_except(None, f);
     }
 
     /// [`Self::each_guest_hit`] leaving out the guest `except` (the one a
     /// firework rocket is attached to, which it hurts on its own).
     pub(in crate::game::server_side) fn each_guest_hit_except(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         except: Option<u32>,
-        mut f: impl FnMut(&mut Self),
+        mut f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
@@ -401,7 +401,7 @@ impl ServerGame<'_> {
         for (conn, mob, e) in
             sunrise_gameplay_common::game::creatures::RemainingActions::new(events)
         {
-            self.guest_hit_by(conn, |g| g.guest_mob_event(mob, e));
+            self.guest_hit_by(conn, |g, lp| g.guest_mob_event(mob, e));
         }
     }
 
@@ -489,7 +489,7 @@ impl ServerGame<'_> {
             .find(|g| g.entity_id as u32 == id)
             .map(|g| g.conn);
         if let Some(conn) = conn {
-            self.guest_hit_by(conn, |g| {
+            self.guest_hit_by(conn, |g, lp| {
                 let hit = Hit::Entity {
                     who: Who::Player,
                     at,
@@ -507,13 +507,13 @@ impl ServerGame<'_> {
     /// out once the guest's server copy has travelled (`guest_server_tick`);
     /// a push with no hurt goes out at once.
     pub(in crate::game::server_side) fn guest_hit_by<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
-        f: impl FnOnce(&mut Self) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        let (result, pushed) = self.as_guest(conn, |g| {
+        let (result, pushed) = self.as_guest(conn, |g, lp| {
             let before = g.pl.player.as_ref().map(|p| p.velocity);
-            let result = f(g);
+            let result = f(g, lp);
             let pushed =
                 g.pl.player
                     .as_ref()
@@ -528,10 +528,10 @@ impl ServerGame<'_> {
     /// A player's melee hit on a guest (Player.causeExtraKnockback on a
     /// ServerPlayer): a hurt that marked the velocity sends it at once, and
     /// the server's copy goes back to the velocity it had before the hit.
-    pub fn guest_struck_by<R>(&mut self, conn: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
-        let (result, sent) = self.as_guest(conn, |g| {
+    pub fn guest_struck_by<R>(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R) -> Option<R> {
+        let (result, sent) = self.as_guest(conn, |g, lp| {
             let before = g.pl.player.as_ref().map(|p| p.velocity);
-            let result = f(g);
+            let result = f(g, lp);
             let sent = g.pl.player.as_mut().zip(before).and_then(|(p, before)| {
                 std::mem::take(&mut p.health.sync_velocity)
                     .then(|| std::mem::replace(&mut p.velocity, before))

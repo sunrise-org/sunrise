@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
             });
             return Ok(would_change);
         }
-        self.for_player(target, |game| {
+        self.for_player(target, |game, lp| {
             game.load_advancements();
             let Some(index) = game.common.adv.tree.find_id(id.as_str()) else {
                 return Err(AdvancementError::UnknownAdvancement);
@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = self.native_entity_target(player.entity()) else {
             return;
         };
-        let _ = self.for_player(target, |game| {
+        let _ = self.for_player(target, |game, lp| {
             game.load_advancements();
             let Some(index) = game.common.adv.tree.find_id(id) else {
                 return;
@@ -272,7 +272,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         values: StatValues,
     ) -> bool {
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             // A local counter loads lazily; guest turns already own their counter.
             if game.server.pl.lan_acting.is_none() {
                 game.load_stats();
@@ -303,7 +303,7 @@ impl crate::game::ServerGame<'_> {
         let ty = stat_type.path();
         let key = namespaced(key);
         self.native_player_current(player)
-            && self.native_as_player_handle(player, |game| game.award_stat(ty, &key, amount))
+            && self.native_as_player_handle(player, |game, lp| game.award_stat(ty, &key, amount))
     }
     /// `Player.resetStat`: sets the statistic back to 0, which scoreboard
     /// criteria follow. False for a player it can't reach.
@@ -316,7 +316,7 @@ impl crate::game::ServerGame<'_> {
         let ty = stat_type.path();
         let key = namespaced(key);
         self.native_player_current(player)
-            && self.native_as_player_handle(player, |game| game.pl.stats.reset(ty, &key))
+            && self.native_as_player_handle(player, |game, lp| game.pl.stats.reset(ty, &key))
     }
 
     /// Whether the player's recipe book knows `recipe`
@@ -370,7 +370,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|id| index.contains(id))
             .collect();
         let mut count = 0;
-        self.native_as_player_handle(player, |game| {
+        self.native_as_player_handle(player, |game, lp| {
             count = game.change_recipes(give, &ids);
         })
         .then_some(count)

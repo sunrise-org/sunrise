@@ -1111,7 +1111,7 @@ impl crate::game::ServerGame<'_> {
         }
         // No start or slot is published until the existing validation succeeds.
         let call = self
-            .with_source(sources[0].clone(), |g| g.prepare_function_call(ctx))
+            .with_source(sources[0].clone(), |g, lp| g.prepare_function_call(ctx))
             .ok()??;
         let call = std::sync::Arc::new(call);
         let tasks: Vec<_> = sources
@@ -1123,7 +1123,7 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for task in &tasks {
-            self.with_source(task.source.clone(), |g| {
+            self.with_source(task.source.clone(), |g, lp| {
                 g.start_function_call(&task.call.functions)
             });
         }
@@ -2174,7 +2174,7 @@ mod tests {
                 silent: true,
                 ..game.player_source()
             };
-            let (keys, callbacks) = game.with_source(source, |g| {
+            let (keys, callbacks) = game.with_source(source, |g, lp| {
                 capture(g, &format!("{prefix}function h155c:zero"))
             });
             assert!(keys.is_empty());

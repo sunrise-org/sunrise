@@ -226,7 +226,7 @@ impl crate::game::ServerGame<'_> {
             let landed: Vec<Landed> = (batch.stabs.iter())
                 .filter_map(|s| self.land_player_stab(batch.attacker, s))
                 .collect();
-            self.as_guest(batch.attacker, |g| g.after_player_stabs(&batch, &landed));
+            self.as_guest(batch.attacker, |g, lp| g.after_player_stabs(&batch, &landed));
         }
     }
 
@@ -242,7 +242,7 @@ impl crate::game::ServerGame<'_> {
             .map(|a| (a.entity_id, self.common.player_text(&a.name, a.uuid)))?;
         let attack = self.attack_of(attacker_id);
         let land = |g: &mut Self| {
-            g.with_attack(attack.clone(), |g| {
+            g.with_attack(attack.clone(), |g, lp| {
                 g.server.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 g.note_player_attacker(
                     "minecraft:spear",

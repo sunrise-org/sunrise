@@ -149,7 +149,7 @@ pub fn place_host(game: &mut crate::game::ServerGame<'_>) {
 
 /// Put the follow-up blow outside the victim's damage cooldown.
 pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, conn: u32) {
-    game.as_guest(conn, |game| {
+    game.as_guest(conn, |game, lp| {
         let health = &mut game.pl.player.as_mut().unwrap().health;
         while health.hurt.cooldown > 0 {
             health.advance_damage_cooldown();
@@ -242,7 +242,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         assert_eq!(s.score_recorded.health_and_absorption, None);
     }
     with_guests(|game| {
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             assert_fresh_twins(game);
             assert_fresh_sculk(&game.server.pl);
             let (c, s) = (&mut game.common.pl, &mut game.server.pl);
@@ -261,7 +261,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         })
         .unwrap();
         // Nothing resets between turns of the same body.
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             let (c, s) = (&game.common.pl, &game.server.pl);
             assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
             assert_eq!(c.death_cause.as_deref(), Some("kill"));
@@ -274,7 +274,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         game.install_guest_body(12, |g| g.motion = None).unwrap();
         let play = &game.server.lan.as_ref().unwrap().play[&12];
         assert_fresh_body(&play.common, &play.server);
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             assert_fresh_sculk(&game.server.pl);
             let (c, s) = (&game.common.pl, &game.server.pl);
             assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
@@ -284,7 +284,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         })
         .unwrap();
         // Another guest's first turn is untouched by all of it.
-        game.as_guest(13, |game| {
+        game.as_guest(13, |game, lp| {
             assert_fresh_twins(game);
             assert_fresh_sculk(&game.server.pl);
         })
@@ -300,7 +300,7 @@ fn a_guests_combat_record_lives_in_its_boxes() {
     with_guests(|game| {
         let at = game.common.lv.world.game_time;
         assert!(game.guest_combat_record(12).is_none());
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             assert!(game.guest_combat_record(12).is_some());
             game.server.pl.combat.0.note_hurt_by_player(
                 sunrise_gameplay_common::game::combat_common::PlayerCredit(7),
@@ -313,9 +313,9 @@ fn a_guests_combat_record_lives_in_its_boxes() {
                 .and_then(|c| c.player_credit(at).map(|c| c.0))
         };
         assert_eq!(credit(game), Some(7));
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             assert!(game.guest_combat_record(13).is_none(), "13 has not acted");
-            game.as_guest(13, |game| {
+            game.as_guest(13, |game, lp| {
                 assert!(game.guest_combat_record(13).is_some());
                 assert!(
                     game.guest_combat_record(12).is_none(),
@@ -333,7 +333,7 @@ fn a_guests_combat_record_lives_in_its_boxes() {
         assert_eq!(credit(game), Some(7));
         game.install_guest_body(12, |g| g.motion = None).unwrap();
         assert!(game.guest_combat_record(12).is_none());
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             assert!(game.server.pl.combat.0.player_credit(at).is_none())
         })
         .unwrap();
@@ -356,7 +356,7 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                 .hub
                 .update_guest(conn, |g| g.inventory[0] = stack(name))
                 .unwrap();
-            game.as_guest(conn, |_| {}).unwrap();
+            game.as_guest(conn, |_, lp| {}).unwrap();
         }
         game.common.pl.inventory[0] = stack("minecraft:emerald");
         let row = |game: &crate::game::ServerGame<'_>, conn: u32| {
@@ -370,7 +370,7 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                 .inventory[0]
                 .clone()
         };
-        game.as_guest(12, |game| {
+        game.as_guest(12, |game, lp| {
             assert_eq!(game.common.pl.inventory[0], stack("minecraft:dirt"));
             assert_eq!(row(game, 12), stack("minecraft:emerald"));
             let before = game
@@ -383,7 +383,7 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                 .unwrap()
                 .position;
             game.common.pl.player.as_mut().unwrap().position.x += 5.0;
-            game.as_guest(13, |game| {
+            game.as_guest(13, |game, lp| {
                 // Putting the guest aside writes nothing back to its row.
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                 assert_eq!(guest.position, before);

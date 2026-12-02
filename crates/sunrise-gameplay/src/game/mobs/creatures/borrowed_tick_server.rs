@@ -1496,7 +1496,7 @@ impl crate::game::ServerGame<'_> {
             let (relifted, (callback_panic, legacy_unchanged)) = self.hand_back_mob_batch(
                 mobs,
                 observer.as_ref(),
-                |game, restored_offset, restored| {
+                |game, lp, restored_offset, restored| {
                     let same_rows = same_rows && restored_offset == 0;
                     game.file_mob_section_entries(&mut section_entered);
                     std::mem::swap(&mut game.server.last_hurt_by_player, &mut player_credit);
@@ -1758,7 +1758,7 @@ impl crate::game::ServerGame<'_> {
                                 && let Some(i) = super::super::native_ticks::place(
                                     &game.common.lv.entities.mobs,
                                     *at,
-                                    |m| m.core.id == *id,
+                                    |m, lp| m.core.id == *id,
                                 )
                             {
                                 game.sync_sleeping_mob(i);
@@ -2000,10 +2000,10 @@ impl crate::game::ServerGame<'_> {
 
     #[inline(always)]
     fn hand_back_mob_batch<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mobs: sunrise_sim::join_seq::JoinList<Mob>,
         observer: Option<&WriteObserver>,
-        run: impl FnOnce(&mut Self, usize, &mut Option<sunrise_sim::join_seq::ListStamp>) -> R,
+        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, usize, &mut Option<sunrise_sim::join_seq::ListStamp>) -> R,
     ) -> (sunrise_sim::join_seq::JoinList<Mob>, R) {
         let restored_offset = self.common.lv.entities.mobs.len();
         let before_restore = mobs.stamp();
@@ -2110,7 +2110,7 @@ struct GameMobInsideAccess<'a, 'g> {
 
 impl GameMobInsideAccess<'_, '_> {
     fn slot(&self) -> Option<usize> {
-        native_ticks::place(&self.game.common.lv.entities.mobs, self.slot, |m| {
+        native_ticks::place(&self.game.common.lv.entities.mobs, self.slot, |m, lp| {
             m.core.id == self.mob_id && m.core.join == self.join && !m.removed
         })
     }

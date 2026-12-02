@@ -741,7 +741,7 @@ impl ServerGame<'_> {
                             == stack.count()
                     }
                     (None, Some(slot)) => game.replace_crafted_menu_slot(menu, slot, held),
-                    (None, None) => game.native_as_player_handle(player, |game| {
+                    (None, None) => game.native_as_player_handle(player, |game, lp| {
                         game.journal_player(player.uuid());
                         game.pl.carried = Some(held);
                     }),
@@ -898,7 +898,7 @@ impl ServerGame<'_> {
             return 0;
         };
         let mut went = 0;
-        self.native_as_player(player, |g| {
+        self.native_as_player(player, |g, lp| {
             if g.player_place(place).is_none() {
                 return;
             }
@@ -1030,7 +1030,7 @@ impl ServerGame<'_> {
             return 0;
         };
         let mut took = 0;
-        self.native_as_player(player, |g| {
+        self.native_as_player(player, |g, lp| {
             let creative = g.pl.creative && matches!(place, ItemPlace::PlayerHand { .. });
             let Some(slot) = g.player_place(place) else {
                 return;

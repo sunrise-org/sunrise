@@ -20,11 +20,11 @@ impl ServerGame<'_> {
     /// `MinecraftServer.runServer`'s finally: once startup begins, every exit
     /// stops and saves the server, including a failed init or tick.
     pub fn run_server_lifecycle(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dedicated: bool,
-        run: impl FnOnce(&mut Self) -> Result<ServerRunOutcome>,
+        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<ServerRunOutcome>,
     ) -> Result<()> {
-        let run = catch_unwind(AssertUnwindSafe(|| run(self)));
+        let run = catch_unwind(AssertUnwindSafe(|| run(self, lp)));
         let crashed = run.is_err();
         let (orderly, result) = match run {
             Ok(Ok(ServerRunOutcome::Orderly)) => (true, Ok(())),

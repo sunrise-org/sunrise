@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         let (uuids, next_entity, random, events, _snapshot) = self.with_lifted_mobs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, mobs| {
+            |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 let mut uuids = std::mem::take(&mut game.common.lv.persist.uuids);

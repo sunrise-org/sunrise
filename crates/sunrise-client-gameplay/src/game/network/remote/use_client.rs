@@ -12,7 +12,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         if done
             && self.common.pl.swings_started != swings
-            && let Some(after) = self.with_hand(hand, |g| g.held().map(|s| s.count))
+            && let Some(after) = self.with_hand(hand, |g, lp| g.held().map(|s| s.count))
             && (Some(after) != before || self.common.pl.creative)
         {
             self.client.heights.item_used(hand);
@@ -378,7 +378,7 @@ impl crate::game::ClientGame<'_> {
         attempt: mod_api::InteractionAttempt,
         hit: Option<Hit>,
     ) -> bool {
-        let before = self.with_hand(hand, |g| g.held().map(|s| s.count));
+        let before = self.with_hand(hand, |g, lp| g.held().map(|s| s.count));
         let swings = self.common.pl.swings_started;
         let done = self.remote_use_item_on(hand, attempt, hit);
         self.finish_remote_use_block(hand, before, swings, done);
@@ -461,7 +461,7 @@ impl crate::game::ClientGame<'_> {
             && mod_api::__private::listened(mod_api::HookId::RightClickEmpty)
             && !self.entity_targeted()
             && self.pick().is_none();
-        if miss && self.with_hand(hand, |g| g.held().is_none()) {
+        if miss && self.with_hand(hand, |g, lp| g.held().is_none()) {
             self.native_right_click_empty(hand);
         }
         // A successful Item.use always drops the hand (LocalPlayer.itemUsed).

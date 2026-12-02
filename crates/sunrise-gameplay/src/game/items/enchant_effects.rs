@@ -764,7 +764,7 @@ impl ServerGame<'_> {
                         position: None,
                         attack: Some((actors.victim, actors.source)),
                     };
-                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, effect| {
+                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, lp, effect| {
                         game.apply_post_attack(effect, *level, affected, holder, slot);
                     });
                 } else {
@@ -775,10 +775,10 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn apply_bound_entity_effect(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         effect: &EntityEffect,
         invocation: &EntityEffectUse<'_>,
-        builtin: &mut impl FnMut(&mut Self, &Value),
+        builtin: &mut impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn, &Value),
     ) {
         match effect {
             EntityEffect::Builtin(effect) => builtin(self, effect),
@@ -853,7 +853,7 @@ impl ServerGame<'_> {
                 let ticks = (value("duration") * 20.0) as i32;
                 match target {
                     Some(target @ (Target::Player | Target::Guest(_))) => {
-                        self.for_player(target, |game| {
+                        self.for_player(target, |game, lp| {
                             if let Some(p) = game.common.pl.player.as_mut() {
                                 let _ = p.ignite_for_ticks(ticks);
                             }
@@ -967,7 +967,7 @@ impl ServerGame<'_> {
                 let amount = value("amount") as i32;
                 match self.post_attack_target(holder) {
                     Some(target @ (Target::Player | Target::Guest(_))) => {
-                        self.for_player(target, |game| game.damage_player_equipment(slot, amount));
+                        self.for_player(target, |game, lp| game.damage_player_equipment(slot, amount));
                     }
                     Some(Target::Mob(id)) if (slot as usize) < MOB_SLOTS.len() => {
                         self.wear_mob_piece(id, slot as usize, amount.max(0) as u32);
@@ -1102,7 +1102,7 @@ impl ServerGame<'_> {
                         position: Some(position),
                         attack: None,
                     };
-                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, effect| {
+                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, lp, effect| {
                         match effect["type"]
                             .as_str()
                             .map(|s| s.trim_start_matches("minecraft:"))
@@ -1216,7 +1216,7 @@ impl ServerGame<'_> {
                         position: Some(position),
                         attack: None,
                     };
-                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, effect| {
+                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, lp, effect| {
                         game.apply_piercing_effect(effect, level)
                     });
                 } else {
@@ -1271,7 +1271,7 @@ impl ServerGame<'_> {
                 self.add_mob_effect(id, effect, None);
             }
             Some(target @ (Target::Player | Target::Guest(_))) => {
-                self.for_player(target, |game| game.add_player_effect_from(effect, None));
+                self.for_player(target, |game, lp| game.add_player_effect_from(effect, None));
             }
             _ => {}
         }
@@ -1706,7 +1706,7 @@ impl ServerGame<'_> {
                         position: Some(position),
                         attack: None,
                     };
-                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, effect| {
+                    self.apply_bound_entity_effect(bound, &invocation, &mut |game, lp, effect| {
                         match effect["type"]
                             .as_str()
                             .map(|s| s.trim_start_matches("minecraft:"))

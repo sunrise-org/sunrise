@@ -61,17 +61,17 @@ impl crate::game::ServerGame<'_> {
     /// The addressed player's menu owns its level. Run its lifecycle there, even when
     /// a callback from another level requested it, and restore the caller's level.
     pub(in crate::game) fn in_menu_owner_level<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
-        run: impl FnOnce(&mut Self) -> R,
+        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
         let dim = super::Dim::from_id(&guest.dimension);
         if dim == self.common.lv.dim {
-            return Some(run(self));
+            return Some(run(self, lp));
         }
         let back = self.enter_command_level(dim)?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, lp)));
         self.enter_command_level(back);
         match result {
             Ok(value) => Some(value),

@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
         answer: Option<&StackedOutcome>,
     ) -> Option<(Vec<ItemStack>, Vec<usize>)> {
         let mut click = prepared.take()?;
-        self.with_lan_lifted(|game, host| {
+        self.with_lan_lifted(|game, lp, host| {
             let rules = ItemRules(
                 game.items(),
                 &game.stations().enchantments,
@@ -69,7 +69,7 @@ impl crate::game::ServerGame<'_> {
             let picked = self.stacked_pickup(
                 route,
                 frozen,
-                move |game| {
+                move |game, lp| {
                     let (carried, clicked) =
                         game.server
                             .lan
@@ -78,8 +78,8 @@ impl crate::game::ServerGame<'_> {
                             .click_stacks(conn, slot, &game.lv.world)?;
                     (carried == stacks.carried && clicked == stacks.clicked).then(|| stacks.clone())
                 },
-                |game, carried, clicked| {
-                    game.with_lan_lifted(|game, host| {
+                |game, lp, carried, clicked| {
+                    game.with_lan_lifted(|game, lp, host| {
                         let mut prepared = prepared.borrow_mut();
                         let Some(prepared) = prepared.as_mut() else {
                             return false;
@@ -97,7 +97,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .unwrap_or(false)
                 },
-                move |game, answer| {
+                move |game, lp, answer| {
                     // What the click writes belongs to the action: the guest's inventory and
                     // cursor, and the container's block entities.
                     game.journal_guest_click(conn);
@@ -132,8 +132,8 @@ impl crate::game::ServerGame<'_> {
     /// the call and the game is not left without it. `None` when there is no host to lift,
     /// which includes a call made while the host is already lifted.
     pub fn with_lan_lifted<R>(
-        &mut self,
-        f: impl FnOnce(&mut Self, &mut LanHost) -> R,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut LanHost) -> R,
     ) -> Option<R> {
         let mut host = self.server.lan.take()?;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut host)));

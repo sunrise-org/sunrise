@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The hand whose use ended the click, if any.
     pub fn use_item(&mut self) -> Result<Option<Hand>> {
-        self.with_player_actor(|game| game.use_item_as_player())
+        self.with_player_actor(|game, lp| game.use_item_as_player())
     }
     /// `Minecraft.startUseItem`: the main hand, then the off hand.
     pub fn use_item_as_player(&mut self) -> Result<Option<Hand>> {
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(GuestUse::OnBlock { hand, .. }) = self.server.guest_use
                 && let Some(hit) = self.pick()
             {
-                self.with_hand(hand, |game| {
+                self.with_hand(hand, |game, lp| {
                     let held = game.held().cloned();
                     if matches!(
                         game.right_click_block(&hit, hand, held.as_ref()),
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
         let guest = self.server.guest_use;
         if let Some(GuestUse::Entity(hand, target)) = guest {
             return Ok(self
-                .with_hand(hand, |g| g.interact_entity(Some(target)))?
+                .with_hand(hand, |g, lp| g.interact_entity(Some(target)))?
                 .then_some(hand));
         }
         let on_block = matches!(guest, Some(GuestUse::OnBlock { .. }));
@@ -205,10 +205,10 @@ impl crate::game::ServerGame<'_> {
         };
         for hand in hands {
             // The off hand's turn starts on the entity too (Minecraft.startUseItem).
-            if entity && hand == Hand::Off && self.with_hand(hand, |g| g.interact_entity(None))? {
+            if entity && hand == Hand::Off && self.with_hand(hand, |g, lp| g.interact_entity(None))? {
                 return Ok(Some(hand));
             }
-            if self.with_hand(hand, |game| game.use_hand(block_hit.as_ref()))? {
+            if self.with_hand(hand, |game, lp| game.use_hand(block_hit.as_ref()))? {
                 return Ok(Some(hand));
             }
         }

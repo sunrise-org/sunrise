@@ -39,7 +39,7 @@ fn cancel_action_undoes_real_game_listener_block_and_deferred_drop() {
         let before = game.lv.world.block(0, 64, 0);
         let drops = game.lv.entities.dropped.len();
         let menu = Menu::new(tests::state());
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
                 run(
@@ -81,7 +81,7 @@ fn nested_real_game_commit_then_trap_rolls_back_next_placement_succeeds() {
             .unwrap();
         let before = game.lv.world.block(0, 64, 0);
         let menu = Menu::new(tests::state());
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
                 run(
@@ -90,7 +90,7 @@ fn nested_real_game_commit_then_trap_rolls_back_next_placement_succeeds() {
                     |_, s| tests::placement(s),
                     |host| {
                         let identity = host.identity;
-                        host.game.storage_scope(|game, _| {
+                        host.game.storage_scope(|game, lp, _| {
                             let mut inner = GameHost::new(game, identity);
                             inner.game.journal_set_block([0, 64, 0], dirt);
                             menu.edit(&mut inner, |s| {
@@ -138,7 +138,7 @@ fn outer_real_game_abort_undoes_applied_menu_block_cost_rng_and_drops() {
         let before = game.lv.world.block(0, 64, 0);
         let drops = game.lv.entities.dropped.len();
         let menu = Menu::new(tests::state());
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
                 run(
@@ -178,7 +178,7 @@ fn real_save_gate_and_save_all_refuse_action_savepoint() {
     with_game(|game| {
         let identity = identity(game);
         let menu = Menu::new(tests::state());
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
                 run(
@@ -212,7 +212,7 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
         let identity = identity(game);
         let menu = Menu::new(tests::state());
         let initial = game.lv.entities.dropped.len();
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
                 run(
@@ -232,7 +232,7 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
                             ItemStack::new("minecraft:stone", 1),
                         ));
                         let identity = host.identity;
-                        host.game.storage_scope(|game, _| {
+                        host.game.storage_scope(|game, lp, _| {
                             let mut inner = GameHost::new(game, identity);
                             inner.defer(Effect::Drop(
                                 [0, 64, 0],
@@ -281,7 +281,7 @@ fn abandoned_token_releases_real_save_gate_and_publishes_nothing() {
         let menu = Menu::new(tests::state());
         let drops = game.lv.entities.dropped.len();
         assert!(sunrise_gameplay_common::game::CommonGame::admit_entity_save().is_ok());
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
                 run(

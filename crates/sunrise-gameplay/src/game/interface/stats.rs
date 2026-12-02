@@ -131,13 +131,13 @@ impl crate::game::ServerGame<'_> {
             ty,
             key,
             n,
-            |game| {
+            |game, lp| {
                 game.server
                     .pl
                     .lan_acting_uuid
                     .zip(game.server.pl.lan_acting_name.clone())
             },
-            |game| &mut game.pl.stats,
+            |game, lp| &mut game.pl.stats,
         );
     }
 
@@ -148,12 +148,12 @@ impl crate::game::ServerGame<'_> {
     /// Edit the award before borrowing its owner's stats. The normal counter,
     /// dirty set and scoreboard event are all written by `Stats::add`.
     pub(in crate::game::server_side) fn award_stat_to(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         ty: &str,
         key: &str,
         n: i32,
         identity: impl FnOnce(&Self) -> Option<(u128, String)>,
-        stats: impl FnOnce(&mut Self) -> &mut Stats,
+        stats: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> &mut Stats,
     ) {
         // No listener, no player name copied: per-tick counters come through here.
         if mod_api::__private::listened(mod_api::HookId::PlayerStatAward)
@@ -162,10 +162,10 @@ impl crate::game::ServerGame<'_> {
             if let Some((ty, key, amount)) = namespaced(ty, |stat_type| {
                 self.edited_stat_award(player, &name, stat_type, key, n)
             }) {
-                stats(self).add(ty.strip_prefix("minecraft:").unwrap_or(&ty), &key, amount);
+                stats(self, lp).add(ty.strip_prefix("minecraft:").unwrap_or(&ty), &key, amount);
             }
         } else {
-            stats(self).add(ty, key, n);
+            stats(self, lp).add(ty, key, n);
         }
     }
     /// `Player.awardStat(Identifier)`: `n` more of the custom statistic `key`.
@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
             Some(CombatPlayer::Parked(guest)) => match self.outer_depth(guest.conn) {
                 Some(depth) => self.award_displaced_stat(depth, key, n),
                 None => {
-                    self.as_guest(guest.conn, |g| g.award_custom_stat(key, n));
+                    self.as_guest(guest.conn, |g, lp| g.award_custom_stat(key, n));
                 }
             },
             None => {}
@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
                 "custom",
                 key,
                 n,
-                |game| {
+                |game, lp| {
                     let boxes = game.outer_boxes(depth)?;
                     boxes.server.lan_acting_uuid.map(|uuid| {
                         (
@@ -227,7 +227,7 @@ impl crate::game::ServerGame<'_> {
                         )
                     })
                 },
-                |game| {
+                |game, lp| {
                     &mut game
                         .outer_boxes_mut(depth)
                         .expect("a suspended turn keeps its outer player's boxes")

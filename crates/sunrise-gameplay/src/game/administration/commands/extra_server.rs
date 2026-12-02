@@ -502,7 +502,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn transmit_range(&mut self, t: Target) -> f64 {
         if matches!(t, Target::Guest(_)) {
             return self
-                .for_player(t, |g| g.transmit_range(Target::Player))
+                .for_player(t, |g, lp| g.transmit_range(Target::Player))
                 .unwrap_or(0.0);
         }
         if t == Target::Player {

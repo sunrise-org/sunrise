@@ -138,7 +138,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let events = game.with_lifted_mobs(
                     sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
-                    |game, mobs| {
+                    |game, lp, mobs| {
                         let mob = mobs.iter_mut().find(|m| m.core.id == decision.mob)?;
                         let mut events = Vec::new();
                         sunrise_sim::mobs::fox::consumed_before_effects(

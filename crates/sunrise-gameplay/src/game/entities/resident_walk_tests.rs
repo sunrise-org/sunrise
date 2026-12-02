@@ -2625,7 +2625,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         );
 
         // Probe inside a guest swap: local player becomes DisplacedPlayer, guest becomes InPlacePlayer, no alias duplication.
-        game.with_guest_swap(10, Dim::Overworld, |game| {
+        game.with_guest_swap(10, Dim::Overworld, |game, lp| {
             let expected_swapped = raw_storage_census(game, Dim::Overworld, &[]);
             assert_oracle_matches(game, Dim::Overworld, &expected_swapped, "inside_guest_swap");
             let spare = game.outer_boxes_mut(0).unwrap();
@@ -2670,9 +2670,9 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         }
         game.reset_entity_residency();
         let hook_a = game.take_entity_id();
-        game.with_guest_swap(16, Dim::Overworld, |game| {
+        game.with_guest_swap(16, Dim::Overworld, |game, lp| {
             game.install_fishing_hook(Hook::remote(hook_a, pos, [5, 6, 7, 8]));
-            game.with_guest_swap(17, Dim::Overworld, |game| {
+            game.with_guest_swap(17, Dim::Overworld, |game, lp| {
                 let mut scratch = MembershipScratch::default();
                 let mut actors = Vec::new();
                 let rows = project_membership_sources(
@@ -2797,7 +2797,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         ));
         host.play.insert(19, PlayerBoxes::default());
         game.reset_entity_residency();
-        game.with_guest_swap(19, Dim::Overworld, |game| {
+        game.with_guest_swap(19, Dim::Overworld, |game, lp| {
             let mut scratch = MembershipScratch::default();
             game.install_fishing_hook(Hook::remote(hook_id, Vec3::new(0.5, 64.0, 0.5), [1; 4]));
             let present = |rows: &[WalkEntry]| rows.iter().any(|row| row.member.id == NonZeroU32::new(hook_id));
@@ -3001,7 +3001,7 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
                 join: queued_join,
             });
             BATCH_JOIN_PROBE.set(Some((queued_id, true)));
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 assert!(game.native_joins_flush(false, queued_id));
                 assert_eq!(BATCH_JOIN_PROBE.get(), Some((queued_id, true)));
                 let mut scratch = MembershipScratch::default();
@@ -3069,7 +3069,7 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
         assert_oracle_matches(game, Dim::Overworld, &before, "before_transaction");
 
         // Open transaction, discard boat (Removal::Other) and mob (mob.removed), probe inside, then abort.
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let boat_ref = game.entity(boat_id).unwrap();
             let mob_ref = game.entity(mob_id).unwrap();
             assert!(game.entity_discard(boat_ref));
@@ -3106,7 +3106,7 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
         assert_oracle_matches(game, Dim::Overworld, &after_abort, "after_tx_abort");
 
         // Commit removal of the boat and verify it disappears cleanly.
-        game.storage_scope(|game, _| {
+        game.storage_scope(|game, lp, _| {
             let boat_ref = game.entity(boat_id).unwrap();
             assert!(game.entity_discard(boat_ref));
             let inside_commit = raw_storage_census(game, Dim::Overworld, &[]);

@@ -422,7 +422,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(StartRidingRefusal::NoEntity);
             }
             return self
-                .for_player(rider, |game| {
+                .for_player(rider, |game, lp| {
                     game.try_start_riding_with(Target::Player, vehicle, force, onto_player)
                 })
                 .unwrap_or(Err(StartRidingRefusal::NoEntity));
@@ -738,7 +738,7 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Mob(id) => self.dismount_mob(id),
             Target::Player | Target::Guest(_) => {
-                self.for_player(t, |g| g.stop_riding());
+                self.for_player(t, |g, lp| g.stop_riding());
             }
             Target::General(id) => self.dismount_general(id, vehicle),
             _ => return false,
@@ -793,7 +793,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(target) = target
                     && self.native_vehicle_id(target) == Some(vehicle)
                 {
-                    self.for_player(target, |g| g.stop_riding_from_removed_vehicle(vehicle, y));
+                    self.for_player(target, |g, lp| g.stop_riding_from_removed_vehicle(vehicle, y));
                 }
             } else if self.native_vehicle_id(Target::Mob(id)) == Some(vehicle) {
                 self.dismount_mob_from_removed_vehicle(id, y);
@@ -1846,7 +1846,7 @@ pub mod tests {
                 Ok(vec![one, cow, pig])
             );
             // On its own turn too, before the turn's end writes the record back.
-            game.as_guest(2, |game| {
+            game.as_guest(2, |game, lp| {
                 assert!(game.start_riding_target(Target::Player, Target::Mob(140), true));
                 assert_eq!(
                     collect_entity_visit(|visit| ghast.visit_passengers(game, visit)),
@@ -2059,7 +2059,7 @@ pub mod tests {
             })
             .unwrap();
             assert!(cow.leash_to(game, player));
-            let dropped = game.as_guest(1, |game| game.drop_all_leash_connections());
+            let dropped = game.as_guest(1, |game, lp| game.drop_all_leash_connections());
             assert_eq!(dropped, Some(true));
             assert_eq!(game.lv.entities.mobs[0].extra.leash, None);
             take_one_lead(game, at);
@@ -2228,7 +2228,7 @@ pub mod tests {
             let past_strider = [-0.5, 64.0, 1.5];
             assert_near(get_off(game, player, boat), past_boat);
             assert_near(get_off(game, player, strider), past_strider);
-            game.as_guest(1, |game| {
+            game.as_guest(1, |game, lp| {
                 assert_eq!(game.native_entity_target(player), Some(Target::Player));
                 assert_near(get_off(game, player, boat), past_boat);
                 assert_near(get_off(game, player, strider), past_strider);
@@ -2374,7 +2374,7 @@ pub mod tests {
                 hub.update_guest(1, |g| g.motion = Some(Box::new(motion)))
                     .unwrap();
                 assert!(cow.detach_leash(game, false));
-                game.as_guest(1, |game| {
+                game.as_guest(1, |game, lp| {
                     assert!(cow.leash_to(game, player));
                     assert_eq!(cow.leash_holder(game), Some(LeashHolder::Entity(player)));
                 })

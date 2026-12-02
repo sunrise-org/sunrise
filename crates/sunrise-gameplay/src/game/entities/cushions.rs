@@ -203,7 +203,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         id: u32,
     ) -> Option<Cushion> {
-        self.with_destroying_vehicle(super::commands::Target::Cushion(id), |game| {
+        self.with_destroying_vehicle(super::commands::Target::Cushion(id), |game, lp| {
             let i = game.lv.entities.cushions.iter().position(|c| c.id == id)?;
             let c = game.lv.entities.cushions.remove(i);
             crate::game::record_departure!(game.common.lv.dim, c.id, "minecraft:cushion", None);

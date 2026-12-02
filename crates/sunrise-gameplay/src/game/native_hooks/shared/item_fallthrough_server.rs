@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         self.server.guest_use = Some(sunrise_gameplay_common::game::GuestUse::on_block(
             self.common.hand,
         ));
-        let result = self.with_block_use_original(self.common.hand, |g| {
+        let result = self.with_block_use_original(self.common.hand, |g, lp| {
             let result = g.use_hand(Some(hit));
             if matches!(result, Ok(true)) && !g.server.use_failed {
                 g.finish_block_use(hit.pos, g.hand);

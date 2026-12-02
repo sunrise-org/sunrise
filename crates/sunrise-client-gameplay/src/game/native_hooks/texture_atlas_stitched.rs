@@ -11,7 +11,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn native_texture_atlas_stitched(&mut self, atlas: mod_api::TextureAtlas) {
         mod_api::dispatch_texture_atlas_stitched(
             |call| {
-                self.storage_scope(|game, _| {
+                self.storage_scope(|game, lp, _| {
                     let commit = call(game);
                     ((), commit)
                 });

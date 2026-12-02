@@ -43,10 +43,10 @@ impl ServerGame<'_> {
     /// Run `Block.fallOn`, including `MinecartTNT.causeFallDamage`, before the
     /// landing game event. A removed cart cannot resolve block restitution.
     pub(in crate::game) fn finish_cart_landing(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         landing: Option<CartLanding>,
         effect: BodyContact,
-        explode: impl FnOnce(&mut Self, f64) -> bool,
+        explode: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, f64) -> bool,
     ) -> bool {
         let Some(CartLanding {
             id,

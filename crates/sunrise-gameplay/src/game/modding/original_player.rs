@@ -171,10 +171,10 @@ impl crate::game::ServerGame<'_> {
     /// Make the callback's player addressable without publishing it in a level's player list
     /// or entity table. This also covers construction and the post-clone set-spawn event.
     pub fn with_cloning_player<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         scope: CloneScope,
-        run: impl FnOnce(&mut Self) -> R,
+        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let guest = self.command_guest(conn)?;
         let identity = ScopedPlayer {
@@ -183,7 +183,7 @@ impl crate::game::ServerGame<'_> {
             entity: matches!(scope, CloneScope::LendBody).then_some(guest.entity_id as u32),
         };
         self.common.player_state.cloning_players.push(identity);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, lp)));
         self.common.player_state.cloning_players.pop();
         match result {
             Ok(result) => Some(result),
@@ -201,12 +201,12 @@ impl crate::game::ServerGame<'_> {
     /// without placing it, reinitializes the replacement `ServerPlayer`, and dispatches
     /// `player_clone` with both holders journaled to `host.transaction`.
     pub(in crate::game::server_side) fn restore_cloned_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         destination: Dim,
         was_death: bool,
         restore_replacement: impl FnOnce(&mut sunrise_sim::lan::guest::Guest),
-        after_clone: impl FnOnce(&mut Self),
+        after_clone: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
         let Some((uuid, name)) = self.command_guest(conn).map(|g| (g.uuid, g.name.clone())) else {
             return false;
@@ -224,7 +224,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let previous = std::mem::take(&mut **map);
-        let _ = self.with_cloning_player(conn, CloneScope::Constructing, |game| {
+        let _ = self.with_cloning_player(conn, CloneScope::Constructing, |game, lp| {
             game.reinitialize_server_player(uuid, conn);
         });
         let encode_context = self.attachment_codec_context();
@@ -267,7 +267,7 @@ impl crate::game::ServerGame<'_> {
             *portal = Default::default();
         }
         self.refresh_parked_guest_protection(conn);
-        self.with_cloning_player(conn, CloneScope::LendBody, |game| {
+        self.with_cloning_player(conn, CloneScope::LendBody, |game, lp| {
             if let Some(original) = &mut original {
                 game.transactions
                     .push_retained_original(Arc::clone(&original.attachments.slot));
@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
                     std::panic::resume_unwind(panic);
                 }
             }
-            after_clone(game);
+            after_clone(game, lp);
         })
         .is_some()
     }

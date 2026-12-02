@@ -403,11 +403,11 @@ pub mod fake_action_tests {
         with_game(|game| {
             let (_, fake_conn, real_conn) = fake(game, None, 0);
             assert_eq!(
-                game.as_guest(fake_conn, |g| g.native_may_board(99)),
+                game.as_guest(fake_conn, |g, lp| g.native_may_board(99)),
                 Some(false)
             );
             assert_eq!(
-                game.as_guest(real_conn, |g| g.native_may_board(99)),
+                game.as_guest(real_conn, |g, lp| g.native_may_board(99)),
                 Some(true)
             );
         });

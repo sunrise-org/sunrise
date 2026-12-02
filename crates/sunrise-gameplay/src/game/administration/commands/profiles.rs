@@ -56,9 +56,9 @@ impl crate::game::ServerGame<'_> {
 
     /// `GameProfileArgument.getGameProfiles`: resolve the selector or use the caller's name lookup.
     fn resolve_profiles(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         argument: Option<&Arg>,
-        lookup: impl FnOnce(&mut Self, &str) -> Option<NameAndId>,
+        lookup: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &str) -> Option<NameAndId>,
     ) -> R<Vec<NameAndId>> {
         match argument {
             Some(Arg::Entity(selector)) => {
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
     /// Mods resolve plain names only from server state.
     pub(in crate::game) fn mod_game_profiles(&mut self, argument: &Arg) -> R<Vec<(u128, String)>> {
         Ok(self
-            .resolve_profiles(Some(argument), |game, name| {
+            .resolve_profiles(Some(argument), |game, lp, name| {
                 game.profile_by_name(name).map(|profile| NameAndId {
                     id: profile.uuid,
                     name: profile.name.to_owned(),

@@ -482,7 +482,7 @@ fn an_outer_abort_after_an_applied_click_restores_the_inventory() {
         with_local(|game| {
             // Row 90: the click is Applied inside a transaction that then aborts.
             script(Script::default());
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 assert_eq!(click(game), (3, 0, 0));
                 ((), false)
             });
@@ -845,7 +845,7 @@ pub(in crate::game) mod families {
                         guest.carried = stone(3);
                     });
                 script(Script::default());
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, packet(window, 0));
                     assert_eq!(dispatches(), 1, "the click is decided");
                     assert_eq!(
@@ -872,7 +872,7 @@ pub(in crate::game) mod families {
                         guest.carried = None;
                     });
                 script(Script::default());
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, packet(window, 2));
                     assert_eq!(dispatches(), 1, "the click is decided");
                     assert_eq!(furnace_items(game)[2], None);
@@ -1055,7 +1055,7 @@ pub(in crate::game) mod families {
                     g.carried = stone.clone();
                 });
                 script(Script::default());
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, packet(window, 2));
                     assert_eq!(game.lv.entities.mobs[0].extra.items[0], stone);
                     assert_eq!(guest_items(game), (None, dirt.clone()));
@@ -1081,7 +1081,7 @@ pub(in crate::game) mod families {
                 // A plain drag start joins the outer scope without dispatching a pickup.
                 // After abort the next pickup must dispatch, not just reset a leaked drag.
                 script(Script::default());
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(
                         12,
                         Serverbound::ContainerClick(ContainerClick {
@@ -1104,7 +1104,7 @@ pub(in crate::game) mod families {
                     take_clicked: Some(1),
                     ..Script::default()
                 });
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, packet(window, 2));
                     assert_eq!(dispatches(), 1, "an invalid answer was refused");
                     assert_eq!(
@@ -1135,7 +1135,7 @@ pub(in crate::game) mod families {
                     ..Script::default()
                 });
                 let emerald = Some(ItemStack::new("minecraft:emerald", 1));
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, packet(window, 2));
                     assert_eq!(dispatches(), 1);
                     assert_eq!(game.lv.entities.mobs[0].extra.items[0], emerald);
@@ -1173,7 +1173,7 @@ pub(in crate::game) mod families {
                 };
                 for (slot, expected) in [(0, &saddle), (1, &armor)] {
                     script(Script::default());
-                    game.storage_scope(|game, _| {
+                    game.storage_scope(|game, lp, _| {
                         game.lan_guest_packet(12, packet(window, slot));
                         assert_eq!(dispatches(), 1);
                         assert_eq!(guest_items(game), (None, Some(expected.clone())));
@@ -1202,7 +1202,7 @@ pub(in crate::game) mod families {
                     ..Script::default()
                 });
                 game.lv.world.modified.clear();
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, packet(window, 1));
                     assert_eq!(dispatches(), 1);
                     assert_eq!(equipment(game), (Some(saddle.clone()), Some(armor.clone())));
@@ -1348,7 +1348,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
             };
             // The hub's container click: the chest's slot and the cursor.
             give(game);
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 game.lan_guest_packet(12, packet(window, 0));
                 assert_eq!(state(game), (3, 0, 0));
                 ((), false)
@@ -1357,7 +1357,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
             // The guest's inventory menu: close the chest before the window-0 click.
             game.guest_close_all(12);
             give(game);
-            game.storage_scope(|game, _| {
+            game.storage_scope(|game, lp, _| {
                 game.lan_guest_packet(12, packet(0, 9));
                 assert_eq!(state(game), (0, 0, 3));
                 ((), false)
@@ -1797,7 +1797,7 @@ pub mod item_part_tests {
                 };
                 // Hub container click fires CarriedOnOther then OtherStackedOnMe inside transaction.
                 // Outer transaction abort restores both guest cursor and chest slot.
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, click_pkt(window, 0));
                     assert_eq!(
                         trace(),
@@ -2038,7 +2038,7 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 3))),
                     ..PartScript::default()
                 });
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, pkt(window, -999, 0, 5));
                     game.lan_guest_packet(12, pkt(window, 0, 1, 5));
                     assert!(trace().is_empty());
@@ -2245,7 +2245,7 @@ pub mod item_part_tests {
                         set_clicked: Some(Some(("minecraft:diamond", 2))),
                         ..PartScript::default()
                     });
-                    game.storage_scope(|game, _| {
+                    game.storage_scope(|game, lp, _| {
                         game.lan_guest_packet(12, pkt(mwin, -999, 0, 5));
                         game.lan_guest_packet(12, pkt(mwin, 0, 1, 5));
                         assert!(trace().is_empty());
@@ -2715,7 +2715,7 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 2))),
                     ..PartScript::default()
                 });
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                     assert_eq!(
                         game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
@@ -3188,7 +3188,7 @@ pub mod item_part_tests {
                     take_clicked: Some(4),
                     ..PartScript::default()
                 });
-                game.storage_scope(|game, _| {
+                game.storage_scope(|game, lp, _| {
                     game.lan_guest_packet(12, click_output);
                     assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                     assert!(

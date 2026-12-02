@@ -110,12 +110,12 @@ impl<'g> ServerGame<'g> {
     /// Run an operation in the named open server level. Operations that already use
     /// the level's own journal may cross levels even while another transaction is open.
     pub(in crate::game) fn with_server_level_mut<R, E>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         level: LevelRef,
         unavailable: E,
         stale: E,
         in_transaction: Option<E>,
-        f: impl FnOnce(&mut Self) -> Result<R, E>,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<R, E>,
     ) -> Result<R, E> {
         if !self.common.is_logical_server() {
             return Err(unavailable);
@@ -124,7 +124,7 @@ impl<'g> ServerGame<'g> {
             return Err(stale);
         }
         if level.dimension() == self.common.lv.dim.key() {
-            return f(self);
+            return f(self, lp);
         }
         let dim = self
             .server
@@ -140,7 +140,7 @@ impl<'g> ServerGame<'g> {
             return Err(in_transaction);
         }
         let back = self.enter_command_level(dim).ok_or(unavailable)?;
-        let result = f(self);
+        let result = f(self, lp);
         self.enter_command_level(back);
         result
     }

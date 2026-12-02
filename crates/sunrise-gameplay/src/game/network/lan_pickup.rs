@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
         let pickup = self.stacked_pickup(
             route,
             frozen,
-            move |game| {
+            move |game, lp| {
                 let now = game
                     .server
                     .lan
@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
                     .clone();
                 (now == carried).then(|| same.clone())
             },
-            move |game, carried, clicked| {
+            move |game, lp, carried, clicked| {
                 game.guest_menu_op(gi, &mut probe, |menu, env| {
                     menu.probe_carried_vanilla_override(
                         env,
@@ -132,7 +132,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .unwrap_or(false)
             },
-            |game, answer| {
+            |game, lp, answer| {
                 game.journal_guest_click(conn);
                 ran = action(game, menu, answer);
             },

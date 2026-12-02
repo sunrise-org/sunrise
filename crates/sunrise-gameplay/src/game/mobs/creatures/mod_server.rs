@@ -298,7 +298,7 @@ impl crate::game::ServerGame<'_> {
         let effect_attacker = shooter
             .as_ref()
             .map_or(self.own_entity_id() as u32, |s| s.0);
-        let result = self.guest_hit_by(victim_conn, |g| {
+        let result = self.guest_hit_by(victim_conn, |g, lp| {
             g.server.pl.combat.0.refuse_player_hit = refused;
             g.server.pl.combat.0.projectile_attacker = shooter;
             let saved_effect_attacker = g
@@ -1159,13 +1159,13 @@ impl crate::game::ServerGame<'_> {
     /// its place and motion from it (`conversion::motion_at`), the rest from the original as
     /// the events before this one left it.
     pub(in crate::game) fn convert_to_moved(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         from: &Mob,
         kind: &str,
         params: sunrise_sim::mobs::conversion::Params,
         pre_checked: bool,
         at_conversion: Option<&Mob>,
-        after: impl FnOnce(&mut Self, &mut Mob),
+        after: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Mob),
     ) -> Option<u32> {
         // Tick conversions can have been removed from the tick list before
         // their queued event is handled. Restore them until Post has returned.
@@ -1419,7 +1419,7 @@ impl crate::game::ServerGame<'_> {
     /// is on, with the curse sound and the elder's apparition.
     pub(in crate::game::server_side) fn elder_curse(&mut self, at: [f64; 3], silent: bool) {
         let mut cursed = Vec::new();
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             if g.elder_curse_player(at, silent) {
                 cursed.push(g.server.pl.lan_acting);
             }
@@ -1556,7 +1556,7 @@ impl crate::game::ServerGame<'_> {
                     .guest
                     .filter(|&c| self.server.pl.lan_acting != Some(c))
                 {
-                    let res = self.as_guest(shooter_conn, |g| {
+                    let res = self.as_guest(shooter_conn, |g, lp| {
                         g.arrow_hit_one_entity(&mut arrow, hit_who, amount, None)
                     });
                     if res.is_some()
@@ -1814,7 +1814,7 @@ impl crate::game::ServerGame<'_> {
                             // No nested block-break actor is in scope. A
                             // missing guest must not redirect to another player.
                             if let Some(result) =
-                                self.as_guest(conn, |game| game.handle_mob_events(vec![event]))
+                                self.as_guest(conn, |game, lp| game.handle_mob_events(vec![event]))
                             {
                                 result?;
                             }
@@ -2252,7 +2252,7 @@ impl crate::game::ServerGame<'_> {
                             source.with_entity(id, kind, sunrise_sim::health::DirectEntity::Living);
                     }
                     let result = match species {
-                        Species::Creeper | Species::Wither => self.with_hive_emptying_blast(|g| {
+                        Species::Creeper | Species::Wither => self.with_hive_emptying_blast(|g, lp| {
                             g.explode(source_mob, at, radius, source)
                         }),
                         Species::SulfurCube => self.explode_sulfur_cube(
@@ -4807,7 +4807,7 @@ impl crate::game::ServerGame<'_> {
         let mut catalyst_xp = 0;
         let consumed = self.catalyst_takes_experience(
             [m.core.position.x, m.core.position.y, m.core.position.z],
-            |game| {
+            |game, lp| {
                 let base = sunrise_sim::mobs::drops::base_experience(&mut dying);
                 let reward = game.mob_kill_experience(&mut dying, base);
                 catalyst_xp = if sunrise_sim::mobs::drops::drops_experience(&dying) {
@@ -4832,7 +4832,7 @@ impl crate::game::ServerGame<'_> {
                 _ => None,
             };
             if let Some(who) = who {
-                self.for_player(who, |g| {
+                self.for_player(who, |g, lp| {
                     // CatalystListener: trigger(player, killedEntity, damageSource).
                     let view = g.mob_entity(m);
                     let blow = g.last_blow(m);
@@ -4848,7 +4848,7 @@ impl crate::game::ServerGame<'_> {
             // Only the resolved player receives statistics and advancements.
             match killer {
                 Some(conn) if self.server.pl.lan_acting != Some(conn) => {
-                    self.as_guest(conn, |g| g.credit_kill(m));
+                    self.as_guest(conn, |g, lp| g.credit_kill(m));
                 }
                 _ => self.credit_kill(m),
             }
@@ -6361,7 +6361,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(conn) = guest.filter(|conn| self.server.pl.lan_acting != Some(*conn)) {
             let dispatched = self
-                .as_guest(conn, |g| {
+                .as_guest(conn, |g, lp| {
                     g.projectile_event("minecraft:projectile_shoot", owner, at);
                 })
                 .is_some();
@@ -6640,7 +6640,7 @@ impl crate::game::ServerGame<'_> {
             _retained,
         ) = self.with_lifted_mobs(
             sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
-            |game, mobs| {
+            |game, lp, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 let mut dead = Vec::new();
@@ -6833,9 +6833,9 @@ impl crate::game::ServerGame<'_> {
     /// rows in the same order, unwritten (the list's write stamp), with no spawn of the tick put
     /// before them.
     fn projectiles_told(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         projectiles: sunrise_sim::join_seq::JoinList<Projectile, false>,
-        tell: impl FnOnce(&mut Self),
+        tell: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> (sunrise_sim::join_seq::JoinList<Projectile, false>, bool) {
         #[cfg(any(test, feature = "test-support"))]
         PROJECTILE_HANDBACKS.with(|count| count.set(count.get() + 1));
@@ -6845,7 +6845,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
         );
         let restored = self.common.lv.entities.projectiles.stamp();
-        tell(self);
+        tell(self, lp);
         let same = no_spawns && self.common.lv.entities.projectiles.stamp() == restored;
         (self.common.lv.entities.projectiles.lift(), same)
     }
@@ -6921,7 +6921,7 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         let mut ticks = true;
                         let same;
-                        (projectiles, same) = self.projectiles_told(projectiles, |game| {
+                        (projectiles, same) = self.projectiles_told(projectiles, |game, lp| {
                             ticks = game.native_tick_pre_one(&mut round, id, kind);
                         });
                         hear = self.native_hears_impacts();
@@ -7196,7 +7196,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 let same;
-                (projectiles, same) = self.projectiles_told(projectiles, |game| {
+                (projectiles, same) = self.projectiles_told(projectiles, |game, lp| {
                     game.native_tick_post_one(&round, id, kind);
                 });
                 hear = self.native_hears_impacts();
@@ -7362,7 +7362,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (owner, guest, at) in shoot_events {
-            game.with_projectile_dispatch(&mut projectiles, |game| {
+            game.with_projectile_dispatch(&mut projectiles, |game, lp| {
                 game.projectile_shoot_event(owner, guest, at);
             });
         }
@@ -7422,7 +7422,7 @@ impl crate::game::ServerGame<'_> {
         let creative = self.common.pl.creative;
         self.with_lifted_projectiles(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, projectiles| {
+            |game, lp, projectiles| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 projectiles.retain(|shot| {
@@ -8095,12 +8095,12 @@ impl crate::game::ServerGame<'_> {
     /// `LivingConversionEvent.Pre`, which the lightning asks before it picks
     /// its outcome.
     pub fn convert_to(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         from: &Mob,
         kind: &str,
         params: sunrise_sim::mobs::conversion::Params,
         pre_checked: bool,
-        after: impl FnOnce(&mut Self, &mut Mob),
+        after: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Mob),
     ) -> Option<u32> {
         self.convert_to_moved(from, kind, params, pre_checked, None, after)
     }
@@ -8503,18 +8503,18 @@ impl crate::game::ServerGame<'_> {
     /// position. With mods, they first hear the list (`native_living_drops`):
     /// edited or canceled.
     pub(in crate::game) fn drop_death_items(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         dying: &DyingDrops<'_>,
         stacks: Vec<(ItemStack, [f64; 3], i32)>,
         pickup_delay: i32,
-        mut velocity: impl FnMut(&mut Self) -> Option<[f64; 3]>,
+        mut velocity: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> Option<[f64; 3]>,
     ) {
         let Some(source) = &dying.source else {
             for (stack, position, age) in stacks {
                 let mut random =
                     sunrise_gameplay_common::game::spill_common::prepare_item_random(None);
                 random.state.age = age;
-                let motion = velocity(self).unwrap_or(random.velocity);
+                let motion = velocity(self, lp).unwrap_or(random.velocity);
                 self.add_item_entity_prepared(
                     stack,
                     position,
@@ -8535,7 +8535,7 @@ impl crate::game::ServerGame<'_> {
                     random: Some(random),
                     stack,
                     position,
-                    velocity: velocity(self).unwrap_or(random.velocity),
+                    velocity: velocity(self, lp).unwrap_or(random.velocity),
                     pickup_delay,
                     state: sunrise_gameplay_common::game::spill_common::DropState {
                         age,
@@ -9398,7 +9398,7 @@ impl crate::game::ServerGame<'_> {
         p: &Projectile,
         hit: Hit,
     ) -> Result<()> {
-        let result = self.as_guest(conn, |g| g.projectile_hit(p, hit));
+        let result = self.as_guest(conn, |g, lp| g.projectile_hit(p, hit));
         // The mob hit now answers to the guest (LivingEntity.lastHurtByPlayer).
         if result.is_some()
             && self
@@ -9798,7 +9798,7 @@ impl crate::game::ServerGame<'_> {
         deferred: Option<&mut Option<LandedPlayerArrow>>,
     ) -> Result<()> {
         let attack = self.projectile_attack(p);
-        let result = self.with_attack(attack, |g| g.projectile_hit_landed(p, hit, deferred));
+        let result = self.with_attack(attack, |g, lp| g.projectile_hit_landed(p, hit, deferred));
         self.settle_dealt_absorbed(p.owner == Some(Who::Player));
         result?;
         if let Hit::Entity {
@@ -9823,8 +9823,8 @@ impl crate::game::ServerGame<'_> {
             &attack,
             "minecraft:arrow",
         );
-        self.guest_hit_by(conn, |g| {
-            g.with_attack(attack, |g| g.arrow_post_hurt_effects(&arrow, Who::Player));
+        self.guest_hit_by(conn, |g, lp| {
+            g.with_attack(attack, |g, lp| g.arrow_post_hurt_effects(&arrow, Who::Player));
         });
     }
 

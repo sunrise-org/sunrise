@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             36 + p.slot as usize
         };
-        let cancelled = self.as_guest(conn, |g| {
+        let cancelled = self.as_guest(conn, |g, lp| {
             let mut cancel = false;
             let writable = g
                 .stack_in(p.slot as usize)

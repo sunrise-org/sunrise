@@ -9,12 +9,12 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         let kind = self.client_entity_interaction_kind(id)?;
-        let stack = self.with_hand(hand, |g| g.held().cloned());
+        let stack = self.with_hand(hand, |g, lp| g.held().cloned());
         let mut result = None;
         self.native_entity_interact(hand, id, &kind, stack.as_ref(), &mut result);
         match result? {
             mod_api::InteractionResult::Pass | mod_api::InteractionResult::TryWithEmptyHand => None,
-            answer => Some(self.with_hand(hand, |g| g.interaction_consumed(answer))),
+            answer => Some(self.with_hand(hand, |g, lp| g.interaction_consumed(answer))),
         }
     }
 
@@ -25,11 +25,11 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<bool> {
         if let Some(answer) = self.right_click_item(hand, stack) {
             if answer == mod_api::InteractionResult::Success {
-                self.with_hand(hand, |game| game.swing_arm());
+                self.with_hand(hand, |game, lp| game.swing_arm());
             }
             return Some(answer.consumes_action());
         }
-        self.with_hand(hand, |g| g.use_item_in_hand(stack))
+        self.with_hand(hand, |g, lp| g.use_item_in_hand(stack))
     }
 }
 

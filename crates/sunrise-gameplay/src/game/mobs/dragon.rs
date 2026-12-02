@@ -1141,12 +1141,12 @@ impl crate::game::ServerGame<'_> {
     /// Run `f` as the fight's player `who` (a guest's turn, its knockback
     /// sent to its client).
     pub(in crate::game::server_side) fn as_fight_player(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         who: FightWho,
-        f: impl FnOnce(&mut Self),
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         match who {
-            FightWho::Host => f(self),
+            FightWho::Host => f(self, lp),
             FightWho::Guest(conn) => {
                 self.guest_hit_by(conn, f);
             }
@@ -1219,7 +1219,7 @@ impl crate::game::ServerGame<'_> {
                 self.native_dragon_fight_tick(handle, &mut canceled);
             } else {
                 // The hook's writes need the fight's level in place.
-                self.with_level_in_place(level, |game| {
+                self.with_level_in_place(level, |game, lp| {
                     game.native_dragon_fight_tick(handle, &mut canceled)
                 });
             }
@@ -1925,7 +1925,7 @@ impl crate::game::ServerGame<'_> {
         };
         let creative = cause
             .filter(|t| matches!(t, Target::Player | Target::Guest(_)))
-            .and_then(|t| self.for_player(t, |g| g.pl.creative))
+            .and_then(|t| self.for_player(t, |g, lp| g.pl.creative))
             .unwrap_or(false);
         let bypass = self.damage_in_tag(ty, "minecraft:bypasses_invulnerability") || creative;
         let vanilla =
@@ -2211,7 +2211,7 @@ impl crate::game::ServerGame<'_> {
                     Some(game.credit_dragon_kill(post_listened))
                 };
                 let credited = if death_listened {
-                    self.storage_scope(|game, _| {
+                    self.storage_scope(|game, lp, _| {
                         let credited =
                             if game.dragon_death_canceled(id, &hook_source, weapon.as_ref()) {
                                 if same_dragon(game)
@@ -2308,7 +2308,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         if let Some(conn) = guest
-            && let Some(uuid) = self.as_guest(conn, |g| {
+            && let Some(uuid) = self.as_guest(conn, |g, lp| {
                 g.award_dragon_kill(id, &view, blow);
                 resolve_uuid.then(|| g.server.pl.lan_acting_uuid.unwrap_or_else(|| g.own_uuid()))
             })
@@ -3162,13 +3162,13 @@ impl crate::game::ServerGame<'_> {
                         let (xd, zd) = (p.position.x - bc, p.position.z - bz);
                         let dd = (xd * xd + zd * zd).max(0.1);
                         let push = Vec3::new(xd / dd * 4.0, f64::from(0.2_f32), zd / dd * 4.0);
-                        self.as_fight_player(p.who, |g| g.dragon_wing_knock_back(push, sitting));
+                        self.as_fight_player(p.who, |g, lp| g.dragon_wing_knock_back(push, sitting));
                     }
                 }
                 // hurt: the head and the neck.
                 for h in heads {
                     if h.inflate(Vec3::new(1.0, 1.0, 1.0)).intersects(p.bounds) {
-                        self.as_fight_player(p.who, |g| {
+                        self.as_fight_player(p.who, |g, lp| {
                             g.dragon_hurts_player("minecraft:mob_attack", 10.0);
                         });
                     }
@@ -3404,7 +3404,7 @@ impl crate::game::ServerGame<'_> {
         let through = self.server.ticked_entities_through;
         self.with_lifted_breath_clouds(
             sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
-            |game, clouds| {
+            |game, lp, clouds| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]
@@ -3467,7 +3467,7 @@ impl crate::game::ServerGame<'_> {
             },
         );
         for (who, amount) in harmed {
-            self.as_fight_player(who, |g| {
+            self.as_fight_player(who, |g, lp| {
                 g.dragon_hurts_player("minecraft:indirect_magic", amount);
             });
         }
@@ -4473,7 +4473,7 @@ impl crate::game::ServerGame<'_> {
             }
         });
         if let Some(view) = view {
-            self.for_each_player(|g| {
+            self.for_each_player(|g, lp| {
                 let near = g.pl.player.as_ref().is_some_and(|p| {
                     !p.health.dead_or_dying()
                         && p.position.x.powi(2)

@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
             params,
             after.pre_checked(),
             before_travel.then_some(from),
-            |_, _| {},
+            |_, lp, _| {},
         );
     }
 }

@@ -24,12 +24,12 @@ pub(in crate::game::server_side) fn start(sync: Arc<SyncData>, net: NetConfig) -
 }
 impl crate::game::ServerGame<'_> {
     fn configuration_callback(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         session: &Arc<Session>,
-        callback: impl FnOnce(&mut Self) -> Result<Option<usize>, String>,
+        callback: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<Option<usize>, String>,
     ) -> bool {
-        let (result, commit) = self.storage_scope(|game, _| {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(game)))
+        let (result, commit) = self.storage_scope(|game, lp, _| {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(game, lp)))
                 .unwrap_or_else(|_| Err("Configuration task callback panicked".into()));
             let commit =
                 result.is_ok() && !session.closed() && !matches!(session.result(), Some(Err(_)));
@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
                 .insert(&request);
             let mut registration = ConfigurationTaskRegistration::default();
             if !mod_api::__private::listened(mod_api::HookId::RegisterConfigurationTasks)
-                || self.configuration_callback(&request.session, |game| {
+                || self.configuration_callback(&request.session, |game, lp| {
                     game.native_register_configuration_tasks(
                         request.connection,
                         request.player,
@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 // No map borrow or session lock survives extraction. The callback
                 // can use the Host (including this session) and its transaction.
-                let commit = self.configuration_callback(&session, |game| {
+                let commit = self.configuration_callback(&session, |game, lp| {
                     let call = if turn.start {
                         "ConfigurationTask::start"
                     } else {

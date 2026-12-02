@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
         };
         match entity {
             Some(_) if !own_cart => self.source_display_name(),
-            _ => self.in_origin_level(|g| g.source_display_name()),
+            _ => self.in_origin_level(|g, lp| g.source_display_name()),
         }
     }
     /// `CommandSourceStack.broadcastToAdmins` when the origin informs the
@@ -534,7 +534,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
                 None => Some(self.common.level.ensure_player_uuid()),
             };
-            self.for_player(t, |g| {
+            self.for_player(t, |g, lp| {
                 // An acting player in another level than the command's (`execute in`) gets
                 // what does not fit dropped, and the trigger's rewards, in their own.
                 let theirs = conn
@@ -975,7 +975,7 @@ impl crate::game::ServerGame<'_> {
         if id.ends_with("destination") {
             let dest = self.entities(ctx, "destination", false)?[0];
             let (pos, level, rotation, destination_name) = self
-                .in_target_level(dest, |game| {
+                .in_target_level(dest, |game, lp| {
                     (
                         game.target_position(dest).unwrap_or(game.source_position()),
                         game.target_level(dest),
@@ -985,7 +985,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?;
             let target_name = (targets.len() == 1).then(|| {
-                self.in_target_level(targets[0], |game| game.target_name(targets[0]))
+                self.in_target_level(targets[0], |game, lp| game.target_name(targets[0]))
                     .unwrap_or_else(Text::empty)
             });
             for &t in &targets {
@@ -1080,7 +1080,7 @@ impl crate::game::ServerGame<'_> {
             None => self.common.lv.dim,
         };
         let target_name = (targets.len() == 1).then(|| {
-            self.in_target_level(targets[0], |game| game.target_name(targets[0]))
+            self.in_target_level(targets[0], |game, lp| game.target_name(targets[0]))
                 .unwrap_or_else(Text::empty)
         });
         for &t in &targets {
@@ -1092,7 +1092,7 @@ impl crate::game::ServerGame<'_> {
             let rotation = looked.or_else(|| {
                 let (angles, relative) = rotation?;
                 let current = self
-                    .in_target_level(t, |game| game.target_rotation(t))
+                    .in_target_level(t, |game, lp| game.target_rotation(t))
                     .unwrap_or([0.0, 0.0]);
                 // performTeleport wraps relative deltas before calculateAbsolute
                 // adds them back; wrapping the resolved pitch changes its clamp.
@@ -1310,8 +1310,8 @@ impl crate::game::ServerGame<'_> {
     /// `f` with the command's origin level in place (`source.origin_dimension`):
     /// where its command block or minecart is, whatever level `execute in` named.
     pub(in crate::game::server_side) fn in_origin_level<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> T,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> T {
         let origin = self
             .server
@@ -1319,7 +1319,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .map(|s| s.origin_dimension);
         let back = origin.and_then(|dim| self.enter_command_level(dim));
-        let out = f(self);
+        let out = f(self, lp);
         if let Some(back) = back {
             self.enter_command_level(back);
         }
@@ -1424,7 +1424,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Guest(_) => {
                 return self
-                    .for_player(t, |g| g.kill_target_in_level(Target::Player))
+                    .for_player(t, |g, lp| g.kill_target_in_level(Target::Player))
                     .unwrap_or(false);
             }
             Target::Player => {
@@ -1512,7 +1512,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Projectile(id) => self.remove_projectile(id),
             Target::Stand(id) => {
-                if !self.remove_armor_stand_after(id, |_| {}) {
+                if !self.remove_armor_stand_after(id, |_, lp| {}) {
                     return false;
                 }
             }
@@ -1569,7 +1569,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Other(id) => {
                 if self
-                    .with_destroying_vehicle(t, |game| {
+                    .with_destroying_vehicle(t, |game, lp| {
                         #[cfg(feature = "state-digest")]
                         if crate::game::state_transcript::is_recording()
                             && let Some(o) = game.server.lv.others.0.iter().find(|o| o.id == id)
@@ -1889,11 +1889,11 @@ impl crate::game::ServerGame<'_> {
     /// last callback's result. None when no command reached a callback (a
     /// syntax error, an unknown command, an `execute` forking to no target).
     pub fn recording_command_outcome<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> T,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> (T, Option<(bool, i32)>) {
         let outer = self.server.cmds.0.results.replace(Vec::new());
-        let out = f(self);
+        let out = f(self, lp);
         let results = std::mem::replace(&mut self.server.cmds.0.results, outer).unwrap_or_default();
         let outcome = results
             .last()
@@ -2003,9 +2003,9 @@ impl crate::game::ServerGame<'_> {
         }
         let admins = broadcast.then(|| message.clone());
         if let Some(block) = self.server.command_source.as_ref().and_then(|s| s.block) {
-            self.in_origin_level(|g| g.command_block_success(block, message));
+            self.in_origin_level(|g, lp| g.command_block_success(block, message));
         } else if let Some(cart) = self.server.command_source.as_ref().and_then(|s| s.cart) {
-            self.in_origin_level(|g| g.cart_command_success(cart, message));
+            self.in_origin_level(|g, lp| g.cart_command_success(cart, message));
         } else if self.accepts_success() {
             self.send_command_output(CommandFeedback::Success, message);
         }
@@ -2051,7 +2051,7 @@ impl crate::game::ServerGame<'_> {
         let Some(origin) = origin else {
             return self.server.console_broadcast.unwrap_or(true);
         };
-        let tracks = self.in_origin_level(|g| match origin {
+        let tracks = self.in_origin_level(|g, lp| match origin {
             Ok(pos) => g.command_block(pos).is_some_and(|c| c.track_output),
             Err(id) => g.lv.entities.carts.iter().any(|c| {
                 c.core.id == id
@@ -2207,7 +2207,7 @@ impl crate::game::ServerGame<'_> {
     /// relative delta, so `teleportSetPosition` leaves the moving entity still.
     /// (An end gateway's or a vehicle's transition carries its motion.)
     pub(in crate::game) fn teleport_stops(&mut self, t: Target) {
-        let _ = self.in_target_level(t, |g| {
+        let _ = self.in_target_level(t, |g, lp| {
             target_entity_mut!(g, t, e => *e.velocity_mut() = Vec3::ZERO);
             // The dragon's flight builds on the motion it carries.
             if let Target::Dragon(id) = t
@@ -2226,7 +2226,7 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
     ) {
         // An entity in another level is teleported in the level that holds it.
-        let _ = self.in_target_level(t, |g| {
+        let _ = self.in_target_level(t, |g, lp| {
             g.teleport_to_in_level(t, pos, rotation, relative, turn_riders)
         });
     }
@@ -2240,7 +2240,7 @@ impl crate::game::ServerGame<'_> {
         if matches!(t, Target::Player | Target::Guest(_)) {
             return;
         }
-        let _ = self.in_target_level(t, |g| {
+        let _ = self.in_target_level(t, |g, lp| {
             if let Target::Mob(id) = t
                 && let Some(m) = g.lv.entities.mobs.iter_mut().find(|m| m.core.id == id)
             {

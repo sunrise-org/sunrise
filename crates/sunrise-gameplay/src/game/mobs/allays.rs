@@ -165,7 +165,7 @@ impl AllayLevel for ServerGame<'_> {
         })
     }
     fn trigger_block(&mut self, uuid: [i32; 4], name: &str, pos: [i32; 3], stack: &ItemStack) {
-        self.for_each_player(|g| {
+        self.for_each_player(|g, lp| {
             if g.acting_uuid() == uuid && !g.spectator() {
                 g.trigger_block(name, pos, stack);
             }

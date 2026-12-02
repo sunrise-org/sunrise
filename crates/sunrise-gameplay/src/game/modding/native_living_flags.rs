@@ -22,12 +22,12 @@ impl crate::game::ServerGame<'_> {
     /// hub record is displaced until its turn ends; only inactive guests enter
     /// another turn, in the level already in place. Fake players never sleep.
     pub(in crate::game) fn native_player_sleep_write(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        write: impl FnOnce(&mut Self) -> bool,
+        write: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
     ) -> bool {
         match target {
-            Target::Player => !self.server.pl.lan_acting_fake && write(self),
+            Target::Player => !self.server.pl.lan_acting_fake && write(self, lp),
             Target::Guest(conn) => {
                 let Some(gi) = self.guest_index(conn) else {
                     return false;
@@ -39,8 +39,8 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                self.as_guest_at(gi, conn, |game| {
-                    !game.server.pl.lan_acting_fake && write(game)
+                self.as_guest_at(gi, conn, |game, lp| {
+                    !game.server.pl.lan_acting_fake && write(game, lp)
                 })
                 .unwrap_or(false)
             }
@@ -133,7 +133,7 @@ impl crate::game::ServerGame<'_> {
     pub fn living_start_sleeping(&mut self, living: LivingRef, pos: [i32; 3]) -> bool {
         match self.native_living_target(living) {
             Some(target @ (Target::Player | Target::Guest(_))) => {
-                self.native_player_sleep_write(target, |game| game.lie_in_bed(pos))
+                self.native_player_sleep_write(target, |game, lp| game.lie_in_bed(pos))
             }
             Some(Target::Mob(id)) => {
                 let Some(m) = self
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let (slept, events) = self.with_lifted_mobs(
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, mobs| {
+                    |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
                         crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                         let w = game.mob_world_base(&[]);
@@ -189,7 +189,7 @@ impl crate::game::ServerGame<'_> {
     pub fn living_stop_sleeping(&mut self, living: LivingRef) -> bool {
         match self.native_living_target(living) {
             Some(target @ (Target::Player | Target::Guest(_))) => {
-                self.native_player_sleep_write(target, |game| {
+                self.native_player_sleep_write(target, |game, lp| {
                     let slept = game.pl.sleeping.is_some();
                     if slept {
                         game.wake_up(true, true);
@@ -213,7 +213,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let events = self.with_lifted_mobs(
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, mobs| {
+                    |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
                         crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                         let w = game.mob_world_base(&[]);
@@ -242,7 +242,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = self.native_living_target(living) else {
             return false;
         };
-        self.native_player_sleep_write(target, |game| {
+        self.native_player_sleep_write(target, |game, lp| {
             game.pl.sleeping = Some(pos);
             if let Some(p) = game.pl.player.as_mut() {
                 let _ = p.set_sleeping(true);
@@ -260,7 +260,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = self.native_living_target(living) else {
             return false;
         };
-        self.native_player_sleep_write(target, |game| {
+        self.native_player_sleep_write(target, |game, lp| {
             game.pl.sleeping = None;
             if let Some(p) = game.pl.player.as_mut() {
                 let _ = p.set_sleeping(false);

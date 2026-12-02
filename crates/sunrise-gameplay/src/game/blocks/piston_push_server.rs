@@ -1082,7 +1082,7 @@ impl crate::game::ServerGame<'_> {
                 let mut paused_hurt = None;
                 let result = self.with_lifted_mobs(
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, mobs| {
+                    |game, lp, mobs| {
                         let mut lent =
                             sunrise_sim::health::LentLevel::take(&mut game.common.lv.world);
                         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1169,7 +1169,7 @@ impl crate::game::ServerGame<'_> {
                         .entities
                         .carts
                         .update(i, |c| c.fall_distance = distance);
-                    if !self.finish_cart_landing(landing, effect, |game, power| {
+                    if !self.finish_cart_landing(landing, effect, |game, lp, power| {
                         let mut cart = game.lv.entities.carts[i].clone();
                         game.explode_cart(&mut cart, power)
                     }) {
@@ -1410,14 +1410,14 @@ impl crate::game::ServerGame<'_> {
 
     /// `Block.pushEntitiesUp(old, new, level, pos)` before the block at `pos` changes.
     pub(in crate::game) fn push_entities_up(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         pos: BlockPos,
         old: sunrise_world::registry::BlockStateId,
         new: sunrise_world::registry::BlockStateId,
-        write: impl FnOnce(&mut Self) -> bool,
+        write: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
     ) -> bool {
         if new == old {
-            return write(self);
+            return write(self, lp);
         }
         let at = [pos.x, pos.y, pos.z];
         let shape = |state| {
@@ -1432,10 +1432,10 @@ impl crate::game::ServerGame<'_> {
                 .ok()
         };
         let (Some(old_shape), Some(new_shape)) = (shape(old), shape(new)) else {
-            return write(self);
+            return write(self, lp);
         };
         let Ok(added) = old_shape.join_unoptimized(&new_shape, ShapeOp::ONLY_SECOND) else {
-            return write(self);
+            return write(self, lp);
         };
         let added = added.moved(Vec3::new(
             f64::from(pos.x),
@@ -1443,7 +1443,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos.z),
         ));
         let Some(bounds) = added.bounds() else {
-            return write(self);
+            return write(self, lp);
         };
         let mut lift: Vec<_> = self
             .push_targets()
@@ -1530,7 +1530,7 @@ impl crate::game::ServerGame<'_> {
             *moved = Some((from, to, motion_y));
             self.entity_section_moved_id(id);
         }
-        if write(self) {
+        if write(self, lp) {
             for (_, id, _, moved) in lift {
                 if let Some((from, to, _)) = moved {
                     self.common

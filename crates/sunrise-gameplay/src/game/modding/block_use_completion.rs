@@ -16,14 +16,14 @@ impl crate::game::ServerGame<'_> {
     /// Run one block use with an isolated original stack, restoring the outer
     /// operation even when a listener unwinds. Replacements never edit this value.
     pub fn with_block_use_original<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         hand: Hand,
-        action: impl FnOnce(&mut Self) -> R,
+        action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        let original = self.with_hand(hand, |g| g.held().cloned());
+        let original = self.with_hand(hand, |g, lp| g.held().cloned());
         let depth = self.server.block_use_original.len();
         self.server.block_use_original.push((hand, original));
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| action(self)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| action(self, lp)));
         self.server.block_use_original.truncate(depth);
         match result {
             Ok(value) => value,

@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
             if tell_pre || (told && update_hook) {
                 let (id, join) = (items[i].core.id, items[i].core.join);
                 let given =
-                    self.give_items_back(items, &mut pass, i, round, |game, round| {
+                    self.give_items_back(items, &mut pass, i, round, |game, lp, round| {
                         if game
                             .common
                             .lv
@@ -363,7 +363,7 @@ impl crate::game::ServerGame<'_> {
                     if mod_api::__private::listened(mod_api::HookId::ItemExpire) {
                         let (id, join) = (items[i].core.id, items[i].core.join);
                         let given =
-                            self.give_items_back(items, &mut pass, i, round, |game, round| {
+                            self.give_items_back(items, &mut pass, i, round, |game, lp, round| {
                                 if let Some(epoch) = game.common.native_lifecycle.epoch()
                                     && game.common.lv.entities.dropped.locate(join).is_some_and(
                                         |k| game.common.lv.entities.dropped[k].core.id == id,
@@ -454,9 +454,9 @@ impl crate::game::ServerGame<'_> {
             }
             if let Some((id, at, damage_type)) = env_destroyed {
                 let mut drops = Vec::new();
-                let given = self.give_items_back(items, &mut pass, i, round, |game, round| {
+                let given = self.give_items_back(items, &mut pass, i, round, |game, lp, round| {
                     drops = if let Some(k) =
-                        native_ticks::place(&game.common.lv.entities.dropped, i, |item| {
+                        native_ticks::place(&game.common.lv.entities.dropped, i, |item, lp| {
                             item.core.id == id
                         }) {
                         game.destroy_item_entity_drops(k, &damage_type)
@@ -498,7 +498,7 @@ impl crate::game::ServerGame<'_> {
                 || (expiry_discarded && leave_hook && !self.common.lv.persist.live.is_empty())
             {
                 let id = items[i].core.id;
-                let given = self.give_items_back(items, &mut pass, i, round, |game, round| {
+                let given = self.give_items_back(items, &mut pass, i, round, |game, lp, round| {
                     if tell_post {
                         game.native_tick_post_one(round, id, native_ticks::ITEM);
                     }
@@ -518,7 +518,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if !pass.pending_left.is_empty() {
-            items = self.hand_back_dropped(items, |game| {
+            items = self.hand_back_dropped(items, |game, lp| {
                 for id in pass.pending_left {
                     game.native_entity_left(id);
                 }
@@ -556,20 +556,20 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     fn hand_back_dropped(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         items: JoinList<ItemEntity>,
-        work: impl FnOnce(&mut Self),
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> JoinList<ItemEntity> {
         self.common.put_back_dropped(items);
-        work(self);
+        work(self, lp);
         self.common.lv.entities.dropped.lift()
     }
 
     #[inline(always)]
     fn with_lifted_orbs<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut JoinList<ExperienceOrb>) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut JoinList<ExperienceOrb>) -> R,
     ) -> R {
         let mut orbs = self.common.lv.entities.orbs.lift();
         let result = work(self, &mut orbs);
@@ -585,12 +585,12 @@ impl crate::game::ServerGame<'_> {
     /// and `pass.cells` marked dirty for the list taken back. The loop goes on right after
     /// item `i`, or, when it is gone, after where it stood in the list's join order.
     pub(in crate::game::server_side) fn give_items_back(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         mut items: JoinList<ItemEntity>,
         pass: &mut ItemPass,
         i: usize,
         round: &mut native_ticks::TickRound,
-        call: impl FnOnce(&mut Self, &mut native_ticks::TickRound),
+        call: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut native_ticks::TickRound),
     ) -> GivenBack {
         let (id, join) = (items[i].core.id, items[i].core.join);
         let same_rows = self.common.lv.entities.dropped.is_empty();
@@ -972,7 +972,7 @@ impl crate::game::ServerGame<'_> {
         // taken from the restored list, where a `pickup_xp` listener reaches it.
         let touched = self.with_lifted_orbs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, orbs| {
+            |game, lp, orbs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs, and sets it to 2 when
@@ -1189,7 +1189,7 @@ impl crate::game::ServerGame<'_> {
         }
         let stacks = stacks.into_iter().map(|stack| (stack, at, 0)).collect();
         let mut random = random_source::entity();
-        self.drop_death_items(dying, stacks, 40, |game| {
+        self.drop_death_items(dying, stacks, 40, |game, lp| {
             Some(sunrise_sim::entities::drop_motion(
                 &mut random,
                 game.pl.yaw,
@@ -1372,7 +1372,7 @@ impl crate::game::ServerGame<'_> {
     /// A guest's drop key. A drop the held item's Part refused sends the
     /// inventory back, undoing the removal the client predicted.
     pub fn guest_drop_held(&mut self, gi: usize, conn: u32, all: bool) {
-        let kept = self.as_guest(conn, |g| g.drop_held_item(all)) == Some(true);
+        let kept = self.as_guest(conn, |g, lp| g.drop_held_item(all)) == Some(true);
         if let Some(host) = self.server.lan.as_mut() {
             if kept {
                 host.hub.send_inventory(gi);

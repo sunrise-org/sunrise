@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
                 if self.target_level(target) != self.common.lv.dim {
                     return false;
                 }
-                self.native_player_sleep_write(target, |game| {
+                self.native_player_sleep_write(target, |game, lp| {
                     game.pl.player.is_some() && game.random_teleport(at, avoid)
                 })
             }
@@ -82,7 +82,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let (moved, events, teleported) = self.with_lifted_mobs(
                     sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, mobs| {
+                    |game, lp, mobs| {
                         #[cfg(any(test, feature = "test-support"))]
                         crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                         let w = game.mob_world_base(&[]);

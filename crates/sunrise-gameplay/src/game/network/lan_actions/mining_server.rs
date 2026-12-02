@@ -15,7 +15,7 @@ impl crate::game::ServerGame<'_> {
         let progress = if self.common.res.facts().is_air(state) {
             None
         } else {
-            self.as_guest(conn, |g| g.destroy_progress(pos))
+            self.as_guest(conn, |g, lp| g.destroy_progress(pos))
                 .map(|p| p * (ticks - start + 1) as f32)
         };
         let done = match progress {
@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         pos: [i32; 3],
     ) -> Result<(), TurnRefused> {
-        self.as_guest_at(gi, conn, |g| {
+        self.as_guest_at(gi, conn, |g, lp| {
             let _ = g.break_block(pos);
         })?;
         self.guest_crack_gone(conn, pos);
@@ -115,7 +115,7 @@ impl crate::game::ServerGame<'_> {
                 .get(&conn)
                 .is_some_and(|p| p.dig_start_for(pos).is_some())
         {
-            self.as_guest(conn, |g| g.destroy_progress(pos))
+            self.as_guest(conn, |g, lp| g.destroy_progress(pos))
                 .unwrap_or(0.0)
         } else {
             0.0

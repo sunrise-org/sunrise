@@ -15,7 +15,7 @@ impl ServerGame<'_> {
         self.player_write_gate(player)?;
         let owner = Some(playerdata::uuid_ints(player.uuid()));
         let mut rest = None;
-        let ran = self.native_as_player_handle(player, |game| {
+        let ran = self.native_as_player_handle(player, |game, lp| {
             rest = game.give_acting_stack(stack, owner);
             // containerMenu.broadcastChanges: InventoryChangeTrigger.
             if game.pl.player.is_some() {

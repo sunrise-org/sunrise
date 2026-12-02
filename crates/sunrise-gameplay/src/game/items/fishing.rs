@@ -1030,8 +1030,8 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     fn with_extracted_hook<R>(
-        &mut self,
-        work: impl FnOnce(&mut Self, Hook) -> Option<(Hook, R)>,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, Hook) -> Option<(Hook, R)>,
     ) -> Option<R> {
         let hook = self.common.pl.hook.extract()?;
         let (id, join) = (hook.id, hook.join);
@@ -1054,7 +1054,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `FishingHook.tick`.
     pub fn tick_fishing(&mut self) {
-        if let Some((id, from, to)) = self.with_extracted_hook(|game, hook| {
+        if let Some((id, from, to)) = self.with_extracted_hook(|game, lp, hook| {
             let (id, from) = (hook.id, hook.position);
             crate::game::record_turn!(game.common.lv.dim, id, "minecraft:fishing_bobber", None);
             let hook = game.tick_fishing_extracted(hook)?;

@@ -115,7 +115,7 @@ impl crate::game::ClientGame<'_> {
         if self.common.spectator() {
             return false;
         }
-        let Some(held) = self.with_hand(hand, |g| g.held().cloned()) else {
+        let Some(held) = self.with_hand(hand, |g, lp| g.held().cloned()) else {
             return false;
         };
         let seq = self.next_sequence();
@@ -138,12 +138,12 @@ impl crate::game::ClientGame<'_> {
             return handled;
         }
         // a mod's item used over time starts here too, as the server starts it.
-        if self.with_hand(hand, |g| g.start_mod_use(&held)) {
+        if self.with_hand(hand, |g, lp| g.start_mod_use(&held)) {
             return true;
         }
         // Item.use: Equippable.swapWithEquipmentSlot runs on this client too, so
         // the armor slot and the hand change at once (the server confirms).
-        if info.equip_slot.is_some() && self.with_hand(hand, |g| g.client_equip_from_hand(&held)) {
+        if info.equip_slot.is_some() && self.with_hand(hand, |g, lp| g.client_equip_from_hand(&held)) {
             // Equippable.swapWithEquipmentSlot's SUCCESS (SwingSource.CLIENT).
             self.with_hand(hand, PresentationSideGameExt::swing_arm);
             return true;
@@ -155,7 +155,7 @@ impl crate::game::ClientGame<'_> {
         if &*held.item == "minecraft:bucket"
             || sunrise_items::items::bucket_contents(&held.item).is_some()
         {
-            let (succeeded, changes, sounds) = self.with_hand(hand, |g| g.remote_use_bucket(&held));
+            let (succeeded, changes, sounds) = self.with_hand(hand, |g, lp| g.remote_use_bucket(&held));
             if let Some(changes) = changes {
                 self.predict_blocks(&changes, seq);
             }
@@ -205,18 +205,18 @@ impl crate::game::ClientGame<'_> {
         // can't be eaten (full and not always-edible) fails the use
         // (InteractionResult.FAIL): startUseItem tries the other hand, and
         // no cooldown or use animation starts.
-        let eating = self.with_hand(hand, |g| g.client_start_eating(&info));
+        let eating = self.with_hand(hand, |g, lp| g.client_start_eating(&info));
         if info.food.is_some() && !eating {
             return false;
         }
         // A bucket, a glass bottle or a boat with nothing to fill, empty or
         // place PASSes or FAILs: startUseItem goes on to the off hand (a
         // Riptide trident there charges).
-        if self.with_hand(hand, |g| g.use_finds_no_target(&held)) {
+        if self.with_hand(hand, |g, lp| g.use_finds_no_target(&held)) {
             return false;
         }
         let instant_cooldown = !info.consumable.as_ref().is_some_and(|c| c.ticks() > 0);
-        if self.with_hand(hand, |g| g.remote_use_book(&held)) {
+        if self.with_hand(hand, |g, lp| g.remote_use_book(&held)) {
             if instant_cooldown {
                 self.client_apply_use_cooldown(&held);
             }
@@ -226,7 +226,7 @@ impl crate::game::ClientGame<'_> {
         }
         // BowItem.use and CrossbowItem.use FAIL with nothing to shoot: no
         // itemUsed (the hand doesn't dip) and the other hand's turn comes.
-        if !self.with_hand(hand, |g| g.remote_start_held_use(&held)) {
+        if !self.with_hand(hand, |g, lp| g.remote_start_held_use(&held)) {
             return false;
         }
         // Predict non-consumable use cooldown after held-use eligibility checks so a

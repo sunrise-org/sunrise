@@ -269,7 +269,7 @@ impl crate::game::ServerGame<'_> {
         let villager_view = self.mob_entity(&cured);
         let zombie_view = self.mob_entity(&old);
         if let Some((_, who)) = curer {
-            self.for_player(who, |g| {
+            self.for_player(who, |g, lp| {
                 g.trigger_cured_zombie_villager(&zombie_view, &villager_view)
             });
         }

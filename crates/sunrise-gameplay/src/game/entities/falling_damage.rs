@@ -110,7 +110,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|g| g.conn)
                         .collect::<Vec<_>>();
                     for conn in conns {
-                        self.guest_hit_by(conn, |g| {
+                        self.guest_hit_by(conn, |g, lp| {
                             g.falling_hurt_player(
                                 block.core.id,
                                 block.core.position,

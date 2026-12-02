@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
         // for the pick; the test is looked up, and the issuer told, here.
         let target = match self.server.command_source.as_ref().map(|s| s.entity) {
             Some(Some(super::Target::Guest(conn))) => self
-                .for_player(super::Target::Guest(conn), |g| g.test_pick_block())
+                .for_player(super::Target::Guest(conn), |g, lp| g.test_pick_block())
                 .ok_or_else(|| err("permissions.requires.player", &[]))?,
             _ => {
                 self.source_player()?;

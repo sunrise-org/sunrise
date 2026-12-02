@@ -292,7 +292,7 @@ impl crate::game::ServerGame<'_> {
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
             Some(LevelWriteError::InTransaction),
-            |game| {
+            |game, lp| {
                 let pos = (x, y, z);
                 game.dispenser_source(pos)
                     .ok_or(LevelWriteError::InvalidDispenser)?;
@@ -324,7 +324,7 @@ impl crate::game::ServerGame<'_> {
             LevelWriteError::Unavailable,
             LevelWriteError::Stale,
             Some(LevelWriteError::InTransaction),
-            |game| {
+            |game, lp| {
                 let pos = (x, y, z);
                 game.dispenser_source(pos)
                     .ok_or(LevelWriteError::InvalidDispenser)?;
@@ -877,9 +877,9 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     fn with_extracted_mob_global_lease<R>(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
-        work: impl FnOnce(&mut Self, &mut sunrise_sim::mobs::Mob) -> R,
+        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut sunrise_sim::mobs::Mob) -> R,
     ) -> (sunrise_sim::join_seq::visibility::PassLease, R) {
         let lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut mob = self
@@ -908,7 +908,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return Ok(());
         };
-        let (_save_lease, events) = self.with_extracted_mob_global_lease(i, |game, m| {
+        let (_save_lease, events) = self.with_extracted_mob_global_lease(i, |game, lp, m| {
             let mut events = Vec::new();
             {
                 let w = game.mob_world_base(&[]);
@@ -1796,7 +1796,7 @@ impl crate::game::ServerGame<'_> {
                 preserve_can_pick_up_loot: false,
             },
             false,
-            |game, _| {
+            |game, lp, _| {
                 game.mooshroom_shear_puff([at.x, at.y, at.z], height);
                 let mut drops =
                     game.sequence_loot("minecraft:shearing/mooshroom", table, Some(tool));
@@ -2116,7 +2116,7 @@ impl crate::game::ServerGame<'_> {
                 // The guest's own turn: their state in place, so the slot, the
                 // sound, the game event and the equipment sync run as for the host.
                 let done = self
-                    .for_player(super::commands::Target::Guest(conn), |g| {
+                    .for_player(super::commands::Target::Guest(conn), |g, lp| {
                         g.put_on_player(slot, &one)
                     })
                     .is_some();

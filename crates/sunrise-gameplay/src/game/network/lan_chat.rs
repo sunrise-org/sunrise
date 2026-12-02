@@ -419,7 +419,7 @@ impl crate::game::ServerGame<'_> {
                 return true;
             };
             if let Some(text) =
-                self.for_player(Target::Guest(conn), |game| game.resolve_chat_message(text))
+                self.for_player(Target::Guest(conn), |game, lp| game.resolve_chat_message(text))
             {
                 if !self.lan_broadcast_command_chat(sender, &name, id, &text, message) {
                     self.guest_command_failed(i);

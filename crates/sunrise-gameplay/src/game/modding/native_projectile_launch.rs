@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u32> {
         match owner {
             Some(t @ (Target::Player | Target::Guest(_))) => {
-                self.for_player(t, |game| game.spawn_projectile(shot, stack))?
+                self.for_player(t, |game, lp| game.spawn_projectile(shot, stack))?
             }
             _ => self.spawn_projectile(shot, stack),
         }

@@ -79,11 +79,11 @@ fn with_families(test: impl FnOnce(&mut ServerGame<'_>, &Heard, &Cancel, &Discar
             game.options.dedicated = Some(Vec::new());
             prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
             game.build_registries();
-            assert!(game.as_console(|g| g.run_command("forceload add 0 0")));
+            assert!(game.as_console(|g, lp| g.run_command("forceload add 0 0")));
             game.sync_tick_chunks();
             assert!(game.entity_ticking_area()(4, 4));
             game.server.next_entity = 100;
-            assert!(game.as_console(|g| {
+            assert!(game.as_console(|g, lp| {
                 g.run_command("summon minecraft:item_frame 8 100 8 {Facing:3b}")
                     && g.run_command("summon minecraft:glow_item_frame 10 100 8 {Facing:3b}")
                     && g.run_command("summon minecraft:painting 12 100 8 {facing:0b}")
@@ -212,7 +212,7 @@ fn times(phases: &[(&'static str, u32, String)], phase: &str, id: u32) -> usize 
 #[ignore = "daily"]
 fn discarding_the_first_in_its_post_spares_the_other_frames_paintings_and_tridents() {
     with_families(|game, listened, _, discard| {
-        assert!(game.as_console(|g| {
+        assert!(game.as_console(|g, lp| {
             g.run_command("summon minecraft:item_frame 6 102 8 {Facing:3b}")
                 && g.run_command("summon minecraft:painting 6 100 8 {facing:0b}")
                 && g.run_command("summon minecraft:painting 2 100 8 {facing:0b}")

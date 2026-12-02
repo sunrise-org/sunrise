@@ -532,7 +532,7 @@ impl crate::game::ServerGame<'_> {
                     matches!(e, sunrise_level::containers::BlockEntity::EndGateway(_))
                 });
         if !gateway_ok {
-            self.as_guest(conn, |g| {
+            self.as_guest(conn, |g, lp| {
                 g.server_send_overlay_message(
                     sunrise_game_data::text::Text::translate("spectator.cannot_teleport", &[])
                         .with_color(sunrise_game_data::text::RED),
@@ -557,7 +557,7 @@ impl crate::game::ServerGame<'_> {
                     // NetherPortalBlock.getExitPortal: a spectator never
                     // builds an exit portal, it gets no transition without one.
                     if !self.spectator_exit_exists(&plan) {
-                        self.as_guest(conn, |g| {
+                        self.as_guest(conn, |g, lp| {
                             g.server_send_overlay_message(
                                 sunrise_game_data::text::Text::translate(
                                     "spectator.cannot_teleport",
@@ -1023,7 +1023,7 @@ impl crate::game::ServerGame<'_> {
         let entering = end && source != Dim::End;
         // Leaving the End: the player's own respawn point.
         let own = if end {
-            self.as_guest(conn, |g| g.end_destination(entering, target))
+            self.as_guest(conn, |g, lp| g.end_destination(entering, target))
                 .flatten()
         } else {
             None
@@ -1084,7 +1084,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(hold) = menu_hold {
             self.resume_menu_opens(hold);
         }
-        self.as_guest(conn, |g| {
+        self.as_guest(conn, |g, lp| {
             g.trigger_dimension(source, target, [from.x, from.y, from.z]);
             // ServerPlayer.teleport: stopUsingItem after the dimension change triggers.
             if source != target {
@@ -1477,7 +1477,7 @@ impl crate::game::ServerGame<'_> {
                 }
             } else if trip.end {
                 let entering = trip.entering;
-                let guest_arrival = self.as_guest(trip.conn, |g| {
+                let guest_arrival = self.as_guest(trip.conn, |g, lp| {
                     g.end_arrival(entering, trip.target, &mut trip.finder)
                 });
                 let arrival = match guest_arrival {
@@ -1736,7 +1736,7 @@ impl crate::game::ServerGame<'_> {
             if self.server.pl.lan_acting == Some(conn) {
                 self.native_player_teleported(uuid, &name, from, to, &dimension);
             } else {
-                self.as_guest(conn, |g| {
+                self.as_guest(conn, |g, lp| {
                     g.native_player_teleported(uuid, &name, from, to, &dimension);
                 });
             }
@@ -1790,7 +1790,7 @@ impl crate::game::ServerGame<'_> {
                 // ServerPlayer.teleport within a level applies the absolute destination
                 // and sends only the position packet (no Respawn or command notification).
                 let [x, y, z] = t.at;
-                let _ = self.as_guest(t.conn, |g| {
+                let _ = self.as_guest(t.conn, |g, lp| {
                     g.place_player_teleport_in_level(Vec3::new(x, y, z), t.rotation, [false; 3])
                 });
                 if let Err(e) = self.enter_level(back) {
@@ -1854,7 +1854,7 @@ impl crate::game::ServerGame<'_> {
         }
         match kind {
             LevelTeleportKind::EndExit { .. } => {
-                self.as_guest(t.conn, |g| {
+                self.as_guest(t.conn, |g, lp| {
                     g.trigger_dimension(source, t.dim, origin);
                     g.stop_active_item_use();
                 });
@@ -1863,7 +1863,7 @@ impl crate::game::ServerGame<'_> {
             LevelTeleportKind::Direct => {
                 if let Some(player) = self.command_guest(t.conn) {
                     let (uuid, name) = (player.uuid, player.name.clone());
-                    self.as_guest(t.conn, |g| {
+                    self.as_guest(t.conn, |g, lp| {
                         g.trigger_dimension(source, t.dim, origin);
                         g.native_player_teleported(uuid, &name, origin, t.at, t.dim.id());
                     });
@@ -1929,7 +1929,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.as_guest(conn, |g| {
+        self.as_guest(conn, |g, lp| {
             g.native_player_changed_dimension(uuid, &name, from.id(), to.id());
         });
     }

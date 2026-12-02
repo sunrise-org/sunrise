@@ -165,11 +165,11 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// With no listener on this side this is `perform(self, None)` and nothing else: no
     /// transaction, no decision, no allocation.
     fn stacked_pickup<'p>(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         route: MenuId,
         frozen: StackedClick,
         current: impl Fn(&Self) -> Option<StackedClick> + 'p,
-        probe_carried: impl FnOnce(&mut Self, Option<ItemStack>, Option<ItemStack>) -> bool,
+        probe_carried: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, Option<ItemStack>, Option<ItemStack>) -> bool,
         perform: impl FnOnce(&mut Self, Option<&StackedOutcome>) + 'p,
     ) -> Pickup {
         let server = self.is_logical_server();
@@ -205,7 +205,7 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             shared: shared.clone(),
         };
         // The action's savepoint needs a transaction to nest in: the open one, or this one.
-        let (outcome, ran) = self.storage_scope(|game, _| {
+        let (outcome, ran) = self.storage_scope(|game, lp, _| {
             let mut host = GameHost::new(game, identity);
             let fired = shared.clone();
             let outcome = decision::run(

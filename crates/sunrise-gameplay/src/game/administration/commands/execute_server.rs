@@ -435,7 +435,7 @@ impl crate::game::ServerGame<'_> {
         let mut failure: Option<CommandError> = None;
         for s in sources {
             self.server.exec.0.callback = None;
-            let (keep, count) = match self.with_source(s.clone(), |g| g.condition(c, want)) {
+            let (keep, count) = match self.with_source(s.clone(), |g, lp| g.condition(c, want)) {
                 Ok(v) => v,
                 Err(e) => {
                     self.deliver(s.store, false, 0);
@@ -460,7 +460,7 @@ impl crate::game::ServerGame<'_> {
                     Text::translate("commands.execute.conditional.pass", &[])
                 };
                 let store = s.store;
-                self.with_source(s, |g| g.feedback(message));
+                self.with_source(s, |g, lp| g.feedback(message));
                 self.deliver(store, true, n);
                 total += n;
             } else {
@@ -538,13 +538,13 @@ impl crate::game::ServerGame<'_> {
                     for s in sources {
                         let result = if let Some(tasks) = prepared.as_mut() {
                             self.server.exec.0.prepared_function = tasks.next();
-                            let result = self.with_source(s, |g| g.run_chain(command, last));
+                            let result = self.with_source(s, |g, lp| g.run_chain(command, last));
                             // Includes a command-cost rejection before the leaf and
                             // a return/error after the slot was consumed.
                             self.server.exec.0.prepared_function = None;
                             result
                         } else {
-                            self.with_source(s, |g| g.run_chain(command, last))
+                            self.with_source(s, |g, lp| g.run_chain(command, last))
                         };
                         match result {
                             Ok(n) => total += n,
@@ -584,7 +584,7 @@ impl crate::game::ServerGame<'_> {
                         // silent and drops its source (`handleError` with
                         // `forked`); one that is not a `CommandSyntaxException`
                         // still reaches `Commands.performCommand`.
-                        let (keep, _) = match self.with_source(s.clone(), |g| g.condition(c, want))
+                        let (keep, _) = match self.with_source(s.clone(), |g, lp| g.condition(c, want))
                         {
                             Ok(v) => v,
                             Err(e) if !e.unexpected => continue,
@@ -614,7 +614,7 @@ impl crate::game::ServerGame<'_> {
                     };
                     let mut next = Vec::new();
                     for s in sources {
-                        let new = self.with_source(s.clone(), |g| g.modify(word, c, s))?;
+                        let new = self.with_source(s.clone(), |g, lp| g.modify(word, c, s))?;
                         if next.len() + new.len() >= fork_limit {
                             return fork_limit_reached(forked, fork_limit);
                         }
@@ -729,11 +729,11 @@ impl crate::game::ServerGame<'_> {
     /// Evaluate `f` with `source` as the command source, in the source's
     /// level (`CommandSourceStack.getLevel`): a server puts that level in
     /// place for it.
-    pub fn with_source<T>(&mut self, source: Source, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn with_source<T>(&mut self, lp: &mut crate::game::server_side::ServerTurn, source: Source, f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T) -> T {
         let dim = source.dimension;
         let previous = self.server.command_source.replace(source);
         let back = self.enter_command_level(dim);
-        let out = f(self);
+        let out = f(self, lp);
         if let Some(back) = back {
             self.enter_command_level(back);
         }
@@ -751,7 +751,7 @@ pub mod terminal_fork_tests {
     ) -> (Vec<String>, Vec<(bool, i32)>) {
         game.server.chat_capture = Some(Vec::new());
         game.server.cmds.0.results = Some(Vec::new());
-        game.as_console(|g| g.run_command(command));
+        game.as_console(|g, lp| g.run_command(command));
         let messages = game
             .server
             .chat_capture
