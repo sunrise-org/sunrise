@@ -938,7 +938,7 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                     let mut bound_helmet = ItemStack::new("minecraft:diamond_helmet", 1);
                     bound_helmet
                         .set_crafting_enchantments(vec![("minecraft:binding_curse".into(), 1)]);
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         let helmet = ItemStack::new("minecraft:iron_helmet", 1)
                             .try_into_api()
                             .unwrap();

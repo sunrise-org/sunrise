@@ -64,7 +64,7 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         guest.permission = 4;
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
         let host_uuid = game.acting_player_uuid(lp);
-        game.as_guest(lp, 2,|g, lp| {
+        game.as_player(lp, 2,|g, lp| {
             assert_eq!(lp.pl.lan_acting,Some(2));
             assert_eq!(g.acting_player_uuid(lp),[0,0,0,114]);
             assert!(g.run_command(lp, "item replace entity @s weapon.mainhand with crossbow[charged_projectiles=[{id:\"minecraft:arrow\",count:1}]]"));

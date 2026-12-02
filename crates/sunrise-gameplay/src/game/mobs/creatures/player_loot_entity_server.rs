@@ -125,7 +125,7 @@ impl crate::game::ServerGame<'_> {
             e
         };
         if let Some(conn) = guest.filter(|_| lp.pl.lan_acting.is_none())
-            && let Some(entity) = self.as_guest(lp, conn, |g, lp| own(g, lp))
+            && let Some(entity) = self.as_player(lp, conn, |g, lp| own(g, lp))
         {
             return entity;
         }

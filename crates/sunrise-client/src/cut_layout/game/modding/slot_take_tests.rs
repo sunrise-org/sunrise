@@ -1595,7 +1595,7 @@ fn with_owned_processor(
                             );
                         let player = game.player(lp, 12).unwrap();
                         let opened = game
-                            .as_guest(lp, 12, |game, lp| {
+                            .as_player(lp, 12, |game, lp| {
                                 player.open_mod_menu(
                                     &mut sunrise_gameplay::game::server_side::ServerAt {
                                         g: game,

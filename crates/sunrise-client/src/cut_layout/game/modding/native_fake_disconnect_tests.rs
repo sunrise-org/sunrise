@@ -116,7 +116,7 @@ fn fake_kicks_leave_once_with_the_first_reason() {
                             .unwrap()
                         ),
                         "acting" => assert!(
-                            game.as_guest(lp, conn, |game, lp| {
+                            game.as_player(lp, conn, |game, lp| {
                                 fake.disconnect(
                                     &mut sunrise_gameplay::game::server_side::ServerAt {
                                         g: game,

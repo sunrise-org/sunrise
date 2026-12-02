@@ -59,7 +59,7 @@ pub struct LanHost {
     /// The host's (or the console's) boxes while a guest acts.
     pub(in crate::game) local_player:
         Option<crate::game::server_side::lan_actions_server::PlayerBoxes>,
-    /// Each guest's menu owners, outside `play` (`as_guest` lifts that).
+    /// Each guest's menu owners, outside `play` (`as_player` lifts that).
     pub menus: HashMap<u32, super::lan_menus::GuestMenus>,
     /// Blocks broken this tick (their sound is a level event for the guests).
     pub broken: Vec<[f64; 3]>,
@@ -1887,7 +1887,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.as_guest(lp, conn, |game, lp| {
+                        self.as_player(lp, conn, |game, lp| {
                             game.native_player_toggle_sneak(lp, uuid, &name, sneaking);
                         });
                     }
@@ -1909,7 +1909,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .is_some_and(|host| host.hub.guest(conn).is_some())
                     {
-                        self.as_guest(lp, conn, |game, lp| {
+                        self.as_player(lp, conn, |game, lp| {
                             game.native_player_kicked(lp, player, &name, &reason);
                         });
                     } else {
@@ -1928,7 +1928,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.as_guest(lp, conn, |game, lp| {
+                        self.as_player(lp, conn, |game, lp| {
                             game.native_player_input(lp, uuid, &name, flags);
                         });
                     }
@@ -4218,7 +4218,7 @@ pub(in crate::game) mod tests {
                 .hub
                 .guests
                 .update(0, |g| g.fall_flying = true);
-            game.as_guest(1, |game, lp| {
+            game.as_player(1, |game, lp| {
                 let player = game.player.as_mut().unwrap();
                 let side = game_side!(lp; game);
                 MotionWorld {
@@ -6370,7 +6370,7 @@ pub(in crate::game) mod merchant_packet_tests {
                 };
                 let buyer_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
                     assert_eq!(
-                        game.as_guest(lp, 1, |g, lp| g.hurt_by_player(lp, 0, amount, Damage::player(at))),
+                        game.as_player(lp, 1, |g, lp| g.hurt_by_player(lp, 0, amount, Damage::player(at))),
                         Some((true, false))
                     );
                 };
@@ -6387,8 +6387,8 @@ pub(in crate::game) mod merchant_packet_tests {
                             let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
                             inner.dimension = "minecraft:overworld".into();
                             game.server.lan.as_mut().unwrap().hub.guests.push(inner);
-                            game.as_guest(lp, 1, |game, lp| {
-                                game.as_guest(lp, 2, |game, lp| {
+                            game.as_player(lp, 1, |game, lp| {
+                                game.as_player(lp, 2, |game, lp| {
                                     // A player-owned event (such as a cloud) can refresh prices
                                     // even when that player isn't the current actor.
                                     sunrise_sim::mobs::villager::ext_mut(&mut lp.common.lv.entities.mobs[0])

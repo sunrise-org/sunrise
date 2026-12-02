@@ -1,5 +1,5 @@
 //! The menus a LAN guest has open that the game runs for them, kept outside the guest's
-//! player boxes (`PlayerBoxes`). A guest's turn (`as_guest`) lifts the whole `PlayerBoxes` out of the host while it
+//! player boxes (`PlayerBoxes`). A guest's turn (`as_player`) lifts the whole `PlayerBoxes` out of the host while it
 //! runs, so a menu owner kept there is out of reach of anything that runs inside the turn: another
 //! nested turn, a hook, an action that needs to find the menu to admit or undo. These owners stay
 //! in the host, by connection, for as long as the guest is here.

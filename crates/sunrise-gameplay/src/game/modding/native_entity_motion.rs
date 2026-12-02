@@ -1052,7 +1052,7 @@ pub(in crate::game) mod tests {
                     Err(mod_api::MoveWriteError::Unavailable),
                     "no body yet"
                 );
-                game.as_guest(lp, 12, |_, _| {}).unwrap();
+                game.as_player(lp, 12, |_, _| {}).unwrap();
                 // The hub has the latest position; the parked motion still sits elsewhere.
                 game.server
                     .lan
@@ -1075,7 +1075,7 @@ pub(in crate::game) mod tests {
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 let hook = game
-                    .as_guest(lp, 12, |game, lp| {
+                    .as_player(lp, 12, |game, lp| {
                         assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
                         assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
                         assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));

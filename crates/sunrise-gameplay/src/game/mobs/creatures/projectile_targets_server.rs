@@ -724,7 +724,7 @@ impl<'r> crate::game::ServerGame<'r> {
                 Some(Target::Guest(conn)) => (
                     self.command_guest(conn)
                         .is_none_or(|g| g.abilities.may_build),
-                    self.as_guest(lp, conn, |g, lp| g.may_interact_at(lp, pos))
+                    self.as_player(lp, conn, |g, lp| g.may_interact_at(lp, pos))
                         .unwrap_or(true),
                 ),
                 _ => (true, true),

@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
         spawn: [f64; 3],
     ) -> Vec<HostEvent> {
         // Raw transactions finished above. Reborrow current world state only
-        // now; no callback captures a TickCtx or an as_guest world swap.
+        // now; no callback captures a TickCtx or an as_player world swap.
         let clock_rate = self.network_clock_rate();
         let mut ctx = TickCtx {
             sea_level: lp

@@ -199,7 +199,7 @@ fn progress_events_capture_each_players_full_mutation_state() {
                         ));
                     };
                 if case == "nested-reload" {
-                    game.as_guest(lp, 13, reload).unwrap();
+                    game.as_player(lp, 13, reload).unwrap();
                 } else {
                     reload(game, lp);
                 }
@@ -293,7 +293,7 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     None
                 );
                 if case == "nested-reload" {
-                    game.as_guest(lp, 13, |game, lp| game.tick_advancements(lp))
+                    game.as_player(lp, 13, |game, lp| game.tick_advancements(lp))
                         .unwrap();
                 }
                 reload(game, lp);
@@ -303,7 +303,7 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     "a repeated reload makes no duplicate grant"
                 );
                 for conn in [12, 13] {
-                    game.as_guest(lp, conn, |game, lp| game.tick_advancements(lp))
+                    game.as_player(lp, conn, |game, lp| game.tick_advancements(lp))
                         .unwrap();
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                     assert_eq!(
@@ -341,7 +341,7 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     .hub
                     .update_guest(13, |guest| guest.advancements.grant(ID, "gamma", DATE))
                     .unwrap();
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     lp.common.pl.adv_progress.grant(ID, "alpha", DATE);
                     let index = game.adv.tree.by_id[ID];
                     assert!(game.grant_advancement(lp, index, Some("beta")));

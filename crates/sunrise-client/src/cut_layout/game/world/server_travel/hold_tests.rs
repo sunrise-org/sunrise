@@ -340,7 +340,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         game.tick_guests(lp);
         assert!(game.on_server_trip(CONN));
         assert_eq!(
-            game.as_guest(lp, CONN, |_, lp| lp
+            game.as_player(lp, CONN, |_, lp| lp
                 .common
                 .pl
                 .mining
@@ -378,12 +378,12 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
             game.mob_hits_player(lp, 6.0, at, "minecraft:player_attack")
         };
-        assert_eq!(game.as_guest(lp, CONN, hit), Some(true));
+        assert_eq!(game.as_player(lp, CONN, hit), Some(true));
         let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
         for _ in 0..20 {
             game.tick_guests(lp);
         }
-        assert_eq!(game.as_guest(lp, CONN, hit), Some(true));
+        assert_eq!(game.as_player(lp, CONN, hit), Some(true));
         assert!(
             game.server.lan.as_ref().unwrap().hub.guests[0].health < health,
             "the same melee hit hurts again after its cooldown"
@@ -508,7 +508,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         game.mob_hits_player(lp, 6.0, at, "minecraft:player_attack")
                     };
-                assert_eq!(game.as_guest(lp, CONN, hit), Some(true));
+                assert_eq!(game.as_player(lp, CONN, hit), Some(true));
                 let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
                 game.add_item_entity(
                     lp,
@@ -531,7 +531,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                         .flatten()
                         .any(|s| &*s.item == "minecraft:stick" && s.count == 1)
                 );
-                assert_eq!(game.as_guest(lp, CONN, hit), Some(true));
+                assert_eq!(game.as_player(lp, CONN, hit), Some(true));
                 assert!(
                     game.server.lan.as_ref().unwrap().hub.guests[0].health < health,
                     "the damage cooldown must expire"

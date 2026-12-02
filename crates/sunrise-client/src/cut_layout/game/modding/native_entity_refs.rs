@@ -2189,7 +2189,7 @@ pub(crate) mod tests {
                     .epoch()
                     .map(|epoch| mod_api::EntityRef::new(epoch, 13))
                     .unwrap();
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let player = game.player(lp, 12).unwrap();
                     let entity = game.entity(lp, 12).unwrap();
                     assert_eq!(player.fields().entity, entity);
@@ -2247,7 +2247,7 @@ pub(crate) mod tests {
                 })
                 .unwrap();
                 // A mode change in a turn, then a write in the same turn: the write wins.
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let player = game.player(lp, 12).unwrap();
                     // The guest's own previous mode is swapped in for the turn.
                     assert_eq!(
@@ -2291,7 +2291,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .abilities;
                 assert!(stored.may_fly && stored.walking_speed == 0.3);
-                game.with_guest_swap(lp, 12, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, 12, lp.common.lv.dim, |game, lp| {
                     assert!(game.entity(lp, 12).is_some());
                     let other = game.entity(lp, 13).unwrap();
                     assert_eq!(
@@ -2354,9 +2354,9 @@ pub(crate) mod tests {
                     let acting = game.player(lp, 12).unwrap();
                     assert!(game.player_set_game_mode(lp, acting, GameMode::Adventure));
                     assert_eq!(game.player_game_mode(lp, acting), Some(GameMode::Adventure));
-                    game.with_guest_swap(lp, 13, lp.common.lv.dim, |game, lp| {
+                    game.with_player_swap(lp, 13, lp.common.lv.dim, |game, lp| {
                         assert!(
-                            game.with_guest_swap(lp, 12, lp.common.lv.dim, |_, _lp| panic!(
+                            game.with_player_swap(lp, 12, lp.common.lv.dim, |_, _lp| panic!(
                                 "active guest re-entered"
                             ))
                             .is_none()
@@ -2771,7 +2771,7 @@ pub(crate) mod tests {
                     .find(|g| g.uuid == 1234)
                     .unwrap()
                     .conn;
-                game.as_guest(lp, conn, |game, lp| {
+                game.as_player(lp, conn, |game, lp| {
                     assert_eq!(game.player_permission_level(lp, replacement), Some(0));
                     assert!(!game.player_remove_fake(replacement));
                     assert!(game.fake_player(lp, level, 4321, "other").is_none());
@@ -3057,7 +3057,7 @@ pub(crate) mod tests {
                 assert!(!game.run_command_quietly(lp, "tp fake 0 64 0"));
                 lp.pl.lan_acting = None;
                 for (conn, learns) in [(fake_id, false), (real_id, true)] {
-                    game.as_guest(lp, conn, |game, lp| {
+                    game.as_player(lp, conn, |game, lp| {
                         let mut book =
                             sunrise_items::items::ItemStack::new("minecraft:knowledge_book", 1);
                         book.data_mut().set_other(
@@ -3077,7 +3077,7 @@ pub(crate) mod tests {
                 lp.pl
                     .guest_packets
                     .push(Clientbound::SetSimulationDistance(Distance { distance: 4 }));
-                game.as_guest(lp, fake_id, |game, lp| {
+                game.as_player(lp, fake_id, |game, lp| {
                     assert!(lp.pl.lan_acting_fake);
                     assert!(
                         lp.common
@@ -3135,13 +3135,13 @@ pub(crate) mod tests {
                     0
                 );
                 assert!(rx.try_recv().is_err());
-                game.with_guest_swap(lp, real_id, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, real_id, lp.common.lv.dim, |game, lp| {
                     assert!(!lp.pl.lan_acting_fake);
                     lp.pl.guest_cooldowns.push(("minecraft:real".into(), 7));
                     lp.pl
                         .guest_player_sounds
                         .push(("outer".into(), [0.0; 3], 1.0, 1.0));
-                    game.as_guest(lp, fake_id, |_game, lp| {
+                    game.as_player(lp, fake_id, |_game, lp| {
                         assert!(lp.pl.lan_acting_fake);
                         lp.pl.guest_cooldowns.push(("minecraft:fake".into(), 20));
                     })
@@ -3168,7 +3168,7 @@ pub(crate) mod tests {
                 assert!(rx.try_recv().is_err());
 
                 // A real turn nested in a fake must not receive the fake's cooldown.
-                game.with_guest_swap(lp, fake_id, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, fake_id, lp.common.lv.dim, |game, lp| {
                     assert!(lp.pl.lan_acting_fake);
                     lp.pl
                         .guest_cooldowns
@@ -3176,7 +3176,7 @@ pub(crate) mod tests {
                     lp.pl
                         .guest_player_sounds
                         .push(("fake_outer".into(), [0.0; 3], 1.0, 1.0));
-                    game.as_guest(lp, real_id, |game, lp| {
+                    game.as_player(lp, real_id, |game, lp| {
                         assert!(!lp.pl.lan_acting_fake);
                         let before = lp.common.pl.stats.get("custom", "minecraft:jump");
                         game.award_stat(lp, "custom", "minecraft:jump", 1);
@@ -3231,17 +3231,17 @@ pub(crate) mod tests {
                 );
                 second.placed = true;
                 game.server.lan.as_mut().unwrap().hub.guests.push(second);
-                game.with_guest_swap(lp, real_id, lp.common.lv.dim, |game, lp| {
+                game.with_player_swap(lp, real_id, lp.common.lv.dim, |game, lp| {
                     lp.pl
                         .guest_cooldowns
                         .push(("minecraft:real_outer".into(), 10));
                     lp.pl
                         .guest_player_sounds
                         .push(("real_outer".into(), [0.0; 3], 1.0, 1.0));
-                    game.as_guest(lp, 3, |game, lp| {
+                    game.as_player(lp, 3, |game, lp| {
                         assert_eq!(lp.pl.lan_acting, Some(3));
                         assert!(
-                            game.as_guest(lp, real_id, |_, _lp| panic!("active guest re-entered"))
+                            game.as_player(lp, real_id, |_, _lp| panic!("active guest re-entered"))
                                 .is_none()
                         );
                         assert_eq!(lp.pl.lan_acting, Some(3));

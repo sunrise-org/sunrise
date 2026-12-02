@@ -64,7 +64,7 @@ pub(crate) mod tests {
                     )]));
                 });
                 let tag = game
-                    .as_guest(lp, 12, |g, lp| g.player_nbt(lp))
+                    .as_player(lp, 12, |g, lp| g.player_nbt(lp))
                     .unwrap()
                     .unwrap();
                 assert_eq!(

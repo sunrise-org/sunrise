@@ -75,7 +75,7 @@ fn a_mod_acknowledges_block_changes() {
                 Ok(())
             );
             assert_eq!(kept(game), 7);
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 assert_eq!(
                     b.ack_block_changes(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -662,7 +662,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
                 Some([3, 64, 5])
             );
 
-            game.as_guest(lp, 12, land).unwrap();
+            game.as_player(lp, 12, land).unwrap();
             let slab = BlockPos::new(0, 64, 0);
             // Changing the world without moving the guest must not replace the
             // support retained by the guest's last movement with a fresh scan.
@@ -698,7 +698,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             );
 
             for (dy, block_y) in [(0.5, 64), (0.1, 65)] {
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     game.move_local_player(lp, SelfMovement, Vec3::new(0.0, dy, 0.0), false)
                         .unwrap();
                 })

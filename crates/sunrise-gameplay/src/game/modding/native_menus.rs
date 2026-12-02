@@ -716,7 +716,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let mut f = Some(f);
         if lp.pl.lan_acting != Some(conn) {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 if let Some(f) = f.take() {
                     f(g, lp);
                 }

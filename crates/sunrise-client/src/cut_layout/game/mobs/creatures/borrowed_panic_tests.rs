@@ -1012,7 +1012,7 @@ fn player_living_breathe_panic_rolls_back_transactional_writes() {
     let calls = Arc::new(AtomicUsize::new(0));
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
         game.with_turn(|game, lp| {
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 lp.common.pl.player.as_mut().unwrap().air = 100;
                 lp.common.pl.selected = 0;
                 lp.common.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(

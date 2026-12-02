@@ -207,7 +207,7 @@ mod tests {
                             )
                             .is_none()
                     );
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         let hit = sunrise_gameplay_common::game::Hit {
                             pos,
                             face: hit.face,

@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
         trident.loyalty = (acceleration as i32).clamp(0, i8::MAX as i32) as u32;
     }
     /// `settle_dealt_absorbed` for the player who threw a trident: a LAN guest's own
-    /// statistics are only reachable inside `as_guest`, so the host is not credited.
+    /// statistics are only reachable inside `as_player`, so the host is not credited.
     pub(in crate::game::server_side) fn thrower_dealt_absorbed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
             self.settle_dealt_absorbed(lp, true);
             return;
         };
-        let entered = self.as_guest(lp, conn, |g, lp| g.settle_dealt_absorbed(lp, true));
+        let entered = self.as_player(lp, conn, |g, lp| g.settle_dealt_absorbed(lp, true));
         if entered.is_none() {
             self.settle_dealt_absorbed(lp, false);
         }
@@ -308,7 +308,7 @@ impl crate::game::ServerGame<'_> {
             self.player_hit(lp, victim, "minecraft:trident", Some(direct), damage);
             return;
         };
-        self.as_guest(lp, conn, |g, lp| {
+        self.as_player(lp, conn, |g, lp| {
             g.player_hit(lp, victim, "minecraft:trident", Some(direct), damage)
         });
     }
@@ -1298,7 +1298,7 @@ impl crate::game::ServerGame<'_> {
             let rest = match by.guest {
                 None => self.add_stack_to_inventory(lp, t.stack.clone()),
                 Some(conn) => {
-                    let rest = self.as_guest(lp, conn, |g, lp| {
+                    let rest = self.as_player(lp, conn, |g, lp| {
                         g.add_stack_to_inventory(lp, t.stack.clone())
                     });
                     let Some(rest) = rest else {

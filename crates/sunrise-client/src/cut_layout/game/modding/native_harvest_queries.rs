@@ -98,7 +98,7 @@ pub(crate) mod tests {
                 assert_eq!(ask(game, lp, b, dirt), Some(true), "dirt needs no tool");
                 // During another player's turn the displaced player still answers from their own slot.
                 let (outer, inner) = game
-                    .as_guest(lp, 13, |game, lp| {
+                    .as_player(lp, 13, |game, lp| {
                         (ask(game, lp, a, stone), ask(game, lp, b, stone))
                     })
                     .unwrap();
@@ -413,7 +413,7 @@ pub(crate) mod tests {
                         Some(0.25)
                     );
                     assert_eq!(
-                        game.as_guest(lp, 12, |game, lp| game.destroy_progress(lp, at)),
+                        game.as_player(lp, 12, |game, lp| game.destroy_progress(lp, at)),
                         Some(0.25)
                     );
                     // An iron pickaxe on stone (hardness 1.5, the correct tool) and on dirt
@@ -434,7 +434,7 @@ pub(crate) mod tests {
                             "query at {pos:?}"
                         );
                         assert_eq!(
-                            game.as_guest(lp, 12, |game, lp| game.destroy_progress(lp, pos)),
+                            game.as_player(lp, 12, |game, lp| game.destroy_progress(lp, pos)),
                             Some(expected),
                             "dig at {pos:?}"
                         );

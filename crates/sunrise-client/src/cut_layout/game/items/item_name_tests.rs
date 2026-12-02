@@ -74,7 +74,7 @@ fn with_command_player<T>(
 ) -> T {
     let dim = lp.common.lv.dim;
     let conn = owner_connection(game);
-    game.with_guest_swap(lp, conn, dim, run)
+    game.with_player_swap(lp, conn, dim, run)
         .expect("the connected owner's command turn")
 }
 

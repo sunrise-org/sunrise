@@ -74,14 +74,14 @@ fn player_dimensions_validate_identity_on_both_server_roles() {
                         .dimension_id(),
                     "minecraft:overworld"
                 );
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert_eq!(
                         NativeServerGameExt1::player_dimension(game, lp, player)
                             .unwrap()
                             .to_string(),
                         "minecraft:overworld"
                     );
-                    game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         assert_eq!(
                             NativeServerGameExt1::player_level(game, lp, player)
                                 .unwrap()
@@ -235,7 +235,7 @@ fn another_guest_and_online_players_are_visible_during_a_turn() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let rider = NativeEntityRefsCommonGameExt1::entity(game, lp, 13).unwrap();
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     rider.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -280,7 +280,7 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
                     .hub
                     .update_guest(conn, |guest| guest.selected = selected)
                     .unwrap();
-                game.as_guest(lp, conn, |_, _lp| {}).unwrap();
+                game.as_player(lp, conn, |_, _lp| {}).unwrap();
             }
             lp.common.pl.selected = 4;
             lp.common.pl.yaw = 33.0;
@@ -307,7 +307,7 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
             let (slot12, slot13) = (resting(game, 12), resting(game, 13));
             assert_ne!(slot12, slot13);
             assert_ne!(slot12, outer);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(in_game(game, lp), slot12);
                 assert_eq!(lp.common.pl.selected, 2);
                 assert_eq!(lp.pl.lan_acting, Some(12));
@@ -315,7 +315,7 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
                 assert_ne!(lp.common.pl.adv_last_inventory, 77);
                 assert_ne!(lp.common.pl.death_cause.as_deref(), Some("host"));
                 assert_ne!(lp.common.pl.potion_effects.changes, 5);
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(in_game(game, lp), slot13);
                     assert_eq!(lp.common.pl.selected, 6);
                     assert_eq!(lp.pl.lan_acting, Some(13));
@@ -351,7 +351,7 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
         game.with_turn(|game, lp| {
             // A guest has a body once it has had a turn.
             for conn in [12, 13] {
-                game.as_guest(lp, conn, |_, _lp| {}).unwrap();
+                game.as_player(lp, conn, |_, _lp| {}).unwrap();
             }
             let a = NativeServerGameExt1::player(game, lp, 12).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
@@ -380,7 +380,7 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
                 "in-place move_by sends no teleport packet"
             );
             // The acting player is moved in its turn, and another during it.
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let own = a
                     .entity()
                     .position(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -490,7 +490,7 @@ fn a_players_move_by_is_heard_once_and_a_cancel_moves_nothing() {
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.as_guest(lp, 13, |_, _lp| {}).unwrap();
+                game.as_player(lp, 13, |_, _lp| {}).unwrap();
                 let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
                 let before =
                     b.entity()
@@ -535,7 +535,7 @@ fn a_players_move_by_is_heard_once_and_a_cancel_moves_nothing() {
 fn a_players_move_by_stops_at_a_boat() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            game.as_guest(lp, 13, |_, _lp| {}).unwrap();
+            game.as_player(lp, 13, |_, _lp| {}).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
             let [x, y, z] = b
                 .entity()
@@ -581,7 +581,7 @@ fn a_players_move_by_is_the_mover_a_colliders_stack_exempts() {
     use sunrise_world::moving_colliders::{Placed, Prepared, Scope};
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            game.as_guest(lp, 13, |_, _lp| {}).unwrap();
+            game.as_player(lp, 13, |_, _lp| {}).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
             let [x, y, z] = b
                 .entity()
@@ -633,7 +633,7 @@ fn a_players_move_by_is_the_mover_a_colliders_stack_exempts() {
 fn a_players_move_by_falls_through_a_happy_ghast_that_is_not_held_still() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            game.as_guest(lp, 13, |_, _lp| {}).unwrap();
+            game.as_player(lp, 13, |_, _lp| {}).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
             let [x, y, z] = b
                 .entity()
@@ -674,7 +674,7 @@ fn another_guests_menu_and_push_work_during_a_turn() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             for conn in [12, 13] {
-                game.as_guest(lp, conn, |_game, lp| {
+                game.as_player(lp, conn, |_game, lp| {
                     lp.common.pl.player.as_mut().unwrap().velocity = Vec3::ZERO;
                 })
                 .unwrap();
@@ -691,7 +691,7 @@ fn another_guests_menu_and_push_work_during_a_turn() {
                 .hub
                 .update_guest(13, |guest| guest.inventory[0] = Some(stone.clone()))
                 .unwrap();
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     NativeMenuRefsCommonGameExt1::player_container_menu(game, lp, a),
                     Some(a_menu)
@@ -741,7 +741,7 @@ fn another_guests_menu_and_push_work_during_a_turn() {
                 );
                 assert_eq!(game.entity_push(lp, b.entity(), [0.25, 0.5, -0.25]), Ok(()));
                 assert_eq!(game.entity_push(lp, a.entity(), [0.5, 0.0, 0.0]), Ok(()));
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(
                         lp.common.pl.player.as_ref().unwrap().velocity,
                         Vec3::new(0.25, 0.5, -0.25)
@@ -826,7 +826,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                         guest.sender = PlayerSender::new(tx, Arc::default());
                     })
                     .unwrap();
-                game.as_guest(lp, conn, |_game, lp| {
+                game.as_player(lp, conn, |_game, lp| {
                     let body = lp.common.pl.player.as_mut().unwrap();
                     body.velocity = Vec3::new(4.0, 8.0, 16.0);
                     body.ground.on_ground = false;
@@ -857,7 +857,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
             let stale =
                 mod_api::EntityRef::new(mod_api::WorldEpoch::new(a.epoch().get() + 1), a.id());
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     a.set_delta_movement(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -901,7 +901,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                     lp.common.pl.player.as_ref().unwrap().velocity,
                     Vec3::new(1.0, 1.0, -1.0)
                 );
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(
                         lp.common.pl.player.as_ref().unwrap().velocity,
                         Vec3::new(-2.0, 0.0, 2.0)
@@ -1058,7 +1058,7 @@ fn another_guests_services_work_during_a_turn() {
                 Some(stone_stack.clone()),
             )
             .unwrap();
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(game.native_entity_target(lp, a.entity()), Some(Target::Player));
                 assert_eq!(
                     game.select(lp, &Selector {
@@ -1093,7 +1093,7 @@ fn another_guests_services_work_during_a_turn() {
                     lp.common.pl.inventory[0],
                     Some(ItemStack::new("minecraft:apple", 1))
                 );
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(a.with_inventory(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, read_slot), None);
                     assert_eq!(
                         a.trigger_criterion(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &trigger, &mut Accept),
@@ -1185,12 +1185,12 @@ fn nested_guest_turns_restore_each_equipment_store() {
                     })
                     .unwrap();
             }
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     lp.common.pl.equipment[BODY],
                     stack("minecraft:golden_horse_armor")
                 );
-                game.as_guest(lp, 13, |_game, lp| {
+                game.as_player(lp, 13, |_game, lp| {
                     assert_eq!(
                         lp.common.pl.equipment[BODY],
                         stack("minecraft:diamond_horse_armor")
@@ -1251,14 +1251,14 @@ fn with_own_record_swaps_ender_items_across_nested_turns() {
                     .unwrap();
             }
 
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let gi12 = game.guest_index(12).unwrap();
                 let active = game.with_own_record(lp, gi12, |host, _, _| {
                     Some(host.hub.guests[gi12].ender_items[0].clone())
                 });
                 assert_eq!(active, Some(outer_item.clone()));
 
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     let gi12 = game.guest_index(12).unwrap();
                     let gi13 = game.guest_index(13).unwrap();
                     let suspended = game.with_own_record(lp, gi12, |host, _, _| {
@@ -1331,7 +1331,7 @@ fn another_guests_live_merchant_session_is_visible_during_a_turn() {
                     name: None,
                 },
             );
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     villager.offers(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -1396,7 +1396,7 @@ fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
             // EntityTypes stores the horse's passenger attachment as a float.
             let before = [3.0, 64.0 + (f64::from(1.44375_f32) - 0.6), 5.0];
             let after = [10.0, 70.0 + (f64::from(1.44375_f32) - 0.6), -4.0];
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     rider.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -1482,7 +1482,7 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
                         guest.sender = PlayerSender::new(tx, Arc::default())
                     })
                     .unwrap();
-                game.as_guest(lp, 13, |_game, lp| {
+                game.as_player(lp, 13, |_game, lp| {
                     // The body left by a passenger transition, before the guest
                     // turn publishes it back to the hub and the connection.
                     let body = lp.common.pl.player.as_mut().unwrap();
@@ -1623,7 +1623,7 @@ fn server_services_preserve_identity_and_message_delivery() {
                 game.server.chat_capture.take().unwrap()[0].plain(),
                 "command answer"
             );
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     mod_api::Players::acting_player(&ServerAtRef { g: game, lp: &*lp }),
                     Some(a)
@@ -1696,7 +1696,7 @@ fn server_services_preserve_identity_and_message_delivery() {
                 );
                 assert!(b.set_nickname(&mut ServerAt { g: game, lp }, Some("B")));
                 assert!(b.set_sleep_ignored(&mut ServerAt { g: game, lp }, true));
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(
                         mod_api::Players::acting_player(&ServerAtRef { g: game, lp: &*lp }),
                         Some(b)
@@ -1891,7 +1891,7 @@ fn canonical_permissions_preserve_owner_and_fake_player_reads() {
                 .find(|g| g.uuid == fake.uuid())
                 .unwrap()
                 .conn;
-            game.as_guest(lp, conn, |game, lp| {
+            game.as_player(lp, conn, |game, lp| {
                 assert_eq!(
                     fake.permission_level(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -1966,14 +1966,14 @@ fn level_players_name_each_body_once_during_turns() {
         game.with_turn(|game, lp| {
             place_host(game, lp);
             assert_eq!(level_uuids(game, lp), [99, 12, 13]);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(level_uuids(game, lp), [12, 13]);
                 assert_eq!(game.player_view(lp).unwrap().uuid, [0, 0, 0, 12]);
                 lp.common.pl.player.as_mut().unwrap().position.x = 40.0;
                 assert_eq!(game.level_players(lp)[0].position.x, 40.0);
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(level_uuids(game, lp), [13, 12]);
-                    assert!(game.as_guest(lp, 12, |_, _lp| ()).is_none());
+                    assert!(game.as_player(lp, 12, |_, _lp| ()).is_none());
                 })
                 .unwrap();
                 assert_eq!(level_uuids(game, lp), [12, 13]);
@@ -1996,7 +1996,7 @@ fn level_players_exclude_guests_in_other_levels() {
                 guest.dimension = "minecraft:the_nether".to_owned();
             });
             assert_eq!(level_uuids(game, lp), [99, 12]);
-            game.as_guest(lp, 12, |game, lp| assert_eq!(level_uuids(game, lp), [12]))
+            game.as_player(lp, 12, |game, lp| assert_eq!(level_uuids(game, lp), [12]))
                 .unwrap();
         });
     });
@@ -2027,9 +2027,9 @@ fn level_players_exclude_fake_players() {
                 .unwrap()
                 .conn;
             assert_eq!(level_uuids(game, lp), [99, 12, 13]);
-            game.as_guest(lp, conn, |game, lp| {
+            game.as_player(lp, conn, |game, lp| {
                 assert_eq!(level_uuids(game, lp), [12, 13]);
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert_eq!(level_uuids(game, lp), [12, 13])
                 })
                 .unwrap();
@@ -2136,7 +2136,7 @@ fn set_selected_slot_tells_an_acting_guests_client() {
             host.hub.guests.update(index, |guest| {
                 guest.sender = PlayerSender::new(tx, Arc::default())
             });
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 let player = NativeServerGameExt1::player(game, lp, 13).unwrap();
                 while rx.try_recv().is_ok() {}
                 assert!(player.set_selected_slot(
@@ -2260,7 +2260,7 @@ fn guest_damage_unwind_restores_and_next_same_connection_hit_lands() {
                         guest.load_timeout = 0;
                     })
                     .unwrap();
-                game.as_guest(lp, 13, |g, lp| {
+                game.as_player(lp, 13, |g, lp| {
                     use sunrise_command::args::GameMode;
                     g.set_game_mode(lp, GameMode::Creative);
                     g.set_game_mode(lp, GameMode::Survival);
@@ -2316,13 +2316,13 @@ fn guest_damage_unwind_restores_and_next_same_connection_hit_lands() {
                 assert_eq!(lp.pl.lan_acting, outer);
                 assert_eq!(lp.common.pl.player.as_ref().map(|p| p.position), position);
                 assert_eq!(
-                    game.as_guest(lp, 13, |g, lp| {
-                        assert!(g.as_guest(lp, 13, |_, _lp| ()).is_none());
+                    game.as_player(lp, 13, |g, lp| {
+                        assert!(g.as_player(lp, 13, |_, _lp| ()).is_none());
                         42
                     }),
                     Some(42)
                 );
-                assert_eq!(game.as_guest(lp, u32::MAX, |_, _lp| 0), None);
+                assert_eq!(game.as_player(lp, u32::MAX, |_, _lp| 0), None);
             });
         })
     });
@@ -2353,7 +2353,7 @@ fn guest_message_capture_is_restored_after_a_real_native_panic() {
                             guest.load_timeout = 0;
                         })
                         .unwrap();
-                    game.as_guest(lp, conn, |g, lp| {
+                    game.as_player(lp, conn, |g, lp| {
                         use sunrise_command::args::GameMode;
                         g.set_game_mode(lp, GameMode::Creative);
                         g.set_game_mode(lp, GameMode::Survival);
@@ -2374,7 +2374,7 @@ fn guest_message_capture_is_restored_after_a_real_native_panic() {
                         )
                         .is_some()
                     };
-                assert_eq!(game.as_guest_messaged(lp, 13, hit), Some(true));
+                assert_eq!(game.as_player_messaged(lp, 13, hit), Some(true));
                 assert_eq!(
                     take_hook_panics(),
                     [HookPanicReport {
@@ -2388,7 +2388,7 @@ fn guest_message_capture_is_restored_after_a_real_native_panic() {
                 assert_eq!(lp.pl.lan_acting, outer);
 
                 let panic = catch_unwind(AssertUnwindSafe(|| {
-                    game.as_guest_messaged(lp, 13, |game, _lp| {
+                    game.as_player_messaged(lp, 13, |game, _lp| {
                         game.server
                             .chat_capture
                             .as_mut()
@@ -2407,7 +2407,7 @@ fn guest_message_capture_is_restored_after_a_real_native_panic() {
                 assert_eq!(lp.pl.lan_acting, outer);
 
                 expire_guest_damage_cooldown(game, lp, 12);
-                assert_eq!(game.as_guest_messaged(lp, 13, hit), Some(true));
+                assert_eq!(game.as_player_messaged(lp, 13, hit), Some(true));
                 assert_eq!(calls.load(Ordering::SeqCst), 1);
                 assert!(take_hook_panics().is_empty());
                 assert_eq!(game.server.chat_capture, Some(feedback()));
@@ -2469,7 +2469,7 @@ fn a_panic_in_a_turn_end_callback_still_restores_the_guest() {
                 let before = food(game);
                 let outer = lp.pl.lan_acting;
                 assert_eq!(
-                    game.as_guest(lp, 13, |_g, lp| lp
+                    game.as_player(lp, 13, |_g, lp| lp
                         .common
                         .pl
                         .player
@@ -2493,7 +2493,7 @@ fn a_panic_in_a_turn_end_callback_still_restores_the_guest() {
                 assert_eq!(food(game), before - 3);
 
                 let panic = catch_unwind(AssertUnwindSafe(|| {
-                    game.as_guest(lp, 13, |_g, lp| {
+                    game.as_player(lp, 13, |_g, lp| {
                         lp.common.pl.player.as_mut().unwrap().health.food.food -= 1;
                         panic!("engine panic during a guest turn");
                     })
@@ -2508,7 +2508,7 @@ fn a_panic_in_a_turn_end_callback_still_restores_the_guest() {
                 assert_eq!(food(game), before - 4);
 
                 assert_eq!(
-                    game.as_guest(lp, 13, |_g, lp| {
+                    game.as_player(lp, 13, |_g, lp| {
                         lp.common.pl.player.as_mut().unwrap().health.food.food -= 1;
                         7
                     }),
@@ -2646,7 +2646,7 @@ fn run_command_runs_as_the_entity_from_where_it_is() {
                 Gamemasters,
                 false
             ));
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert!(a.run_command(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "give @s minecraft:apple 1",
@@ -2684,7 +2684,7 @@ fn run_command_answers_a_player_and_no_one_for_another_entity() {
             game.build_registries();
             let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
             let stand = summon_stand(game, lp);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 for (line, ran) in [("tick query", true), ("kill @e[type=minecraft:pig]", false)] {
                     let before = lp.pl.guest_packets.len();
                     assert_eq!(
@@ -2878,7 +2878,7 @@ fn run_command_runs_from_the_players_own_place_inside_an_outer_command() {
                     Gamemasters,
                     false
                 ));
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert!(a.run_command(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         "tp @s ~1 ~ ~ ~10 ~",
@@ -2953,12 +2953,12 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
                         g.vehicle_order = i64::from(conn);
                     })
                     .unwrap();
-                game.as_guest(lp, conn, |_, _lp| {}).unwrap();
+                game.as_player(lp, conn, |_, _lp| {}).unwrap();
             }
             lp.common.pl.riding = Some(boat);
             let _ = (heard(&rx12, boat), heard(&rx13, boat));
             // The host stays aboard while guest 12 gets out in its own turn.
-            game.as_guest(lp, 12, |_game, lp| lp.common.pl.riding = None)
+            game.as_player(lp, 12, |_game, lp| lp.common.pl.riding = None)
                 .unwrap();
             let alone = heard(&rx12, boat);
             // Both guests aboard, 12 acting and 13 getting out in its turn nested in 12's.
@@ -2969,8 +2969,8 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
                 .hub
                 .update_guest(12, |g| g.vehicle = Some(boat))
                 .unwrap();
-            game.as_guest(lp, 12, |game, lp| {
-                game.as_guest(lp, 13, |_game, lp| lp.common.pl.riding = None)
+            game.as_player(lp, 12, |game, lp| {
+                game.as_player(lp, 13, |_game, lp| lp.common.pl.riding = None)
                     .unwrap();
             })
             .unwrap();

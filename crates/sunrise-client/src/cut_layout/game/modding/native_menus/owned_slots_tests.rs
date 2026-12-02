@@ -372,7 +372,7 @@ fn open(
     // Open from the acting player's item action, when the hand lives in the game,
     // not in the guest's record.
     let menu = game
-        .as_guest(lp, 1, |game, lp| {
+        .as_player(lp, 1, |game, lp| {
             player.open_mod_menu(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 {
@@ -967,7 +967,7 @@ fn a_player_turn_closes_its_native_window_and_returns_both_kinds_of_stack_once()
             .unwrap();
             let dirt = ItemStack::new("minecraft:dirt", 2);
             CLOSE_NOTICES.set(0);
-            game.as_guest(lp, 1, |game, lp| {
+            game.as_player(lp, 1, |game, lp| {
                 lp.common.pl.carried = Some(dirt.clone());
                 assert!(
                     menu.close_container(&mut sunrise_gameplay::game::server_side::ServerAt {
@@ -2954,7 +2954,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         game.with_turn(|game, lp| {
         let player = game.player(lp, 123).unwrap();
         let menu = game
-            .as_guest(lp, 1, |game, lp| {
+            .as_player(lp, 1, |game, lp| {
                 let mut req = mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor"));
                 req.pos = Some([5, 64, 5]);
                 player.open_mod_menu(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, req)
@@ -3079,7 +3079,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
         game.with_turn(|game, lp| {
         let player = game.player(lp, 123).unwrap();
         let menu = game
-            .as_guest(lp, 1, |game, lp| {
+            .as_player(lp, 1, |game, lp| {
                 player.open_mod_menu(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -3255,7 +3255,7 @@ fn owned_menu_slot_changed_batches_multi_slot_drag_and_covers_swap_throw_pickup_
         game.with_turn(|game, lp| {
             let player = game.player(lp, 123).unwrap();
             let menu = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -3383,7 +3383,7 @@ fn owned_menu_slot_changed_rolls_back_listener_item_place_writes_on_invalid_outp
         game.with_turn(|game, lp| {
             let player = game.player(lp, 123).unwrap();
             let menu = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -4041,7 +4041,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             // 1. Live close with room in inventory: returns non-result inputs, discards result slot 2,
             // and delivers empty owned_slots to menu_removed so items cannot be duplicated.
             let menu = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -4093,7 +4093,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
 
             // 2. Live close with full inventory: drops overflow inputs at player and discards results.
             let menu = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -4145,7 +4145,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
 
             // 3. Disconnect drops non-result inputs directly even when inventory has space.
             let _window = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -4207,7 +4207,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             // own packets are no longer handled): non-result inputs drop instead of going into the
             // dead player's inventory, and results are discarded.
             let _window = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),
@@ -4251,7 +4251,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                 g.inventory.fill(None);
             });
             let _window = game
-                .as_guest(lp, 1, |game, lp| {
+                .as_player(lp, 1, |game, lp| {
                     player.open_mod_menu(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         mod_api::ModMenuOpen::new(key, mod_api::Text::literal("Processor")),

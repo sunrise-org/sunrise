@@ -831,7 +831,7 @@ pub(crate) mod builtin_component_delivery_tests {
             };
             let command = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, input: &str| {
                 assert!(
-                    game.as_guest(lp, 2, |g, lp| g.run_command(lp, input)).unwrap(),
+                    game.as_player(lp, 2, |g, lp| g.run_command(lp, input)).unwrap(),
                     "{input}"
                 );
             };

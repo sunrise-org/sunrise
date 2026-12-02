@@ -625,7 +625,7 @@ impl crate::game::ServerGame<'_> {
                            lp: &mut crate::game::server_side::ServerTurn,
                            entered: bool| {
                 if entered
-                    && let Some((lines, ran)) = game.with_guest_swap(lp, conn, back, |game, lp| {
+                    && let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
                         let command = command.strip_prefix('/').unwrap_or(command).to_owned();
                         game.recording_command_outcome(lp, |game, lp| {
                             game.as_console(lp, |g, lp| {
@@ -710,7 +710,7 @@ impl crate::game::ServerGame<'_> {
         let origin = self.origin(lp);
         if theirs == back {
             return self
-                .with_guest_swap(lp, conn, back, f)
+                .with_player_swap(lp, conn, back, f)
                 .ok_or_else(|| "owner player guest turn unavailable".to_owned());
         }
         let (Ok(out) | Err(LevelGone { value: out, .. })) = self.enter_returning_to(
@@ -722,7 +722,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|()| EntryLeg::Scoped(()))
                     .map_err(|e| e.to_string())
             },
-            |g, lp, ()| g.with_guest_swap(lp, conn, back, f),
+            |g, lp, ()| g.with_player_swap(lp, conn, back, f),
         )?;
         out.ok_or_else(|| "owner player guest turn unavailable".to_owned())
     }

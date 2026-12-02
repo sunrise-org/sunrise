@@ -128,7 +128,7 @@ fn each_respawn_refusal_has_its_own_name_and_changes_nothing() {
 
             // Inside another player's hook (their state swapped in), though b is dead.
             set_dead(game, 13, true);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     b.respawn(&mut ServerAt { g: game, lp }),
                     Err(RespawnRefusal::InPlayerHook)

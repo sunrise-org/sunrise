@@ -128,7 +128,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
                 g.inventory[0] =
                     (tick != 102).then(|| ItemStack::new("minecraft:diamond_pickaxe", 1))
             });
-            game.as_guest(lp, 1, |g, lp| {
+            game.as_player(lp, 1, |g, lp| {
                 g.server.forced_hit = Some(Hit {
                     inside: false,
                     pos,

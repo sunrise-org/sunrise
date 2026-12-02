@@ -234,7 +234,7 @@ impl crate::game::ServerGame<'_> {
             let landed: Vec<Landed> = (batch.stabs.iter())
                 .filter_map(|s| self.land_player_stab(lp, batch.attacker, s))
                 .collect();
-            self.as_guest(lp, batch.attacker, |g, lp| {
+            self.as_player(lp, batch.attacker, |g, lp| {
                 g.after_player_stabs(lp, &batch, &landed)
             });
         }

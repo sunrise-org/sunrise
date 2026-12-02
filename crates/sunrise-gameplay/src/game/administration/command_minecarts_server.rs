@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let allowed = g.abilities.instabuild && g.permission >= 2;
-        self.as_guest_messaged(lp, conn, |game, lp| {
+        self.as_player_messaged(lp, conn, |game, lp| {
             if allowed {
                 game.apply_cart_command(lp, p.entity as u32, p.command, p.track_output);
             } else {

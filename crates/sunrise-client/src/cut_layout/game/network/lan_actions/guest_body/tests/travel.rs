@@ -184,7 +184,7 @@ fn a_connected_players_report_never_exposes_stale_collision_flags() {
                     }),
                     Ok(None)
                 );
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     assert_eq!(
                         player.collision_flags(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,

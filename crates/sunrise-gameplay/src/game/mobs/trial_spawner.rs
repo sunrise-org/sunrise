@@ -413,7 +413,7 @@ impl crate::game::ServerGame<'_> {
             })
         });
         if let Some(conn) = conn {
-            self.as_guest(lp, conn, |g, lp| g.transform_player_bad_omen(lp));
+            self.as_player(lp, conn, |g, lp| g.transform_player_bad_omen(lp));
         }
     }
     /// `TrialSpawnerStateData.transformBadOmenIntoTrialOmen` for the acting

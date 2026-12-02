@@ -148,7 +148,7 @@ fn kill(
     attacker: Attacker,
     ty: &str,
 ) {
-    game.as_guest(lp, CONN, |g, lp| {
+    game.as_player(lp, CONN, |g, lp| {
         let known = match attacker {
             Attacker::Player(id, name) => {
                 g.note_player_attacker(lp, ty, id, Text::literal(name), None);
@@ -419,7 +419,7 @@ fn a_guest_killing_another_guest_while_displaced_credits_the_kill() {
         game.with_turn(|game, lp| {
             add_guest_killer(game);
             add_objectives(game);
-            game.as_guest(lp, KILLER_CONN, |g, lp| {
+            game.as_player(lp, KILLER_CONN, |g, lp| {
                 kill(
                     g,
                     lp,
@@ -493,8 +493,8 @@ fn a_displaced_archer_receives_resistance_credit() {
         attacker_species: None,
     };
     let stat = "minecraft:damage_dealt_resisted";
-    game.as_guest(lp, KILLER_CONN, |g, lp| {
-        g.as_guest(lp, CONN, |g, lp| {
+    game.as_player(lp, KILLER_CONN, |g, lp| {
+        g.as_player(lp, CONN, |g, lp| {
             assert!(matches!(
                 g.combat_player(lp, KILLER_ID),
                 Some(sunrise_gameplay::game::server_side::lan_actions_server::turn_state::CombatPlayer::Parked(guest))
@@ -571,7 +571,7 @@ fn surviving_mob_hit_awards_resistance_before_pre_and_post() {
                 "effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true"
             ));
             let pig = lp.common.lv.entities.mobs.last().unwrap().core.id;
-            game.as_guest(lp, CONN, |game, lp| {
+            game.as_player(lp, CONN, |game, lp| {
                 assert!(game.mob_hits_mob(lp, pig, 2.5, Damage::player([5.5, 100.0, 6.5])));
                 let victim = game.mob_object(&lp.common, pig).unwrap();
                 assert!(victim.alive());
@@ -630,7 +630,7 @@ fn a_stat_award_listener_reads_the_killers_pre_award_count() {
         game.with_turn(|game, lp| {
             add_guest_killer(game);
             add_objectives(game);
-            game.as_guest(lp, KILLER_CONN, |_g, lp| {
+            game.as_player(lp, KILLER_CONN, |_g, lp| {
                 lp.common.pl.stats.custom("player_kills", 7)
             })
             .unwrap();
@@ -646,7 +646,7 @@ fn a_stat_award_listener_reads_the_killers_pre_award_count() {
                 };
             match std::env::var(FRESH).unwrap().as_str() {
                 "parked" => hit(game, lp),
-                "displaced" => game.as_guest(lp, KILLER_CONN, hit).unwrap(),
+                "displaced" => game.as_player(lp, KILLER_CONN, hit).unwrap(),
                 case => panic!("unexpected fresh case {case}"),
             }
             assert_player_kill(&*game, KILLER);
@@ -730,7 +730,7 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
     match std::env::var(FRESH).unwrap().as_str() {
         "local" => hit(game, lp, HOST, PLAYER_NAME),
         "nested" => game
-            .as_guest(lp, KILLER_CONN, |g, lp| hit(g, lp, KILLER_ID, KILLER))
+            .as_player(lp, KILLER_CONN, |g, lp| hit(g, lp, KILLER_ID, KILLER))
             .unwrap(),
         case => panic!("unexpected fresh case {case}"),
     }

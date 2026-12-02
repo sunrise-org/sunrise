@@ -180,7 +180,7 @@ mod tests {
                     lp.common.lv.level_events.push(before.clone());
                     let state = lp.common.lv.world.block(0, 64, 0);
                     let mut handled = false;
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         game.with_level(lp, |_, level, ticks| {
                             level.native_random_tick(
                                 ticks,

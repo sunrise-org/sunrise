@@ -236,7 +236,7 @@ fn a_player_pour_with_a_changed_hand_is_refused() {
             game.server.lan.as_mut().unwrap().hub.guests.push(
                 sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(1),
             );
-            game.as_guest(lp, 1, |game, lp| {
+            game.as_player(lp, 1, |game, lp| {
                 lp.common.pl.creative = false;
                 let stick = ItemStack::new("minecraft:stick", 1);
                 let slot = game.held_slot(&lp.common);

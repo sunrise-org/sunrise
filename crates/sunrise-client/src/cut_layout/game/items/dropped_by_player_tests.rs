@@ -100,7 +100,7 @@ fn a_part_keeps_the_stack_in_the_slot() {
                 hold(game, "minecraft:stick", 5);
                 let (_, state) = held(game);
                 let stats = game
-                    .as_guest(lp, 12, |_g, lp| {
+                    .as_player(lp, 12, |_g, lp| {
                         (
                             lp.common.pl.stats.get("dropped", "minecraft:stick"),
                             lp.common.pl.stats.get("custom", "minecraft:drop"),
@@ -111,7 +111,7 @@ fn a_part_keeps_the_stack_in_the_slot() {
                 assert_eq!(held(game), (Some(5), (state + 1) & 0x7FFF));
                 assert_eq!(lp.common.lv.entities.dropped.len(), items);
                 assert_eq!(
-                    game.as_guest(lp, 12, |_g, lp| {
+                    game.as_player(lp, 12, |_g, lp| {
                         (
                             lp.common.pl.stats.get("dropped", "minecraft:stick"),
                             lp.common.pl.stats.get("custom", "minecraft:drop"),

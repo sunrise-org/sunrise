@@ -340,7 +340,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
             light_spawn_chunks(game, lp);
             put_guest_in_end_exit(game, lp);
             let slot = game
-                .as_guest(lp, 2, |g, lp| {
+                .as_player(lp, 2, |g, lp| {
                     let slot = g.held_slot(&lp.common);
                     *g.stack_in_mut(&mut lp.common, slot) =
                         Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
@@ -356,7 +356,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
             assert!(heard.lock().unwrap().is_empty());
             game.tick_guests(lp);
             assert_eq!(
-                game.as_guest(lp, 2, |_g, lp| {
+                game.as_player(lp, 2, |_g, lp| {
                     (
                         lp.common.pl.player.as_ref().unwrap().health.tick_count,
                         lp.pl.destroy_delay,

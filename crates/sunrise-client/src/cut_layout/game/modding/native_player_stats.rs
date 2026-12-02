@@ -671,7 +671,7 @@ mod tests {
                     assert_eq!(*on_done.lock().unwrap(), vec![Some(after_two.clone())]);
 
                     // Displaced player during a nested turn still reads its own live progress.
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert_eq!(
                             player
                                 .advancement_progress(
@@ -684,7 +684,7 @@ mod tests {
                                 .as_ref(),
                             Some(&after_two)
                         );
-                        game.as_guest(lp, 13, |game, lp| {
+                        game.as_player(lp, 13, |game, lp| {
                             assert_eq!(
                                 player
                                     .advancement_progress(
@@ -1294,8 +1294,8 @@ mod tests {
                     );
 
                     // Displaced player during a nested turn is unavailable for writes.
-                    game.as_guest(lp, 12, |game, lp| {
-                        game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
+                        game.as_player(lp, 13, |game, lp| {
                             assert_eq!(
                                 player.award_advancement(
                                     &mut sunrise_gameplay::game::server_side::ServerAt {

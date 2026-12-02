@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&blow),
             ),
             Some(kconn) => {
-                self.as_guest(lp, kconn, |g, lp| {
+                self.as_player(lp, kconn, |g, lp| {
                     g.trigger_killed_as(
                         lp,
                         "minecraft:kill_mob_near_sculk_catalyst",
@@ -734,7 +734,7 @@ impl crate::game::ServerGame<'_> {
                         )
                     })
                 });
-                let accepted = game.as_guest(lp, conn, |g, lp| {
+                let accepted = game.as_player(lp, conn, |g, lp| {
                     if !g.set_respawn_point(lp, config) {
                         return false;
                     }
@@ -813,13 +813,13 @@ impl crate::game::ServerGame<'_> {
             && let Some(guest) = self.command_guest(conn)
         {
             let (uuid, name) = (guest.uuid, guest.name.clone());
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 g.native_player_respawned(lp, uuid, &name, !was_death)
             });
         }
         self.adopt_respawned_body(conn);
         if !was_death {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 g.trigger_changed_dimension(
                     lp,
                     sunrise_gameplay_common::game::Dim::End,
@@ -958,7 +958,7 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting == Some(conn) {
             f(self, lp);
         } else {
-            self.as_guest(lp, conn, f);
+            self.as_player(lp, conn, f);
         }
     }
 }

@@ -257,7 +257,7 @@ pub(in crate::game) mod tests {
                     g.inventory[g.selected] = Some(sword);
                     g.on_ground = false;
                 });
-                game.as_guest(lp, conn, |g, lp| {
+                game.as_player(lp, conn, |g, lp| {
                     g.put_equipment_modifiers(lp);
                     lp.common.pl.player.as_mut().unwrap().fall_distance = 1.0;
                 })
@@ -275,7 +275,7 @@ pub(in crate::game) mod tests {
                 assert_eq!(guest.inventory[guest.selected].as_ref().unwrap().damage, 1);
                 assert_eq!(player.attack_strength_ticker(&game.at_ref(lp)), Some(0));
                 assert_eq!(
-                    game.as_guest(lp, conn, |_, lp| lp.common.pl.swing.current.is_none()),
+                    game.as_player(lp, conn, |_, lp| lp.common.pl.swing.current.is_none()),
                     Some(true)
                 );
             });
@@ -303,7 +303,7 @@ pub(in crate::game) mod tests {
             game.with_turn(|game, lp| {
                 let (_, _, conn) = fake(game, lp, Some("minecraft:diamond_sword"), 0);
                 let player = game.player(lp, 1).unwrap();
-                game.as_guest(lp, conn, |g, lp| g.put_equipment_modifiers(lp))
+                game.as_player(lp, conn, |g, lp| g.put_equipment_modifiers(lp))
                     .unwrap();
                 assert!(player.set_attack_strength_ticker(&mut game.at(lp), -7));
                 assert_eq!(player.attack_strength_ticker(&game.at_ref(lp)), Some(-7));

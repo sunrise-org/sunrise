@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
                         Touch::Take => true,
                         // Inventory.add: a creative player takes what does not fit.
                         Touch::Give(stack) => {
-                            game.as_guest(lp, conn, |g, lp| g.add_stack_to_inventory(lp, stack))
+                            game.as_player(lp, conn, |g, lp| g.add_stack_to_inventory(lp, stack))
                                 .flatten()
                                 .is_none()
                                 || creative
@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
             let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
             let mut canceled = false;
             let dimension = lp.common.lv.dim.id();
-            let called = self.as_guest_here(lp, conn, |game, lp| {
+            let called = self.as_player_here(lp, conn, |game, lp| {
                 let player = game.native_acting_id(lp);
                 game.native_pickup_xp(lp, player, dimension, orb, &mut canceled);
             });
@@ -237,7 +237,7 @@ impl crate::game::ServerGame<'_> {
             0.1,
             pitch,
         );
-        self.as_guest_here(lp, conn, |game, lp| {
+        self.as_player_here(lp, conn, |game, lp| {
             let rest = game.mending(lp, orb_value);
             if rest > 0 {
                 game.give_experience_points(lp, rest);

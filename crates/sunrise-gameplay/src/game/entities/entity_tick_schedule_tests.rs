@@ -1395,7 +1395,7 @@ fn check_parked_guest_read_order(
     let refused = sunrise_perf_format::counter("mob_guest_views", &[("path", "refused")]);
     let refusals = refused.get();
     let nested = game
-        .as_guest(lp, 1, |game, lp| game.resume_guest_views(lp))
+        .as_player(lp, 1, |game, lp| game.resume_guest_views(lp))
         .unwrap();
     drop(capture);
     assert_eq!(refused.get(), refusals + 1);
@@ -3292,7 +3292,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
             }
             for (case, outer) in [("guest fishing hook", false), ("outer fishing hook", true)] {
                 assert_guest_resume_pair(case, 1, |game, lp| {
-                    game.as_guest(lp, 1, |game, lp| {
+                    game.as_player(lp, 1, |game, lp| {
                         assert!(
                             game.use_fishing_rod(lp, &ItemStack::new("minecraft:fishing_rod", 1))
                         );

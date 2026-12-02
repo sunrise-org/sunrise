@@ -93,7 +93,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
                 "{block}: the part hears the simulation"
             );
             // The action does it.
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     game.use_block_transformer(lp, &axe, &hit_on(pos)).unwrap(),
                     made.is_some(),
@@ -140,7 +140,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
         let birch_pos = [2, 64, 0];
         let mut expected = lp.common.lv.world.random.clone();
         expected.next_int_bound(6).unwrap();
-        let acted = game.as_guest(lp, 12, |game, lp| {
+        let acted = game.as_player(lp, 12, |game, lp| {
             game.use_block_transformer(lp, &axe, &hit_on(birch_pos))
                 .unwrap()
         });
@@ -311,7 +311,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
                 .unwrap();
 
             // 1. update_from_neighbors=true, consume_on_use=true: fence connects east, stack shrinks 4 -> 3.
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let held = lp.common.pl.inventory[0].clone().unwrap();
                 assert!(
                     game.use_block_transformer(lp, &held, &hit_on([4, 64, 0]))
@@ -328,7 +328,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             );
 
             // 2. update_from_neighbors=false, consume_on_use=false: fence stays disconnected, stack stays 3.
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let held = lp.common.pl.inventory[0].clone().unwrap();
                 assert!(
                     game.use_block_transformer(lp, &held, &hit_on([0, 64, 0]))
@@ -354,7 +354,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.inventory[0] = Some(ItemStack::new("minecraft:iron_axe", 1))
             });
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let held = lp.common.pl.inventory[0].clone().unwrap();
                 assert!(
                     game.use_block_transformer(lp, &held, &hit_on([0, 64, 0]))
@@ -375,7 +375,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1))
             });
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let held = lp.common.pl.inventory[0].clone().unwrap();
                 assert!(
                     game.use_block_transformer(lp, &held, &hit_on([4, 64, 0]))
@@ -406,7 +406,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
                 g.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
                 g.offhand = Some(worn_axe.clone());
             });
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let prev_hand = game.common.hand;
                 game.common.hand = Hand::Off;
                 let held = lp.common.pl.offhand.clone().unwrap();

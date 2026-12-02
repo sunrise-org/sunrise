@@ -366,7 +366,7 @@ Paths in the table are relative to each crate's `src/`.
   Use `is_logical_server()` or `is_dedicated_server()` for role-specific behaviour. The integrated server
   can also set `options.dedicated`. On the client, `remote` tracks the connection independently of the role.
 - Server `game/network/lan_actions/turns_server.rs` runs a guest's packet or tick through `guest_turn`,
-  putting that guest's player state in place and restoring the previous state at exit. `with_guest_swap`
+  putting that guest's player state in place and restoring the previous state at exit. `with_player_swap`
   is the command and fixture entry point. `game/world/levels.rs` selects the active dimension and parks
   the other levels. The block log, level events and entity tracker propagate results to each client.
 

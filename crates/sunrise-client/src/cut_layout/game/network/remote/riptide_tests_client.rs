@@ -80,7 +80,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 })
                                 .unwrap();
                                 server
-                                    .as_guest(lp, OWNER, |game, lp| {
+                                    .as_player(lp, OWNER, |game, lp| {
                                         assert!(
                                             game.use_trident(lp, &stack),
                                             "the server must see water or rain"
@@ -162,7 +162,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                             // Chorus fruit still uses inferred position sync; commands explicitly
                             // mark the teleport. Neither is an ordinary self move.
                             server
-                                .as_guest(lp, OWNER, |g, lp| {
+                                .as_player(lp, OWNER, |g, lp| {
                                     assert!(g.random_teleport(
                                         lp,
                                         Vec3::new(4.5, 70.0, 11.5),
@@ -177,7 +177,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                             assert!(server_to_client(&rx, client, lp2).is_empty());
 
                             server
-                                .as_guest(lp, OWNER, |g, lp| {
+                                .as_player(lp, OWNER, |g, lp| {
                                     assert!(g.run_command(lp, "tp @s 8.5 72 10.5"))
                                 })
                                 .unwrap();

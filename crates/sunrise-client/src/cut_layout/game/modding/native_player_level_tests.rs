@@ -114,7 +114,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             ) else {
                 unreachable!()
             };
-            game.as_guest(lp, 13, |_g, lp| {
+            game.as_player(lp, 13, |_g, lp| {
                 lp.common.pl.player.as_mut().unwrap().random =
                     EntityRandom::own(LegacyRandom::new(0x5eed));
             })
@@ -151,7 +151,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             assert!(pickups(overworld).is_empty());
             // Java Random(0x5eed): four nextFloat draws for the fake item, two for pitch.
             assert_eq!(pickups(nether), [([24, 512, 40], 7, 0.2, 0x3fdcbf84)]);
-            game.as_guest(lp, 13, |_g, lp| {
+            game.as_player(lp, 13, |_g, lp| {
                 assert_eq!(
                     lp.common.pl.player.as_mut().unwrap().random.next_int(),
                     -786623561
@@ -386,7 +386,7 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
             )];
             mod_platform::testing::with_mods(mods.into(), || {
                 let (given, thrown) = game
-                    .as_guest(lp, 13, |game, lp| {
+                    .as_player(lp, 13, |game, lp| {
                         let host: &mut dyn ServerHost =
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                         let given = player.give_stack(host, diamond.clone());
@@ -439,7 +439,7 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                     .unwrap();
                 let case = format!("commit: {commit}, dies: {dies}");
                 let ran = game
-                    .as_guest(lp, 13, |game, lp| {
+                    .as_player(lp, 13, |game, lp| {
                         let host: &mut dyn ServerHost =
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                         host.transaction(|host, _| {
@@ -639,7 +639,7 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
             let fake_only = [before[0], before[1] + 1];
             assert_eq!(dropped(game, lp), fake_only, "{case}: only the fake pickup");
             // Another command run in the borrowed turn leaves the judgment to their tick too.
-            game.as_guest(lp, conn, |game, lp| {
+            game.as_player(lp, conn, |game, lp| {
                 assert!(game.native_run_command(lp, "time query gametime"));
             })
             .unwrap();
@@ -647,7 +647,7 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
             assert_eq!(dropped(game, lp), fake_only, "{case}: nothing dropped by it");
 
             game.enter_level(lp, Dim::Nether).unwrap();
-            game.as_guest(lp, conn, |game, lp| game.tick_advancements(lp))
+            game.as_player(lp, conn, |game, lp| game.tick_advancements(lp))
                 .unwrap();
             game.enter_level(lp, Dim::Overworld).unwrap();
             assert!(done(game, conn), "{case}: done on their own tick");

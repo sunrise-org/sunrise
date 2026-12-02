@@ -173,7 +173,7 @@ pub(crate) mod tests {
                 }
                 // During the guest's turn the acting player resolves, and the record is the one swapped into the level.
                 let seen = game
-                    .as_guest(lp, 1, |game, lp| {
+                    .as_player(lp, 1, |game, lp| {
                         let before = player.last_death_location(
                             &sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,
@@ -322,7 +322,7 @@ pub(crate) mod tests {
                             )
                             .unwrap()
                     );
-                    game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         assert!(player.set_selected_slot(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             5
@@ -356,7 +356,7 @@ pub(crate) mod tests {
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             saved.clone()
                         ));
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             assert!(!player.set_last_death_location(
                                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                                 None
@@ -496,7 +496,7 @@ pub(crate) mod tests {
                     }),
                     Some(at([1, 2, 3]))
                 );
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     assert!(lp.common.pl.player.as_ref().unwrap().health.dead_or_dying());
                     assert!(player.set_last_death_location(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

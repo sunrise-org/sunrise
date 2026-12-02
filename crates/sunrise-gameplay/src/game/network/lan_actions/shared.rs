@@ -600,7 +600,7 @@ pub mod tests {
                     |game: &mut crate::game::ServerGame<'_>,
                      lp: &mut crate::game::server_side::ServerTurn| {
                         assert_eq!(
-                            game.as_guest(lp, 12, |game, lp| game
+                            game.as_player(lp, 12, |game, lp| game
                                 .use_hand(lp, Some(&hit))
                                 .unwrap()),
                             Some(true)
@@ -683,7 +683,7 @@ pub mod tests {
                             .into(),
                             || {
                                 assert_eq!(
-                                    game.as_guest(lp, 12, |game, lp| {
+                                    game.as_player(lp, 12, |game, lp| {
                                         game.spectator_open_menu(lp, at);
                                         lp.common.pl.container == Some(pos)
                                     }),

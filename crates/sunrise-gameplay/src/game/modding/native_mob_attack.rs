@@ -88,7 +88,7 @@ impl ServerGame<'_> {
     ) -> Result<bool, AttackRefused> {
         let _acting = Acting::start(&self.server.fake_action.0);
         let (events, answer) = self
-            .as_guest(lp, conn, |g, lp| g.mob_strike(lp, id, Who::Player))
+            .as_player(lp, conn, |g, lp| g.mob_strike(lp, id, Who::Player))
             .flatten()
             .ok_or(AttackRefused::Stale)?;
         let (on_player, events): (Vec<_>, Vec<_>) = events.into_iter().partition(acts_on_player);
@@ -234,7 +234,7 @@ mod tests {
                 let striker = mob(game, lp, zombie);
                 assert_eq!(striker.do_hurt_target(&mut game.at(lp), player), Ok(true));
                 assert_eq!(
-                    game.as_guest(lp, conn, |_, lp| lp
+                    game.as_player(lp, conn, |_, lp| lp
                         .common
                         .pl
                         .player

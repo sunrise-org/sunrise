@@ -435,7 +435,7 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
             self.fire_validated_slot_changed(lp, menu, changed, context)
         } else {
-            self.as_guest(lp, conn, |game, lp| {
+            self.as_player(lp, conn, |game, lp| {
                 game.fire_validated_slot_changed(lp, menu, changed, context)
             })
             .flatten()

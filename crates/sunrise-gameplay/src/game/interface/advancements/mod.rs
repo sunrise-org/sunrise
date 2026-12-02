@@ -2232,7 +2232,7 @@ impl crate::game::ServerGame<'_> {
         self.trigger(lp, name, |c, w| adv::item_entity(c, &me, target, &it, w));
     }
     /// `ServerPlayer.onItemPickup`: the player in place (the host, or the
-    /// guest `as_guest` runs) picked up an item entity whose owner
+    /// guest `as_player` runs) picked up an item entity whose owner
     /// (`ItemEntity.getOwner`, the thrower) is `thrower`: the whole stack, or
     /// what is left after a partial take. An owner that is that player also
     /// fires `LivingEntity.onItemPickup` (the by-entity trigger); one that is

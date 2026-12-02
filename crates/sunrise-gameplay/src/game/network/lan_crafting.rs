@@ -335,7 +335,7 @@ impl<'g> crate::game::ServerGame<'g> {
                 .and_then(|host| host.hub.guests.iter().find(|g| g.uuid == uuid))
                 .map(|g| g.conn);
             if let Some(conn) = conn {
-                self.as_guest(lp, conn, |game, lp| game.award_recipes(lp, &recipes));
+                self.as_player(lp, conn, |game, lp| game.award_recipes(lp, &recipes));
             }
         }
         if !smelted.is_empty()
@@ -399,14 +399,14 @@ impl<'g> crate::game::ServerGame<'g> {
         // `ItemStack.onCraftedBy`'s `Stats.ITEM_CRAFTED` count, before the
         // recipe the take used.
         if !crafted_counts.is_empty() {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 for (item, count) in crafted_counts {
                     g.award_stat(lp, "crafted", &item, count);
                 }
             });
         }
         if !brewed.is_empty() || !brewed_potion_takes.is_empty() {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 for stack in &brewed_potion_takes {
                     g.native_player_brewed_potion(lp, uuid, entity_id, stack);
                 }
@@ -416,10 +416,10 @@ impl<'g> crate::game::ServerGame<'g> {
             });
         }
         if !crafted.is_empty() {
-            self.as_guest(lp, conn, |g, lp| g.award_crafted(lp, &crafted));
+            self.as_player(lp, conn, |g, lp| g.award_crafted(lp, &crafted));
         }
         if !item_crafted.is_empty() {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 let player = g.native_acting_id(lp);
                 for (recipe, stack, inputs) in &item_crafted {
                     g.native_item_crafted(lp, player, recipe, stack, inputs);
@@ -427,7 +427,7 @@ impl<'g> crate::game::ServerGame<'g> {
             });
         }
         if !equipped.is_empty() {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 for (slot, stack) in equipped {
                     g.player_equipped(lp, slot, stack.as_ref());
                 }
@@ -679,7 +679,7 @@ impl<'g> crate::game::ServerGame<'g> {
                         // click goes on: the next step sees the next result.
                         let menu_live = if let Some(take) = menu.take_notice() {
                             let before_take = menu.container_items();
-                            if game.as_guest(lp, conn, |game, lp| {
+                            if game.as_player(lp, conn, |game, lp| {
                                 game.mod_menu_slot_take(lp, None, target_uuid, layout.id, &take)
                             }) != Some(true)
                             {
@@ -1127,7 +1127,7 @@ impl<'g> crate::game::ServerGame<'g> {
                                 }
                                 let menu_live = if let Some(take) = menu.take_notice() {
                                     let before_take = menu.container_items();
-                                    if game.as_guest(lp, conn, |game, lp| {
+                                    if game.as_player(lp, conn, |game, lp| {
                                         game.mod_menu_slot_take(
                                             lp,
                                             Some(pos),

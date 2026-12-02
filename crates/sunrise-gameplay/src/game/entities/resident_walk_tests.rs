@@ -2705,7 +2705,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         );
 
         // Probe inside a guest swap: local player becomes DisplacedPlayer, guest becomes InPlacePlayer, no alias duplication.
-        game.with_guest_swap(lp, 10, Dim::Overworld, |game, lp| {
+        game.with_player_swap(lp, 10, Dim::Overworld, |game, lp| {
             let expected_swapped = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert_oracle_matches(game, lp, Dim::Overworld, &expected_swapped, "inside_guest_swap");
             let spare = game.outer_boxes_mut(0).unwrap();
@@ -2751,9 +2751,9 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         }
         game.reset_entity_residency(lp);
         let hook_a = game.take_entity_id();
-        game.with_guest_swap(lp, 16, Dim::Overworld, |game, lp| {
+        game.with_player_swap(lp, 16, Dim::Overworld, |game, lp| {
             game.install_fishing_hook(lp, Hook::remote(hook_a, pos, [5, 6, 7, 8]));
-            game.with_guest_swap(lp, 17, Dim::Overworld, |game, lp| {
+            game.with_player_swap(lp, 17, Dim::Overworld, |game, lp| {
                 let mut scratch = MembershipScratch::default();
                 let mut actors = Vec::new();
                 let rows = project_membership_sources(
@@ -2886,7 +2886,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         ));
         host.play.insert(19, PlayerBoxes::default());
         game.reset_entity_residency(lp);
-        game.with_guest_swap(lp, 19, Dim::Overworld, |game, lp| {
+        game.with_player_swap(lp, 19, Dim::Overworld, |game, lp| {
             let mut scratch = MembershipScratch::default();
             game.install_fishing_hook(lp, Hook::remote(hook_id, Vec3::new(0.5, 64.0, 0.5), [1; 4]));
             let present = |rows: &[WalkEntry]| rows.iter().any(|row| row.member.id == NonZeroU32::new(hook_id));

@@ -127,7 +127,7 @@ fn first_stores_bind_once_and_guest_turns_preserve_the_registration() {
                 .registration()
                 .unwrap();
             let before = snapshot(game, Dim::Overworld);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 VALUE.set(host, Holder::Player(12), 8).unwrap();
@@ -141,7 +141,7 @@ fn first_stores_bind_once_and_guest_turns_preserve_the_registration() {
                 );
             })
             .unwrap();
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 VALUE.set(host, Holder::Player(13), 9).unwrap();

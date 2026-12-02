@@ -180,7 +180,7 @@ fn post_effects_reach_acting_and_displaced_players_and_refuse_stale_or_client() 
             let effect_a = id("example:acting");
             let effect_b = id("example:displaced");
 
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     mod_api::Players::acting_player(&ServerAtRef { g: game, lp }),
                     Some(a)

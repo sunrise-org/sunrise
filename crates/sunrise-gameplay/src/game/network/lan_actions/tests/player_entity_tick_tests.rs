@@ -192,7 +192,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                     .unwrap()
                     .hub
                     .update_guest(12, |guest| guest.vehicle = Some(90));
-                game.as_guest(lp, 12, |_, lp| {
+                game.as_player(lp, 12, |_, lp| {
                     lp.common
                         .pl
                         .player

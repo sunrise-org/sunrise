@@ -85,8 +85,8 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
         assert!(received_sidebar_packets(&beta_rx).is_empty());
 
         // The acting body can be displaced by another guest's turn; the connection is still live.
-        game.as_guest(lp, 12, |game, lp| {
-            game.as_guest(lp, 13, |game, lp| {
+        game.as_player(lp, 12, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 assert_eq!(player.set_sidebar(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, sidebar("Original")), Ok(true));
             })
             .unwrap();

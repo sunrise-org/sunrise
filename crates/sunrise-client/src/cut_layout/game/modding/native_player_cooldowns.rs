@@ -50,13 +50,13 @@ mod tests {
                 assert_eq!(game.player_exp_cooldown(lp, a), Some(5));
                 assert_eq!(game.player_exp_cooldown(lp, b), Some(0));
                 // In A's turn, A's own delay is in place and B's is still B's.
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert_eq!(game.player_exp_cooldown(lp, a), Some(5));
                     assert_eq!(game.player_exp_cooldown(lp, b), Some(0));
                     assert!(game.player_set_exp_cooldown(lp, a, 9));
                     assert!(game.player_set_exp_cooldown(lp, b, 3));
                     // A's state is displaced while B's turn runs inside A's.
-                    game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         assert_eq!(game.player_exp_cooldown(lp, a), None);
                         assert!(!game.player_set_exp_cooldown(lp, a, 1));
                     })
@@ -118,13 +118,13 @@ mod tests {
                 // Anyone else's write is refused and loads nothing, in or out of
                 // their turn; so is the owner's while another turn is in place.
                 assert!(!game.player_set_warden_warning_cooldown(lp, b, 40));
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert!(!game.player_set_warden_warning_cooldown(lp, b, 40));
                     assert!(!game.player_set_warden_warning_cooldown(lp, a, 40));
                 })
                 .unwrap();
-                game.as_guest(lp, 12, |game, lp| {
-                    game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         assert!(!game.player_set_warden_warning_cooldown(lp, a, 40));
                     })
                     .unwrap();
@@ -148,7 +148,7 @@ mod tests {
                 game.tick_sculk_entities(lp);
                 assert_eq!(warns(game), Some(3));
                 // Also from the owner's own turn.
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert!(game.player_set_warden_warning_cooldown(lp, a, 5));
                 })
                 .unwrap();

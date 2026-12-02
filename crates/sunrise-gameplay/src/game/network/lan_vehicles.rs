@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
             if lp.pl.lan_acting == Some(conn) {
                 hook(self, lp);
             } else {
-                self.as_guest(lp, conn, hook);
+                self.as_player(lp, conn, hook);
             }
         }
     }
@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
         if lp.common.lv.persist.removed_vehicles.contains_key(&vehicle) {
             // A canceled destruction dismount still owns the removed object.
             // Retry in the player's tick, not by silently dropping the edge.
-            self.as_guest(lp, conn, |game, lp| game.stop_riding(lp));
+            self.as_player(lp, conn, |game, lp| game.stop_riding(lp));
             return;
         }
         let (keys, dead) = (input_keys(g.input), g.dead || g.health <= 0.0);
@@ -247,7 +247,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Getting out goes through the put-back at the end of `guest_turn`, which tells the client and
         // teleports it (ServerPlayer.dismountTo).
-        let seat = self.as_guest(lp, conn, |game, lp| {
+        let seat = self.as_player(lp, conn, |game, lp| {
             // A cushion does not move: the rider sits on it until it sneaks
             // (`Cushion.removePassenger` plays the get-up sound).
             if lp
@@ -434,7 +434,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // An animal: the rider sits where `positionRider` puts it.
-        let seat = self.as_guest(lp, conn, |game, lp| {
+        let seat = self.as_player(lp, conn, |game, lp| {
             game.position_rider(lp);
             lp.common
                 .pl

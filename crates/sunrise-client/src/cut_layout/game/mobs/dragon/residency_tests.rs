@@ -915,7 +915,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
                 clear(&probe);
                 let host_kills_before = lp.common.pl.stats.get("killed", "minecraft:ender_dragon");
-                game.as_guest(lp, 1, |g, lp| {
+                game.as_player(lp, 1, |g, lp| {
                     spawn_one_hp(g, lp);
                     g.hurt_dragon(
                         lp,

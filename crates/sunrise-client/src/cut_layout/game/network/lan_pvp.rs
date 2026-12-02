@@ -156,7 +156,7 @@ pub(crate) mod arrow_hit_sound_tests {
                     })
                     .unwrap();
                 assert!(game.ui.rules.set("pvp", Value::Bool(case.pvp)));
-                game.as_guest(lp, victim, |g, lp| {
+                game.as_player(lp, victim, |g, lp| {
                     g.set_game_mode(lp, GameMode::Creative);
                     if victim_mode != GameMode::Creative {
                         g.set_game_mode(lp, victim_mode);
@@ -287,7 +287,7 @@ mod tests {
                 guest.load_timeout = 0;
             })
             .unwrap();
-        game.as_guest(lp, 13, |game, lp| {
+        game.as_player(lp, 13, |game, lp| {
             game.set_mode(lp, GameMode::Survival);
             let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
             chest.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
@@ -322,7 +322,7 @@ mod tests {
                 g.loaded = true;
             })
             .unwrap();
-        game.as_guest(lp, conn, |g, lp| {
+        game.as_player(lp, conn, |g, lp| {
             g.set_game_mode(lp, GameMode::Creative);
             g.set_game_mode(lp, GameMode::Survival);
         })

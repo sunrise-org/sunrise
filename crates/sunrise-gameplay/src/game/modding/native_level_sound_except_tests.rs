@@ -1896,7 +1896,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
 /// attachment on the acting player during an Overworld guest turn and then again from a Nether
 /// sound listener (directly or via a nested transaction merged into the Overworld parent) must
 /// keep a single original snapshot per player UUID so abort deterministically restores the
-/// original value, commit keeps the final write, and rolling back after `as_guest` exits restores
+/// original value, commit keeps the final write, and rolling back after `as_player` exits restores
 /// the parked guest's map even when the write happened while swapped into the Nether.
 #[test]
 #[ignore = "daily"]
@@ -2026,7 +2026,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                         );
                     }
 
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         // 1. Direct write in Overworld guest turn + write in Nether sound
                         // listener + abort: repeat across multiple fresh HashMap instances so
                         // hash-order randomization cannot hide duplicate-dimension snapshots.
@@ -2137,8 +2137,8 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                     })
                     .expect("guest 12 turn runs");
 
-                    // 4. Outer transaction opened outside `as_guest`, written only from a Nether
-                    // listener during `as_guest(12)`, and aborted after `as_guest(12)` exits:
+                    // 4. Outer transaction opened outside `as_player`, written only from a Nether
+                    // listener during `as_player(12)`, and aborted after `as_player(12)` exits:
                     // rollback still restores the parked guest's attachment map.
                     {
                         let mut host_at = game.at(lp);
@@ -2151,7 +2151,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                     }
                     expect_before.store(ORIGINAL, Ordering::SeqCst);
                     let parked_abort = game.storage_transaction(lp, |game, lp, _| {
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             assert!(game.level_play_sound(lp, nether,
                                 bell,
                                 at,

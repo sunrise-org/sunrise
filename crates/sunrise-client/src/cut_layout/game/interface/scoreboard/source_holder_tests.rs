@@ -177,7 +177,7 @@ fn a_wildcard_reset_names_tracked_holders_without_their_team_formatting() {
         }
         // `Scoreboard.getTrackedPlayers` hands out `ScoreHolder.forNameOnly`, which has no display name.
         let (ok, lines) = game
-            .with_guest_swap(lp, 2, lp.common.lv.dim, |game, lp| {
+            .with_player_swap(lp, 2, lp.common.lv.dim, |game, lp| {
                 game.server.chat_capture = Some(Vec::new());
                 let permission = std::mem::replace(&mut game.ui.registries.permission, 4);
                 let ok = game.run_command(lp, "scoreboard players reset *");

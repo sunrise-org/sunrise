@@ -95,7 +95,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             ("same", "survival", Some(eq), 3, Some("minecraft:carved_pumpkin[minecraft:equippable={slot:\"head\"},minecraft:custom_data={h207:207}]"), false),
         ].into_iter().enumerate() {
             let held = format!("minecraft:carved_pumpkin[{}{}{}]", component.unwrap_or(""), if component.is_some() { "," } else { "" }, marker);
-            let before = game.as_guest(lp, 2, |g, lp| {
+            let before = game.as_player(lp, 2, |g, lp| {
                 assert_eq!(g.ui.registries.permission, 2);
                 assert!(g.run_command(lp, "clear @s") || lp.common.pl.inventory.iter().all(Option::is_none));
                 g.run_command(lp, "item replace entity @s armor.head with air");
@@ -120,7 +120,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             let sequence = 207 + i as i32;
             game.lan_guest_packet(lp, 2, Serverbound::UseItem(UseItem { hand: 0, yaw: 0.0, pitch: 0.0, sequence }));
             assert!(game.server.lan.as_ref().unwrap().hub.guest(2).unwrap().ack_up_to.get() >= sequence);
-            game.as_guest(lp, 2, |_g, lp| {
+            game.as_player(lp, 2, |_g, lp| {
                 let mut expected_inventory = before.0.clone();
                 let mut expected_armor = before.1.clone();
                 if changed {

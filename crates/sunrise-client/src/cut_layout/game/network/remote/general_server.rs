@@ -182,16 +182,16 @@ pub(crate) mod tests {
                         .unwrap();
                     lp.common.lv.world.set(0, 65, 1, stone).unwrap();
                     lp.common.lv.world.set(0, 66, 1, stone).unwrap();
-                    game.as_guest(lp, 1, |_, lp| lp.pl.attack_ticks = 20)
+                    game.as_player(lp, 1, |_, lp| lp.pl.attack_ticks = 20)
                         .unwrap();
                     assert_eq!(
                         game.guest_attack(lp, 1, 0, id),
                         Ok(false),
                         "an unclaimed hit cannot hurt a plain row"
                     );
-                    assert_eq!(game.as_guest(lp, 1, |_, lp| lp.pl.attack_ticks), Some(0));
+                    assert_eq!(game.as_player(lp, 1, |_, lp| lp.pl.attack_ticks), Some(0));
                     assert!(lp.common.lv.entities.general.row(id as u32).is_some());
-                    game.as_guest(lp, 1, |_guest, lp| {
+                    game.as_player(lp, 1, |_guest, lp| {
                         lp.common.pl.player.as_mut().unwrap().position.z = -64.5
                     })
                     .unwrap();

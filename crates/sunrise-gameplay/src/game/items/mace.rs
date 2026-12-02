@@ -394,7 +394,7 @@ impl ServerGame<'_> {
         };
         // LivingEntity.actuallyHurt: Stats.DAMAGE_DEALT_ABSORBED for the attacking player,
         // awarded here, during that player's own attack (a server's guest has its own
-        // statistics only inside `as_guest`).
+        // statistics only inside `as_player`).
         let absorbed = std::mem::take(&mut lp.common.lv.entities.mobs[index].dealt_absorbed);
         if absorbed > 0 {
             self.award_custom_stat(lp, "damage_dealt_absorbed", absorbed);
@@ -658,7 +658,7 @@ impl ServerGame<'_> {
             smash_push(center, heavy, s.core.position, &mut s.core.velocity, 0.0);
         }
         // The host and the LAN guests are living entities too. A guest's turn
-        // holds the other players (`as_guest`): the push waits for it to end.
+        // holds the other players (`as_player`): the push waits for it to end.
         let push = SmashPush {
             center,
             heavy,

@@ -46,7 +46,7 @@ fn menu_owners_stay_reachable_through_nested_guest_turns() {
             assert!(game.server.lan.as_ref().unwrap().play.contains_key(&12));
 
             let inside = game
-                .as_guest(lp, 12, |game, lp| {
+                .as_player(lp, 12, |game, lp| {
                     // The turn lifted the guest's play state, as before...
                     assert!(!game.server.lan.as_ref().unwrap().play.contains_key(&12));
                     // ...but not the menu: the owner is found, with the same identity, and its
@@ -54,14 +54,14 @@ fn menu_owners_stay_reachable_through_nested_guest_turns() {
                     let found = ServerDecisionTarget::admit(game, 12).unwrap();
                     assert_eq!(carried(game, 12), Some(3));
                     // A nested turn of another guest sees both guests' owners.
-                    let nested = game.as_guest(lp, 13, |game, _lp| {
+                    let nested = game.as_player(lp, 13, |game, _lp| {
                         assert!(!game.server.lan.as_ref().unwrap().play.contains_key(&13));
                         assert!(ServerDecisionTarget::admit(game, 13).is_ok());
                         assert!(ServerDecisionTarget::admit(game, 12).is_ok());
                         (carried(game, 12), carried(game, 13))
                     });
                     // The same guest cannot nest in their own turn.
-                    assert!(game.as_guest(lp, 12, |_, _lp| ()).is_none());
+                    assert!(game.as_player(lp, 12, |_, _lp| ()).is_none());
                     (found, nested)
                 })
                 .unwrap();
@@ -91,7 +91,7 @@ fn a_panicking_turn_leaves_play_state_and_menus_restored() {
             open_inventory(game, 12, 3);
             let before = ServerDecisionTarget::admit(game, 12).unwrap();
             let panicked = catch_unwind(AssertUnwindSafe(|| {
-                game.as_guest(lp, 12, |game, _lp| {
+                game.as_player(lp, 12, |game, _lp| {
                     let host = game.server.lan.as_mut().unwrap();
                     host.menus
                         .get_mut(&12)
@@ -113,7 +113,7 @@ fn a_panicking_turn_leaves_play_state_and_menus_restored() {
             let after = ServerDecisionTarget::admit(game, 12).unwrap();
             assert_eq!(after.owner_id(), before.owner_id());
             // And the next turn works.
-            assert_eq!(game.as_guest(lp, 12, |_, _lp| 4), Some(4));
+            assert_eq!(game.as_player(lp, 12, |_, _lp| 4), Some(4));
         });
     });
 }

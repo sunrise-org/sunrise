@@ -235,8 +235,8 @@ fn block_use_refusals_grant_nothing() {
                 Err(TriggerCriterionError::BuiltinTrigger)
             );
             let b = g.player(lp, 13).unwrap();
-            g.as_guest(lp, 12, |g, lp| {
-                g.as_guest(lp, 13, |g, lp| {
+            g.as_player(lp, 12, |g, lp| {
+                g.as_player(lp, 13, |g, lp| {
                     assert_eq!(
                         p.trigger_block_use(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
@@ -702,8 +702,8 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                 );
                 assert!(has(g, "consume"));
                 assert!(!has(g, "any"));
-                g.as_guest(lp, 12, |g, lp| {
-                    g.as_guest(lp, 13, |g, lp| {
+                g.as_player(lp, 12, |g, lp| {
+                    g.as_player(lp, 13, |g, lp| {
                         assert_eq!(
                             p.trigger_consume_item(
                                 &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },

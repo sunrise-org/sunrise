@@ -316,7 +316,7 @@ mod tests {
                     Some(MenuSlotBacking::Place(_))
                 ));
                 assert_eq!(
-                    game.as_guest(lp, 1, |game, lp| back(
+                    game.as_player(lp, 1, |game, lp| back(
                         game,
                         lp,
                         held_places(Hand::Main, 0..1)
@@ -335,7 +335,7 @@ mod tests {
                 edit_guest(game, |g| g.menu.as_mut().unwrap().slots = Slots::Native);
                 assert_eq!(back(game, lp, held_places(Hand::Main, 0..1)), Ok(()));
                 assert_eq!(
-                    game.as_guest(lp, 1, |game, lp| back(
+                    game.as_player(lp, 1, |game, lp| back(
                         game,
                         lp,
                         held_places(Hand::Main, 0..1)
@@ -355,7 +355,7 @@ mod tests {
                         )
                     };
                 assert_eq!(stale(game, lp), refused);
-                assert_eq!(game.as_guest(lp, 1, stale), Some(refused));
+                assert_eq!(game.as_player(lp, 1, stale), Some(refused));
             });
         });
     }
@@ -438,7 +438,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 backpack_guest(game, lp);
                 let (menu, backed) = game
-                    .as_guest(lp, 1, |game, lp| {
+                    .as_player(lp, 1, |game, lp| {
                         let host: &mut dyn ServerHost =
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                         let carried = ItemPlace::PlayerSlot {
@@ -504,7 +504,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 backpack_guest(game, lp);
                 let (old, new) = game
-                    .as_guest(lp, 1, |game, lp| {
+                    .as_player(lp, 1, |game, lp| {
                         let old = open_pack(game, lp);
                         let old_window = old
                             .container_id(&sunrise_gameplay::game::server_side::ServerAtRef {

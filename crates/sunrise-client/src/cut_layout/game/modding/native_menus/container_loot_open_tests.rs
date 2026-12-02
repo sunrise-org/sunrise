@@ -80,7 +80,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
                     },
                 );
             });
-            game.as_guest(lp, CONN, |_guest, lp| {
+            game.as_player(lp, CONN, |_guest, lp| {
                 lp.common
                     .pl
                     .player

@@ -140,9 +140,9 @@ fn scenario(interruption: Interruption) {
 
             let panic = catch_unwind(AssertUnwindSafe(|| {
                 if matches!(interruption, Interruption::Nested) {
-                    game.as_guest(lp, 12, |outer, lp| outer.as_guest(lp, 13, taking_turn));
+                    game.as_player(lp, 12, |outer, lp| outer.as_player(lp, 13, taking_turn));
                 } else {
-                    game.as_guest(lp, 12, taking_turn);
+                    game.as_player(lp, 12, taking_turn);
                 }
             }))
             .expect_err("the panic still propagates out of the turn helpers");
@@ -199,7 +199,7 @@ fn scenario(interruption: Interruption) {
                 game.exclude_interrupted_players(lp, false, |_| {});
                 assert!(game.server.crash_save.excludes(12));
                 assert!(!game.server.crash_save.excludes(13));
-                let panic = catch_unwind(AssertUnwindSafe(|| game.as_guest(lp, 13, taking_turn)))
+                let panic = catch_unwind(AssertUnwindSafe(|| game.as_player(lp, 13, taking_turn)))
                     .expect_err("the later turn must also unwind");
                 let message = crate::game::dedicated::panic_message(panic.as_ref());
                 assert_eq!(message, "engine panic in a turn");

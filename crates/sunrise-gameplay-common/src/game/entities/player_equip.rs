@@ -37,7 +37,7 @@ pub trait PlayerEquipGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// `LivingEntity.onEquipItem(slot, old, new)` for the player in place
-    /// (the host, or a guest inside `as_guest`).
+    /// (the host, or a guest inside `as_player`).
     fn player_on_equip(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,

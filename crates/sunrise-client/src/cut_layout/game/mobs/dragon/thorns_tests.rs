@@ -221,7 +221,7 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
                         .health
                 })
                 .collect();
-            g.as_guest(lp, 11, |g, lp| {
+            g.as_player(lp, 11, |g, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
                 assert!(
                     !g.hurt_by_player(lp, 0, 2.0, Damage::player([9.5, 64.0, 0.5]))
@@ -238,7 +238,7 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             // The guardian changes targets, and the next player's turn drains the
             // real outbox. A deferred or redirected thorns hit must not reach 22.
             lp.common.lv.entities.mobs[0].ai.target = Some(Who::Mob(202));
-            g.as_guest(lp, 22, |g, lp| {
+            g.as_player(lp, 22, |g, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
                 let queued = std::mem::take(&mut lp.common.lv.entities.mobs[0].outbox);
                 g.handle_mob_events(lp, queued).unwrap();

@@ -1906,7 +1906,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         );
         if brushing {
             assert_eq!(
-                server.as_guest(lp, 1, |_, lp| lp.common.pl.using),
+                server.as_player(lp, 1, |_, lp| lp.common.pl.using),
                 Some(Some((0, 0))),
                 "the server's BrushItem.useOn started using the brush"
             );

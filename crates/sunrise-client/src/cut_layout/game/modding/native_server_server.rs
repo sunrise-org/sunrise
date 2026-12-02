@@ -702,7 +702,7 @@ pub(crate) mod tests {
                 );
                 assert!(game.server.chat_capture.take().unwrap().is_empty());
                 assert!(game.server.command_source.is_none());
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let source = game.server_source(lp);
                     game.with_source(lp, source, |game, lp| {
                         assert!(matches!(
@@ -899,7 +899,7 @@ pub(crate) mod tests {
                             game.register_native_commands(lp);
                             let other = game.player(lp, 13).unwrap();
                             let acting = game.player(lp, 12).unwrap();
-                            game.as_guest(lp, 12, |game, lp| {
+                            game.as_player(lp, 12, |game, lp| {
                                 for line in [
                                     "typed give guest13 nope",
                                     "typed give guest13",
@@ -967,7 +967,7 @@ pub(crate) mod tests {
                                 game.server.command_source.is_none(),
                                 "console source restored"
                             );
-                            game.as_guest(lp, 12, |game, lp| {
+                            game.as_player(lp, 12, |game, lp| {
                                 assert!(
                                     game.native_run_command(lp, "execute as guest13 run typed opt 13")
                                 )

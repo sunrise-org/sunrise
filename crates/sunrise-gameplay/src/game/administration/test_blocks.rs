@@ -149,7 +149,7 @@ impl ServerGame<'_> {
             return;
         };
         let allowed = g.abilities.instabuild && g.permission >= 2;
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             if allowed {
                 game.apply_set_test_block(lp, &p);
             }

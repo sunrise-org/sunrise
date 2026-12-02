@@ -542,7 +542,7 @@ impl ServerGame<'_> {
             menu.record_anvil_charge();
             let charge = std::mem::take(&mut menu.level_change);
             if charge != 0 {
-                let _ = self.as_guest_at(lp, gi, conn, |g, lp| g.give_levels(lp, charge));
+                let _ = self.as_player_at(lp, gi, conn, |g, lp| g.give_levels(lp, charge));
             }
             menu.anvil_take_material(&self.menu_env(
                 lp,
@@ -771,7 +771,7 @@ impl ServerGame<'_> {
             )
         });
         // Player.onEnchantmentPerformed, and EnchantmentMenu's awardStat(ENCHANT_ITEM).
-        let entered = self.as_guest(lp, conn, |game, lp| {
+        let entered = self.as_player(lp, conn, |game, lp| {
             game.enchantment_performed(lp, need);
             // Player.onEnchantmentPerformed draws the next seed from the player's own random
             // right after charging the levels, before the enchant reaches any listener.
@@ -918,7 +918,7 @@ impl ServerGame<'_> {
                 };
                 // As that player: `native_acting_player` and `native_acting_id`
                 // answer for the one who pressed.
-                self.as_guest(lp, conn, |game, lp| {
+                self.as_player(lp, conn, |game, lp| {
                     game.mod_menu_button(
                         lp,
                         &menu,
@@ -1401,7 +1401,7 @@ mod enchant_turn_tests {
                         let offers = gs.menu.data.clone();
 
                         // The guest's own turn is active, so the enchant's turn is refused.
-                        game.as_guest(lp, 12, |game, lp| game.lan_enchant(lp, gi, &mut gs, 0))
+                        game.as_player(lp, 12, |game, lp| game.lan_enchant(lp, gi, &mut gs, 0))
                             .expect("the outer turn");
                         assert_eq!(gs.menu.slot(0), Some(&sword), "the item stays");
                         assert_eq!(gs.menu.slot(1), Some(&lapis), "the lapis stays");

@@ -265,7 +265,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         c: GuestCommand,
     ) -> Option<(bool, Vec<sunrise_game_data::text::Text>)> {
-        let (ok, mut lines) = self.with_guest_swap(lp, c.conn, lp.common.lv.dim, |game, lp| {
+        let (ok, mut lines) = self.with_player_swap(lp, c.conn, lp.common.lv.dim, |game, lp| {
             game.server.chat_capture = Some(Vec::new());
             let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
             let ok =

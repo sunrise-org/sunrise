@@ -480,7 +480,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                 Ok(true)
             );
             let stack = ItemStack::new("minecraft:dirt", 5);
-            game.as_guest(lp, 13, |_game, lp| {
+            game.as_player(lp, 13, |_game, lp| {
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone())
             })
             .unwrap();
@@ -531,7 +531,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
             lp.common.lv.world.block_log = Some(Vec::new());
             lp.common.lv.world.bulk_log.clear();
             let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let face = if case == "bed-head" {
                         BlockFace::South
                     } else {
@@ -726,7 +726,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                 assert!(matches!(footprint, Placement::Single));
             }
             if case != "bed-death" {
-                game.as_guest(lp, 13, |game, lp| assert_eq!(game.held(&lp.common), Some(&stack)))
+                game.as_player(lp, 13, |game, lp| assert_eq!(game.held(&lp.common), Some(&stack)))
                     .unwrap();
             }
             match case.as_str() {

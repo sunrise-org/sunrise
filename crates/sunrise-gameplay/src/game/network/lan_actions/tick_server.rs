@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
         });
         if advanced == Some(None) {
             // Joining players have not borrowed their saved body yet.
-            self.as_guest(lp, conn, |_game, lp| {
+            self.as_player(lp, conn, |_game, lp| {
                 if let Some(player) = lp.common.pl.player.as_mut() {
                     player.health.advance_entity_clock();
                 }
@@ -68,7 +68,7 @@ impl crate::game::ServerGame<'_> {
         from: [f64; 3],
         yaw: f32,
     ) {
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             let Some(player) = lp.common.pl.player.as_mut() else {
                 return;
             };
@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::EntityRef::new(epoch, guest.entity_id as u32),
             guest.uuid,
         );
-        let _ = self.as_guest_at(lp, gi, conn, |game, lp| fire(game, lp, player));
+        let _ = self.as_player_at(lp, gi, conn, |game, lp| fire(game, lp, player));
     }
     /// `LivingEntity.checkAutoSpinAttack` for a server's copy of a Riptide
     /// spinner (it runs before `aiStep`'s countdown clears the damage): the
@@ -177,12 +177,12 @@ impl crate::game::ServerGame<'_> {
             match tick_count {
                 Some(Some(tick_count)) if tick_count % 20 == 0 => {
                     let _ =
-                        self.as_guest(lp, conn, |game, lp| game.trigger_location_advancement(lp));
+                        self.as_player(lp, conn, |game, lp| game.trigger_location_advancement(lp));
                 }
                 // Joining players have not borrowed their saved body yet: read
                 // its clock through the swap, as `advance_guest_entity_clock` does.
                 Some(None) => {
-                    let _ = self.as_guest(lp, conn, |game, lp| {
+                    let _ = self.as_player(lp, conn, |game, lp| {
                         if lp
                             .common
                             .pl
@@ -319,7 +319,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 Vec::new()
             };
-            let _ = self.as_guest_at(lp, gi, conn, |g, lp| {
+            let _ = self.as_player_at(lp, gi, conn, |g, lp| {
                 let outer = std::mem::replace(&mut g.server.stab_players, players);
                 // Player.tick's attackStrengthTicker, part of the body.
                 if body {
@@ -391,7 +391,7 @@ impl crate::game::ServerGame<'_> {
         // armor, experience and level objectives follow the guest.
         let mut recorded =
             std::mem::take(&mut host.play.entry(conn).or_default().server.score_recorded);
-        let _ = self.as_guest_at(lp, gi, conn, |g, lp| {
+        let _ = self.as_player_at(lp, gi, conn, |g, lp| {
             // Exercise a panic in a normal borrowed tick, not in player placement.
             crate::game::dedicated::crash_fixture("guest", || {
                 let only = std::env::var("SUNRISE_CRASH_FIXTURE_GUEST").ok();
@@ -530,7 +530,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub.here(&host.hub.guests[gi]).then_some(gi)
             })
         {
-            let _ = self.as_guest_at(lp, gi, conn, |g, lp| g.put_equipment_modifiers(lp));
+            let _ = self.as_player_at(lp, gi, conn, |g, lp| g.put_equipment_modifiers(lp));
         }
     }
     /// Tick each connection once, in hub order. Resolve its level at dispatch
@@ -816,7 +816,7 @@ impl crate::game::ServerGame<'_> {
                         || play.common.mining.is_some()
                         || play.server.destroy_delay > 0
                     {
-                        let _ = self.as_guest_at(lp, gi, conn, |g, lp| {
+                        let _ = self.as_player_at(lp, gi, conn, |g, lp| {
                             if let Some((pos, face)) = digging {
                                 g.server.forced_hit = Some(Hit {
                                     pos,
@@ -845,7 +845,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     self.guest_delayed_destroy(lp, conn);
                     self.guest_dig_feedback(lp, conn);
-                    let _ = self.as_guest(lp, conn, |g, lp| {
+                    let _ = self.as_player(lp, conn, |g, lp| {
                         if let Some(player) = lp.common.pl.player.as_mut() {
                             player.health.advance_damage_cooldown();
                         }

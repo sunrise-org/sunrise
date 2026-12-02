@@ -118,7 +118,7 @@ mod owner_attachment_save_tests {
                     set_value(game, 2, 5);
                     // For their turn, the other player's map is the game's.
                     let saved = game
-                        .as_guest(lp, 2, |game, lp| {
+                        .as_player(lp, 2, |game, lp| {
                             assert!(game.store_owner(lp).is_some());
                             saved_value(game)
                         })

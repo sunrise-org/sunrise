@@ -1482,7 +1482,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         all: bool,
     ) {
-        let kept = self.as_guest(lp, conn, |g, lp| g.drop_held_item(lp, all)) == Some(true);
+        let kept = self.as_player(lp, conn, |g, lp| g.drop_held_item(lp, all)) == Some(true);
         if let Some(host) = self.server.lan.as_mut() {
             if kept {
                 host.hub.send_inventory(gi);

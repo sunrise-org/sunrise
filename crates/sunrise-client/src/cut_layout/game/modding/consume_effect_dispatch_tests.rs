@@ -435,7 +435,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     .update_guest(13, |guest| guest.dimension = Dim::Nether.id().into())
                     .unwrap();
                 let outer_dim = lp.common.lv.dim;
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     use sunrise_game_data::text::Text;
                     game.server.chat_capture = Some(vec![Text::literal("outer guest")]);
                     let stack = ItemStack::new("minecraft:apple", 1);
@@ -501,7 +501,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
                 }))
                 .unwrap();
                 for (conn, seed) in [(12, 29), (13, 13)] {
-                    game.as_guest(lp, conn, |_game, lp| {
+                    game.as_player(lp, conn, |_game, lp| {
                         lp.common.pl.player.as_mut().unwrap().random.set_seed(seed)
                     })
                     .unwrap();
@@ -517,7 +517,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
                     (12, false, -2_516_599_419_424_563_847),
                 ];
                 for (user, breathing, next_random_long) in expected {
-                    game.as_guest(lp, user, |game, lp| {
+                    game.as_player(lp, user, |game, lp| {
                         let at = lp.common.pl.player.as_ref().unwrap().position;
                         game.remove_player_effects(lp, None);
                         lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone());
@@ -670,7 +670,7 @@ fn a_foreign_heal_listener_is_quarantined_without_disabling_the_consume_callback
     mod_platform::testing::with_mods(mods.into(), || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let id = lp.common.pl.player.as_ref().unwrap().entity_id as u32;
                     let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
                     assert!(living.set_health(
@@ -776,7 +776,7 @@ fn a_foreign_listener_panicking_under_a_feedback_command_does_not_disable_the_co
     mod_platform::testing::with_mods(mods.into(), || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let stack = ItemStack::new("minecraft:apple", 1);
                     let info = game.items().get(&stack.item).unwrap().clone();
                     let consumable = parse_consumable(&serde_json::json!({
@@ -839,7 +839,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                     .update_guest(13, |guest| guest.dimension = Dim::Nether.id().into())
                     .unwrap();
                 let outer_dim = lp.common.lv.dim;
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     use sunrise_game_data::text::Text;
                     use sunrise_sim::{
                         mobs::Who,
@@ -960,7 +960,7 @@ fn rejected_task_captures_unwind_only_the_invoking_consume_callback() {
                     } else {
                         game.native_lifecycle.begin_close();
                     }
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         let user = game.entity(lp, 12).unwrap();
                         let stack = ItemStack::new("minecraft:apple", 1);
                         let consumable = parse_consumable(&serde_json::json!({
@@ -1037,7 +1037,7 @@ fn catching_a_delegated_fault_aborts_the_journal_even_if_the_callback_returns_ok
     mod_platform::testing::with_mods(mods.into(), || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let user = game.entity(lp, 12).unwrap();
                     let stack = ItemStack::new("minecraft:apple", 1);
                     for (attempt, kind) in ["transaction_meal:abort", "transaction_meal:commit"]

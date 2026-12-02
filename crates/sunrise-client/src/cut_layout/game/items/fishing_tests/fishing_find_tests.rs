@@ -94,7 +94,7 @@ fn a_bobber_is_a_candidate_of_its_casters_level_only() {
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                         game.build_registries();
                         let hook = game
-                            .as_guest(lp, 12, |game, lp| {
+                            .as_player(lp, 12, |game, lp| {
                                 let rod = ItemStack::new("minecraft:fishing_rod", 1);
                                 lp.common.pl.inventory[lp.common.pl.selected] = Some(rod.clone());
                                 assert!(game.use_fishing_rod(lp, &rod));
@@ -110,7 +110,7 @@ fn a_bobber_is_a_candidate_of_its_casters_level_only() {
                             })
                             .expect("the guest casts in the Overworld");
 
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             let parse = |text| {
                                 selector::parse(&mut Reader::new(text), &game.ui.registries, true)
                                     .unwrap()

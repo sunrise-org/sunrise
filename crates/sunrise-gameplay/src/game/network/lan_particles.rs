@@ -361,7 +361,7 @@ impl crate::game::ServerGame<'_> {
     /// `ClientboundLevelParticlesPacket` to each player in the level whose
     /// block is within 32 blocks of `at`. The window's own player is not
     /// sent it (the caller draws it in this window). While the host holds
-    /// the players (a guest's turn through `as_guest`, a host's hit on a
+    /// the players (a guest's turn through `as_player`, a host's hit on a
     /// guest) the packet waits for the turn to end so that it reaches every
     /// player, the guest too.
     pub(in crate::game) fn server_send_particles(&mut self, request: ServerQueuedParticle) {
@@ -547,7 +547,7 @@ impl crate::game::ServerGame<'_> {
         effects: BlastEffects,
     ) {
         // In a guest's turn (their hit on an end crystal or a minecart) the
-        // host holds the players (`as_guest`): the packet waits for the turn
+        // host holds the players (`as_player`): the packet waits for the turn
         // to end so that it reaches every player, the guest too.
         if lp.pl.lan_acting.is_some() && self.server.lan.is_none() {
             self.server.pending_explosions.push(ServerExplosion {

@@ -222,7 +222,7 @@ impl ActorInLevel {
         f: impl FnOnce(&mut ServerGame<'g>, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Result<R, TurnRefused> {
         let slot = self.resume_slot(lp, game, legacy);
-        game.as_guest_at(lp, slot, conn, f)
+        game.as_player_at(lp, slot, conn, f)
     }
 }
 

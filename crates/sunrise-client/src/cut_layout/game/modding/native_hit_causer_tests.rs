@@ -509,7 +509,7 @@ fn guest_player(
         5,
     )
     .unwrap();
-    game.as_guest(lp, 13, |g, lp| {
+    game.as_player(lp, 13, |g, lp| {
         g.set_game_mode(lp, GameMode::Creative);
         g.set_game_mode(lp, GameMode::Survival);
         mark.set(

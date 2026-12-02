@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
                     log::error!("could not open {}: {e}", theirs.id());
                     return None;
                 }
-                game.with_guest_swap(lp, conn, back, |game, lp| {
+                game.with_player_swap(lp, conn, back, |game, lp| {
                     let (result, told) = game.capture_guest_messages(lp, f);
                     messages = told;
                     if result.is_err() {

@@ -57,7 +57,7 @@ fn actual_guest_membership_and_lifetime_survive_nested_body_loans_and_reset() {
                 .hub
                 .guests
                 .update(0, |guest| guest.placed = true);
-            game.as_guest(lp, 12, |outer, lp| {
+            game.as_player(lp, 12, |outer, lp| {
                 assert!(matches!(
                     outer.server_resident_entity(lp, 12),
                     EntityLookup::Found {
@@ -73,7 +73,7 @@ fn actual_guest_membership_and_lifetime_survive_nested_body_loans_and_reset() {
                     SlotAccess::Done(true)
                 );
                 outer
-                    .as_guest(lp, 13, |inner, lp| {
+                    .as_player(lp, 13, |inner, lp| {
                         assert_eq!(inner.server_resident_entity(lp, 12), EntityLookup::Taken);
                         assert_eq!(
                             inner.with_resident_slot::<()>(lp, &dimension, id, |_| panic!(
@@ -131,7 +131,7 @@ fn owned_hooks_keep_their_own_uuid_and_source_across_nested_actor_loans() {
         game.with_turn(|game, lp| {
             let first = [101, 102, 103, 104];
             let second = [201, 202, 203, 204];
-            game.as_guest(lp, 12, |outer, lp| {
+            game.as_player(lp, 12, |outer, lp| {
                 outer.install_fishing_hook(
                     lp,
                     sunrise_gameplay_common::game::fishing_common::Hook::remote(
@@ -149,7 +149,7 @@ fn owned_hooks_keep_their_own_uuid_and_source_across_nested_actor_loans() {
                 ));
                 assert_eq!(outer.uuid_for(lp, 900), first);
                 outer
-                    .as_guest(lp, 13, |inner, lp| {
+                    .as_player(lp, 13, |inner, lp| {
                         assert_eq!(inner.server_resident_entity(lp, 900), EntityLookup::Taken);
                         assert_eq!(inner.uuid_for(lp, 900), first);
                         inner.install_fishing_hook(
@@ -342,7 +342,7 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
                 Guest::connectionless(12, 12, "SourceGuest".into(), 12, [0.0; 3], motion);
             guest.placed = true;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            game.as_guest(lp, 12, |acting, lp| {
+            game.as_player(lp, 12, |acting, lp| {
                 assert_eq!(acting.server_resident_entity(lp, 7), EntityLookup::Taken);
                 assert_eq!(acting.uuid_for(lp, 7), expected);
                 assert!(matches!(

@@ -5,7 +5,7 @@
 //! A server (the dedicated server and single player's server thread) keeps
 //! every open level here, in a slot each; the one a turn holds leaves its slot empty.
 //! It ticks each level with players or forced chunks by swapping it into place
-//! (`enter_level`), the way `as_guest` swaps a player in, so the tick code runs
+//! (`enter_level`), the way `as_player` swaps a player in, so the tick code runs
 //! unchanged, one level at a time.
 //!
 //! Every level shares the Overworld's clocks, weather parameters, rules, scoreboard, maps and portal arrivals.
@@ -3514,7 +3514,7 @@ impl crate::game::ServerGame<'_> {
             return Err("client-role game cannot tick a server level".into());
         }
         // Only a server ticks its own world from here: its players are guests, swapped in for
-        // their turns (`as_guest`), and the window's player is a client of it.
+        // their turns (`as_player`), and the window's player is a client of it.
         self.common.ticks += 1;
         span("mods_inventory_ticks", || self.native_inventory_ticks(lp));
         if running {

@@ -2060,7 +2060,7 @@ pub mod tests {
                     Ok(vec![one, cow, pig])
                 );
                 // On its own turn too, before the turn's end writes the record back.
-                game.as_guest(lp, 2, |game, lp| {
+                game.as_player(lp, 2, |game, lp| {
                     assert!(game.start_riding_target(lp, Target::Player, Target::Mob(140), true));
                     assert_eq!(
                         collect_entity_visit(
@@ -2296,7 +2296,7 @@ pub mod tests {
                 })
                 .unwrap();
                 assert!(cow.leash_to(&mut game.at(lp), player));
-                let dropped = game.as_guest(lp, 1, |game, lp| game.drop_all_leash_connections(lp));
+                let dropped = game.as_player(lp, 1, |game, lp| game.drop_all_leash_connections(lp));
                 assert_eq!(dropped, Some(true));
                 assert_eq!(lp.common.lv.entities.mobs[0].extra.leash, None);
                 take_one_lead(lp, at);
@@ -2480,7 +2480,7 @@ pub mod tests {
                 let past_strider = [-0.5, 64.0, 1.5];
                 assert_near(get_off(game, lp, player, boat), past_boat);
                 assert_near(get_off(game, lp, player, strider), past_strider);
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     assert_eq!(game.native_entity_target(lp, player), Some(Target::Player));
                     assert_near(get_off(game, lp, player, boat), past_boat);
                     assert_near(get_off(game, lp, player, strider), past_strider);
@@ -2663,7 +2663,7 @@ pub mod tests {
                     hub.update_guest(1, |g| g.motion = Some(Box::new(motion)))
                         .unwrap();
                     assert!(cow.detach_leash(&mut game.at(lp), false));
-                    game.as_guest(lp, 1, |game, lp| {
+                    game.as_player(lp, 1, |game, lp| {
                         assert!(cow.leash_to(&mut game.at(lp), player));
                         assert_eq!(
                             cow.leash_holder(&game.at_ref(lp)),

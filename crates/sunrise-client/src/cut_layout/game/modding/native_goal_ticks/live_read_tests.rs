@@ -559,7 +559,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 None
             );
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     guest.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -590,7 +590,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 Some(85.0)
             );
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 assert_eq!(
                     other_guest.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

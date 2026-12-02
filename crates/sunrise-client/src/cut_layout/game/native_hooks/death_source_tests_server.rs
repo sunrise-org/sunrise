@@ -38,7 +38,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                     let weapon = bow();
                     let expected = weapon.try_into_api().unwrap();
                     let arrow = game
-                        .as_guest(lp, 1, |game, lp| player_arrow(game, lp, &weapon))
+                        .as_player(lp, 1, |game, lp| player_arrow(game, lp, &weapon))
                         .unwrap();
                     assert!(
                         lp.common.pl.player.is_none(),

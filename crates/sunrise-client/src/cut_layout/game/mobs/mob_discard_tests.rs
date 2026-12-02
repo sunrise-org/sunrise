@@ -282,7 +282,7 @@ fn dead_guest_leaves_at_e_but_reaches_a_registered_selector() {
                         guest.dead = true;
                     })
                     .unwrap();
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let selector = |token: Option<&str>| sunrise_command::args::Selector {
                         kind: 'e',
                         include_entities: true,

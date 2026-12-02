@@ -533,7 +533,7 @@ fn a_hit_listener_reads_its_victim_and_causer_live_and_their_attachments_read_on
     });
 }
 
-/// A guest hurt in its own turn (`as_guest`, the turn's body, effects and attachments swapped
+/// A guest hurt in its own turn (`as_player`, the turn's body, effects and attachments swapped
 /// into place): the view reads that guest and names its attachment holder by its UUID.
 fn the_acting_guest_is_read_with_its_holder() {
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -562,7 +562,7 @@ fn the_acting_guest_is_read_with_its_holder() {
                     .unwrap();
                 let zombie = summon_mob(game, lp, "minecraft:zombie", "{}");
                 let before = game
-                    .as_guest(lp, 13, |g, lp| {
+                    .as_player(lp, 13, |g, lp| {
                         g.set_game_mode(lp, GameMode::Creative);
                         g.set_game_mode(lp, GameMode::Survival);
                         let living = g.living(lp, g.entity(lp, 13).unwrap()).unwrap();
@@ -580,7 +580,7 @@ fn the_acting_guest_is_read_with_its_holder() {
                 assert_eq!(before.holder, Some(Holder::Player(13)));
                 assert_eq!(before.speed, Some((2, 300)));
                 let after = game
-                    .as_guest(lp, 13, |g, lp| {
+                    .as_player(lp, 13, |g, lp| {
                         g.mob_hits_player_caused(
                             lp,
                             2.0,
@@ -603,7 +603,7 @@ fn the_acting_guest_is_read_with_its_holder() {
                     assert_eq!(call.causing.as_ref().map(|read| read.id), Some(zombie));
                 }
                 let saved = game
-                    .as_guest(lp, 13, |g, lp| {
+                    .as_player(lp, 13, |g, lp| {
                         mark.get_existing(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             Holder::Player(13),

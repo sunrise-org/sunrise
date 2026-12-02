@@ -82,7 +82,7 @@ impl ServerGame<'_> {
             Return::Always,
             |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
             |g, lp, ()| -> Result<T> {
-                let Some(result) = g.with_guest_swap(lp, conn, back, f) else {
+                let Some(result) = g.with_player_swap(lp, conn, back, f) else {
                     return Err("command harness: owner is already acting".into());
                 };
                 if let Some(host) = g.server.lan.as_mut() {

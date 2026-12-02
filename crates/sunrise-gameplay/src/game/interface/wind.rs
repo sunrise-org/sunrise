@@ -708,7 +708,7 @@ impl ServerGame<'_> {
                 .map(|g| g.conn)
                 .collect();
             for conn in guests {
-                let push = self.as_guest(lp, conn, |g, lp| {
+                let push = self.as_player(lp, conn, |g, lp| {
                     g.wind_push_player(lp, center, radius, multiplier, src, blocks)
                 });
                 if let Some(Some(push)) = push {
@@ -932,7 +932,7 @@ impl ServerGame<'_> {
         src: Source,
     ) -> Result<()> {
         // In a guest's turn (their charge landing, their mace's burst) the
-        // host holds the other players (`as_guest`): the burst waits for the
+        // host holds the other players (`as_player`): the burst waits for the
         // turn to end so that it reaches every player, the guest too.
         if lp.pl.lan_acting.is_some() && self.server.lan.is_none() {
             self.server.wind_bursts.push(Burst {

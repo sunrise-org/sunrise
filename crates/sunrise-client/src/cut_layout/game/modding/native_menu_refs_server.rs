@@ -142,7 +142,7 @@ pub(crate) mod tests {
                 assert_eq!(hub.guests[0].carried.as_ref(), Some(&stone));
                 hub.guests
                     .update(0, |guest| guest.disconnect_pending = false);
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     assert_eq!(
                         player.container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,

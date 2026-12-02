@@ -157,7 +157,7 @@ fn server_player_movement_writes_match_vanilla_packets_for_self_and_trackers() {
                         guest.sent_chunks.insert((0, 0));
                     })
                     .unwrap();
-                game.as_guest(lp, conn, |_game, lp| {
+                game.as_player(lp, conn, |_game, lp| {
                     let body = lp.common.pl.player.as_mut().unwrap();
                     body.velocity = Vec3::ZERO;
                     body.ground.on_ground = false;
@@ -477,7 +477,7 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
             guest.game_mode = game_mode;
             guest.dimension = "minecraft:overworld".into();
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            game.as_guest(lp, conn, |_, _lp| {}).unwrap();
+            game.as_player(lp, conn, |_, _lp| {}).unwrap();
             rx
         };
 
@@ -579,7 +579,7 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
 fn server_non_finite_movement_writes_refuse_without_drawing_random() {
     with_resident_guests(|game| {
         game.with_turn(|game, lp| {
-            game.as_guest(lp, 12, |_game, lp| {
+            game.as_player(lp, 12, |_game, lp| {
                 lp.common.pl.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
             })
             .unwrap();

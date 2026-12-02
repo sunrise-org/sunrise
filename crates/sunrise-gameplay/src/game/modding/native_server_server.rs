@@ -61,7 +61,7 @@ impl PlayerTurn {
     ) -> Option<R> {
         match self {
             Self::Acting => Some(f(game, lp)),
-            Self::Parked(conn) => game.as_guest(lp, conn, f),
+            Self::Parked(conn) => game.as_player(lp, conn, f),
         }
     }
 }
@@ -251,7 +251,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Runs `f` with the player `uuid`'s state in place, against the level in place: theirs
     /// already when they are acting (a guest in their turn, or the `Game`'s own player where no
-    /// guest holds them), else a guest's through `as_guest`, including within another guest's
+    /// guest holds them), else a guest's through `as_player`, including within another guest's
     /// turn. What `f` writes to the player's own state holds wherever they are; what would land
     /// in the world checks [`Self::acting_in_level_in_place`]. False when it didn't run: no such
     /// player here, or dead.
@@ -271,7 +271,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|g| !g.dead)
             .map(|g| g.conn);
         match conn {
-            Some(conn) => self.as_guest(lp, conn, f).is_some(),
+            Some(conn) => self.as_player(lp, conn, f).is_some(),
             None if uuid == self.native_acting_id(lp) => self.native_as_acting(lp, f),
             None => false,
         }
@@ -496,7 +496,7 @@ impl crate::game::ServerGame<'_> {
             };
             if !guest.placed && lp.pl.lan_acting != Some(conn) {
                 // The joining body exists but is not in the online player list yet.
-                if let Err(error) = self.as_guest_at(lp, i, conn, |game, lp| dispatch(game, lp)) {
+                if let Err(error) = self.as_player_at(lp, i, conn, |game, lp| dispatch(game, lp)) {
                     log::error!(
                         "player_commands_sent: cannot lend the joining player for connection {conn}: {error:?}"
                     );
@@ -861,7 +861,7 @@ impl crate::game::ServerGame<'_> {
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
-        let initialized = self.as_guest_at(lp, gi, conn, |game, lp| {
+        let initialized = self.as_player_at(lp, gi, conn, |game, lp| {
             game.put_equipment_modifiers(lp);
             if full_attack_charge {
                 game.charge_attack_fully(lp);
@@ -1582,7 +1582,8 @@ impl crate::game::ServerGame<'_> {
                         .is_some_and(|original| original.conn == guest.conn) =>
             {
                 let conn = guest.conn;
-                self.as_guest(lp, conn, |game, lp| game.set_respawn_point(lp, stored)) == Some(true)
+                self.as_player(lp, conn, |game, lp| game.set_respawn_point(lp, stored))
+                    == Some(true)
             }
             _ => false,
         }
@@ -2496,7 +2497,7 @@ pub(in crate::game) mod fake_action_tests {
                         .update_all(|g| g.yaw = -90.0);
                     let near = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
                     let full = health(game, lp, 5000);
-                    game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
+                    game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
                         .unwrap();
                     assert_eq!(
                         game.player_perform_action(
@@ -2519,7 +2520,7 @@ pub(in crate::game) mod fake_action_tests {
                         "the blow uses the pre-reset charge"
                     );
                     assert_eq!(
-                        game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks)
+                        game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks)
                             .unwrap(),
                         0,
                         "the swing resets the charge after the hit"
@@ -2542,7 +2543,7 @@ pub(in crate::game) mod fake_action_tests {
                     let full = health(game, lp, 5001);
                     seen.lock().unwrap().clear();
                     cancel.store(true, Ordering::Relaxed);
-                    game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
+                    game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
                         .unwrap();
                     assert_eq!(
                         game.player_perform_action(
@@ -2555,7 +2556,7 @@ pub(in crate::game) mod fake_action_tests {
                     assert_eq!(*seen.lock().unwrap(), vec![full]);
                     assert_eq!(health(game, lp, 5001), full, "a veto stops the blow");
                     assert_eq!(
-                        game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks)
+                        game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks)
                             .unwrap(),
                         2,
                         "and the swing that would reset the charge never starts"
@@ -2572,7 +2573,7 @@ pub(in crate::game) mod fake_action_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, conn, _) = fake(game, lp, None, 0);
-                game.as_guest(lp, conn, |_, lp| lp.pl.attack_ticks = 2)
+                game.as_player(lp, conn, |_, lp| lp.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
                     game.player_current_item_attack_strength_delay(lp, player),
@@ -2580,7 +2581,7 @@ pub(in crate::game) mod fake_action_tests {
                 );
                 for partial in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
                     assert_eq!(game.player_attack_strength_scale(lp, player, partial), None);
-                    game.as_guest(lp, conn, |g, lp| {
+                    game.as_player(lp, conn, |g, lp| {
                         assert_eq!(g.attack_strength_scale_at(lp, partial), None);
                         assert_eq!(g.player_attack_strength_scale(lp, player, partial), None);
                     })
@@ -2591,7 +2592,7 @@ pub(in crate::game) mod fake_action_tests {
                         game.player_attack_strength_scale(lp, player, partial),
                         Some(expected)
                     );
-                    game.as_guest(lp, conn, |g, lp| {
+                    game.as_player(lp, conn, |g, lp| {
                         assert_eq!(g.attack_strength_scale_at(lp, partial), Some(expected));
                         assert_eq!(
                             g.player_attack_strength_scale(lp, player, partial),
@@ -2636,14 +2637,14 @@ pub(in crate::game) mod fake_action_tests {
                     let full = health(game, lp, 5000);
                     // A fist's cooldown is 5 ticks: a full ticker reads 1.0, and half of one
                     // ((2 + 0.5) / 5) reads 0.5.
-                    game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 5)
+                    game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 5)
                         .unwrap();
                     assert_eq!(
                         player.attack_strength_scale(&game.at_ref(lp), 0.5),
                         Some(1.0),
                         "a full ticker is a fully charged blow"
                     );
-                    game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
+                    game.as_player(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
                         .unwrap();
                     assert_eq!(
                         player.attack_strength_scale(&game.at_ref(lp), 0.5),
@@ -2690,7 +2691,7 @@ pub(in crate::game) mod fake_action_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, conn, _) = fake(game, lp, None, 0);
-                game.as_guest(lp, conn, |_, lp| lp.pl.attack_ticks = 3)
+                game.as_player(lp, conn, |_, lp| lp.pl.attack_ticks = 3)
                     .unwrap();
                 let charged = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
                 // Out of a sweep's reach of the first.
@@ -2715,7 +2716,8 @@ pub(in crate::game) mod fake_action_tests {
                         .unwrap();
                     assert_eq!(result.outcome, ActionOutcome::Consumed);
                     assert_eq!(
-                        game.as_guest(lp, conn, |_, lp| lp.pl.attack_ticks).unwrap(),
+                        game.as_player(lp, conn, |_, lp| lp.pl.attack_ticks)
+                            .unwrap(),
                         3,
                         "the fake's own ticker comes back"
                     );

@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
         if acting {
             post(self, lp);
         } else {
-            self.as_guest(lp, conn, post);
+            self.as_player(lp, conn, post);
         }
         if shulker && let Some((sound, at)) = sound {
             self.play_container_sound(lp, sound, at);
@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting == Some(conn) {
             Some(hook(self, lp))
         } else {
-            self.as_guest(lp, conn, hook)
+            self.as_player(lp, conn, hook)
         }
     }
     /// `AbstractContainerMenu.stillValid` of whatever menu the guest has open

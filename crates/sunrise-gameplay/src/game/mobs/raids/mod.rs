@@ -944,7 +944,7 @@ impl crate::game::ServerGame<'_> {
                     .then_some((i, g.conn))
                 })
             }) {
-                let _ = self.as_guest_at(lp, i, conn, &mut reward);
+                let _ = self.as_player_at(lp, i, conn, &mut reward);
             }
         }
     }

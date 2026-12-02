@@ -31,7 +31,7 @@ impl crate::game::ServerGame<'_> {
         // The crafted stats run in fire for a take and are already consumed in that case.
         let crafted = std::mem::take(&mut plan.menu.crafted_counts);
         if !crafted.is_empty() {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 for (item, count) in crafted {
                     g.award_stat(lp, "crafted", &item, count);
                 }
@@ -364,7 +364,7 @@ impl crate::game::ServerGame<'_> {
                     let plan = slot.as_mut().expect("frozen trade");
                     let crafted = std::mem::take(&mut plan.menu.crafted_counts);
                     if !crafted.is_empty() {
-                        game.as_guest(lp, conn, |g, lp| {
+                        game.as_player(lp, conn, |g, lp| {
                             for (item, count) in crafted {
                                 g.award_stat(lp, "crafted", &item, count);
                             }
@@ -382,7 +382,7 @@ impl crate::game::ServerGame<'_> {
                         return Reply::Failed;
                     };
                     let mut answer = (*offer).clone();
-                    let Some(outcome) = game.as_guest(lp, conn, |g, lp| {
+                    let Some(outcome) = game.as_player(lp, conn, |g, lp| {
                         g.record_merchant_trade(lp, Some(mob), &offer.result);
                         g.native_trade_with_villager(lp, mob, &kind, &mut answer)
                     }) else {

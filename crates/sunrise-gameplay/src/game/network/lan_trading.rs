@@ -349,7 +349,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.register_exploration_maps(lp, made);
         if !crafted_counts.is_empty() {
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 for (item, count) in crafted_counts {
                     g.award_stat(lp, "crafted", &item, count);
                 }
@@ -378,7 +378,7 @@ impl crate::game::ServerGame<'_> {
         if !traded.is_empty() {
             // The guest's own statistic and advancements.
             let mob = gm.merchant.mob;
-            self.as_guest(lp, conn, |g, lp| {
+            self.as_player(lp, conn, |g, lp| {
                 g.merchant_traded(lp, mob, &mut session.offers, &traded)
             });
         }

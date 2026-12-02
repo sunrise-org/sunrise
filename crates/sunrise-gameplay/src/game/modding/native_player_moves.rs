@@ -23,7 +23,7 @@ impl ServerGame<'_> {
             return;
         };
         let mut cancel = false;
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             game.native_player_move(
                 lp,
                 report.player,

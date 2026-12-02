@@ -6,7 +6,7 @@ use sunrise_sim::join_seq::{JoinList, Joined};
 /// Where a touching item entity lives during `ItemEntity.playerTouch`.
 ///
 /// The host player's pickup pass walks a lifted `JoinList` (`items`), while
-/// guest pickups walk `self.common.entities.dropped` directly inside `as_guest` turns.
+/// guest pickups walk `self.common.entities.dropped` directly inside `as_player` turns.
 enum PickupSlot<'a> {
     Lifted {
         items: &'a mut JoinList<ItemEntity>,
@@ -299,8 +299,8 @@ impl crate::game::ServerGame<'_> {
                     })
                 }
                 PickupSlot::Resident { conn, .. } => {
-                    let Some(answer) =
-                        self.as_guest_here(lp, *conn, |game, lp| game.native_pickup_answer(lp, id))
+                    let Some(answer) = self
+                        .as_player_here(lp, *conn, |game, lp| game.native_pickup_answer(lp, id))
                     else {
                         return;
                     };
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
         let rest = match &slot {
             PickupSlot::Lifted { .. } => self.native_pickup_insert(lp, &captured),
             PickupSlot::Resident { conn, .. } => {
-                let Some(rest) = self.as_guest_here(lp, *conn, |game, lp| {
+                let Some(rest) = self.as_player_here(lp, *conn, |game, lp| {
                     game.native_pickup_insert(lp, &captured)
                 }) else {
                     return;
@@ -412,7 +412,7 @@ impl crate::game::ServerGame<'_> {
                     // the insert above. A refused turn heard nothing: what `Inventory.add` left
                     // stays the remainder, never "all of it fit".
                     let told = self
-                        .as_guest_here(lp, *conn, |game, lp| {
+                        .as_player_here(lp, *conn, |game, lp| {
                             game.native_pickup_post(lp, id, &captured, rest)
                         })
                         .unwrap_or_else(|| rest_before.clone());
@@ -545,7 +545,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             PickupSlot::Resident { conn, .. } => {
-                let _ = self.as_guest_here(lp, *conn, |game, lp| {
+                let _ = self.as_player_here(lp, *conn, |game, lp| {
                     game.award_stat(lp, "picked_up", kind, count as i32);
                     if let Some(thrower) = thrower {
                         game.trigger_thrown_picked_up_by_player(lp, picked, thrower);

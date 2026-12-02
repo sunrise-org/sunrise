@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
                 self.rocket_hurt_player(lp, from, damage);
             }
             if let Some(conn) = boosted {
-                self.as_guest(lp, conn, |g, lp| g.rocket_hurt_player(lp, from, damage));
+                self.as_player(lp, conn, |g, lp| g.rocket_hurt_player(lp, from, damage));
             }
             let reach = r.bounds().inflate(Vec3::new(5.0, 5.0, 5.0));
             enum SplashTarget {
@@ -311,7 +311,7 @@ impl crate::game::ServerGame<'_> {
                 match target {
                     SplashTarget::Host => self.rocket_blast_player(lp, from, damage),
                     SplashTarget::Guest(conn) => {
-                        self.as_guest(lp, conn, |g, lp| g.rocket_blast_player(lp, from, damage));
+                        self.as_player(lp, conn, |g, lp| g.rocket_blast_player(lp, from, damage));
                     }
                     SplashTarget::Mob(id) => {
                         let hit = {
@@ -349,7 +349,7 @@ impl crate::game::ServerGame<'_> {
                             let hits = [hit];
                             if let Some(conn) = r.guest.filter(|_| owner.is_some()) {
                                 let ran = self
-                                    .as_guest(lp, conn, |g, lp| {
+                                    .as_player(lp, conn, |g, lp| {
                                         g.rocket_hurt_mobs(lp, &hits, r.core.id, owner, at)
                                     })
                                     .is_some();
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(conn) = guest.filter(|conn| lp.pl.lan_acting != Some(*conn)) {
             let posted = self
-                .as_guest(lp, conn, |g, lp| {
+                .as_player(lp, conn, |g, lp| {
                     let ctx = g.who_context(lp, owner, None);
                     g.post_game_event(lp, "minecraft:explode", at, ctx);
                 })

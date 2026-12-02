@@ -82,7 +82,7 @@ mod tests {
                     // A body and level UUID alone do not identify a server command
                     // source. Enter a real guest turn so its UUID/name/permission
                     // and entity identity are installed by the production path.
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
                             &mut lp.common.lv.world,
                             (0, 0),

@@ -80,7 +80,7 @@ pub(crate) mod tests {
                     }),
                     Some(0)
                 );
-                game.as_guest(lp, 13, |_game, lp| {
+                game.as_player(lp, 13, |_game, lp| {
                     lp.common.pl.player.as_mut().unwrap().health.tick_count = 314;
                 })
                 .unwrap();
@@ -92,7 +92,7 @@ pub(crate) mod tests {
                     Some(314)
                 );
 
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     lp.common.pl.player.as_mut().unwrap().health.tick_count = 2718;
                     assert_eq!(
                         acting_guest.tick_count(
@@ -258,7 +258,7 @@ pub(crate) mod tests {
                     }),
                     Some(7)
                 );
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert_eq!(
                         acting.portal_cooldown(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,

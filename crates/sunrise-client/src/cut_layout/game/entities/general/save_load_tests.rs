@@ -1457,7 +1457,7 @@ fn a_seated_guest_that_runs_the_teleport_is_published_once() {
         game.with_turn(|game, lp| {
             let (root, rx) = seat_guest_on_general_root(game, lp);
             let _ = guest_teleport_packets(&rx);
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 game.teleport_to_in_level(
                     lp,
                     Target::General(root),

@@ -121,7 +121,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                                 .is_ok()
                         );
                     } else {
-                        g.as_guest(lp, 12, |g, lp| {
+                        g.as_player(lp, 12, |g, lp| {
                             g.server.forced_hit = Some(hit);
                             g.use_hand(lp, Some(&hit)).unwrap();
                             g.server.forced_hit = None;
@@ -166,7 +166,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                                 .is_ok()
                         );
                     } else {
-                        g.as_guest(lp, 12, |g, lp| {
+                        g.as_player(lp, 12, |g, lp| {
                             g.server.forced_hit = Some(hit);
                             g.use_hand(lp, Some(&hit)).unwrap();
                             g.server.forced_hit = None;
@@ -220,14 +220,14 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                                 .is_ok()
                         );
                     } else {
-                        g.as_guest(lp, 12, |g, lp| {
+                        g.as_player(lp, 12, |g, lp| {
                             g.server.forced_hit = Some(hit);
                             g.use_hand(lp, Some(&hit)).unwrap();
                             g.server.forced_hit = None;
                         })
                         .unwrap();
                     }
-                    g.as_guest(lp, 12, |g, lp| {
+                    g.as_player(lp, 12, |g, lp| {
                         let final_item = if original_item == "minecraft:bucket" {
                             "minecraft:water_bucket"
                         } else {
@@ -310,7 +310,7 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
                         g.guest_use_item_on(lp, 12, gi, hit, Hand::Main, None),
                         Ok(true)
                     ));
-                    g.as_guest(lp, 12, |g, lp| assert_eq!(g.held(&lp.common), Some(&after)))
+                    g.as_player(lp, 12, |g, lp| assert_eq!(g.held(&lp.common), Some(&after)))
                         .unwrap();
                 } else {
                     // Exercise the local server's outer use_target_then_item route,
@@ -438,7 +438,7 @@ fn resource_gated_map_on_banner_fires_once_and_toggles_the_real_marker() {
                 } else {
                     assert!(map.banners.is_empty());
                 }
-                g.as_guest(lp, 12, |g, lp| assert_eq!(g.held(&lp.common), Some(&stack)))
+                g.as_player(lp, 12, |g, lp| assert_eq!(g.held(&lp.common), Some(&stack)))
                     .unwrap();
             }
         })
@@ -582,14 +582,14 @@ fn block_use_listener_replacements_keep_original_on_both_routes() {
                                     .is_ok()
                             );
                         } else {
-                            g.as_guest(lp, 12, |g, lp| {
+                            g.as_player(lp, 12, |g, lp| {
                                 g.server.forced_hit = Some(hit);
                                 g.use_hand(lp, Some(&hit)).unwrap();
                                 g.server.forced_hit = None;
                             })
                             .unwrap();
                         }
-                        g.as_guest(lp, 12, |g, lp| {
+                        g.as_player(lp, 12, |g, lp| {
                             let expected_item = if replacement == 0 {
                                 "minecraft:diamond"
                             } else {
@@ -768,7 +768,7 @@ fn run_block_use_regression(
                 .is_ok()
         );
     } else {
-        g.as_guest(lp, 12, |g, lp| {
+        g.as_player(lp, 12, |g, lp| {
             g.set_mode_id(lp, 0);
             g.server.forced_hit = Some(hit);
             assert!(g.use_hand(lp, Some(&hit)).unwrap());
@@ -824,7 +824,7 @@ fn block_use_hive_bottles_report_shrink_and_exhaustion_on_both_routes() {
                         [reported],
                         "packet={packet}, bottles={count}"
                     );
-                    g.as_guest(lp, 12, |g, lp| {
+                    g.as_player(lp, 12, |g, lp| {
                         assert_eq!(g.held(&lp.common), Some(&final_hand))
                     })
                     .unwrap();
@@ -881,7 +881,7 @@ fn block_use_lodestone_reports_component_edit_on_both_routes() {
                     [expected.clone()],
                     "packet={packet}"
                 );
-                g.as_guest(lp, 12, |g, lp| {
+                g.as_player(lp, 12, |g, lp| {
                     assert_eq!(g.held(&lp.common), Some(&expected))
                 })
                 .unwrap();

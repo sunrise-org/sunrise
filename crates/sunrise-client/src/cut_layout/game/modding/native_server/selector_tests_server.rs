@@ -33,7 +33,7 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
                     lp, r#"execute in minecraft:the_nether run summon minecraft:cow 4 64 5 {Tags:["under"]}"#
                 ));
                 game.lan_assign_ids(lp);
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     for (line, argument, expected) in lines {
                         game.ui.registries.permission = 4;
                         let before = heard.lock().unwrap().len();
@@ -93,7 +93,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                         let near = game.entity(lp, 103).unwrap();
                         let middle = game.entity(lp, 102).unwrap();
                         let far = game.entity(lp, 101).unwrap();
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             assert_eq!(
                                 game.perform_native_command(lp, 12, 4, "heal @a", false),
                                 Some(true)
@@ -276,7 +276,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             assert_eq!(heard.lock().unwrap().len(), 14);
                         }
                         // Drop only the unavailable handle, preserving the remaining order.
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             assert_eq!(
                                 game.perform_native_command(
                                     lp, 12,

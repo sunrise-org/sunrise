@@ -87,12 +87,12 @@ mod tests {
                 );
                 assert_eq!(first, [99]);
 
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert_eq!(
                         collect_online_players(game, lp, level),
                         [(12, 12), (13, 13)]
                     );
-                    game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         assert_eq!(
                             collect_online_players(game, lp, level),
                             [(13, 13)],
@@ -169,7 +169,7 @@ mod tests {
                     .find(|g| g.uuid == fake.uuid())
                     .unwrap()
                     .conn;
-                game.as_guest(lp, conn, |game, lp| {
+                game.as_player(lp, conn, |game, lp| {
                     assert_eq!(
                         collect_online_players(game, lp, level),
                         [(12, 12), (13, 13)]
@@ -383,7 +383,7 @@ mod tests {
                     Ok(ControlFlow::Break(()))
                 );
                 assert_eq!(first, [12]);
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     assert_eq!(
                         uuids(|visit| chunk.visit_watchers(
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

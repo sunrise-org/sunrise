@@ -223,7 +223,7 @@ pub(crate) fn lethal_landing(totem: bool) {
     let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         tick_with_moves(g, lp, &[105.0], (5.0, None, [false; 3]));
-        g.as_guest(lp, 1, |_game, lp| {
+        g.as_player(lp, 1, |_game, lp| {
             lp.common
                 .pl
                 .player
@@ -327,7 +327,7 @@ fn a_mods_protector_from_outside_the_hands_saves_the_guest() {
                 g.with_turn(|g, lp| {
                     tick_with_moves(g, lp, &[105.0], (5.0, None, [false; 3]));
                     let stick = ItemStack::new("minecraft:stick", 2);
-                    g.as_guest(lp, 1, |_game, lp| {
+                    g.as_player(lp, 1, |_game, lp| {
                         lp.common
                             .pl
                             .player
@@ -370,7 +370,7 @@ fn lethal_landing_consumes_one_item_with_death_protection_from_the_selected_slot
                     "minecraft:death_protection",
                     Some(sunrise_core::nbt::Tag::Compound(Default::default())),
                 );
-                g.as_guest(lp, 1, |_game, lp| {
+                g.as_player(lp, 1, |_game, lp| {
                     lp.common
                         .pl
                         .player

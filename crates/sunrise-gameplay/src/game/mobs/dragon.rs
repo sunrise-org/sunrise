@@ -2376,7 +2376,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         if let Some(conn) = guest
-            && let Some(uuid) = self.as_guest(lp, conn, |g, lp| {
+            && let Some(uuid) = self.as_player(lp, conn, |g, lp| {
                 g.award_dragon_kill(lp, id, &view, blow);
                 resolve_uuid.then(|| lp.pl.lan_acting_uuid.unwrap_or_else(|| g.own_uuid(lp)))
             })

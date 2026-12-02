@@ -66,7 +66,7 @@ mod tests {
                         rx
                     })
                     .collect();
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     game.server.chat_capture = Some(vec![Text::literal("outer command")]);
                     let denied = stand.run_command_with_output(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -141,7 +141,7 @@ mod tests {
                         .hub
                         .update_guest(12, |guest| guest.permission = permission)
                         .unwrap();
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         let level = PermissionLevel::from_level(i32::from(
                             player
                                 .permission_level(
@@ -248,7 +248,7 @@ mod tests {
                         })
                         .count()
                 };
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let loud = entity.run_command_with_output(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         "gamemode creative",

@@ -122,9 +122,9 @@ pub(crate) mod tests {
                         assert!(properties.next().is_none());
                     };
                 check(game, lp);
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     check(game, lp);
-                    game.as_guest(lp, 13, |game, lp| check(game, lp)).unwrap();
+                    game.as_player(lp, 13, |game, lp| check(game, lp)).unwrap();
                 })
                 .unwrap();
 

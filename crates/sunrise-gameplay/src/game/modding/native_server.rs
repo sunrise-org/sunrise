@@ -457,11 +457,11 @@ pub mod fake_action_tests {
             game.with_turn(|game, lp| {
                 let (_, fake_conn, real_conn) = fake(game, lp, None, 0);
                 assert_eq!(
-                    game.as_guest(lp, fake_conn, |g, lp| g.native_may_board(lp, 99)),
+                    game.as_player(lp, fake_conn, |g, lp| g.native_may_board(lp, 99)),
                     Some(false)
                 );
                 assert_eq!(
-                    game.as_guest(lp, real_conn, |g, lp| g.native_may_board(lp, 99)),
+                    game.as_player(lp, real_conn, |g, lp| g.native_may_board(lp, 99)),
                     Some(true)
                 );
             });

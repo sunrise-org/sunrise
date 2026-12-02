@@ -306,7 +306,7 @@ fn open(
     pos: (i32, i32, i32),
     luck: f64,
 ) {
-    game.as_guest(lp, 12, |g, lp| {
+    game.as_player(lp, 12, |g, lp| {
         let p = lp.common.pl.player.as_mut().unwrap();
         let key = p.attributes.key("minecraft:luck").unwrap();
         let h = p.attributes.get_instance(Some(key)).unwrap().unwrap();
@@ -419,14 +419,14 @@ fn block_break_unpacks_before_contents_drop() {
     with_game(|g| {
         g.with_turn(|g, lp| {
             place(g, lp, POS, TABLE, 37);
-            g.as_guest(lp, 12, |g, lp| {
+            g.as_player(lp, 12, |g, lp| {
                 lp.common.pl.creative = false;
                 g.break_block(lp, [8, 64, 8]).unwrap();
             })
             .unwrap();
             consumed(g, lp, POS);
             assert_eq!(dropped(g, lp, "minecraft:diamond"), 1);
-            g.as_guest(lp, 12, |g, lp| g.break_block(lp, [8, 64, 8]).unwrap())
+            g.as_player(lp, 12, |g, lp| g.break_block(lp, [8, 64, 8]).unwrap())
                 .unwrap();
             assert_eq!(dropped(g, lp, "minecraft:diamond"), 1);
         });
@@ -524,7 +524,7 @@ fn chest_minecart_open_uses_opener_once() {
     with_game(|g| {
         g.with_turn(|g, lp| {
             let id = cart(g, lp);
-            g.as_guest(lp, 12, |g, lp| {
+            g.as_player(lp, 12, |g, lp| {
                 let p = lp.common.pl.player.as_mut().unwrap();
                 let k = p.attributes.key("minecraft:luck").unwrap();
                 let h = p.attributes.get_instance(Some(k)).unwrap().unwrap();
@@ -1371,7 +1371,7 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
                 )]
                 .into(),
                 || {
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert!(game.native_acting_player(lp).is_some());
                         for entity in [cart_id, boat_id] {
                             seen.lock().unwrap().clear();

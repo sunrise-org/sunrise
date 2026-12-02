@@ -40,7 +40,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                self.as_guest_at(lp, gi, conn, |game, lp| {
+                self.as_player_at(lp, gi, conn, |game, lp| {
                     !lp.pl.lan_acting_fake && write(game, lp)
                 })
                 .unwrap_or(false)

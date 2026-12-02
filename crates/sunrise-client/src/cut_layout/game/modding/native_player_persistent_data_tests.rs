@@ -55,7 +55,7 @@ fn persistent_data_is_kept_in_the_players_record() {
             assert!(std::ptr::eq(data, saved_data(game, 13).unwrap()));
             assert_eq!(saved_data(game, 12), None);
 
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     b.persistent_data(&ServerAtRef { g: game, lp: &*lp })
                         .unwrap()

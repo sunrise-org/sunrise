@@ -20,7 +20,7 @@ fn level_event_excludes_its_source_even_during_another_guests_turn() {
                 guest.sender = PlayerSender::new(tx, Arc::default());
                 receivers.push(rx);
             });
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 game.lan_record_events(
                     lp,
                     &[LevelEvent::LevelEvent {

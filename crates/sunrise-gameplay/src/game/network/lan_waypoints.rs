@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             game.update_waypoint_transmitter(lp, Target::Guest(conn));
         });
     }

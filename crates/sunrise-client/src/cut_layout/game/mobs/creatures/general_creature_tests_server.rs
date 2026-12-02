@@ -262,7 +262,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     102,
                     sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
                 );
-                game.as_guest(lp, 12, |game, lp| game.mob_die(lp, &second))
+                game.as_player(lp, 12, |game, lp| game.mob_die(lp, &second))
                     .unwrap();
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(

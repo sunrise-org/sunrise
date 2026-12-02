@@ -285,7 +285,7 @@ fn a_guests_sprinting_survives_a_turn() {
         game.with_turn(|game, lp| {
             let entity = game.player(lp, 13).unwrap().entity();
             // A guest has no body until its first turn.
-            assert!(game.as_guest(lp, 13, |_, _| ()).is_some());
+            assert!(game.as_player(lp, 13, |_, _| ()).is_some());
             assert_eq!(game.entity_is_sprinting(lp, entity), Some(false));
             let stored = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                 let lan = game.server.lan.as_mut().unwrap();
@@ -298,13 +298,13 @@ fn a_guests_sprinting_survives_a_turn() {
             assert_eq!(game.entity_is_sprinting(lp, entity), Some(true));
             // The next turn starts from the row, and ends with the row still set.
             let mut in_turn = None;
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 in_turn = Some(game.entity_is_sprinting(lp, entity));
             });
             assert_eq!(in_turn, Some(Some(true)));
             assert_eq!(stored(game), (true, true));
             // Inside a turn the write goes to the row as well.
-            game.as_guest(lp, 13, |game, lp| {
+            game.as_player(lp, 13, |game, lp| {
                 assert!(game.entity_set_sprinting(lp, entity, false))
             });
             assert_eq!(stored(game), (false, false));

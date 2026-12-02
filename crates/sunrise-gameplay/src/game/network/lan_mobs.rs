@@ -130,7 +130,7 @@ impl ServerGame<'_> {
             };
             #[cfg(test)]
             GUEST_VIEW_LOANS.set(GUEST_VIEW_LOANS.get() + 1);
-            let lent = self.as_guest(lp, conn, |g, lp| g.player_view(lp));
+            let lent = self.as_player(lp, conn, |g, lp| g.player_view(lp));
             if CAPTURE {
                 counts[if lent.is_some() { reason as usize } else { 8 }] += 1;
             }
@@ -535,7 +535,7 @@ impl ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        let (result, pushed) = self.as_guest(lp, conn, |g, lp| {
+        let (result, pushed) = self.as_player(lp, conn, |g, lp| {
             let before = lp.common.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g, lp);
             let pushed = lp
@@ -560,7 +560,7 @@ impl ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        let (result, sent) = self.as_guest(lp, conn, |g, lp| {
+        let (result, sent) = self.as_player(lp, conn, |g, lp| {
             let before = lp.common.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g, lp);
             let sent = lp
@@ -631,7 +631,7 @@ impl ServerGame<'_> {
             })
             .collect()
     }
-    /// The UUID of the player acting: the guest `as_guest` runs, else the host.
+    /// The UUID of the player acting: the guest `as_player` runs, else the host.
     pub fn acting_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> [i32; 4] {
         lp.pl
             .lan_acting_uuid

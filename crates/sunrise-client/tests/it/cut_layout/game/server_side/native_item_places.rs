@@ -276,7 +276,7 @@ pub(crate) mod tests {
                         .motion
                         .is_some()
                 };
-                game.as_guest(lp, 2, |game, lp| {
+                game.as_player(lp, 2, |game, lp| {
                     let acting_before = lp.common.pl.inventory.clone();
                     assert!(!has_body(game));
                     assert_eq!(
@@ -879,7 +879,7 @@ pub(crate) mod tests {
                 let acting_name = Tag::String("acting cursor".into());
                 let mut acting_expected = expected.clone();
                 acting_expected.data_mut().custom_name = Some(acting_name.clone());
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     assert_eq!(
                         game.storage_transaction(lp, |host, lp, tx| {
                             cursor
@@ -1250,7 +1250,7 @@ pub(crate) mod tests {
                 let acting_name = Tag::String("synced acting cursor".into());
                 let mut acting_expected = ItemStack::new("minecraft:paper", 4);
                 acting_expected.data_mut().custom_name = Some(acting_name.clone());
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     game.storage_transaction(lp, |host, lp, tx| {
                         open_menu.cursor().edit(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
@@ -3269,7 +3269,7 @@ pub(crate) mod tests {
                     let mut original = ItemStack::new("minecraft:filled_map", 1);
                     original.data_mut().map_id = Some(source);
                     original.data_mut().map_post_processing = Some(1);
-                    game.as_guest(lp, 12, |_, _lp| {}).unwrap(); // Initialize the parked guest's body.
+                    game.as_player(lp, 12, |_, _lp| {}).unwrap(); // Initialize the parked guest's body.
                     game.server
                         .lan
                         .as_mut()
@@ -4180,7 +4180,7 @@ pub(crate) mod tests {
 
                 // Acting dead guest: cursor read still returns the carried stack from Game::carried.
                 let acting_read = game
-                    .as_guest(lp, 1, |game, lp| {
+                    .as_player(lp, 1, |game, lp| {
                         assert!(game.native_live_acting_body(lp).is_none());
                         cursor
                             .with_stack(

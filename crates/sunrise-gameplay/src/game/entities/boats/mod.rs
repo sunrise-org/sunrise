@@ -911,7 +911,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ContainerEntity.interactWithContainerVehicle` (`AbstractChestBoat`):
     /// the chest's 27 slots go under a placeholder key that the menu edits; a
-    /// server hands them to the player as a `ChestMenu` (`as_guest` ->
+    /// server hands them to the player as a `ChestMenu` (`as_player` ->
     /// `lan_open_container`). `AbstractChestBoat.interact` fires
     /// `CONTAINER_OPEN` and angers the piglins that see it.
     pub(in crate::game::server_side) fn open_chest_boat_container(

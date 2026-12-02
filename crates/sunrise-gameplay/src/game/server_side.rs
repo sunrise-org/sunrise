@@ -1395,7 +1395,7 @@ pub struct ServerPlayer {
     /// (`ServerPlayer.getKnownMovement`), for their turn.
     pub(in crate::game::server_side) known_movement: Vec3,
     pub lan_acting: Option<u32>,
-    /// The abilities of the server player whose turn it is (`as_guest`): their record's
+    /// The abilities of the server player whose turn it is (`as_player`): their record's
     /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
     pub(in crate::game::server_side) acting_abilities:
         Option<sunrise_sim::lan::abilities::PlayerAbilities>,

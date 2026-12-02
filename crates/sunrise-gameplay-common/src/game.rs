@@ -1768,7 +1768,7 @@ pub struct CommonPlayer {
     pub adv_levitation: Option<([f64; 3], u64)>,
     /// The fall, lava ride, Nether trip, blast and effects `tick_marks` follows.
     pub adv_marks: advancements_common::TravelMarks,
-    /// While the game acts for a network player (`as_guest`): the
+    /// While the game acts for a network player (`as_player`): the
     /// advancements whose progress changed (`progressChanged`), the recipes
     /// unlocked and the announcements, for their client and everyone's.
     pub adv_changed: std::collections::BTreeSet<usize>,
@@ -3160,7 +3160,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// Post a landing's block game event (`FarmlandBlock.turnToBaseBlock`'s
     /// BLOCK_CHANGE, `TurtleEggBlock.decreaseEggs`' BLOCK_DESTROY) as the player
-    /// whose landing it was, who must be in place (`as_guest`). A sculk sensor, a
+    /// whose landing it was, who must be in place (`as_player`). A sculk sensor, a
     /// calibrated sensor and a warden hear it.
     fn post_landing_vibration(
         &mut self,

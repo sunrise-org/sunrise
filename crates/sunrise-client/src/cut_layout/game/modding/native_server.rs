@@ -1345,7 +1345,7 @@ pub(crate) mod fake_action_tests {
                     None
                 );
                 assert_eq!(
-                    game.as_guest(lp, conn, |g, lp| {
+                    game.as_player(lp, conn, |g, lp| {
                         mob.set_target(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             Some(target),
@@ -1372,7 +1372,7 @@ pub(crate) mod fake_action_tests {
             });
         });
     }
-    /// `as_guest_at` starts a turn only for the guest it names: another `conn` at that place,
+    /// `as_player_at` starts a turn only for the guest it names: another `conn` at that place,
     /// a place past the list's end, and a guest already in a turn are refused, not a panic.
     #[test]
     #[ignore = "daily"]
@@ -1392,18 +1392,18 @@ pub(crate) mod fake_action_tests {
                     .position(|g| g.conn == fake_conn)
                     .unwrap();
                 assert_eq!(
-                    game.as_guest_at(lp, gi, real_conn, |_, _lp| ()),
+                    game.as_player_at(lp, gi, real_conn, |_, _lp| ()),
                     Err(TurnRefused::Gone)
                 );
                 assert_eq!(
-                    game.as_guest_at(lp, 999, fake_conn, |_, _lp| ()),
+                    game.as_player_at(lp, 999, fake_conn, |_, _lp| ()),
                     Err(TurnRefused::Gone)
                 );
-                let nested = game.as_guest_at(lp, gi, fake_conn, |g, lp| {
-                    g.as_guest_at(lp, gi, fake_conn, |_, _lp| ())
+                let nested = game.as_player_at(lp, gi, fake_conn, |g, lp| {
+                    g.as_player_at(lp, gi, fake_conn, |_, _lp| ())
                 });
                 assert_eq!(nested, Ok(Err(TurnRefused::Nested)));
-                assert_eq!(game.as_guest_at(lp, gi, fake_conn, |_, _lp| 7), Ok(7));
+                assert_eq!(game.as_player_at(lp, gi, fake_conn, |_, _lp| 7), Ok(7));
             });
         });
     }
@@ -1499,7 +1499,7 @@ pub(crate) mod fake_action_tests {
                     FakeEffect::ChangeDimension,
                 ] {
                     assert_eq!(
-                        game.as_guest(lp, real_conn, |g, lp| g.fake_blocks(lp, effect)),
+                        game.as_player(lp, real_conn, |g, lp| g.fake_blocks(lp, effect)),
                         Some(false)
                     );
                 }
@@ -1526,7 +1526,7 @@ pub(crate) mod fake_action_tests {
                     Ok(true)
                 );
                 assert_eq!(
-                    game.as_guest(lp, real_conn, |g, lp| g.native_may_board(lp, 99)),
+                    game.as_player(lp, real_conn, |g, lp| g.native_may_board(lp, 99)),
                     Some(true)
                 );
             });
@@ -1622,7 +1622,7 @@ pub(crate) mod player_rule_tests {
 
                 // The acting player reads the point swapped into place.
                 let seen = game
-                    .as_guest(lp, 12, |game, lp| {
+                    .as_player(lp, 12, |game, lp| {
                         a.respawn_config(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,
@@ -2006,7 +2006,7 @@ pub(crate) mod player_rule_tests {
 
                 // The acting player's state is the one in place.
                 let seen = game
-                    .as_guest(lp, 12, |game, lp| {
+                    .as_player(lp, 12, |game, lp| {
                         (
                             a.sleep_timer(&sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,

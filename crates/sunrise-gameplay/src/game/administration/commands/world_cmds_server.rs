@@ -929,7 +929,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(conn) = guest {
                     let attack = self.current_attack(lp);
                     let hurt = self
-                        .as_guest(lp, conn, |g, lp| {
+                        .as_player(lp, conn, |g, lp| {
                             g.with_attack(lp, attack, |g, lp| {
                                 g.command_damage_mob(lp, id, amount, damage)
                             })

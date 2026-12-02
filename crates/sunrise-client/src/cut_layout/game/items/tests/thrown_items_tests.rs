@@ -200,7 +200,7 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
                     unreachable!();
                 };
                 game.build_registries();
-                game.as_guest(lp, 12, |_game, lp| {
+                game.as_player(lp, 12, |_game, lp| {
                     lp.common.pl.player.as_mut().unwrap().random =
                         EntityRandom::own(LegacyRandom::new(0x5eed));
                 })

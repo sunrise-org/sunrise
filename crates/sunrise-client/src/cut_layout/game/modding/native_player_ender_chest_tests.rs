@@ -51,7 +51,7 @@ fn ender_chest_slots_are_read_and_written() {
                 ),
                 Ok(())
             );
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     a.set_ender_chest_slot(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

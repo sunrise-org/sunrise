@@ -1519,7 +1519,7 @@ impl ServerGame<'_> {
             .find(|m| m.core.id == id && m.is_tamable())
     }
     /// Runs `f` as the player `target` names: the one acting now, or a guest
-    /// in the level in place through `as_guest` (`native_as_player`). False
+    /// in the level in place through `as_player` (`native_as_player`). False
     /// when it didn't run.
     pub(in crate::game::server_side) fn native_as_living_player(
         &mut self,

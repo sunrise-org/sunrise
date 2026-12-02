@@ -161,7 +161,7 @@ fn server_use_item_packet_fires_once_after_use_item_on_with_block_crosshair() {
                         .iter()
                         .any(|s| matches!(s, Step::Air(_, _)))
                 );
-                game.as_guest(lp, 12, |g, lp| assert!(g.pick(lp).is_some()))
+                game.as_player(lp, 12, |g, lp| assert!(g.pick(lp).is_some()))
                     .unwrap();
                 game.lan_guest_packet(
                     lp,

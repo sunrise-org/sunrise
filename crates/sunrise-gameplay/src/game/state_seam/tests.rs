@@ -855,8 +855,8 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                             || matches!(p, C::BlockChangedAck(_)))
                 );
 
-                game.as_guest(lp, A, |game, lp| {
-                    game.as_guest(lp, B, |game, lp| {
+                game.as_player(lp, A, |game, lp| {
+                    game.as_player(lp, B, |game, lp| {
                         let i = game.guest_index(A).unwrap();
                         let player = PlayerId::guest(
                             game.server.lan.as_ref().unwrap().hub.guest(A).unwrap(),

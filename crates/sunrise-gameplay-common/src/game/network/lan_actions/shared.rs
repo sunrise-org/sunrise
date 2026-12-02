@@ -23,7 +23,7 @@ pub struct GuestCommand {
     pub quiet: bool,
 }
 
-/// Why a guest's turn didn't start (`as_guest_at`).
+/// Why a guest's turn didn't start (`as_player_at`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnRefused {
     /// No guest has that `conn` at that place in the list, or it has no body.

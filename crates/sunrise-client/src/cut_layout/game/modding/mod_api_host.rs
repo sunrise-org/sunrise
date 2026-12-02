@@ -133,7 +133,7 @@ mod attachment_membership_tests {
                         "players are not entity attachment holders"
                     );
                 }
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     game.install_fishing_hook(
                         lp,
                         sunrise_gameplay_common::game::fishing_common::Hook::remote(

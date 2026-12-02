@@ -39,7 +39,7 @@ pub enum Victim {
 
 /// The attacker's side of the hit.
 pub struct Strike {
-    /// The attacking guest, kept after their turn through `as_guest` ends.
+    /// The attacking guest, kept after their turn through `as_player` ends.
     attacker: Option<u32>,
     /// The attacker's creative mode: their hit passes the victim's
     /// invulnerability (`DamageSource.isCreativePlayer`, #916).
@@ -558,7 +558,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 Some(conn) => {
-                    self.as_guest(lp, conn, |g, lp| {
+                    self.as_player(lp, conn, |g, lp| {
                         g.sweep_attack(lp, at, Some(s.from), target, s.scale)
                     });
                 }
@@ -623,7 +623,7 @@ impl crate::game::ServerGame<'_> {
                 CombatPlayer::Parked(guest) => match self.outer_depth(guest.conn) {
                     Some(depth) => self.score_displaced_kill(lp, depth, &name),
                     None => {
-                        self.as_guest(lp, guest.conn, |g, lp| {
+                        self.as_player(lp, guest.conn, |g, lp| {
                             g.award_custom_stat(lp, "player_kills", 1);
                             g.score_player_killed_named(lp, Some(name), true);
                         });
@@ -688,7 +688,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// A sweep from a mob hit reaches the other players. Inside a guest's
-    /// turn the host holds the other players (`as_guest`), so it waits for
+    /// turn the host holds the other players (`as_player`), so it waits for
     /// the turn to end.
     pub(in crate::game::server_side) fn sweep_other_players(
         &mut self,

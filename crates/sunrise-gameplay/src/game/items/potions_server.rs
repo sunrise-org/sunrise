@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `LivingEntity.tickEffects` (server side) for `self.player`, the local
-    /// player or a guest acting (`as_guest`), then its attribute modifiers
+    /// player or a guest acting (`as_player`), then its attribute modifiers
     /// and status flags.
     pub fn tick_mob_effects(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.clear_dead_player_target(lp);
@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
         self.add_player_effect_from(lp, effect, None)
     }
     /// `LivingEntity.addEffect(MobEffectInstance, @Nullable Entity)` for the
-    /// acting player (or a guest swapped in via `as_guest`): checks
+    /// acting player (or a guest swapped in via `as_player`): checks
     /// `canBeAffected` / `mob_effect_applicable`, fires NeoForge's
     /// `MobEffectEvent.Added` before mutating active effects, updates the
     /// active map and status modifiers, runs `MobEffect.onEffectAdded`

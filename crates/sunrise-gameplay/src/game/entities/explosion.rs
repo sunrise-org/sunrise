@@ -1040,7 +1040,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|g| g.conn)
                 .collect();
             for conn in guests {
-                let push = self.as_guest(lp, conn, |g, lp| {
+                let push = self.as_player(lp, conn, |g, lp| {
                     g.explosion_hurt_player(
                         lp,
                         context,

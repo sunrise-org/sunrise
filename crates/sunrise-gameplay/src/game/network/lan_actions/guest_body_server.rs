@@ -134,7 +134,7 @@ impl crate::game::ServerGame<'_> {
         if spectator {
             return;
         }
-        let Some(events) = self.as_guest(lp, conn, |game, lp| {
+        let Some(events) = self.as_player(lp, conn, |game, lp| {
             let leather_boots = super::super::worn_boots::leather_boots(&lp.common.pl.armor);
             let boat = game.riding_boat_fluid_box(lp);
             let Some(player) = lp.common.pl.player.as_mut() else {
@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|host| host.play.get(&conn))
                 .is_some_and(|play| play.common.adv_marks.fall.is_some())
         {
-            self.as_guest(lp, conn, |game, lp| {
+            self.as_player(lp, conn, |game, lp| {
                 if let Some(start) = lp.common.pl.adv_marks.fall.take()
                     && lp
                         .common
@@ -321,7 +321,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| (g.uuid, g.entity_id, g.name.clone()))
                     {
-                        self.as_guest(lp, conn, |game, lp| {
+                        self.as_player(lp, conn, |game, lp| {
                             game.native_player_flyable_fall(
                                 lp, uuid, id, &name, distance, multiplier,
                             );
@@ -380,7 +380,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.hub.guest(conn))
                         .map(|g| g.uuid);
                     if let Some(vibration) = self.landing_block_updates(lp, player, &event) {
-                        self.as_guest(lp, conn, |game, lp| {
+                        self.as_player(lp, conn, |game, lp| {
                             game.post_landing_vibration(lp, vibration)
                         });
                     }
@@ -408,7 +408,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 MotionEvent::EnterBlock { state } => {
-                    self.as_guest(lp, conn, |game, lp| game.trigger_enter_block(lp, state));
+                    self.as_player(lp, conn, |game, lp| game.trigger_enter_block(lp, state));
                 }
                 MotionEvent::HoneySlide {
                     pos,
@@ -416,7 +416,7 @@ impl crate::game::ServerGame<'_> {
                     particles,
                 } => {
                     if lp.common.lv.world.game_time % 20 == 0 {
-                        self.as_guest(lp, conn, |game, lp| {
+                        self.as_player(lp, conn, |game, lp| {
                             game.trigger_honey_slide(lp, [pos.x, pos.y, pos.z])
                         });
                     }
@@ -487,8 +487,8 @@ impl crate::game::ServerGame<'_> {
             if !body {
                 return;
             }
-            self.as_guest(lp, conn, |game, lp| game.tick_mob_effects(lp));
-            self.as_guest(lp, conn, |game, lp| {
+            self.as_player(lp, conn, |game, lp| game.tick_mob_effects(lp));
+            self.as_player(lp, conn, |game, lp| {
                 game.handle_shoulder_entities(lp);
                 let rules = lp.common.lv.world.health_rules;
                 let blocking = game.player_blocking_component(lp).is_some();
@@ -544,10 +544,10 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|m| m.auto_spin_attack_ticks > 0)
         {
-            self.as_guest(lp, conn, |game, lp| game.server_spin_attack(lp));
+            self.as_player(lp, conn, |game, lp| game.server_spin_attack(lp));
         }
         let in_wall = !sleeping && self.in_wall(lp, conn, at, dimensions);
-        let events = self.as_guest(lp, conn, |game, lp| {
+        let events = self.as_player(lp, conn, |game, lp| {
             let (rules, motion) = (lp.common.lv.world.health_rules, game.motion);
             let health = &motion.health;
             let leather_boots = super::super::worn_boots::leather_boots(&lp.common.pl.armor);
@@ -789,7 +789,7 @@ impl crate::game::ServerGame<'_> {
         let Some((events, marked)) = events else {
             return;
         };
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             game.sculk_step_on_player(lp);
             game.tick_player_sculk_events(lp);
             // Entity.restituteMovementAfterCollisions: GameEvent.BOUNCE.

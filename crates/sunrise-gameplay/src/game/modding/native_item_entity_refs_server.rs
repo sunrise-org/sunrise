@@ -292,7 +292,7 @@ mod tests {
                 let held =
                     |game: &mut crate::game::ServerGame<'_>,
                      lp: &mut crate::game::server_side::ServerTurn| {
-                        game.as_guest(lp, 12, |_, lp| {
+                        game.as_player(lp, 12, |_, lp| {
                             lp.common
                                 .pl
                                 .inventory

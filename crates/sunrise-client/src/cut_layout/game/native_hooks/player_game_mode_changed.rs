@@ -41,7 +41,7 @@ mod player_game_mode_changed_tests {
                             .unwrap()
                             .game_mode
                     };
-                    game.as_guest(lp, 13, |g, lp| {
+                    game.as_player(lp, 13, |g, lp| {
                         g.set_game_mode(lp, GameMode::Survival);
                         assert!(g.set_game_mode(lp, GameMode::Creative));
                         assert_eq!(lp.common.pl.mode, GameMode::Adventure);
@@ -49,7 +49,7 @@ mod player_game_mode_changed_tests {
                     .unwrap();
                     assert_eq!(mode(game), GameMode::Adventure.id());
                     let changed = game
-                        .as_guest(lp, 13, |g, lp| g.set_game_mode(lp, GameMode::Spectator))
+                        .as_player(lp, 13, |g, lp| g.set_game_mode(lp, GameMode::Spectator))
                         .unwrap();
                     assert!(!changed, "a redirect to the current mode is no change");
                     assert_eq!(mode(game), GameMode::Adventure.id());
@@ -102,14 +102,14 @@ mod player_game_mode_changed_tests {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
                     let sent = watch_modes(game);
-                    game.as_guest(lp, 13, |g, lp| {
+                    game.as_player(lp, 13, |g, lp| {
                         assert!(g.set_game_mode(lp, GameMode::Creative))
                     })
                     .unwrap();
                     // Adventure's id is 2.
                     assert_eq!(sent(), [2.0]);
                     let changed = game
-                        .as_guest(lp, 13, |g, lp| g.set_game_mode(lp, GameMode::Spectator))
+                        .as_player(lp, 13, |g, lp| g.set_game_mode(lp, GameMode::Spectator))
                         .unwrap();
                     assert!(!changed);
                     assert!(sent().is_empty());
@@ -145,7 +145,7 @@ mod player_game_mode_changed_tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    game.as_guest(lp, 13, |g, lp| {
+                    game.as_player(lp, 13, |g, lp| {
                         assert!(g.set_game_mode(lp, GameMode::Creative))
                     })
                     .unwrap();

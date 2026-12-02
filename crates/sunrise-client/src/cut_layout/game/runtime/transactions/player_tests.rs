@@ -145,7 +145,7 @@ fn abort_restores_player_inventory_and_data_after_the_acting_player_dies() {
         game.with_turn(|game, lp| {
             let player = game.player(lp, 12).unwrap();
             write_player_storage(game, lp, player, 13);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let result: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
                     write_player_storage(game, lp, player, 17);
                     // Health itself is not a journaled write in this case.
@@ -181,10 +181,10 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
             let inner = game.player(lp, 13).unwrap();
             write_player_storage(game, lp, outer, 19);
             write_player_storage(game, lp, inner, 23);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 game.open_storage_transaction(lp);
                 write_player_storage(game, lp, outer, 29);
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert_eq!(game.test_lan_guest_swaps(), [12, 13]);
                     game.close_storage_transaction(lp, false);
                     assert_player_storage(
@@ -260,11 +260,11 @@ fn abort_in_three_nested_turns_gives_every_player_exactly_their_own() {
             assert_everyone_has_their_own(game, lp, None, &before);
             game.open_storage_transaction(lp);
             write_player_storage(game, lp, host, 5);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 write_player_storage(game, lp, a, 29);
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     write_player_storage(game, lp, b, 37);
-                    game.as_guest(lp, 14, |game, lp| {
+                    game.as_player(lp, 14, |game, lp| {
                         write_player_storage(game, lp, c, 41);
                         assert_eq!(game.test_lan_guest_swaps(), [12, 13, 14]);
                         game.close_storage_transaction(lp, false);
@@ -329,12 +329,12 @@ fn nested_player_turns_preserve_binding_and_rollback_whole_membership() {
                 .unwrap()
                 .snapshot(&("player_test".into(), "value".into()));
             game.open_storage_transaction(lp);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 VALUE.set(host, Holder::Player(112), 9).unwrap();
                 OTHER.remove(host, Holder::Player(112)).unwrap();
-                game.as_guest(lp, 13, |game, lp| {
+                game.as_player(lp, 13, |game, lp| {
                     assert!(
                         game.test_attachment_slot(
                             lp,

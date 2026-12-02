@@ -426,7 +426,7 @@ impl crate::game::ServerGame<'_> {
         {
             let mut lines = p.lines.to_vec();
             let mut cancel = false;
-            self.as_guest_messaged(lp, conn, |game, lp| {
+            self.as_player_messaged(lp, conn, |game, lp| {
                 game.native_sign_changed(
                     lp,
                     mod_api::__private::SignChangedCall {

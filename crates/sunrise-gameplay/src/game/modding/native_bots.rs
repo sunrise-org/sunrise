@@ -304,7 +304,7 @@ mod tests {
                         game.player_simulate_move(lp, player, forward).unwrap()
                     };
                 let free = run(game, lp);
-                game.as_guest(lp, 1, |_game, lp| {
+                game.as_player(lp, 1, |_game, lp| {
                     lp.common.pl.using = Some((shield::OFFHAND_SLOT, 0))
                 })
                 .unwrap();
@@ -312,7 +312,7 @@ mod tests {
                 assert!(free.sprinting && !using.sprinting);
                 assert!(using.position[2] > 1.5 && using.position[2] < free.position[2]);
 
-                game.as_guest(lp, 1, |_game, lp| lp.common.pl.using = None)
+                game.as_player(lp, 1, |_game, lp| lp.common.pl.using = None)
                     .unwrap();
                 game.server
                     .lan

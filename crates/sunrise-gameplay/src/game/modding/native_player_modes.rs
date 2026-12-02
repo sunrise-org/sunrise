@@ -147,7 +147,7 @@ mod instabuild_tests {
                     Some(true)
                 );
                 assert_eq!(
-                    game.as_guest(lp, 12, |game, lp| (
+                    game.as_player(lp, 12, |game, lp| (
                         a.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
                         a.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)),
                     ))
@@ -170,7 +170,7 @@ mod instabuild_tests {
                     Some(false)
                 );
                 assert_eq!(
-                    game.as_guest(lp, 13, |game, lp| (
+                    game.as_player(lp, 13, |game, lp| (
                         b.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
                         b.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)),
                     ))

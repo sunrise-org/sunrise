@@ -83,7 +83,7 @@ mod tests {
                 );
                 // The guest's body takes them for its turn, and a set made during the turn is the
                 // body's at once.
-                let in_turn = game.as_guest(lp, 12, |game, lp| {
+                let in_turn = game.as_player(lp, 12, |game, lp| {
                     let before = lp
                         .common
                         .pl

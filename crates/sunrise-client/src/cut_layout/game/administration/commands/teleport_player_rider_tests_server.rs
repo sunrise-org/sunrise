@@ -25,7 +25,7 @@ pub(crate) mod fake_travel_tests {
                 let to_nether = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                  conn| {
-                    game.as_guest(lp, conn, |g, lp| {
+                    game.as_player(lp, conn, |g, lp| {
                         g.teleport_across(
                         lp,
                         Target::Player,
@@ -71,7 +71,7 @@ pub(crate) mod fake_travel_tests {
                 let sent = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                             level| {
-                    game.as_guest(lp, conn, |g, lp| {
+                    game.as_player(lp, conn, |g, lp| {
                         g.teleport_to_level(lp, Target::Player, level, [0.0, 64.0, 0.0], None)
                     })
                 };

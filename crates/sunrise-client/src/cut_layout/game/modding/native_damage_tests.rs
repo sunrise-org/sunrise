@@ -2513,7 +2513,7 @@ fn ordinary_guest_move_settles_fall_before_resuming() {
                         guest.motion = Some(Box::new(body));
                     });
                 let entity = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id;
-                game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 1, |game, lp| {
                     let moved = game
                         .move_local_player(
                             lp,

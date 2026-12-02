@@ -55,7 +55,7 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
             player.position = [21.5, 70.0, -8.25];
             player.inventory[0] = Some(ItemStack::new(item, 1));
             game.server.lan.as_mut().unwrap().hub.guests.push(player);
-            game.as_guest(lp, 1, |g, lp| assert!(g.start_using_item(lp)));
+            game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)));
             match action {
                 0 => game.lan_guest_packet(
                     lp,
@@ -87,11 +87,11 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
                     game.guest_die(lp, 0, 1);
                 }
                 4 => {
-                    game.as_guest(lp, 1, |g, lp| assert!(g.run_command(lp, "tp @s 12 65 -2")));
+                    game.as_player(lp, 1, |g, lp| assert!(g.run_command(lp, "tp @s 12 65 -2")));
                 }
                 _ => unreachable!(),
             }
-            game.as_guest(lp, 1, |g, lp| {
+            game.as_player(lp, 1, |g, lp| {
                 assert_eq!(lp.common.pl.using.is_some(), action == 4);
                 if action == 0 {
                     assert_eq!(lp.common.pl.offhand.as_ref().unwrap().item.as_ref(), item);
@@ -228,7 +228,7 @@ fn swap_with_emptied_used_slot_clears_silently() {
             let mut player = guest(1);
             player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
             game.server.lan.as_mut().unwrap().hub.guests.push(player);
-            game.as_guest(lp, 1, |g, lp| {
+            game.as_player(lp, 1, |g, lp| {
                 assert!(g.start_using_item(lp));
                 *g.held_mut(&mut lp.common) = None;
             });
@@ -245,7 +245,7 @@ fn swap_with_emptied_used_slot_clears_silently() {
                     sequence: 0,
                 }),
             );
-            game.as_guest(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
+            game.as_player(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
                 .unwrap();
         });
     })
@@ -315,7 +315,7 @@ fn nether_portal_stops_use_in_target_level() {
                     player.position = [8.5, 70.0, 8.5];
                     player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
                     game.server.lan.as_mut().unwrap().hub.guests.push(player);
-                    game.as_guest(lp, 1, |g, lp| assert!(g.start_using_item(lp)))
+                    game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)))
                         .unwrap();
                     let plan = game.portal_plan(
                         lp,
@@ -330,7 +330,7 @@ fn nether_portal_stops_use_in_target_level() {
                     assert_eq!(player.dimension, "minecraft:the_nether");
                     assert_eq!(player.position, [1.5, 70.0, 1.5]);
                     game.enter_level(lp, Dim::Nether).unwrap();
-                    game.as_guest(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
+                    game.as_player(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
                         .unwrap();
                     game.enter_level(lp, Dim::Overworld).unwrap();
                 });

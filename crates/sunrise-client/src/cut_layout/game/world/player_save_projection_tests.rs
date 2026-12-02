@@ -222,7 +222,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
                     g.player_nbt(lp).unwrap()
                 },
             )
-            .expect("actual as_guest context");
+            .expect("actual as_player context");
         assert_eq!(
             guest_tag.get("UUID"),
             Some(&Tag::IntArray(vec![0, 0, 0, 2]))

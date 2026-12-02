@@ -81,7 +81,7 @@ impl ServerGame<'_> {
         true
     }
     /// Consumes metadata before callbacks, so reentrant access cannot roll twice.
-    /// A player context is captured from the admitted actor, also during as_guest.
+    /// A player context is captured from the admitted actor, also during as_player.
     pub fn unpack_loot(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

@@ -384,7 +384,7 @@ fn spectate(
                 g.place(START);
                 g.vehicle = Some(boat);
             });
-        game.as_guest(lp, VIEWER, |_g, lp| {
+        game.as_player(lp, VIEWER, |_g, lp| {
             let body = lp.common.pl.player.as_mut().unwrap();
             body.fall_distance = 7.25;
             body.velocity = Vec3::new(0.125, -0.25, 0.5);

@@ -197,7 +197,7 @@ pub(crate) mod tests {
                 })
                 .unwrap();
             lp.common.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 lp.common.pl.selected = 0;
                 lp.common.pl.creative = false;
                 lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
@@ -253,7 +253,7 @@ pub(crate) mod tests {
                     properties: [("level".into(), "2".into())].into_iter().collect(),
                 })
                 .unwrap();
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 let setup = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common.lv.world.set(pos[0], pos[1], pos[2], full).unwrap();
                     lp.common.pl

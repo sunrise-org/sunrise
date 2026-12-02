@@ -89,7 +89,7 @@ pub(crate) mod tests {
                                 )
                                 .unwrap();
                         }
-                        game.as_guest(lp, 1, |game, lp| {
+                        game.as_player(lp, 1, |game, lp| {
                             let menu = game
                                 .player_container_menu(lp, game.player(lp, 123).unwrap())
                                 .unwrap();
@@ -265,7 +265,7 @@ pub(crate) mod tests {
                             );
                         }
                         // The same accessor works in any acting server turn, not only the notice.
-                        game.as_guest(lp, 1, |game, lp| {
+                        game.as_player(lp, 1, |game, lp| {
                             let player = game.player(lp, 123).unwrap();
                             let menu = game.player_container_menu(lp, player);
                             if name == "minecraft:crafting_table" {
@@ -424,7 +424,7 @@ pub(crate) mod tests {
                 }
                 let first = if case == "guest" {
                     let mut menu = None;
-                    game.as_guest(lp, 1, |game, lp| {
+                    game.as_player(lp, 1, |game, lp| {
                         menu = Some(open(game, lp, 1, "first", MenuReplace::CloseFirst));
                     });
                     menu.unwrap()
@@ -639,8 +639,8 @@ pub(crate) mod tests {
                 });
                 sent(&rx);
                 let menu = game
-                    .as_guest(lp, 2, |game, lp| {
-                        game.as_guest(lp, 1, |game, lp| {
+                    .as_player(lp, 2, |game, lp| {
+                        game.as_player(lp, 1, |game, lp| {
                             open(game, lp, 1, "pack", MenuReplace::CloseFirst)
                         })
                     })
@@ -724,8 +724,8 @@ pub(crate) mod tests {
                 let entity = game.block_entity(lp, level, [0, 64, 0]).unwrap();
                 let opener = game.player(lp, 123).unwrap();
                 sent(&rx);
-                game.as_guest(lp, 2, |game, lp| {
-                    game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 2, |game, lp| {
+                    game.as_player(lp, 1, |game, lp| {
                         let host: &mut dyn ServerHost =
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                         assert_eq!(opener.open_menu(host, entity), Ok(true));
@@ -893,8 +893,8 @@ pub(crate) mod tests {
                         g.carried = Some(ItemStack::new("minecraft:stone", 4));
                     });
                     let dropped = lp.common.lv.entities.dropped.len();
-                    game.as_guest(lp, 2, |game, lp| {
-                        game.as_guest(lp, 1, |game, lp| {
+                    game.as_player(lp, 2, |game, lp| {
+                        game.as_player(lp, 1, |game, lp| {
                             open(game, lp, 1, "new", MenuReplace::CloseFirst)
                         })
                         .unwrap();
@@ -1203,8 +1203,8 @@ pub(crate) mod tests {
                     assert!(content.items[9 + 27 + 3].is_none());
                     assert_eq!(content.carried.as_ref().map(|s| s.count), Some(4));
                 };
-                game.as_guest(lp, 2, |game, lp| {
-                    game.as_guest(lp, 1, |game, lp| {
+                game.as_player(lp, 2, |game, lp| {
+                    game.as_player(lp, 1, |game, lp| {
                         assert_eq!(
                             menu.set_items(
                                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -2071,8 +2071,8 @@ pub(crate) mod tests {
                             .guests
                             .update(0, |g| g.disconnect_pending = false);
                         game.server.lan.as_mut().unwrap().hub.guests.push(guest(2));
-                        game.as_guest(lp, 1, |game, lp| {
-                            game.as_guest(lp, 2, |game, lp| {
+                        game.as_player(lp, 1, |game, lp| {
+                            game.as_player(lp, 2, |game, lp| {
                                 assert_eq!(
                                     show(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, vec![-80_000, 0]),
                                     Err(OpenMenuError::PlayerUnavailable)

@@ -134,7 +134,7 @@ fn a_menu_closes_at_the_call_inside_its_players_own_turn() {
                     sent(&rx);
                     let player = game.player(lp, 123).unwrap();
                     let in_turn = game
-                        .as_guest(lp, 1, |game, lp| {
+                        .as_player(lp, 1, |game, lp| {
                             let host: &mut dyn ServerHost =
                                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                             let menu = player.container_menu(host).unwrap();

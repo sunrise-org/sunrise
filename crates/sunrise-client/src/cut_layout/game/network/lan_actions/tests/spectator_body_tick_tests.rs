@@ -240,7 +240,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     .extend([spectator, switcher]);
 
                 // Initialized from a spectator join without priming motion flags by hand.
-                game.as_guest(lp, 1, |_g, lp| {
+                game.as_player(lp, 1, |_g, lp| {
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(p.spectator && p.local_spectator);
                 });
@@ -249,7 +249,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                 assert!(m1.spectator && m1.local_spectator);
 
                 // Switcher initializes as survival, then hub switches it to spectator and back.
-                game.as_guest(lp, 2, |_g, lp| {
+                game.as_player(lp, 2, |_g, lp| {
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(!p.spectator && !p.local_spectator);
                 });
@@ -261,7 +261,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     world,
                     Some(collision),
                 );
-                game.as_guest(lp, 2, |_g, lp| {
+                game.as_player(lp, 2, |_g, lp| {
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(p.spectator && p.local_spectator);
                 });
@@ -273,7 +273,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     .unwrap()
                     .hub
                     .set_game_mode(2, 0, world, Some(collision));
-                game.as_guest(lp, 2, |_g, lp| {
+                game.as_player(lp, 2, |_g, lp| {
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(!p.spectator && !p.local_spectator);
                 });

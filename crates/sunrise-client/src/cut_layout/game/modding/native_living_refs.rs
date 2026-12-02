@@ -793,7 +793,7 @@ pub(crate) mod tests {
                 );
 
                 // A player hit followed by a mob hit keeps the player credit.
-                game.as_guest(lp, 12, |game, lp| game.remember_mob_player_credit(lp, 100))
+                game.as_player(lp, 12, |game, lp| game.remember_mob_player_credit(lp, 100))
                     .unwrap();
                 assert_eq!(
                     living

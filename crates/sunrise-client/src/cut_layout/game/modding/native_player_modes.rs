@@ -94,7 +94,7 @@ mod tests {
                 );
                 // The acting player in their own turn answers alike.
                 let acting = game
-                    .as_guest(lp, 13, |game, lp| up(adventurer, game, lp, &on_stone))
+                    .as_player(lp, 13, |game, lp| up(adventurer, game, lp, &on_stone))
                     .unwrap();
                 assert_eq!(acting, Some(true));
                 // A spectator may not build either, so the same rule applies.
@@ -180,7 +180,7 @@ mod tests {
 
                 // During the attacker's own turn the same answer comes from their state in place.
                 let acting = game
-                    .as_guest(lp, 12, |game, lp| {
+                    .as_player(lp, 12, |game, lp| {
                         a.can_harm(
                             &sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,
@@ -193,7 +193,7 @@ mod tests {
                 assert_eq!(acting, Some(false));
                 game.ui.rules.set("pvp", Value::Bool(true));
                 let acting = game
-                    .as_guest(lp, 12, |game, lp| {
+                    .as_player(lp, 12, |game, lp| {
                         a.can_harm(
                             &sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,

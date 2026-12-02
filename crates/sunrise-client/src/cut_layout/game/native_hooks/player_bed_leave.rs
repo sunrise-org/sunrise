@@ -233,7 +233,7 @@ pub(crate) mod player_bed_leave_tests {
                     lp.common.lv.world.day_time = 13000;
                     lp.common.lv.world.set(5, 64, 5, air).unwrap();
                     in_bed(game, 12);
-                    game.as_guest(lp, 12, |game, lp| game.tick_sleep(lp));
+                    game.as_player(lp, 12, |game, lp| game.tick_sleep(lp));
                     assert_eq!(
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(true, true, Some([5, 64, 5]))]
@@ -242,7 +242,7 @@ pub(crate) mod player_bed_leave_tests {
 
                     lp.common.lv.world.set(5, 64, 5, bed).unwrap();
                     in_bed(game, 12);
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         lp.common
                             .pl
                             .player
@@ -264,7 +264,7 @@ pub(crate) mod player_bed_leave_tests {
                         let epoch = game.native_lifecycle.epoch().unwrap();
                         let living = game.living(lp, mod_api::EntityRef::new(epoch, id)).unwrap();
                         if acting {
-                            game.as_guest(lp, 12, |game, lp| {
+                            game.as_player(lp, 12, |game, lp| {
                                 assert!(game.living_stop_sleeping(lp, living))
                             });
                         } else {

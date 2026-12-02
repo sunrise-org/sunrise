@@ -146,7 +146,7 @@ fn lan_guest_awards_and_leave_game_apply_the_edited_amount() {
                     .unwrap()
                     .play
                     .insert(12, Default::default());
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     game.award_stat(lp, "mined", "minecraft:stone", 1);
                     assert_eq!(lp.common.pl.stats.get("mined", "minecraft:stone"), 2);
                     assert_eq!(
@@ -462,7 +462,7 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
                         custom.replace(':', ".")
                     )
                 ));
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     prepare_breaker(game, lp);
                     break_stone(game, lp);
                 })
@@ -592,7 +592,7 @@ fn lan_noncanonical_rewrite_keeps_the_entire_original_award() {
                     .insert(12, Default::default());
                 for case in [6, 7] {
                     mode.store(case, Ordering::Relaxed);
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         game.award_stat(lp, "mined", "minecraft:dirt", 4);
                         assert_eq!(
                             lp.common.pl.stats.get("mined", "minecraft:dirt"),

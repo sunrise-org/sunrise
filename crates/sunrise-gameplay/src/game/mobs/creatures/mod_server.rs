@@ -1609,7 +1609,7 @@ impl crate::game::ServerGame<'_> {
                 } else if let Some(shooter_conn) =
                     arrow.guest.filter(|&c| lp.pl.lan_acting != Some(c))
                 {
-                    let res = self.as_guest(lp, shooter_conn, |g, lp| {
+                    let res = self.as_player(lp, shooter_conn, |g, lp| {
                         g.arrow_hit_one_entity(lp, &mut arrow, hit_who, amount, None)
                     });
                     if res.is_some()
@@ -1891,7 +1891,7 @@ impl crate::game::ServerGame<'_> {
                         } else {
                             // No nested block-break actor is in scope. A
                             // missing guest must not redirect to another player.
-                            if let Some(result) = self.as_guest(lp, conn, |game, lp| {
+                            if let Some(result) = self.as_player(lp, conn, |game, lp| {
                                 game.handle_mob_events(lp, vec![event])
                             }) {
                                 result?;
@@ -5030,7 +5030,7 @@ impl crate::game::ServerGame<'_> {
             // Only the resolved player receives statistics and advancements.
             match killer {
                 Some(conn) if lp.pl.lan_acting != Some(conn) => {
-                    self.as_guest(lp, conn, |g, lp| g.credit_kill(lp, m));
+                    self.as_player(lp, conn, |g, lp| g.credit_kill(lp, m));
                 }
                 _ => self.credit_kill(lp, m),
             }
@@ -6592,7 +6592,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(conn) = guest.filter(|conn| lp.pl.lan_acting != Some(*conn)) {
             let dispatched = self
-                .as_guest(lp, conn, |g, lp| {
+                .as_player(lp, conn, |g, lp| {
                     g.projectile_event(lp, "minecraft:projectile_shoot", owner, at);
                 })
                 .is_some();
@@ -9807,7 +9807,7 @@ impl crate::game::ServerGame<'_> {
         p: &Projectile,
         hit: Hit,
     ) -> Result<()> {
-        let result = self.as_guest(lp, conn, |g, lp| g.projectile_hit(lp, p, hit));
+        let result = self.as_player(lp, conn, |g, lp| g.projectile_hit(lp, p, hit));
         // The mob hit now answers to the guest (LivingEntity.lastHurtByPlayer).
         if result.is_some()
             && self

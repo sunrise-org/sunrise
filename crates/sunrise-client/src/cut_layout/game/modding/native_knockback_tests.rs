@@ -385,7 +385,7 @@ fn the_attack_scope_nests_restores_and_a_guest_swap_hides_it() {
                 game.with_attack(lp, outer.clone(), |game, lp| {
                     assert_eq!(game.current_attack(lp), outer);
                     let seen_by_guest = game
-                        .as_guest(lp, 12, |game, lp| {
+                        .as_player(lp, 12, |game, lp| {
                             assert_eq!(
                                 game.current_attack(lp),
                                 NO_ATTACK,
@@ -495,7 +495,7 @@ fn a_guest_blow_on_a_guest_names_the_attacker_and_the_sword() {
                     .unwrap();
                 // A fresh body is a creative one: change the mode away and back so the survival
                 // abilities apply to it.
-                game.as_guest(lp, 13, |g, lp| {
+                game.as_player(lp, 13, |g, lp| {
                     use sunrise_command::args::GameMode;
                     g.set_game_mode(lp, GameMode::Creative);
                     g.set_game_mode(lp, GameMode::Survival);
@@ -916,9 +916,9 @@ fn accepted_wolf_hits_commit_owner_replacement_clearing_and_unresolved_precedenc
         wolf.extra
             .set_main_hand_stack(Some(ItemStack::new("minecraft:bone", 1)));
         game.entities.mobs.push(wolf);
-        game.as_guest(13, |game| game.remember_mob_player_credit(100))
+        game.as_player(13, |game| game.remember_mob_player_credit(100))
             .unwrap();
-        game.as_guest(12, |game| {
+        game.as_player(12, |game| {
             game.common.inventory[game.common.selected] =
                 Some(ItemStack::new("minecraft:iron_sword", 1))
         })
@@ -976,7 +976,7 @@ fn remembered_player_wins_after_forty_ticks_then_recent_mob_credit_expires_at_on
         game.entities.mobs[1]
             .extra
             .set_main_hand_stack(Some(ItemStack::new("minecraft:bone", 1)));
-        game.as_guest(12, |game| {
+        game.as_player(12, |game| {
             game.common.inventory[game.common.selected] =
                 Some(ItemStack::new("minecraft:iron_sword", 1));
             assert!(game.mob_hits_mob(100, 1.0, Damage::player([1.0, 0.0, 0.0])));
@@ -986,7 +986,7 @@ fn remembered_player_wins_after_forty_ticks_then_recent_mob_credit_expires_at_on
             game.tick_creature_entities().unwrap();
         }
         assert_eq!(game.entities.mobs[0].ai.last_hurt_by_player, 60);
-        game.as_guest(12, |game| {
+        game.as_player(12, |game| {
             game.common.inventory[game.common.selected] =
                 Some(ItemStack::new("minecraft:iron_axe", 1))
         })

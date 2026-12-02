@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         if g.abilities.flying || g.on_ground || g.vehicle.is_some() {
             return Some(false);
         }
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             game.glider_worn(&lp.common) && lp.common.pl.potion_effects.get("levitation").is_none()
         })
     }
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        self.as_guest(lp, conn, |game, lp| {
+        self.as_player(lp, conn, |game, lp| {
             let Some(p) = lp.common.pl.player.as_mut() else {
                 return;
             };
@@ -153,7 +153,7 @@ impl crate::game::ServerGame<'_> {
         };
         let start = !g.fall_flying && self.guest_can_glide(lp, conn) == Some(true);
         let in_liquid = self
-            .as_guest(lp, conn, |_game, lp| {
+            .as_player(lp, conn, |_game, lp| {
                 lp.common
                     .pl
                     .player
@@ -188,7 +188,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         data: i32,
     ) {
-        let index = self.as_guest(lp, conn, |g, lp| g.mount_index(&lp.common));
+        let index = self.as_player(lp, conn, |g, lp| g.mount_index(&lp.common));
         let Some(Some(index)) = index else {
             return;
         };

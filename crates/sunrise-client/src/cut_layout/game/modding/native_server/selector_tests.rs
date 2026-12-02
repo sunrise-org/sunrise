@@ -155,7 +155,7 @@ fn entity_selection_has_no_additional_count_cap() {
                             ));
                         }
                         let epoch = game.player(lp, 12).unwrap().entity().epoch();
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             assert_eq!(
                                 game.perform_native_command(
                                     lp, 12,

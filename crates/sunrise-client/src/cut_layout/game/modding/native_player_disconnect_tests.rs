@@ -79,7 +79,7 @@ fn disconnect_reaches_acting_and_displaced_players() {
             let (to_a, to_b) = (listen(game, 12), listen(game, 13));
             // In guest12's turn, guest13 is displaced: their record is reached, not their body.
             let kicked = game
-                .as_guest(lp, 12, |game, lp| {
+                .as_player(lp, 12, |game, lp| {
                     assert_eq!(game.at(lp).players().acting_player(), Some(a));
                     b.disconnect(&mut game.at(lp), Text::literal("Displaced by guest12"))
                         .unwrap()
@@ -91,7 +91,7 @@ fn disconnect_reaches_acting_and_displaced_players() {
             assert_eq!(left_reason(game, 12), "");
             // The acting player, inside their own turn.
             let kicked = game
-                .as_guest(lp, 12, |game, lp| {
+                .as_player(lp, 12, |game, lp| {
                     a.disconnect(&mut game.at(lp), Text::literal("Bye from your own hook"))
                         .unwrap()
                 })
@@ -121,7 +121,7 @@ fn a_second_disconnect_while_pending_is_refused() {
                     .unwrap()
             );
             let refused = game
-                .as_guest(lp, 12, |game, lp| {
+                .as_player(lp, 12, |game, lp| {
                     a.disconnect(&mut game.at(lp), Text::literal("Third reason"))
                         .unwrap()
                 })

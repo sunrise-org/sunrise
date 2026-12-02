@@ -83,7 +83,7 @@ impl PlayerBoxes {
         self.server.recipe_checks = self.server.recipe_checks.saturating_sub(1);
     }
     /// A dig that ends without a break, an abort or a STOP from out of reach: the guest holds
-    /// attack no more (`digging` is `as_guest`'s left button and `tick_mining`'s `forced_hit`),
+    /// attack no more (`digging` is `as_player`'s left button and `tick_mining`'s `forced_hit`),
     /// while the clock `destroy_pos` names stays for the STOP that comes when the guest is back
     /// in reach (#4124).
     pub(in crate::game) fn dig_ended(&mut self) {

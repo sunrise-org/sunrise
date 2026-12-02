@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
         };
         let quick_move = QuickMove { slot, source, held };
         let admitted = Admitted::of(lp, self, conn, pos, size, window)?;
-        let outcome = self.as_guest(lp, conn, |game, lp| {
+        let outcome = self.as_player(lp, conn, |game, lp| {
             game.run_mod_quick_move(lp, &admitted, menu_type, kind, (subject, state), quick_move)
         });
         if !self

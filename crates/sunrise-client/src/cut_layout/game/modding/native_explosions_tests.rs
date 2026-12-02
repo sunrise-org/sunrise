@@ -1166,7 +1166,7 @@ fn heard_with_targets(
                 Vec3::new(11.5, 80.0, 8.5),
                 20.0,
             );
-            game.as_guest(lp, PLAYER, |game, lp| test(game, lp, events))
+            game.as_player(lp, PLAYER, |game, lp| test(game, lp, events))
                 .unwrap();
         });
     });

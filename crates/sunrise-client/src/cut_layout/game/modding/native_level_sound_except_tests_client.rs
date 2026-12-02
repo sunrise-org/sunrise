@@ -10,7 +10,7 @@ use sunrise_sim::lan::PlayerSender;
 /// effect in its recorded `Dim` (so Nether events/particles/sounds never leak to Overworld guests
 /// and `PlayerRef::play_sound` advances Nether's `world.random` rather than the Overworld's) and
 /// delivers packets on a single connection in exact call order across all effect kinds (including
-/// `GlobalEvent(1038)` followed by `StopSound`, both outside and inside `as_guest`).
+/// `GlobalEvent(1038)` followed by `StopSound`, both outside and inside `as_player`).
 #[test]
 #[ignore = "daily"]
 fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet_order() {
@@ -241,12 +241,12 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                         "Nether PlayerRef::play_sound must not advance Overworld world.random"
                     );
 
-                    // Packet order also holds inside an `as_guest` turn in BOTH directions
+                    // Packet order also holds inside an `as_player` turn in BOTH directions
                     // (`GlobalEvent(1038)` -> `StopSound` and `StopSound` -> `GlobalEvent(1038)`).
                     game.enter_level(lp, Dim::Nether).unwrap();
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
                     decode_packets(&rx13);
-                    game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         let acting = game.player(lp, 13).unwrap();
                         let res = game.storage_transaction(lp, |game, lp, _| {
                             assert!(game.player_stop_sound(lp, acting, Some(anvil), None));

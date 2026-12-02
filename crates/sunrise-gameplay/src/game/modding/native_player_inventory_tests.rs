@@ -152,7 +152,7 @@ fn inventory_slots_are_read_and_written_by_vanillas_numbers() {
             .unwrap();
 
             // A swapped-in acting guest and a parked guest are both reachable.
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     a.set_inventory_slot(&mut at(game, lp), 39, Some(blade.clone())),
                     Ok(())

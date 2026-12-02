@@ -672,7 +672,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                     ]),
                 );
                 let i = lp.common.lv.entities.boats.len() - 1;
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     game.unpack_boat_loot(lp, i, player);
                     assert_eq!(lp.common.pl.adv_progress.done(&game.adv.tree.list[ai]), player);
                     // Opening a container automation already unpacked awards nothing.

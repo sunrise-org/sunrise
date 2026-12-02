@@ -395,7 +395,7 @@ pub(crate) fn with_interaction_server_game_at(
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let _receiver = setup_interaction_guest(game, lp);
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:stick", 1));
                 test(game, lp);

@@ -94,7 +94,7 @@ mod tests {
                 assert!(!game.entity_play_sound(lp, cow, "invalid key", 1.0, 1.0));
                 assert_eq!(game.server.pending_native_sounds.len(), 1);
                 // A player doesn't hear their own sound, silent or not.
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let player = game.entity(lp, 12).unwrap();
                     assert!(game.entity_play_sound(
                         lp,

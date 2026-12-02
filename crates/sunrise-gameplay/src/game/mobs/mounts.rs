@@ -878,7 +878,7 @@ impl ServerGame<'_> {
                         .map(|g| g.conn)
                 });
                 if let Some(conn) = rider {
-                    self.as_guest(lp, conn, |g, lp| g.tame_mount(lp, mob));
+                    self.as_player(lp, conn, |g, lp| g.tame_mount(lp, mob));
                 } else {
                     self.tame_mount(lp, mob);
                 }
@@ -897,7 +897,7 @@ impl ServerGame<'_> {
                             .map(|g| g.conn)
                     });
                     if let Some(conn) = rider {
-                        self.as_guest(lp, conn, |g, lp| g.dismount_mount(lp));
+                        self.as_player(lp, conn, |g, lp| g.dismount_mount(lp));
                     }
                 }
                 // RunAroundLikeCrazyGoal.tick: entity event 6, smoke.
@@ -934,7 +934,7 @@ impl ServerGame<'_> {
                         .collect()
                 });
                 for conn in guests {
-                    self.as_guest(lp, conn, |g, lp| g.stop_riding(lp));
+                    self.as_player(lp, conn, |g, lp| g.stop_riding(lp));
                 }
                 let riders: Vec<u32> = lp
                     .common

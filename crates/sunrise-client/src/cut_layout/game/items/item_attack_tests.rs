@@ -243,7 +243,7 @@ fn inventory_tick_edits_the_acting_guests_live_slot() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 hold(game, "minecraft:iron_sword");
-                game.as_guest(lp, 12, |game, lp| game.native_inventory_ticks(lp))
+                game.as_player(lp, 12, |game, lp| game.native_inventory_ticks(lp))
                     .unwrap();
                 assert_eq!(held(game).damage, 1);
             });

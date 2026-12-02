@@ -291,7 +291,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             let posted = self
-                .as_guest(lp, conn, |g, lp| {
+                .as_player(lp, conn, |g, lp| {
                     let ctx = g.player_context(lp, None);
                     g.post_game_event(lp, event, at, ctx);
                 })
@@ -517,7 +517,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(conn) = guest.filter(|conn| owner.is_some() && lp.pl.lan_acting != Some(*conn))
         {
             let posted = self
-                .as_guest(lp, conn, |g, lp| {
+                .as_player(lp, conn, |g, lp| {
                     g.projectile_own_event(lp, event, owner, None, at, state);
                 })
                 .is_some();

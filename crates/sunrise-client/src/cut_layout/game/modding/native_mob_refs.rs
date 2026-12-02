@@ -461,7 +461,7 @@ pub(crate) mod tests {
                     .hub
                     .update_guest(20, |guest| guest.motion = Some(Box::new(motion)))
                     .unwrap();
-                game.as_guest(lp, 20, |game, lp| {
+                game.as_player(lp, 20, |game, lp| {
                     assert!(game.interact_leash(lp, 0, "minecraft:lead"));
                     assert_eq!(
                         cow.entity().leash_holder(
@@ -478,7 +478,7 @@ pub(crate) mod tests {
                 ] {
                     lp.common.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
                     lp.common.lv.entities.mobs[0].extra.leash_player = Some(uuid_ints(20));
-                    game.as_guest(lp, 20, |game, lp| {
+                    game.as_player(lp, 20, |game, lp| {
                         assert!(game.tie_player_leads(lp, glam::DVec3::ZERO, holder, None));
                         assert_eq!(
                             cow.entity().leash_holder(

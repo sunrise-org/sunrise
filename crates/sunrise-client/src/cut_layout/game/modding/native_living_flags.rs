@@ -470,7 +470,7 @@ pub(crate) mod tests {
                     // active body exposes and accepts the controller's state.
                     assert_eq!(game.living_is_jumping(lp, living), Some(false));
                     assert!(!game.living_set_is_jumping(lp, living, true));
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert_eq!(game.living_is_jumping(lp, living), Some(false));
                         assert!(game.living_set_is_jumping(lp, living, true));
                         assert!(lp.common.pl.player.as_ref().unwrap().jumping);
@@ -514,7 +514,7 @@ pub(crate) mod tests {
                     let sent = packets(&rx);
                     assert!(has_bed_packet(&sent, Some([5, 64, 5])));
                     assert!(sent.iter().any(|p| matches!(p, C::PlayerPosition(_))));
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert_eq!(game.living_is_sleeping(lp, living), Some(true));
                         assert!(game.living_stop_sleeping(lp, living));
                         assert_eq!(game.living_sleeping_pos(lp, living), None);
@@ -551,7 +551,7 @@ pub(crate) mod tests {
                     let before = game.command_guest(12).unwrap().position;
                     // Raw set/clear change only the sleeping data/pose, not the
                     // position or occupancy. Exercise own-turn and outside writes.
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
                     })
                     .unwrap();
@@ -560,7 +560,7 @@ pub(crate) mod tests {
                     sync_guests(game, lp);
                     assert!(has_bed_packet(&packets(&rx), Some([6, 64, 6])));
                     assert!(game.living_clear_sleeping_pos(lp, living));
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert_eq!(game.living_is_sleeping(lp, living), Some(false));
                         assert!(!lp.common.pl.player.as_ref().unwrap().sleeping);
                     })
@@ -572,13 +572,13 @@ pub(crate) mod tests {
                     assert!(!sent.iter().any(|p| matches!(p, C::Animate(_))));
                     // The inverse entry points must have the same writeback:
                     // start/clear in the own turn and stop/set from outside.
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
                     })
                     .unwrap();
                     assert!(game.living_stop_sleeping(lp, living));
                     assert!(game.living_set_sleeping_pos(lp, living, [6, 64, 6]));
-                    game.as_guest(lp, 12, |game, lp| {
+                    game.as_player(lp, 12, |game, lp| {
                         assert!(game.living_clear_sleeping_pos(lp, living));
                     })
                     .unwrap();
@@ -617,7 +617,7 @@ pub(crate) mod tests {
                     // Initialize a real body in its own turn before moving its
                     // hub record to another level. Its bed coordinates also
                     // name a real bed here, so a wrong-world write is visible.
-                    game.as_guest(lp, 13, |game, lp| {
+                    game.as_player(lp, 13, |game, lp| {
                         if sleeping {
                             assert!(game.living_set_sleeping_pos(lp, foreign, [5, 64, 5]));
                         }
@@ -674,7 +674,7 @@ pub(crate) mod tests {
                         }
                     };
                     if acting {
-                        game.as_guest(lp, 12, |game, lp| {
+                        game.as_player(lp, 12, |game, lp| {
                             assert!(game.living_start_sleeping(lp, outer, [7, 64, 7]));
                             let _ = packets(&outer_rx);
                             let _ = packets(&foreign_rx);
@@ -779,7 +779,7 @@ pub(crate) mod tests {
                 .default_state("minecraft:vine")
                 .unwrap();
             lp.common.lv.world.set(3, 64, 5, vine).unwrap();
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 lp.common.pl.player.as_mut().unwrap().fall_fly_ticks = 9;
                 assert_eq!(game.living_is_climbing(lp, living), Some(false));
             })
@@ -792,7 +792,7 @@ pub(crate) mod tests {
                 sunrise_protocol::packets::play::Clientbound::SetEntityData(p)
                 if p.id == 12 && p.values.iter().any(|(i, _, v)| *i == 0
                     && matches!(v, sunrise_protocol::entity_data::Value::Byte(flags) if *flags & -128 != 0)))));
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(game.living_gliding_ticks(lp, living), Some(9));
                 assert!(game.living_stop_gliding(lp, living));
                 assert_eq!(game.living_is_climbing(lp, living), Some(true));
@@ -809,7 +809,7 @@ pub(crate) mod tests {
                 sunrise_protocol::packets::play::Clientbound::SetEntityData(p)
                 if p.id == 12 && p.values.iter().any(|(i, _, v)| *i == 0
                     && matches!(v, sunrise_protocol::entity_data::Value::Byte(flags) if *flags & -128 == 0)))));
-            game.as_guest(lp, 12, |game, lp| {
+            game.as_player(lp, 12, |game, lp| {
                 assert_eq!(game.living_is_gliding(lp, living), Some(false));
                 assert_eq!(game.living_gliding_ticks(lp, living), Some(9));
             })
@@ -857,7 +857,7 @@ pub(crate) mod tests {
                         .hub
                         .update_guest(conn, |guest| guest.fall_flying = true)
                         .unwrap();
-                    game.as_guest(lp, conn, |_game, lp| {
+                    game.as_player(lp, conn, |_game, lp| {
                         lp.common.pl.player.as_mut().unwrap().fall_fly_ticks = conn as i32
                     })
                     .unwrap();
@@ -866,10 +866,10 @@ pub(crate) mod tests {
                 assert!(!game.living_stop_sleeping(lp, fake));
                 assert!(!game.living_set_sleeping_pos(lp, fake, [5, 64, 5]));
                 assert!(!game.living_clear_sleeping_pos(lp, fake));
-                game.as_guest(lp, 12, |game, lp| {
+                game.as_player(lp, 12, |game, lp| {
                     let outer_pos = lp.common.pl.player.as_ref().unwrap().position;
                     assert!(game.living_set_sleeping_pos(lp, outer, [7, 64, 7]));
-                    game.as_guest(lp, 14, |game, lp| {
+                    game.as_player(lp, 14, |game, lp| {
                         assert!(lp.pl.lan_acting_fake);
                         assert_eq!(game.living_gliding_ticks(lp, outer), None);
                         assert!(!game.living_stop_gliding(lp, outer));
@@ -878,7 +878,7 @@ pub(crate) mod tests {
                         assert!(!game.living_set_sleeping_pos(lp, fake, [5, 64, 5]));
                         assert!(!game.living_clear_sleeping_pos(lp, fake));
                         assert!(!game.living_stop_sleeping(lp, fake));
-                        game.as_guest(lp, 13, |game, lp| {
+                        game.as_player(lp, 13, |game, lp| {
                             assert!(!lp.pl.lan_acting_fake);
                             assert!(game.living_stop_gliding(lp, inner));
                             assert!(game.living_start_sleeping(lp, inner, [5, 64, 5]));

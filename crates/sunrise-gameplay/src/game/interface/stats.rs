@@ -215,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             Some(CombatPlayer::Parked(guest)) => match self.outer_depth(guest.conn) {
                 Some(depth) => self.award_displaced_stat(lp, depth, key, n),
                 None => {
-                    self.as_guest(lp, guest.conn, |g, lp| g.award_custom_stat(lp, key, n));
+                    self.as_player(lp, guest.conn, |g, lp| g.award_custom_stat(lp, key, n));
                 }
             },
             None => {}

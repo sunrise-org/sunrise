@@ -41,9 +41,9 @@ fn swap_rested_fields(
 type ExitFault = Box<dyn std::any::Any + Send>;
 
 impl crate::game::ServerGame<'_> {
-    /// `as_guest`, with the system messages the guest's action earns (the
+    /// `as_player`, with the system messages the guest's action earns (the
     /// `player::sendSystemMessage` of a packet handler) sent to that guest.
-    pub fn as_guest_messaged<R>(
+    pub fn as_player_messaged<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
@@ -51,9 +51,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         // The outer capture comes back even when `f` panics (a native callback can), so later
         // feedback isn't trapped in this guest's capture. What the guest was already told still
-        // reaches them before the panic goes on, after `as_guest` has restored the swap.
+        // reaches them before the panic goes on, after `as_player` has restored the swap.
         let (result, lines) =
-            self.as_guest(lp, conn, |game, lp| game.capture_guest_messages(lp, f))?;
+            self.as_player(lp, conn, |game, lp| game.capture_guest_messages(lp, f))?;
         self.send_guest_messages(conn, lines);
         match result {
             Ok(result) => self.server.lan.is_some().then_some(result),
@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
         self.server.lan_guest_swaps.get(depth).copied()
     }
     /// `ServerLevel.players()` in turn: the host's own player, then each
-    /// guest in the level in place with their state swapped in (`as_guest`).
+    /// guest in the level in place with their state swapped in (`as_player`).
     /// What reaches the players around a point (a beacon's powers, a splash
     /// potion, a warden's darkness, an elder guardian's curse) lands on each
     /// of them, not only on the host. A server has no player of its own.
@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.conn)
             .collect();
         for conn in conns {
-            self.as_guest(lp, conn, &mut f);
+            self.as_player(lp, conn, &mut f);
         }
     }
     /// Run a guest's turn: its boxes into the game's place, the player that was there put back
@@ -1177,19 +1177,19 @@ impl crate::game::ServerGame<'_> {
 
     /// Run `f` as the guest `conn`: the host's player state is swapped for theirs.
     /// Returns `None` if the guest is missing or already active in a nested turn.
-    pub fn as_guest<R>(
+    pub fn as_player<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let gi = self.guest_index(conn)?;
-        self.as_guest_at(lp, gi, conn, f).ok()
+        self.as_player_at(lp, gi, conn, f).ok()
     }
 
-    /// `as_guest`, except that a guest whose turn this already is runs `f` where it stands:
+    /// `as_player`, except that a guest whose turn this already is runs `f` where it stands:
     /// the pickups a mod asks for in a guest's own turn reach the same code the pass uses.
-    pub(in crate::game) fn as_guest_here<R>(
+    pub(in crate::game) fn as_player_here<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
@@ -1198,13 +1198,13 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting == Some(conn) {
             return Some(f(self, lp));
         }
-        self.as_guest(lp, conn, f)
+        self.as_player(lp, conn, f)
     }
 
-    /// `as_guest` for the guest at `gi` in the hub's list, which a caller that already found it
+    /// `as_player` for the guest at `gi` in the hub's list, which a caller that already found it
     /// passes with its `conn`: the turn starts without another scan, and is refused when the
     /// guest there isn't `conn`.
-    pub fn as_guest_at<R>(
+    pub fn as_player_at<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
@@ -1212,7 +1212,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Result<R, TurnRefused> {
         let (result, exit_fault) =
-            self.with_guest_swap_at(lp, gi, conn, lp.common.lv.dim, |game, lp| {
+            self.with_player_swap_at(lp, gi, conn, lp.common.lv.dim, |game, lp| {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let dimension = (game.server.serving.is_some()
                         || game.options.dedicated.is_some())
@@ -1246,7 +1246,7 @@ impl crate::game::ServerGame<'_> {
     /// Run a command or fixture with the guest's player state in place, without the
     /// packet/tick turn's block-contact scope or handling a panic from `f`. When the caller
     /// has changed levels, the outer body is still in `outer_dimension`.
-    pub fn with_guest_swap<R>(
+    pub fn with_player_swap<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
@@ -1255,7 +1255,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let i = self.guest_index(conn)?;
         let (result, exit_fault) = self
-            .with_guest_swap_at(lp, i, conn, outer_dimension, f)
+            .with_player_swap_at(lp, i, conn, outer_dimension, f)
             .ok()?;
         if let Some(payload) = exit_fault {
             std::panic::resume_unwind(payload);
@@ -1263,7 +1263,7 @@ impl crate::game::ServerGame<'_> {
         Some(result)
     }
 
-    pub(in crate::game) fn with_guest_swap_at<R>(
+    pub(in crate::game) fn with_player_swap_at<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         i: usize,

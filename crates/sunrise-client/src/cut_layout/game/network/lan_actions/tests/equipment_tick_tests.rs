@@ -34,7 +34,7 @@ fn a_new_slot_takes_its_items_attributes_at_the_guests_tick() {
             let damage =
                 |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                    game.as_guest(lp, 1, |g, lp| g.attack_damage(lp)).unwrap()
+                    game.as_player(lp, 1, |g, lp| g.attack_damage(lp)).unwrap()
                 };
             // The player's 1 and the diamond sword's base_attack_damage of 6.
             assert_eq!(damage(game, lp), 7.0);
@@ -74,14 +74,14 @@ fn gear_swapped_and_swapped_back_before_the_tick_keeps_its_modifiers() {
             let damage =
                 |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                    game.as_guest(lp, 1, |g, lp| g.attack_damage(lp)).unwrap()
+                    game.as_player(lp, 1, |g, lp| g.attack_damage(lp)).unwrap()
                 };
             assert_eq!(damage(game, lp), 7.0);
             // The hotbar helmet equipped from the hand, then the returned one equipped back:
             // each swap rebuilds the modifiers with a helmet in hand where vanilla waits.
             game.lan_guest_packet(lp, 1, S::SetCarriedItem(play::SetCarriedItem { slot: 1 }));
             for _ in 0..2 {
-                game.as_guest(lp, 1, |g, lp| {
+                game.as_player(lp, 1, |g, lp| {
                     std::mem::swap(&mut lp.common.pl.armor[0], &mut lp.common.pl.inventory[1]);
                     let head = lp.common.pl.armor[0].clone();
                     g.player_equipped(lp, "head", head.as_ref());

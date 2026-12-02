@@ -217,7 +217,7 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
                     mover.dead = true;
                     mover.death_time = death_time;
                 });
-            game.as_guest(lp, 3, |g, lp| {
+            game.as_player(lp, 3, |g, lp| {
                 lp.common.pl.using = None;
                 lp.common.pl.cooldowns = Default::default();
                 *g.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stone", 1));
