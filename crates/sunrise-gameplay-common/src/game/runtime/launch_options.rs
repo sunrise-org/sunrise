@@ -81,6 +81,10 @@ pub struct Options {
     /// Why this game plays without an account: the launcher's `SUNRISE_OFFLINE_REASON`, or a
     /// session it could not read. The title screen shows it once.
     pub offline_reason: Option<String>,
+    /// The arguments this parser did not take, in order (vanilla `Main`'s non-option
+    /// arguments), with `--control` and `--control-socket PATH`: mods read them as
+    /// `RuntimeEnvironment::program_args`.
+    pub program_args: Vec<String>,
 }
 
 impl Options {
@@ -201,6 +205,7 @@ impl Options {
             session_file: std::env::var("SUNRISE_SESSION_FILE").ok(),
             session_stdin: false,
             offline_reason: None,
+            program_args: Vec::new(),
         };
         for argument in rest {
             match argument {
@@ -228,7 +233,10 @@ impl Options {
                         o.headless = true;
                         o.offscreen = true;
                     }
-                    "--control" => o.control = Some(sunrise_sim::control::default_path()),
+                    "--control" => {
+                        o.control = Some(sunrise_sim::control::default_path());
+                        o.program_args.push(arg);
+                    }
                     // Single player always runs on its server thread: a launcher's saved arguments
                     // may still name the old switches.
                     "--server-thread" | "--game-tests" => {}
@@ -239,7 +247,8 @@ impl Options {
                     "--pregen" => {
                         o.pregen = true;
                     }
-                    _ => return Err(format!("{arg}: unknown option").into()),
+                    // Vanilla's parser allows options it does not know: they go to the mods.
+                    _ => o.program_args.push(arg),
                 },
                 Argument::Dedicated(args) => {
                     o.execution_role = execution_role::ExecutionRole::DedicatedServer;
@@ -304,7 +313,10 @@ impl Options {
                             "--server" | "--quickPlayMultiplayer" => o.server = Some(value),
                             "--name" => o.player_name = Some(value),
                             "--session-file" => o.session_file = Some(value),
-                            "--control-socket" => o.control = Some(value.into()),
+                            "--control-socket" => {
+                                o.control = Some(value.as_str().into());
+                                o.program_args.extend([arg.clone(), value]);
+                            }
                             "--transfers" => {
                                 o.transfers =
                                     Some(sunrise_sim::lan::arrivals::Settings::parse(&value)?)
@@ -323,7 +335,7 @@ impl Options {
                                     value.split_once(',').ok_or("--look takes YAW,PITCH")?;
                                 o.look = Some((y.parse()?, p.parse()?));
                             }
-                            _ => return Err("unknown option".into()),
+                            _ => o.program_args.extend([arg.clone(), value]),
                         }
                         Ok(())
                     };

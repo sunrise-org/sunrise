@@ -1,0 +1,2 @@
+# A client mod sets the player's options, a vanilla key binding and the open options screen through the client host (#7300).
+sunrise-client cut_layout::game::client_side::native_options_tests::a_mod_sets_options_key_binds_and_options_screens lib daily child-process

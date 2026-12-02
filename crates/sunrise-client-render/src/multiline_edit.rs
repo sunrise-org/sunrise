@@ -468,26 +468,31 @@ impl MultiLineEdit {
     /// scroll bar and the character count.
     pub fn draw(&self, batch: &mut HudBatch, atlas: &HudAtlas) {
         let orig_rect = [self.x, self.y, self.width, self.height];
-        let (rect, active, alpha, override_hl) =
-            match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-                bucket: crate::widgets::WidgetBucket::Field,
-                rect: orig_rect,
-                label: None,
-                explicit_key: None,
-                active: true,
-                hovered: false,
-                focused: self.focused,
-                tab_order_group: 0,
-            }) {
-                crate::widgets::ResolvedEngineWidget::Skip => return,
-                crate::widgets::ResolvedEngineWidget::Unchanged => (orig_rect, true, 1.0, None),
-                crate::widgets::ResolvedEngineWidget::Draw(props) => (
-                    props.rect,
-                    props.active,
-                    props.alpha,
-                    props.override_render_highlighted_sprite,
-                ),
-            };
+        let (rect, active, alpha, override_hl) = match crate::widgets::with_widget_state(
+            mod_api::client::widgets::WidgetKind::EditBox,
+            || Some(crate::widgets::EngineWidgetValue::Text(self.value())),
+            || {
+                crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                    bucket: crate::widgets::WidgetBucket::Field,
+                    rect: orig_rect,
+                    label: None,
+                    explicit_key: None,
+                    active: true,
+                    hovered: false,
+                    focused: self.focused,
+                    tab_order_group: 0,
+                })
+            },
+        ) {
+            crate::widgets::ResolvedEngineWidget::Skip => return,
+            crate::widgets::ResolvedEngineWidget::Unchanged => (orig_rect, true, 1.0, None),
+            crate::widgets::ResolvedEngineWidget::Draw(props) => (
+                props.rect,
+                props.active,
+                props.alpha,
+                props.override_render_highlighted_sprite,
+            ),
+        };
         let [rx, ry, rw, rh] = rect;
         let (dx, dy) = (rx - self.x, ry - self.y);
         if active {

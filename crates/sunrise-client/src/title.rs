@@ -530,6 +530,22 @@ impl Button {
     }
 }
 
+/// `EditWorldScreen.makeBackupAndShowToast`'s toast for a backup of `folder` made without the
+/// screen: its size, or why it failed.
+pub fn backup_toast(
+    folder: &str,
+    result: std::result::Result<u64, String>,
+) -> crate::toasts::SystemToast {
+    match result {
+        Ok(bytes) => WorldToast::Created {
+            folder: folder.to_owned(),
+            bytes,
+        },
+        Err(error) => WorldToast::Failed(error),
+    }
+    .system_toast()
+}
+
 /// WorldOptions.parseSeed.
 pub fn parse_seed(text: &str) -> Option<i64> {
     sunrise_server_files::seed_text::parse_seed(&text.encode_utf16().collect::<Vec<u16>>())
@@ -878,9 +894,33 @@ impl Title {
             seed: String::new(),
             creative: false,
             focus: 0,
+            options: self.new_world_options(),
+        }
+    }
+    /// Create New World's options as the screen opens with them.
+    fn new_world_options(&self) -> WorldOptions {
+        WorldOptions {
+            rules: crate::gamerules::GameRules::with_registry(self.rule_registry.clone(), &[]),
+            ..WorldOptions::for_new_world()
+        }
+    }
+    /// Create New World's Create with the name, seed and game mode filled in and every other
+    /// option at the screen's default (`CreateWorldScreen.createFreshLevel`), without the screen.
+    pub fn new_world_action(
+        &self,
+        name: &str,
+        seed: Option<i64>,
+        creative: bool,
+        hardcore: bool,
+    ) -> Action {
+        Action::Create {
+            folder: self.target_folder(name),
+            name: name.to_owned(),
+            seed,
+            creative,
             options: WorldOptions {
-                rules: crate::gamerules::GameRules::with_registry(self.rule_registry.clone(), &[]),
-                ..WorldOptions::for_new_world()
+                hardcore,
+                ..self.new_world_options()
             },
         }
     }
@@ -1365,8 +1405,7 @@ impl Title {
 
     /// A client-lib decision for the game to admit before applying it.
     pub fn take_pending_toast(&mut self) -> Option<crate::toasts::SystemToast> {
-        let (title, message) = self.pending_toast.take()?.text();
-        Some(crate::toasts::SystemToast::new(title, Some(message)))
+        Some(self.pending_toast.take()?.system_toast())
     }
 
     /// The server list's narration of LAN worlds found since the last call
@@ -2063,6 +2102,29 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             Mode::Multiplayer(_) => return None,
         };
         Some(info)
+    }
+
+    /// The current value's message of button `b` when it is a `CycleButton` (Create World's
+    /// options, Edit Server's Server Resource Packs).
+    fn cycle_value(&self, b: &Button) -> Option<String> {
+        if let Mode::Create {
+            creative, options, ..
+        } = &self.mode
+        {
+            return create_world::cycle_value(b.id, *creative, options);
+        }
+        if let Mode::Multiplayer(screen) = &self.mode {
+            return screen.cycle_value(b.id);
+        }
+        None
+    }
+
+    /// Whether button `b` is a `CycleButton`, without building its value.
+    fn is_cycle(&self, b: &Button) -> bool {
+        if let Mode::Multiplayer(screen) = &self.mode {
+            return screen.is_cycle(b.id);
+        }
+        matches!(self.mode, Mode::Create { .. }) && matches!(b.id, 20 | 23 | 24 | 25 | 27 | 28)
     }
 
     /// A button's narration: `gui.narrate.button` of its label, or the icon

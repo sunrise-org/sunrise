@@ -846,16 +846,22 @@ impl ClientGame<'_> {
                         continue;
                     };
                     match widgets::with_native_action((4 << 32) | (input as u64), || {
-                        widgets::resolve_engine_widget(widgets::EngineWidgetInput {
-                            bucket: widgets::WidgetBucket::Checkbox,
-                            rect,
-                            label: Some(label),
-                            explicit_key: None,
-                            active: true,
-                            hovered: hover,
-                            focused: false,
-                            tab_order_group: 0,
-                        })
+                        widgets::with_widget_state(
+                            mod_api::client::widgets::WidgetKind::Checkbox,
+                            || Some(widgets::EngineWidgetValue::Checked(on)),
+                            || {
+                                widgets::resolve_engine_widget(widgets::EngineWidgetInput {
+                                    bucket: widgets::WidgetBucket::Checkbox,
+                                    rect,
+                                    label: Some(label),
+                                    explicit_key: None,
+                                    active: true,
+                                    hovered: hover,
+                                    focused: false,
+                                    tab_order_group: 0,
+                                })
+                            },
+                        )
                     }) {
                         widgets::ResolvedEngineWidget::Skip => {}
                         widgets::ResolvedEngineWidget::Unchanged => {
@@ -950,8 +956,28 @@ impl ClientGame<'_> {
                     else {
                         continue;
                     };
+                    // `CycleButton.getValue`'s message: the chosen option's display.
+                    let value = || {
+                        let Control::SingleOption { options, .. } =
+                            &open.dialog.inputs[input].control
+                        else {
+                            return None;
+                        };
+                        let Some(InputValue::Option(i)) = open.values.get(input) else {
+                            return None;
+                        };
+                        options.get(*i).map(|(id, display, _)| {
+                            widgets::EngineWidgetValue::Choice(
+                                display.clone().unwrap_or_else(|| Text::literal(id)),
+                            )
+                        })
+                    };
                     widgets::with_native_action((5 << 32) | (input as u64), || {
-                        ui::button(batch, atlas, x, y, cw, ch, &label, true, hover);
+                        widgets::with_widget_state(
+                            mod_api::client::widgets::WidgetKind::Cycle,
+                            value,
+                            || ui::button(batch, atlas, x, y, cw, ch, &label, true, hover),
+                        );
                     });
                     // A CycleButton: the option a click moves to.
                     widgets::last_narratable(|n| {
@@ -1701,16 +1727,93 @@ impl ClientGame<'_> {
         } else {
             None
         };
-        let open = d.open.as_ref().map(|open| {
-            let mut values = open.values.clone();
-            for (value, field) in values.iter_mut().zip(&open.fields) {
-                if let Some(f) = field {
-                    *value = InputValue::Text(f.value());
-                }
-            }
-            open.dialog.json(&values)
-        });
+        let open = d
+            .open
+            .as_ref()
+            .map(|open| open.dialog.json(&open.live_values()));
         serde_json::json!({ "open": open, "screen": screen })
+    }
+
+    /// `ScreensClientHost::open_dialog`: the open `DialogScreen`'s dialog and its inputs' values,
+    /// as [`Self::dialog_status`] reports them. None when no dialog is open (also while the
+    /// waiting screen shows), or if an input's value does not match its control.
+    pub(in crate::game) fn open_dialog_view(&self) -> Option<mod_api::DialogView> {
+        use mod_api::{
+            DialogAfterAction, DialogBody, DialogInput, DialogInputValue, DialogKind, DialogView,
+        };
+        use sunrise_sim::api_text::to_api_inprocess as text;
+        let open = self.client.dialogs.0.open.as_ref()?;
+        let dialog = &open.dialog;
+        let kind = match dialog.kind {
+            Kind::Notice(_) => DialogKind::Notice,
+            Kind::Confirmation { .. } => DialogKind::Confirmation,
+            Kind::MultiAction { .. } => DialogKind::MultiAction,
+            Kind::ServerLinks { .. } => DialogKind::ServerLinks,
+            Kind::DialogList { .. } => DialogKind::DialogList,
+        };
+        let body = dialog
+            .body
+            .iter()
+            .map(|b| match b {
+                Body::Message { contents, .. } => DialogBody::Message(text(contents)),
+                Body::Item { .. } => DialogBody::Item(b.item_id().unwrap_or_default()),
+            })
+            .collect();
+        let inputs = dialog
+            .inputs
+            .iter()
+            .zip(open.live_values())
+            .map(|(input, value)| {
+                let value = match (&input.control, value) {
+                    (Control::Text { .. }, InputValue::Text(s)) => DialogInputValue::Text(s),
+                    (Control::Boolean { .. }, InputValue::Bool(b)) => DialogInputValue::Boolean(b),
+                    (Control::SingleOption { options, .. }, InputValue::Option(i)) => {
+                        DialogInputValue::SingleOption(options.get(i)?.0.clone())
+                    }
+                    (Control::NumberRange { .. }, value @ InputValue::Slider(_)) => {
+                        DialogInputValue::NumberRange(input.control.scaled(&value)?)
+                    }
+                    (
+                        Control::Text { .. }
+                        | Control::Boolean { .. }
+                        | Control::SingleOption { .. }
+                        | Control::NumberRange { .. },
+                        InputValue::Text(_)
+                        | InputValue::Bool(_)
+                        | InputValue::Option(_)
+                        | InputValue::Slider(_),
+                    ) => return None,
+                };
+                Some(DialogInput::new(input.key.clone(), value))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let after_action = match dialog.after_action {
+            AfterAction::Close => DialogAfterAction::Close,
+            AfterAction::None => DialogAfterAction::None,
+            AfterAction::WaitForResponse => DialogAfterAction::WaitForResponse,
+        };
+        Some(DialogView::new(
+            kind,
+            text(&dialog.title),
+            body,
+            inputs,
+            dialog.buttons().iter().map(|b| text(&b.label)).collect(),
+            dialog.can_close_with_escape,
+            after_action,
+        ))
+    }
+}
+
+impl Open {
+    /// Each input's value now: a text input's is what its box holds.
+    fn live_values(&self) -> Vec<InputValue> {
+        let mut values = self.values.clone();
+        for (value, field) in values.iter_mut().zip(&self.fields) {
+            if let Some(f) = field {
+                *value = InputValue::Text(f.value());
+            }
+        }
+        values
     }
 }
 

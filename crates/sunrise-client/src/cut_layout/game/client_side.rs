@@ -9,6 +9,10 @@ pub(crate) use super::server_side::native_entity_refs;
 pub(crate) mod beacon_cull_tests;
 #[cfg(feature = "client")]
 #[cfg(test)]
+#[path = "interface/chunk_rendered_tests.rs"]
+pub(crate) mod chunk_rendered_tests;
+#[cfg(feature = "client")]
+#[cfg(test)]
 #[path = "runtime/core_tests_client.rs"]
 pub(crate) mod core_tests_client;
 #[cfg(feature = "client")]
@@ -61,6 +65,10 @@ pub(crate) mod mod_raycast_tests;
 pub(crate) mod mod_recipe_property_tests;
 #[cfg(feature = "client")]
 #[cfg(test)]
+#[path = "modding/native_agent_reads_tests.rs"]
+pub(crate) mod native_agent_reads_tests;
+#[cfg(feature = "client")]
+#[cfg(test)]
 #[path = "modding/native_general_renderers_tests.rs"]
 pub(crate) mod native_general_renderers_tests;
 #[cfg(feature = "client")]
@@ -79,6 +87,12 @@ pub(crate) mod native_level_sound_except_tests_client;
 #[cfg(test)]
 #[path = "modding/native_movement_writes_client_tests.rs"]
 pub(crate) mod native_movement_writes_client_tests;
+#[path = "modding/native_options_tests.rs"]
+pub(crate) mod native_options_tests;
+#[cfg(feature = "client")]
+#[cfg(test)]
+#[path = "modding/native_saves_tests.rs"]
+pub(crate) mod native_saves_tests;
 #[cfg(feature = "client")]
 #[cfg(test)]
 #[path = "modding/native_scene_live_tests.rs"]
@@ -141,9 +155,6 @@ pub(crate) mod packs;
 #[cfg(feature = "client")]
 #[path = "runtime/launch_timeout.rs"]
 pub(crate) mod launch_timeout;
-
-#[path = "runtime/agent/mod.rs"]
-pub(crate) mod agent;
 
 #[path = "network/viewed_worlds/mod.rs"]
 pub(crate) mod viewed_worlds;

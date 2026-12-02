@@ -539,6 +539,12 @@ impl OptionsFile {
             _ => String::new(),
         }
     }
+    /// The stored id of `name` among an enum option's serialized names (`graphicsPreset`'s
+    /// `fancy` is 1); None for an unknown key or name, or a key that isn't an enum.
+    pub fn choice(key: &str, name: &str) -> Option<i32> {
+        let names = choices(TABLE[Self::index(key)?].kind)?;
+        names.iter().position(|n| *n == name).map(|p| p as i32)
+    }
     /// `OptionInstance.set` with a candidate value (invalid values revert to
     /// the initial value).
     pub fn set(&mut self, key: &str, value: V) {

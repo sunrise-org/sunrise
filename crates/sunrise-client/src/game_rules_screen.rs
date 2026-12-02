@@ -653,19 +653,33 @@ impl RulesScreen {
                             };
                             let label = Text::translate(key, &[]);
                             let value = matches!(self.values.get(&r.name), Some(Value::Bool(true)));
+                            // A `displayOnlyValue` CycleButton: its message is the value's.
                             crate::widgets::with_native_action((3u64 << 32) | (i as u64), || {
-                                ui::button_as(
-                                    batch,
-                                    atlas,
-                                    [x, cy, 44.0, 20.0],
-                                    &label,
-                                    true,
-                                    hover,
-                                    None,
-                                    |rect| {
-                                        bool_narration(&r, value, rect)
-                                            .key(crate::widgets::key_of(&("game_rules", r.name)))
-                                            .child_of(list, i)
+                                crate::widgets::with_widget_state(
+                                    mod_api::client::widgets::WidgetKind::Cycle,
+                                    || {
+                                        Some(crate::widgets::EngineWidgetValue::Choice(
+                                            label.clone(),
+                                        ))
+                                    },
+                                    || {
+                                        ui::button_as(
+                                            batch,
+                                            atlas,
+                                            [x, cy, 44.0, 20.0],
+                                            &label,
+                                            true,
+                                            hover,
+                                            None,
+                                            |rect| {
+                                                bool_narration(&r, value, rect)
+                                                    .key(crate::widgets::key_of(&(
+                                                        "game_rules",
+                                                        r.name,
+                                                    )))
+                                                    .child_of(list, i)
+                                            },
+                                        )
                                     },
                                 );
                             });

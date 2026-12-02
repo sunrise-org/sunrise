@@ -243,8 +243,6 @@ pub mod bare_declaration_names_tests;
 pub mod block_items;
 #[path = "game/modding/block_notifications.rs"]
 pub mod block_notifications;
-#[path = "game/runtime/blockctl.rs"]
-pub mod blockctl;
 #[path = "game/interface/books_common.rs"]
 pub mod books_common;
 #[path = "game/mobs/breezes.rs"]
@@ -1756,8 +1754,6 @@ pub struct CommonGame<'a> {
     pub native_configs: native_configs::NativeConfigs,
     /// Private custom-book connection and placement state.
     pub native_net: native_net_common::NativeNet,
-    /// What happened, for `events` and `wait-for` (game/runtime/events.rs).
-    pub events: events_common::Events,
     /// The overworld's last `sky_darken` and its inputs (time, rain, thunder).
     sky_darken_memo: std::cell::Cell<Option<((Dim, i64, u32, u32), i32)>>,
     pub persist: entity_memory::EntityMemory,
@@ -2406,26 +2402,6 @@ impl crate::game::CommonGame<'_> {
         self.riding = None;
         self.persist = Default::default();
         self.entity_attachments.clear();
-    }
-
-    /// The non-air blocks of a box in this world, with counts per block.
-    pub fn blocks_json(&self, lo: [i32; 3], hi: [i32; 3]) -> serde_json::Value {
-        let mut list = Vec::new();
-        let mut census: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-        for y in lo[1]..=hi[1] {
-            for z in lo[2]..=hi[2] {
-                for x in lo[0]..=hi[0] {
-                    let state = self.world.block(x, y, z);
-                    if self.res.facts().is_air(state) {
-                        continue;
-                    }
-                    let name = self.res.facts().get(state).name.to_string();
-                    *census.entry(name).or_insert(0) += 1;
-                    list.push(serde_json::json!([x, y, z, self.state_string(state)]));
-                }
-            }
-        }
-        serde_json::json!({ "from": lo, "to": hi, "counts": census, "blocks": list })
     }
 
     pub fn state_string(&self, state: BlockStateId) -> String {
@@ -3479,7 +3455,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             entity_initialization: Default::default(),
             kinetic_feedback: HashMap::new(),
             control: None,
-            events: Default::default(),
             mods: mod_sources,
             recipe_tables: Default::default(),
             native_lifecycle: Default::default(),
@@ -3789,9 +3764,6 @@ pub mod integrated_link;
 
 #[path = "game/world/owner_link.rs"]
 pub mod owner_link;
-
-#[path = "game/runtime/events_common.rs"]
-pub mod events_common;
 
 #[path = "game/runtime/resource_cpu_common.rs"]
 pub mod resource_cpu_common;

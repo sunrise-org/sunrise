@@ -185,6 +185,9 @@ fn screen_child_geometry_and_color_helpers() {
         Some(Text::literal("Play")),
     );
     assert!(child.is_active());
+    assert_eq!(child.kind, WidgetKind::Other);
+    assert_eq!(child.value, None);
+    assert!(!child.selected);
     assert_eq!(child.right(), 110.0);
     assert_eq!(child.bottom(), 40.0);
     assert!(child.is_mouse_over([10.0, 20.0]));

@@ -1,0 +1,7 @@
+# The P11 agent reads (#7300): each is #[ignore = "daily"] and runs its game fixture in a process of its own.
+# Rows: PACKAGE TEST TARGET daily REASON, sorted (README.md).
+sunrise-client cut_layout::game::client_side::native_agent_reads_tests::a_commands_result_is_the_value_execute_store_takes lib daily child-process
+sunrise-client cut_layout::game::client_side::native_agent_reads_tests::key_mappings_list_vanilla_then_mod_mappings_with_their_handles lib daily child-process
+sunrise-client cut_layout::game::client_side::native_agent_reads_tests::logs_and_crash_reports_are_under_the_game_home lib daily child-process
+sunrise-client cut_layout::game::client_side::native_agent_reads_tests::open_book_reads_the_page_count_and_the_lectern lib daily child-process
+

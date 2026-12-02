@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""End-to-end check of client captures: an offscreen game writes a .hzperf into its home's reports/."""
+"""End-to-end check of client captures: an offscreen game writes a .hzperf into its home's reports/.
+
+The game is `sunrise-dev`, driven through its typed Driver (tools/driver.py)."""
 import argparse
 import json
 import subprocess
@@ -9,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import agent_control_e2e as ac, lab
+from tools import agent_control_e2e as ac, driver, lab
 
 RUN_S = 3.0
 PATTERN = 'profile-*.hzperf'
@@ -32,15 +34,51 @@ def whole(bins, file, work, env):
     return result.returncode == 0
 
 
-def profiler(ctl, action):
-    ctl('chat', f'/profiler {action}')
+def profiler(game, action):
+    game('chat', text=f'/profiler {action}')
 
 
-def commands(bins, work, env):
-    socket = work / 'c.sock'
-    ctl = lambda *words: run_json([bins / 'sunrise-ctl', '--socket', socket, *words], work, env)
+def profile(game, request, side=None):
+    """The `profile` step: `request` is `"status"`, `{"start": {options}}`, `{"stop": {"bench": None}}` or `{"mark": NAME}`."""
+    fields = {'request': request}
+    if side:
+        fields['side'] = side
+    return game('profile', **fields)
+
+
+def commands(bins, work, env, resources, world):
+    """A `driver.DevGame` in the world `world` (an offscreen game), its log, and `sunrise-perf`."""
+    log = (work / 'c.log').open('w')
+    game = driver.DevGame(driver.binary(bins), ['--resources', str(resources), '--offscreen'], cwd=work, env=env, log=log)
     perf = lambda *words: run_json([bins / 'sunrise-perf', *words], work, env)
-    return ctl, perf, socket
+    try:
+        wait(game, lambda s: s.get('screen') == 'title' and s.get('renderer'), 300)
+        game('open-world', folder=world, creative=True)
+        wait(game, lambda s: s.get('player') and s.get('screen') != 'title', 300)
+    except BaseException:
+        game.stop()
+        raise
+    return game, perf, log
+
+
+def wait(game, check, limit, interval=0.05):
+    """Calls game('status') until check(status); returns it."""
+    deadline = time.time() + limit
+    while time.time() < deadline:
+        try:
+            status = game('status', timeout=10)
+            if check(status):
+                return status
+        except (OSError, ValueError, RuntimeError):
+            pass
+        time.sleep(interval)
+    raise ac.Failed(f'not ready after {limit} s')
+
+
+def log_tail(work):
+    log = work / 'c.log'
+    if log.exists():
+        print('game log tail:\n' + '\n'.join(log.read_text(errors='replace').splitlines()[-15:]))
 
 
 def check_ctl(bins, resources, official=False):
@@ -49,24 +87,23 @@ def check_ctl(bins, resources, official=False):
     `official`: sunrise-client is the sunrise-official build, which has the captures part (open_at, [Open] and [Share]).
     """
     work, env = ac.scratch('profile', resources)
-    ctl, perf, socket = commands(bins, work, env)
+    game, perf, log = commands(bins, work, env, resources, 'Prof')
     try:
-        ctl('launch', '--world', 'Prof', '--creative', '--offscreen', '--wait')
-        assert ctl('profile', 'status')['capturing'] is False
-        before = ctl('status')['frames']
-        started = ctl('profile', 'start', '--hz', '250')
+        assert profile(game, 'status')['capturing'] is False
+        before = game('status')['frames']
+        started = profile(game, {'start': {'hz': 250}})
         assert started['sides'] == ['server', 'client'] and started['path'].startswith('reports/profile-'), started
-        running = ctl('profile', 'status')
+        running = profile(game, 'status')
         assert running['capturing'] is True and running['sides'] == ['server', 'client'], running
         time.sleep(RUN_S)
-        client_mark = ctl('profile', 'mark', 'checkpoint', 'one')
-        server_mark = ctl('profile', 'server', 'mark', 'server', 'only')
+        client_mark = profile(game, {'mark': 'checkpoint one'})
+        server_mark = profile(game, {'mark': 'server only'}, 'server')
         assert RUN_S <= client_mark['t'] <= server_mark['t'] <= client_mark['t'] + 1.5, (client_mark, server_mark)
         time.sleep(RUN_S)
-        running = ctl('profile', 'status')
+        running = profile(game, 'status')
         assert running['elapsed_s'] >= 2 * RUN_S and running['bytes'] > 0, running
-        stopped = ctl('profile', 'stop')
-        after = ctl('status')['frames']
+        stopped = profile(game, {'stop': {'bench': None}})
+        after = game('status')['frames']
         assert stopped['path'] == started['path'], (started, stopped)
         assert stopped['sides'] == ['server', 'client'], stopped
         if official:
@@ -75,7 +112,7 @@ def check_ctl(bins, resources, official=False):
             assert 'open_at' not in stopped, stopped
         file = work / stopped['path']
         assert file.exists(), file
-        assert ctl('profile', 'status')['capturing'] is False
+        assert profile(game, 'status')['capturing'] is False
 
         sides = {row['side']: row for row in perf('query', 'meta', file)['rows']}
         assert set(sides) == {'server', 'client'} and all('stop' in row for row in sides.values()), sides
@@ -98,10 +135,10 @@ def check_ctl(bins, resources, official=False):
         print(f'PASS: {counted:.0f} of {drawn} frames in {len(series)} whole seconds, mark at {marks[0]["t"]:.2f} s')
 
         for side in ('server', 'client'):
-            alone = ctl('profile', side, 'start', '--hz', '250')
+            alone = profile(game, {'start': {'hz': 250}}, side)
             assert alone['sides'] == [side], alone
             time.sleep(RUN_S)
-            stopped = ctl('profile', side, 'stop')
+            stopped = profile(game, {'stop': {'bench': None}}, side)
             assert stopped['sides'] == [side] and (work / stopped['path']).exists(), stopped
             file = work / stopped['path']
             deadline = time.time() + 120
@@ -111,18 +148,18 @@ def check_ctl(bins, resources, official=False):
             rows = perf('query', 'meta', file)['rows']
             assert [row['side'] for row in rows] == [side], rows
             print(f'PASS: profile {side} alone wrote {file.name}')
-            ended = ctl('profile', 'status')
+            ended = profile(game, 'status')
             assert ended['capturing'] is False and ended['path'] is None and ended['elapsed_s'] is None, ended
             try:
-                ctl('profile', side, 'mark', 'late')
+                profile(game, {'mark': 'late'}, side)
                 raise AssertionError(f'profile {side} mark worked with no capture')
-            except ac.Failed:
+            except driver.StepError:
                 pass
 
         for side in ('client', 'server'):
-            ctl('profile', 'start', '--hz', '250')
+            profile(game, {'start': {'hz': 250}})
             time.sleep(1)
-            stopped = ctl('profile', side, 'stop')
+            stopped = profile(game, {'stop': {'bench': None}}, side)
             assert stopped['sides'] == ['server', 'client'] and (work / stopped['path']).exists(), (side, stopped)
             deadline = time.time() + 120
             while not whole(bins, work / stopped['path'], work, env):
@@ -131,35 +168,31 @@ def check_ctl(bins, resources, official=False):
             print(f'PASS: profile {side} stop ended the joined capture')
 
         kept = set((work / 'reports').glob(PATTERN))
-        profiler(ctl, 'start')
-        assert ctl('profile', 'status')['capturing'] is True
+        profiler(game, 'start')
+        assert profile(game, 'status')['capturing'] is True
         time.sleep(RUN_S)
-        profiler(ctl, 'stop')
+        profiler(game, 'stop')
         deadline = time.time() + 120
         while not (new := set((work / 'reports').glob(PATTERN)) - kept) or not whole(bins, next(iter(new)), work, env):
             assert time.time() < deadline, '/profiler saved no whole capture'
             time.sleep(0.5)
-        assert ctl('profile', 'status')['capturing'] is False
+        assert profile(game, 'status')['capturing'] is False
         print(f'PASS: /profiler saved {next(iter(new)).name}')
-        lines = ' '.join(ctl('chat-log', '10')['chat'])
+        lines = ' '.join(game('chat-log', lines=10)['chat'])
         assert 'Profile saved' in lines and '[Folder]' in lines, lines
         assert ('[Open]' in lines and '[Share]' in lines) == official, (official, lines)
         if not official:
-            ctl('chat', '/profiler open')
-            assert 'not available in this build' in ' '.join(ctl('chat-log', '3')['chat'])
+            game('chat', text='/profiler open')
+            assert 'not available in this build' in ' '.join(game('chat-log', lines=3)['chat'])
         print(f'PASS: /profiler stop {"offers [Open] and [Share]" if official else "offers neither, and open says it is not available"}')
         return True
-    except (ac.Failed, AssertionError) as e:
+    except (ac.Failed, driver.StepError, AssertionError) as e:
         print(f'FAIL: {e!r}')
-        log = socket.with_suffix('.log')
-        if log.exists():
-            print('game log tail:\n' + '\n'.join(log.read_text(errors='replace').splitlines()[-15:]))
+        log_tail(work)
         return False
     finally:
-        try:
-            ctl('quit')
-        except Exception:
-            pass
+        game.quit()
+        log.close()
         time.sleep(2)
 
 
@@ -168,12 +201,11 @@ def check_env(bins, resources):
     work, env = ac.scratch('profile-env', resources)
     target = work / 'captures'
     env['SUNRISE_PROFILE'] = str(target)
-    ctl, _, _ = commands(bins, work, env)
+    game, _, log = commands(bins, work, env, resources, 'ProfEnv')
     try:
-        ctl('launch', '--world', 'ProfEnv', '--creative', '--offscreen', '--wait')
         time.sleep(RUN_S)
-        assert ctl('profile', 'status')['capturing'] is True
-        ctl('quit')
+        assert profile(game, 'status')['capturing'] is True
+        game.quit()
         deadline = time.time() + 120
         files = []
         while not files or not whole(bins, files[0], work, env):
@@ -183,21 +215,23 @@ def check_env(bins, resources):
         assert not list((work / 'reports').glob(PATTERN)), 'the capture went to reports/ too'
         print(f'PASS: SUNRISE_PROFILE wrote {files[0].name}')
         return True
-    except (ac.Failed, AssertionError) as e:
+    except (ac.Failed, driver.StepError, AssertionError) as e:
         print(f'FAIL: {e!r}')
         return False
+    finally:
+        game.stop()
+        log.close()
 
 
 def check_gpu(bins, resources):
     """profile start --gpu: the capture holds the passes' GPU times, or says the device gave none."""
     work, env = ac.scratch('profile-gpu', resources)
-    ctl, perf, socket = commands(bins, work, env)
+    game, perf, log = commands(bins, work, env, resources, 'ProfGpu')
     try:
-        ctl('launch', '--world', 'ProfGpu', '--creative', '--offscreen', '--wait')
-        started = ctl('profile', 'start', '--gpu', '--no-samples')
+        started = profile(game, {'start': {'gpu': 'passes', 'samples': False}})
         assert started['gpu'] == 'passes', started
         time.sleep(RUN_S)
-        stopped = ctl('profile', 'stop')
+        stopped = profile(game, {'stop': {'bench': None}})
         file = work / stopped['path']
         options = perf('query', 'meta', file, '--side', 'client')['rows'][0]['options']
         assert options['gpu'] == 'passes', options
@@ -214,14 +248,12 @@ def check_gpu(bins, resources):
         assert len(frames) == summary['gpu_frame']['samples'] and all(f['total_ms'] > 0 for f in frames), frames[:3]
         print(f'PASS: --gpu recorded {len(passes)} passes over {len(frames)} frames on {rows[0]["adapter"]} ({summary["bound"]}-bound), the biggest {passes[0]["name"]} at {passes[0]["ms"]} ms')
         return True
-    except (ac.Failed, AssertionError) as e:
+    except (ac.Failed, driver.StepError, AssertionError) as e:
         print(f'FAIL: {e!r}')
         return False
     finally:
-        try:
-            ctl('quit')
-        except Exception:
-            pass
+        game.quit()
+        log.close()
         time.sleep(2)
 
 
@@ -229,37 +261,34 @@ def check_gpu_env(bins, resources):
     """SUNRISE_SHADER_PACK_TIMING starts a capture with the passes timed, written to reports/."""
     work, env = ac.scratch('profile-gpu-env', resources)
     env['SUNRISE_SHADER_PACK_TIMING'] = '1'
-    ctl, perf, _ = commands(bins, work, env)
+    game, perf, log = commands(bins, work, env, resources, 'ProfGpuEnv')
     try:
-        ctl('launch', '--world', 'ProfGpuEnv', '--creative', '--offscreen', '--wait')
         time.sleep(RUN_S)
-        assert ctl('profile', 'status')['capturing'] is True
-        stopped = ctl('profile', 'stop')
+        assert profile(game, 'status')['capturing'] is True
+        stopped = profile(game, {'stop': {'bench': None}})
         options = perf('query', 'meta', work / stopped['path'], '--side', 'client')['rows'][0]['options']
         assert options['gpu'] == 'passes' and options['window_s'] is None, options
         print('PASS: SUNRISE_SHADER_PACK_TIMING started a --gpu capture')
         return True
-    except (ac.Failed, AssertionError) as e:
+    except (ac.Failed, driver.StepError, AssertionError) as e:
         print(f'FAIL: {e!r}')
         return False
     finally:
-        try:
-            ctl('quit')
-        except Exception:
-            pass
+        game.quit()
+        log.close()
         time.sleep(2)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin-dir', help='prebuilt sunrise-client, sunrise-ctl and sunrise-perf (default: build with the fast profile)')
-    parser.add_argument('--official', action='store_true', help='the sunrise-client in --bin-dir is the sunrise-official build: expect open_at and the [Open] and [Share] buttons')
+    parser.add_argument('--bin-dir', help='prebuilt sunrise-dev and sunrise-perf (default: build with the fast profile)')
+    parser.add_argument('--official', action='store_true', help='the sunrise-dev in --bin-dir is the sunrise-official build: expect open_at and the [Open] and [Share] buttons')
     args = parser.parse_args()
     if args.bin_dir:
         bins = Path(args.bin_dir).resolve()
     else:
-        subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib',
-                        '-p', 'sunrise-perf', '--bins'], cwd=ROOT, check=True)
+        subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-dev', '-p', 'sunrise-perf'],
+                       cwd=ROOT, check=True)
         meta = json.loads(subprocess.run(['cargo', 'metadata', '--format-version', '1', '--no-deps'], cwd=ROOT,
                                          capture_output=True, text=True, check=True).stdout)
         bins = Path(meta['target_directory']) / 'fast'

@@ -1,6 +1,4 @@
-use serde_json::json;
 use std::sync::Arc;
-use sunrise_gameplay_common::game::blockctl::BlockctlGameExt1;
 use sunrise_gameplay_common::game::{
     lan_common::LanSettings,
     owner_link::{ControlRequest, OwnerRequest, Snapshot},
@@ -90,14 +88,6 @@ impl crate::game::ServerGame<'_> {
     /// Answers one agent-control ask, on the server thread.
     fn serve_control_request(&mut self, request: ControlRequest) {
         match request {
-            ControlRequest::Blocks { lo, hi, reply } => {
-                let _ = reply.send(self.in_owner_level(|g| g.blocks_json(lo, hi)));
-            }
-            ControlRequest::Simulation(reply) => {
-                let _ = reply.send(self.in_owner_level(|g| {
-                    json!({ "game_time": g.world.game_time, "projectiles": g.projectiles_status() })
-                }));
-            }
             ControlRequest::HoldServer { held, done } => {
                 self.server.hold_server = held;
                 let _ = done.send(());
@@ -109,55 +99,10 @@ impl crate::game::ServerGame<'_> {
                 self.common.world.day_time = time;
                 let _ = done.send(());
             }
-            ControlRequest::Summon {
-                kind,
-                at,
-                baby,
-                reply,
-            } => {
-                let id = self.in_owner_level(|g| {
-                    g.summon_command_mob(&kind, Some(at), baby)
-                        .map_err(|e| e.to_string())
-                });
-                let _ = reply.send(id);
-            }
-            ControlRequest::MobsAt {
-                radius,
-                center,
-                reply,
-            } => {
-                let _ = reply.send(self.in_owner_level(|g| g.control_mobs_at(radius, center)));
-            }
-            ControlRequest::HurtLog(reply) => {
-                let _ = reply.send(self.control_hurt_log());
-            }
-            ControlRequest::Save { all, reply } => {
-                let _ = reply.send(self.control_save(all).map_err(|e| e.to_string()));
-            }
-            ControlRequest::BlockCommand { words, reply } => {
-                let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                let out = self
-                    .in_owner_level(|g| g.block_command_local(&words).map_err(|e| e.to_string()));
-                let _ = reply.send(out);
-            }
             ControlRequest::ServerSide(reply) => {
                 let _ = reply.send(self.server_side());
             }
             ControlRequest::MemorySample(request) => request.collect(|| self.server_side()),
-            ControlRequest::SetOp { name, level, reply } => {
-                let _ = reply.send(self.lan_set_op(&name, level));
-            }
-            ControlRequest::WorldRoot(reply) => {
-                let _ = reply.send(self.server.world_root.clone());
-            }
-            ControlRequest::SaveThenWait { saved, copied } => {
-                let _ = saved.send(self.save_game().map_err(|e| e.to_string()));
-                let _ = copied.recv();
-            }
-            ControlRequest::ShieldCooldown(reply) => {
-                let out = self.in_owner_guest_turn(|g| g.shield_cooldown());
-                let _ = reply.send(out);
-            }
             ControlRequest::Sculk { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let out = self
@@ -179,29 +124,6 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::StatusExtras(reply) => {
                 let out = self.in_owner_guest_turn(|g| (g.hook_status(), g.dragon_status()));
-                let _ = reply.send(out);
-            }
-            ControlRequest::GiveLevels { levels, reply } => {
-                let out = self.in_owner_guest_turn(|g| {
-                    g.give_levels(levels);
-                    g.experience.level
-                });
-                let _ = reply.send(out);
-            }
-            ControlRequest::StationEffect { effect, reply } => {
-                let out = self.in_owner_guest_turn(|g| match effect {
-                    None => {
-                        let _ = g.remove_player_effects(None);
-                    }
-                    Some(inst) => {
-                        let _ = g.apply_player_effect(inst);
-                    }
-                });
-                if out.is_ok()
-                    && let Some(host) = self.server.lan.as_mut()
-                {
-                    host.hub.sync_all_effects();
-                }
                 let _ = reply.send(out);
             }
         }

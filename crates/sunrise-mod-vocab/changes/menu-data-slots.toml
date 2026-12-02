@@ -1,0 +1,3 @@
+ids = ["handle:MenuRef::data_slot", "handle:MenuRef::stonecutter_recipes"]
+why = "Client reads of the open menu's synced data slots (AbstractContainerMenu.dataSlots, the values ClientboundContainerSetDataPacket sends) in vanilla's per-menu order, and of the open stonecutter's visible recipes (StonecutterMenu.getVisibleRecipes), so client mods read a brewing stand's fuel, a furnace's progress, enchanting costs, an anvil's cost or a stonecutter's list and selection."
+migrate = "Additive: nothing to change."

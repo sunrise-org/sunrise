@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check #1527: per-dimension /forceload add/remove across normal restarts.
 
-Build sunrise-client and sunrise-ctl with the fast profile first, then run:
+Build sunrise-official and sunrise-ctl with the fast profile first, then run:
   python3 tools/singleplayer_forced_chunks_audit.py --case force-save
 Runs singleplayer on its server thread, using scratch homes.
 """
@@ -56,7 +56,7 @@ def run(bin_dir, resources):
                 shutil.copytree(previous, home / 'saves')
             socket = work / f'{stage}.sock'
             cli = Cli(bin_dir / 'sunrise-ctl', socket, home, env)
-            args = [str(bin_dir / 'sunrise-client'), '--resources', str(resources),
+            args = [str(bin_dir / 'sunrise-official'), '--resources', str(resources),
                     '--world', 'forced', '--creative', '--seed', '4242', '--offscreen',
                     '--render-distance', '4', '--control', '--control-socket', str(socket)]
             with (work / f'{stage}.log').open('w') as log:

@@ -1,5 +1,5 @@
 //! Sunrise Settings: one screen on the settings shell (`settings_shell`) for Sunrise's remaining
-//! settings pages (`Shaders`, `PackOptions`, `Gameplay`, `Tools`, `Extras`). Extended graphics
+//! settings pages (`Shaders`, `PackOptions`, `Gameplay`, `Extras`). Extended graphics
 //! settings and presets live in the built-in Video+ mod (`extras/mods/video-plus/`).
 use crate::{
     extras::Item as ExtraItem,
@@ -25,8 +25,6 @@ const NO_PACK_OPTIONS: &str = "sunrise.settings.pack_options.none";
 /// A selected pack's row: what it opens.
 const PACK_OPTIONS_ROW: &str = "sunrise.pack.optionsInfo";
 const GAMEPLAY: &str = "sunrise.settings.tab.gameplay";
-const TOOLS: &str = "sunrise.settings.tab.tools";
-const TOOLS_ABOUT: &str = "sunrise.settings.tab.tools.about";
 const EXTRAS: &str = "sunrise.settings.tab.extras";
 /// The Shaders page's row to the picked pack's own settings (that page's name).
 const SHADER_OPTIONS: &str = "sunrise.pages.shader_options";
@@ -40,20 +38,12 @@ pub enum Tab {
     PackOptions,
     /// The extras (`extras_ui`): what changes how the game plays, all off by default.
     Gameplay,
-    /// The AI agent.
-    Tools,
     /// The pages crates register for Sunrise Settings.
     Extras,
 }
 
 /// The pages, in order.
-pub const TABS: [Tab; 5] = [
-    Tab::Shaders,
-    Tab::PackOptions,
-    Tab::Gameplay,
-    Tab::Tools,
-    Tab::Extras,
-];
+pub const TABS: [Tab; 4] = [Tab::Shaders, Tab::PackOptions, Tab::Gameplay, Tab::Extras];
 
 /// A row, by the screen it comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,10 +138,6 @@ impl SunriseScreen {
             },
         ]
     }
-    /// Tools: a row for each of its pages.
-    fn tools() -> Vec<Row<SunriseRow>> {
-        vec![open_row(Page::Agent, lang::get("sunrise.pages.open.agent"))]
-    }
     /// Extras: the pages registered for Sunrise Settings.
     fn extras() -> Vec<Row<SunriseRow>> {
         let pages = crate::options_ui::registered_pages().iter().enumerate();
@@ -226,10 +212,6 @@ impl Screen for SunriseScreen {
                     let groups = extras.groups.into_iter();
                     let groups = groups.map(|g| g.map_id(SunriseRow::Extra)).collect();
                     sheet(tab, lang::get(GAMEPLAY), extras.about, groups)
-                }
-                Tab::Tools => {
-                    let about = lang::get(TOOLS_ABOUT);
-                    sheet(tab, lang::get(TOOLS), about, vec![group(Self::tools())])
                 }
                 Tab::Extras => {
                     let rows = Self::extras();

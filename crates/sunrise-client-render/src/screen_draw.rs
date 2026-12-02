@@ -1024,16 +1024,22 @@ impl TextField {
         ];
         let msg_text = (!self.message.is_empty()).then(|| Text::literal(self.message.as_str()));
         let (rect, active, alpha, tab_order_group, tooltip_narration) =
-            match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-                bucket: crate::widgets::WidgetBucket::Field,
-                rect: orig_rect,
-                label: msg_text.as_ref(),
-                explicit_key: None,
-                active: true,
-                hovered: false,
-                focused: self.focused,
-                tab_order_group: 0,
-            }) {
+            match crate::widgets::with_widget_state(
+                mod_api::client::widgets::WidgetKind::EditBox,
+                || Some(crate::widgets::EngineWidgetValue::Text(self.value.clone())),
+                || {
+                    crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                        bucket: crate::widgets::WidgetBucket::Field,
+                        rect: orig_rect,
+                        label: msg_text.as_ref(),
+                        explicit_key: None,
+                        active: true,
+                        hovered: false,
+                        focused: self.focused,
+                        tab_order_group: 0,
+                    })
+                },
+            ) {
                 crate::widgets::ResolvedEngineWidget::Skip => return,
                 crate::widgets::ResolvedEngineWidget::Unchanged => (orig_rect, true, 1.0, 0, None),
                 crate::widgets::ResolvedEngineWidget::Draw(props) => (

@@ -1,11 +1,9 @@
 //! Play with Friends left out of the build (the `friends` feature off, as in the server build):
 //! no world is shared, the pause menu has no Friends button (`friends_shown` is false, as on
-//! another server) and `sunrise-ctl friends` says it isn't there. game/friends.rs is the real one.
+//! another server) and the Driver's `friends` says it isn't there. game/friends.rs is the real one.
 use super::Screen;
 use sunrise_client::hud::HudBatch;
 use sunrise_game_data::Result;
-
-pub const HELP: &[&str] = &[];
 
 /// The pause menu's Friends icon is vanilla's, drawn inactive: its name for the widget tree.
 pub const TITLE: &str = "Play with Friends";
@@ -38,14 +36,13 @@ impl crate::game::ClientGame<'_> {
         false
     }
 
-    /// `sunrise-ctl friends ...`.
-    pub(in crate::game::client_side) fn friends_control(
+    /// Play with Friends' requests: refused, as this build has none.
+    pub(in crate::game::client_side) fn friends_request(
         &mut self,
-        words: &[&str],
-    ) -> Result<Option<serde_json::Value>> {
-        if words[0] != "friends" {
-            return Ok(None);
-        }
-        Err("this build has no Play with Friends (the `friends` feature)".into())
+        _request: sunrise_sim::driver::FriendsRequest,
+    ) -> Result<sunrise_sim::driver::Report> {
+        Err(NO_FRIENDS.into())
     }
 }
+
+const NO_FRIENDS: &str = "this build has no Play with Friends (the `friends` feature)";

@@ -62,6 +62,42 @@ impl ClientGame<'_> {
         Ok(mod_api::__private::mod_key_mapping_ref(generation, index))
     }
 
+    /// `ClientInputClientHost::key_mappings`: `Options.keyMappings`, vanilla's mappings in their
+    /// order, then the mods' in registration order, each with the handle it resolves to.
+    pub(in crate::game) fn key_mappings(&self) -> Vec<mod_api::KeyMappingInfo> {
+        use mod_api::{KeyMappingId, KeyMappingInfo};
+        use sunrise_client::keybinds::VanillaMappingSlot;
+        let vanilla = (0..)
+            .map_while(VanillaMappingSlot::from_index)
+            .filter_map(|slot| {
+                let (name, _, category) = slot.definition();
+                let mapping = self.vanilla_key_mapping(name).ok()?;
+                Some(KeyMappingInfo::new(
+                    name.to_owned(),
+                    format!("minecraft:{category}"),
+                    KeyMappingId::Vanilla(mapping),
+                ))
+            });
+        let mods = super::mods::collect_key_mappings(
+            self.common.options.execution_role,
+            mod_api::__private::key_mappings(),
+        )
+        .iter()
+        .filter_map(|(owner, registration)| {
+            let mapping = self.mod_key_mapping(owner, &registration.id).ok()?;
+            Some(KeyMappingInfo::new(
+                registration.label.clone(),
+                registration.category.clone(),
+                KeyMappingId::Mod {
+                    owner: (*owner).to_owned(),
+                    id: registration.id.clone(),
+                    mapping,
+                },
+            ))
+        });
+        vanilla.chain(mods).collect()
+    }
+
     pub(in crate::game) fn mod_key_mapping_binding(
         &self,
         mapping: ModKeyMappingRef,

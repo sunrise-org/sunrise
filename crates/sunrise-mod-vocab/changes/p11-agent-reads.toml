@@ -1,0 +1,18 @@
+ids = [
+  "method:prelude::ScreensClientHost::open_book",
+  "method:prelude::NetworkClientHost::published_port",
+  "method:prelude::ClientInputClientHost::key_mappings",
+  "method:prelude::SavesClientHost::logs_dir",
+  "method:prelude::SavesClientHost::crash_reports_dir",
+  "mod:report",
+  "fn:report::scrub_for_report",
+  "type:BookView",
+  "handle:BookView::new",
+  "type:KeyMappingInfo",
+  "handle:KeyMappingInfo::new",
+  "type:KeyMappingId",
+  "type:CommandResult",
+  "handle:CommandResult::new",
+]
+why = "The last reads an agent or test mod answers with (#7300, P11): the open book screen's page, page count and lectern (BookViewScreen.currentPage, getNumPages, LecternScreen), the port the player's own world is published on (IntegratedServer.getPort), every registered key mapping with its category and handle, vanilla's and the mods' (Options.keyMappings), where the game writes latest.log and crash reports, and the engine's one bug-report scrubber with the caller's private terms. CommandResult gains the command's integer result, the value execute store result stores."
+migrate = "CommandResult::new takes the result as a third argument (None when no command reached its result callback); read CommandResult::result for the value. The rest is additive."

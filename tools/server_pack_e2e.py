@@ -210,7 +210,7 @@ class Game:
                                 **(env or {}))
         self.base = [str(lab.binary(bins, 'sunrise-ctl')), '--socket', str(work / 'c.sock')]
         self.log = (work / 'c.log') if log is None else Path(log)
-        reply = self('launch', '--game', lab.binary(bins, 'sunrise-client'), mode, '--resources', resources)
+        reply = self('launch', '--game', lab.binary(bins, 'sunrise-official'), mode, '--resources', resources)
         self.pid = reply.get('pid')
 
     def __call__(self, *words, ok=True, timeout=300):
@@ -494,7 +494,7 @@ class Run:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin', default=str(lab.cargo_target() / 'fast'), help='sunrise-client and sunrise-ctl')
+    parser.add_argument('--bin', default=str(lab.cargo_target() / 'fast'), help='sunrise-official and sunrise-ctl')
     parser.add_argument('--sunrise-server', help='a sunrise-client binary to run as the dedicated server')
     parser.add_argument('--out', default=str(lab.LOCAL / 'server-pack-e2e'))
     args = parser.parse_args()

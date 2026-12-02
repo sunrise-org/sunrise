@@ -159,6 +159,15 @@ pub trait ConfigServerHost {
     /// backups carry it. None when no world is open.
     fn world_dir(&self) -> Option<PathBuf>;
     /// Side: server.
+    /// Ask for the whole world to be saved as `/save-all` saves it (`MinecraftServer.saveEverything`):
+    /// the players, every loaded level's chunks and entities, then the world's metadata
+    /// (`level.dat`). With `flush`, the active level's chunks that were not modified are written
+    /// too, as `/save-all flush` rewrites them. The save runs at the start of the next server
+    /// tick, not inside the call; requests before then save once, flushing if any asked to. Its
+    /// writes are awaited: `world_saved` fires (with `wait` true) once they are on disk. True
+    /// when the request was taken; false with no world open and on a client.
+    fn request_world_save(&mut self, flush: bool) -> bool;
+    /// Side: server.
     /// Visit the available rules in the server-wide store, with their borrowed namespaced IDs
     /// and typed values. Readable from `server_about_to_start`, before any level exists; level
     /// visits use the same store. Return `Break(())` to stop. An unavailable rule store returns

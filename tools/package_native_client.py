@@ -3,7 +3,7 @@
 tarball for one of your own Linux or macOS machines. The resources are Mojang
 assets: keep the archive in ignored .local/ and never publish or commit it.
 
-    cargo build --release -p sunrise-game -p sunrise-client-lib --bins
+    cargo build --release -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins
     python3 tools/package_native_client.py
 """
 import argparse

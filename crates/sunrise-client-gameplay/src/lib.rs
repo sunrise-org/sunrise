@@ -10,7 +10,6 @@ extern crate sunrise_client_lib as sunrise_client;
 pub(crate) use sunrise_client::world_geometry;
 #[cfg(feature = "client")]
 pub use sunrise_theme as theme;
-pub mod agent_navigation;
 pub mod atlas_slots;
 pub mod closest_space;
 pub mod command_block_screen;
@@ -18,7 +17,7 @@ pub mod dragon_render;
 pub mod entity_occlusion;
 pub mod frame_autotune;
 pub mod hud_gates;
-pub mod input_trace;
+pub mod input_origin;
 pub mod mob_ambient;
 pub mod mob_light;
 pub mod motion_ids;

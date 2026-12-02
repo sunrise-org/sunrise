@@ -347,12 +347,6 @@ impl crate::game::ClientGame<'_> {
         );
         layout
     }
-    pub(in crate::game::client_side) fn effects_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "active": self.potions.effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
-            "thrown": self.potions.thrown.iter().map(|t| [t.position.x, t.position.y, t.position.z]).collect::<Vec<_>>(),
-        })
-    }
 }
 
 /// `LivingEntity.tickEffects` on a client: each `MobEffectInstance.tickClient`

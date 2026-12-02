@@ -16,13 +16,16 @@ pub fn start_dedicated_game(
     options: Options,
     vanilla_root: std::path::PathBuf,
     mut settings: SimSettings,
-    started: Instant,
     prepared: Option<ServerCpuResources>,
     services: dedicated::Services,
     profile_resolver: ProfileResolverFactory,
-    keep_benchmark: fn(&std::path::Path, &sunrise_bench::Report),
     ticket_activation: &'static mod_api::__private::game::TicketActivation,
 ) -> Result<()> {
+    if options.benchmark.is_some() {
+        // The run times the window's frames from its title screen: a dedicated server has
+        // neither, so its run could only wait out the load limit.
+        return Err("--benchmark measures the game window; a dedicated server has none".into());
+    }
     if let Some(d) = options.distance_override {
         settings.render_distance = d;
     }
@@ -41,40 +44,9 @@ pub fn start_dedicated_game(
     game.ui.vanilla_root = vanilla_root;
     game.server.ticket_activation = Some(ticket_activation);
     game.server.dedicated_services = Some(services);
-    if game.options.benchmark.is_some() {
-        game.options.no_pause = true;
-    }
-    if game.options.benchmark.is_none() {
-        game.start_mods();
-    }
+    game.start_mods();
     game.refresh_loop_context()?;
     game.start_server_agent_control()?;
-    if let Some(scenario) = game.options.benchmark.clone() {
-        let control = game
-            .control
-            .get_or_insert_with(sunrise_sim::control::Server::local);
-        sunrise_sim::benchmark::start(
-            control.sender(),
-            sunrise_sim::benchmark::Setup {
-                scenario,
-                started,
-                app: sunrise_bench::App {
-                    name: "sunrise-client".into(),
-                    version: sunrise_level::crash::version(),
-                    commit: option_env!("SUNRISE_COMMIT").map(str::to_owned),
-                    mods: Vec::new(),
-                },
-                simulation_distance: game.server.settings.simulation_distance as u32,
-                vsync: false,
-                fps_cap: None,
-                offscreen: game.options.offscreen,
-                game_dir: std::env::current_dir()?,
-                set: game.options.benchmark_set.clone(),
-                profile: game.options.benchmark_profile,
-            },
-            keep_benchmark,
-        );
-    }
     let result = game.run_dedicated();
     game.native_game_shutting_down();
     result
@@ -83,9 +55,6 @@ pub fn start_dedicated_game(
 impl crate::game::ServerGame<'_> {
     /// Open the server control socket according to the startup options and simulation settings.
     pub(in crate::game::server_side) fn start_server_agent_control(&mut self) -> Result<()> {
-        if self.common.options.benchmark.is_some() && self.common.options.control.is_none() {
-            return Ok(());
-        }
         if self.server.settings.no_ai {
             if self.common.options.control.is_some() {
                 log::warn!(

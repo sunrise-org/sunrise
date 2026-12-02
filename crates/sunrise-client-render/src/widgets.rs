@@ -9,8 +9,8 @@ use std::cell::{Cell, RefCell};
 mod widgets_override;
 pub use widgets_override::{
     CollectedWidget, EngineHitEntry, EngineOverrideMaps, EngineWidgetInput, EngineWidgetKey,
-    EngineWidgetOverride, EngineWidgetPassOutput, EngineWidgetTooltip, PendingWidgetTooltip,
-    ResolvedEngineWidget, ResolvedWidgetProps, WidgetBucket,
+    EngineWidgetOverride, EngineWidgetPassOutput, EngineWidgetTooltip, EngineWidgetValue,
+    PendingWidgetTooltip, ResolvedEngineWidget, ResolvedWidgetProps, WidgetBucket,
 };
 pub use widgets_override::{
     active_tooltip_overridden, apply_narration_overrides, matches_selected_engine_widget,
@@ -22,7 +22,7 @@ pub use widgets_override::{
     has_input_overrides, in_override_pass, is_blocking_engine_widget_click, is_collecting_widgets,
     mark_render_vetoed, with_blocking_engine_widget_click, with_input_overrides,
     with_input_overrides_and_hits, with_native_action, with_selected_engine_widget,
-    with_widget_collector, with_widget_overrides,
+    with_widget_collector, with_widget_overrides, with_widget_state,
 };
 pub use widgets_override::{
     is_programmatic_widget_press, label_abgr_color, label_argb_color, scale_abgr_alpha,

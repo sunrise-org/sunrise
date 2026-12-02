@@ -912,6 +912,53 @@ pub trait ScreenWidget: Send + 'static {
     }
 }
 
+/// What kind of control a [`ScreenChild`] is, by the vanilla widget class it matches.
+///
+/// Engine-drawn children take the kind of the control their screen draws. Mounted children take it
+/// from how they were added: [`ScreenWidgets::add_button`] gives [`Self::Button`],
+/// [`ScreenWidgets::add_text_field`] gives [`Self::EditBox`], and [`ScreenWidgets::add_widget`]
+/// gives [`Self::Other`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+// no wire: screen-local widget classification read from live ScreenChild snapshots.
+#[non_exhaustive]
+pub enum WidgetKind {
+    /// A push button (`Button`, `ImageButton`).
+    Button,
+    /// A check box (`Checkbox`).
+    Checkbox,
+    /// A button that steps through a list of values (`CycleButton`).
+    Cycle,
+    /// A slider (`AbstractSliderButton`).
+    Slider,
+    /// A single-line text field (`EditBox`) or a multi-line one (`MultiLineEditBox`).
+    EditBox,
+    /// One tab of a tab bar (`TabButton` in `TabNavigationBar`).
+    Tab,
+    /// A selection list (`AbstractSelectionList`). The engine does not list its own screens'
+    /// selection lists (world list, server list, pack lists, option rows' list) in
+    /// [`ScreenWidgets::children`] yet, so no engine-drawn child reports this kind today; the
+    /// widgets inside an option list's rows are listed on their own.
+    List,
+    /// Any other widget, including a custom [`ScreenWidget`].
+    Other,
+}
+
+/// The value a [`ScreenChild`] shows, read from the live widget state on its last drawn frame.
+#[derive(Clone, Debug, PartialEq)]
+// no wire: screen-local widget value read from live ScreenChild snapshots.
+#[non_exhaustive]
+pub enum WidgetValue {
+    /// A text field's text (`EditBox.getValue`).
+    Text(String),
+    /// A slider's position in `0.0..=1.0` (`AbstractSliderButton.value`).
+    Number(f64),
+    /// The message of a cycle button's current value (`CycleButton.getValue`, shown through its
+    /// value stringifier), without the caption.
+    Choice(Text),
+    /// Whether a check box is ticked (`Checkbox.selected`).
+    Checked(bool),
+}
+
 /// An initialized child listed by [`ScreenWidgets::children`].
 #[derive(Clone, Debug, PartialEq)]
 // no wire: live screen-local child snapshot containing an opaque ScreenWidgetId.
@@ -939,6 +986,16 @@ pub struct ScreenChild {
     pub tab_order_group: i32,
     /// Highlighted sprite override (`AbstractButton.setOverrideRenderHighlightedSprite`).
     pub override_render_highlighted_sprite: Option<bool>,
+    /// What kind of control the child is. [`WidgetKind::Other`] when the engine does not know.
+    pub kind: WidgetKind,
+    /// The value the child shows, from the widget's own state on its last drawn frame: the text of
+    /// an [`WidgetKind::EditBox`], the position of a [`WidgetKind::Slider`], the current value of a
+    /// [`WidgetKind::Cycle`], or the tick of a [`WidgetKind::Checkbox`]. `None` for kinds with no
+    /// value (buttons, tabs, lists, custom widgets).
+    pub value: Option<WidgetValue>,
+    /// Whether the child has the screen's keyboard focus (`ContainerEventHandler.getFocused() ==
+    /// child`), as it was on the child's last drawn frame.
+    pub selected: bool,
 }
 
 impl ScreenChild {
@@ -957,6 +1014,9 @@ impl ScreenChild {
             label_text_color: None,
             tab_order_group: 0,
             override_render_highlighted_sprite: None,
+            kind: WidgetKind::Other,
+            value: None,
+            selected: false,
         }
     }
 

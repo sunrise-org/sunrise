@@ -19,7 +19,8 @@ A ported mod pack against the same mods on their own loader (docs/modpacks.md, "
     python3 tools/perf_bench.py --game neoforge --mod-jars JARS --deps DEPS --label pack-neoforge
 
 Games:
-  sunrise       target/release/sunrise-client, driven over its control socket
+  sunrise       target/release/sunrise-dev (cargo build --release -p sunrise-dev): the official game
+                with its built-in mods, driven through the engine's typed Driver (tools/driver.py)
   vanilla       your own 26.3 client.jar + Fabric Loader + a dev-only driver
                 mod (mods/sunrise/src/bench), built here; nothing of the game
                 is redistributed
@@ -63,7 +64,6 @@ import socket
 import statistics
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import uuid
@@ -72,7 +72,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, runtime, stress_scenes
+from tools import driver, lab, runtime, stress_scenes
 from tools.ci import cargo_jobs
 
 WORK = ROOT / ".local/perf-bench"
@@ -377,54 +377,8 @@ def yaw(start, end):
 
 # Sunrise -------------------------------------------------------------------
 
-def control_path():
-    """Where the game opens its control endpoint (crates/sunrise-sim/src/control.rs): a Unix socket, or,
-    where Python has none (Windows), a JSON file in which the game names a localhost TCP port and a token."""
-    if hasattr(socket, "AF_UNIX"):
-        return Path("/tmp") / f"sunrise-bench-{os.getpid()}.sock"
-    return Path(tempfile.gettempdir()) / f"sunrise-bench-{os.getpid()}.json"
-
-
-def read_line(s):
-    data = b""
-    while not data.endswith(b"\n"):
-        chunk = s.recv(1 << 20)
-        if not chunk:
-            break
-        data += chunk
-    return data
-
-
-class Control:
-    def __init__(self, path):
-        self.path = path
-
-    def connect(self, timeout):
-        if self.path.suffix != ".json":
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.settimeout(timeout)
-            s.connect(str(self.path))
-            return s
-        endpoint = json.loads(self.path.read_text(encoding="utf-8"))
-        s = socket.create_connection(("127.0.0.1", endpoint["port"]), timeout=timeout)
-        s.sendall(f"auth {endpoint['token']}\n".encode())
-        if b'"ok"' not in read_line(s):
-            s.close()
-            raise OSError(f"the game refused the token of {self.path}")
-        return s
-
-    def __call__(self, line, timeout=600):
-        with self.connect(timeout) as s:
-            s.sendall((line + "\n").encode())
-            data = read_line(s)
-        reply = json.loads(data)
-        if isinstance(reply, dict) and "error" in reply:
-            raise RuntimeError(f"{line}: {reply['error']}")
-        return reply
-
-
 def poll(control, check, limit, interval=0.05):
-    """Calls control('status') until check(status); returns (status, time)."""
+    """Calls control('status') until check(status); returns (status, time). `control` is a `driver.DevGame`."""
     deadline = time.time() + limit
     while time.time() < deadline:
         try:
@@ -600,11 +554,11 @@ class LocalServer:
 def scene_commands(args, control, start, pitch):
     """Time and teleport for a scene: the game's own commands, or the server's when it joined one."""
     if args.server:
-        control("command time set 6000")
-        control("command tp @s {} {} {} 0 {}".format(*start, pitch))
+        control("command", command="time set 6000")
+        control("command", command="tp @s {} {} {} 0 {}".format(*start, pitch))
     else:
-        control("time 6000")
-        control("tp {} {} {}".format(*start))
+        control("time", ticks=6000)
+        control("tp", at=list(start))
 
 
 def game_folder_extras(args, game_dir):
@@ -653,12 +607,12 @@ def parse_game_time(reply):
 
 def game_time(control):
     """The server's game time (`/time query gametime`): one per server tick, so two readings count the ticks between."""
-    return parse_game_time(control("command time query gametime"))
+    return parse_game_time(control("command", command="time query gametime"))
 
 
 def server_ticks(control, ticked):
     """The server's tick times over the flight; raises unless `/tick query` answers with a window inside the flight's `ticked` server ticks."""
-    reply = control("command tick query")
+    reply = control("command", command="tick query")
     query = parse_tick_query(reply.get("chat") or [])
     if query is None:
         raise RuntimeError(f"`tick query` gave no percentiles line: {reply}")
@@ -671,17 +625,17 @@ def server_ticks(control, ticked):
 def menu_hold(control, seconds):
     """The menu-hold scene: Options open while Tab steps the keyboard focus; the frames' summary, as `fly` gives."""
     control("options")
-    control("stats reset")
+    control("stats", reset=True)
     start = time.monotonic()
     for step in range(int(seconds / MENU_STEP_S)):
         time.sleep(max(0.0, start + step * MENU_STEP_S - time.monotonic()))
-        control("key tab tap")
+        control("key", key="tab", action="tap")
     time.sleep(max(0.0, start + seconds - time.monotonic()))
-    summary = control("stats raw")
+    summary = control("stats", raw=True)
     for _ in range(5):
         if control("status").get("screen") == "playing":
             break
-        control("key escape tap")
+        control("key", key="escape", action="tap")
         time.sleep(0.2)
     return summary
 
@@ -692,11 +646,9 @@ def run_sunrise(args, distance):
     options = write_options(game_dir, distance)
     extra_options, extra_env = game_folder_extras(args, game_dir)
     options += extra_options
-    sock = control_path()
-    sock.unlink(missing_ok=True)
-    client = Path(args.build).resolve() / ("sunrise-client.exe" if sys.platform == "win32" else "sunrise-client")
-    command = [str(client), "--resources", str(Path(args.resources).resolve()),
-               "--control-socket", str(sock), "--no-pause", "--weather", "clear", "--time", "6000"]
+    client = driver.binary(args.build)
+    command = ["--resources", str(Path(args.resources).resolve()),
+               "--no-pause", "--weather", "clear", "--time", "6000"]
     if (args.width, args.height) != SIZES[0]:
         # 1280x720 is Sunrise's own window; builds before --width open only that one.
         command += ["--width", str(args.width), "--height", str(args.height)]
@@ -709,22 +661,16 @@ def run_sunrise(args, distance):
         # A first start to the title screen builds what later starts reuse (the content-mod
         # root, the block behaviour snapshot). It is not measured: players see it once.
         with (WORK / f"sunrise-rd{distance}-warm.log").open("w") as log:
-            proc = subprocess.Popen(command, cwd=game_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
+            warm = driver.DevGame(client, command, cwd=game_dir, env=env, log=log)
             try:
-                poll(Control(sock), lambda s: s.get("screen") == "title", 600)
-                try:
-                    Control(sock)("quit", timeout=60)
-                except (OSError, ValueError, RuntimeError):
-                    pass
+                poll(warm, lambda s: s.get("screen") == "title", 600)
             finally:
-                stop(proc)
-                sock.unlink(missing_ok=True)
+                warm.quit()
     log = (WORK / f"sunrise-rd{distance}.log").open("w")
     started = time.time()
-    proc = subprocess.Popen(command, cwd=game_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
-    sampler = Sampler(proc.pid)
+    control = driver.DevGame(client, command, cwd=game_dir, env=env, log=log)
+    sampler = Sampler(control.pid)
     sampler.start()
-    control = Control(sock)
     result = {"options_txt": options, "scenes": {}}
     windows, scene_windows = [], {}
     try:
@@ -733,9 +679,9 @@ def run_sunrise(args, distance):
         result["startup"] = {"title_s": at - started}
         if args.server:
             joined = time.time()
-            control(f"connect {args.server_address} {BENCH_PLAYER}")
+            control("connect", address=args.server_address, name=BENCH_PLAYER)
         else:
-            control(f"open {WORLD} {SEED} creative")
+            control("open-world", folder=WORLD, seed=SEED, creative=True)
         loaded = wait_loaded(control, lambda p: True, args.timeout, view_chunks(distance))
         result["startup"]["world_s"] = loaded - started
         if args.server:
@@ -748,8 +694,8 @@ def run_sunrise(args, distance):
                 with open(TRACE, "a") as out:
                     out.write(json.dumps({"tp": tp, "scene": name}) + "\n")
             # A zero-length flight holds the player at the start, flying.
-            control("fly {0} {1} {2} {0} {1} {2} 0.1 {3}".format(*start, pitch))
-            control(f"look {yaw(start, end):.3f} {pitch}")
+            control.hold(start, pitch)
+            control("look", yaw=round(yaw(start, end), 3), pitch=pitch)
             near = lambda p: sum((a - b) ** 2 for a, b in zip(p, start)) < 4.0
             scene = {"load_s": wait_loaded(control, near, args.timeout, view_chunks(distance)) - tp}
             # Section meshes built while loading and while flying (Sunrise only).
@@ -757,7 +703,7 @@ def run_sunrise(args, distance):
             scene["meshes_load"] = loaded_meshes - meshed
             if name in stress_scenes.NAMES:
                 for line in stress_scenes.setup(name, first=name == first_stress(args)):
-                    control("command " + line)
+                    control("command", command=line)
             time.sleep(settle_seconds(args, name))
             before = control("status")
             loaded_meshes = before["meshed_sections"]
@@ -768,7 +714,7 @@ def run_sunrise(args, distance):
             if name == MENU_HOLD[0]:
                 summary = menu_hold(control, args.seconds)
             else:
-                summary = control("fly {} {} {} {} {} {} {} {} raw".format(*start, *end, args.seconds, pitch))
+                summary = control.fly(start, end, args.seconds, pitch, raw=True)
             windows.append((begin, time.time()))
             scene_windows[name] = windows[-1]
             scene.update({k: summary.get(k) or [] for k in ("frame_ms", "cpu_ms", "gpu_ms")})
@@ -783,20 +729,15 @@ def run_sunrise(args, distance):
                 scene["server_tick"] = server_ticks(control, game_time(control) - time_before)
             if name in stress_scenes.NAMES:
                 for line in stress_scenes.cleanup(name):
-                    control("command " + line)
+                    control("command", command=line)
             scene["meshes_flight"] = status["meshed_sections"] - loaded_meshes
             renderer = status.get("renderer") or {}
-            scene["gpu_mb"] = nvidia_memory_mb(proc.pid) or (renderer.get("gpu_allocated_bytes") or 0) / 2**20 or None
+            scene["gpu_mb"] = nvidia_memory_mb(control.pid) or (renderer.get("gpu_allocated_bytes") or 0) / 2**20 or None
             result["scenes"][name] = scene
             print_scene(args.game, distance, name, scene)
     finally:
-        try:
-            control("quit", timeout=60)
-        except (OSError, ValueError, RuntimeError):
-            pass
-        stop(proc)
+        control.quit()
         sampler.stop.set()
-        sock.unlink(missing_ok=True)
     result["memory"] = sampler.summary(windows)
     for name, mb in scene_rss(sampler, scene_windows).items():
         result["scenes"][name]["rss_mb"] = mb

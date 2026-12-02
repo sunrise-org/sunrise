@@ -401,7 +401,7 @@ impl crate::game::ClientGame<'_> {
                 self.client_placed_moving_colliders(),
             )
         });
-        if self.client.agent.hold_server {
+        if self.client.hold_server {
             return Ok(());
         }
         self.abort_open_transactions();

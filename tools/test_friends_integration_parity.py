@@ -16,10 +16,11 @@ from tools.integration_env import suite_lock
 if __name__ == '__main__':
     # The official executable: joining a friend is Play with Friends' hook, which sunrise-client's
     # own executable doesn't register (docs/layers.md, "How a Sunrise crate plugs in").
-    subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-official', '-p', 'sunrise-client-lib',
+    subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-official', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl',
                     '-p', 'sunrise-relay', '--bin', 'sunrise-official', '--bin', 'sunrise-ctl',
                     '--bin', 'sunrise-relay', *lab.extras_game()], cwd=lab.ROOT, check=True)
     bins = lab.extras_target() / 'fast'
+    lab.stage_builtins(bins)
     sys.argv = [sys.argv[0], '--client', str(bins / 'sunrise-official'),
                 '--relay', str(bins / 'sunrise-relay'), '--baseline',
                 *(['--offscreen'] if sys.platform == 'darwin' else [])]

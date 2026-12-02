@@ -4,7 +4,7 @@
 Checks extension/retraction in two directions and an unfreeze control. Each
 frozen snapshot waits 20 client ticks: a piston must remain a moving block
 until the server's third step, rather than finishing between server steps.
-Requires prepared resources and built sunrise-client/sunrise-ctl binaries.
+Requires prepared resources and built sunrise-official/sunrise-ctl binaries.
 """
 import argparse
 import json
@@ -28,7 +28,7 @@ from tools.test_locator_bar_parity import server_dir
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--game', type=Path, default=ROOT / 'target/fast/sunrise-client')
+    parser.add_argument('--game', type=Path, default=ROOT / 'target/fast/sunrise-official')
     parser.add_argument('--ctl', type=Path, default=ROOT / 'target/fast/sunrise-ctl')
     parser.add_argument('--resources', type=Path, default=ROOT / '.local/sunrise-client/26.3')
     parser.add_argument('--output', type=Path)

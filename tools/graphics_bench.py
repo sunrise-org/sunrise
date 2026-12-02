@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools import lab
+from tools import driver, lab
 
 SEED = "1234"
 WORLD = "GraphicsBench"
@@ -62,6 +62,8 @@ def vscreen_env():
 
 
 class Game:
+    """The old `sunrise-ctl --socket` driver, kept for tools/mod_pipeline_bench.py; this tool drives `driver.DevGame`."""
+
     def __init__(self, ctl, socket, env, cwd):
         self.ctl, self.socket, self.env, self.cwd = ctl, socket, env, cwd
 
@@ -77,32 +79,52 @@ class Game:
         return reply
 
 
-def run_distance(args, ctl, env, cwd, distance):
+def poll(game, check, limit, interval=0.05):
+    """Calls game('status') until check(status); returns the status. `game` is a `driver.DevGame`."""
+    deadline = time.time() + limit
+    while time.time() < deadline:
+        try:
+            status = game("status", timeout=10)
+            if check(status):
+                return status
+        except (OSError, ValueError, RuntimeError):
+            pass
+        time.sleep(interval)
+    raise TimeoutError(f"not ready after {limit} s")
+
+
+def wait_ready(game, limit=300):
+    """Waits until the player has spawned in the world (the old `wait-ready`)."""
+    return poll(game, lambda s: s.get("player") and s.get("screen") != "title", limit)
+
+
+def run_distance(args, exe, env, cwd, distance):
     (cwd / "options.txt").write_text(OPTIONS.format(distance=distance))
-    socket = cwd / "control.sock"
-    game = Game(ctl, socket, env, cwd)
-    launch = [
-        "launch", "--world", WORLD, "--seed", SEED, "--creative",
-        "--render-distance", distance, "--resources", args.resources,
+    command = [
+        "--resources", args.resources,
         "--no-pause", "--weather", "clear", "--time", "6000",
     ]
     if args.offscreen:
-        launch.append("--offscreen")
-    game.run(*launch)
+        command.append("--offscreen")
+    # Keep each game's log (a crash or a slow-frame report) per run.
+    log = (cwd / f"{args.label}-rd{distance}.log").open("w")
+    game = driver.DevGame(exe, command, cwd=cwd, env=env, log=log)
     results = {}
     try:
-        game.run("wait-ready", 300)
-        status = game.run("status")
+        poll(game, lambda s: s.get("screen") == "title" and s.get("renderer"), 300)
+        game("open-world", folder=WORLD, seed=int(SEED), creative=True)
+        wait_ready(game)
+        status = game("status")
         results["renderer"] = status.get("renderer")
         for name, start, end, pitch in SCENES:
             if args.scenes and name not in args.scenes.split(","):
                 continue
-            game.run("tp", *start)
-            game.run("look", 0, pitch)
-            game.run("time", 6000)
-            game.run("wait-ready", 300)
+            game("tp", at=list(start))
+            game("look", yaw=0, pitch=pitch)
+            game("time", ticks=6000)
+            wait_ready(game)
             time.sleep(args.settle)
-            summary = game.run("fly", *start, *end, args.seconds, pitch)
+            summary = game.fly(start, end, args.seconds, pitch)
             results[name] = summary
             print(
                 f"  rd {distance:>2} {name:<9} {summary.get('avg_fps', 0):7.1f} fps"
@@ -115,15 +137,8 @@ def run_distance(args, ctl, env, cwd, distance):
                 flush=True,
             )
     finally:
-        game.run("quit", check=False)
-        for _ in range(100):
-            if not socket.exists():
-                break
-            time.sleep(0.2)
-        # Keep each game's log (a crash or a slow-frame report) per run.
-        log = socket.with_suffix(".log")
-        if log.exists():
-            shutil.copy(log, cwd / f"{args.label}-rd{distance}.log")
+        game.quit()
+        log.close()
     return results
 
 
@@ -164,9 +179,9 @@ def main():
     if args.compare:
         compare(*args.compare)
         return
-    ctl = Path(args.build).resolve() / "sunrise-ctl"
-    if not ctl.exists():
-        sys.exit(f"{ctl} missing: cargo build --release -p sunrise-game -p sunrise-client-lib --bins")
+    exe = driver.binary(args.build)
+    if not exe.exists():
+        sys.exit(f"{exe} missing: cargo build --release -p sunrise-dev")
     cwd = ROOT / ".local/graphics-bench"
     shutil.rmtree(cwd / "saves" / WORLD, ignore_errors=True)
     cwd.mkdir(parents=True, exist_ok=True)
@@ -187,7 +202,7 @@ def main():
         "load_before": os.getloadavg(),
     }
     for d in [int(x) for x in args.distances.split(",")]:
-        report["distances"][str(d)] = run_distance(args, ctl, env, cwd, d)
+        report["distances"][str(d)] = run_distance(args, exe, env, cwd, d)
     report["load_after"] = os.getloadavg()
     out = Path(args.out) if args.out else ROOT / "benchmarks/graphics" / f"{args.label}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

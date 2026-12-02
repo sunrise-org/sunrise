@@ -1,0 +1,3 @@
+sunrise-client cut_layout::game::remote::tests::agent_reads_tests::client_container_menu_answers_for_a_lectern lib daily child-process # Uses prepared resources in an isolated process.
+sunrise-client cut_layout::game::remote::tests::agent_reads_tests::client_reads_synced_item_orb_and_villager_data lib daily child-process # Uses prepared resources in an isolated process.
+sunrise-client cut_layout::game::remote::tests::agent_reads_tests::item_to_snbt_prints_the_component_patch lib daily child-process # Uses prepared resources in an isolated process.

@@ -28,10 +28,6 @@ pub enum DebugAction {
     NetworkCharts,
     LightmapTexture,
     ImprovedTransparency,
-    /// F3+R: start a repro recording, or stop it and write its bundle.
-    RecordSession,
-    /// F3+E: write the bundle now.
-    ExportRepro,
 }
 
 /// The mappings `handleDebugKeys` tests, in its order.
@@ -73,14 +69,6 @@ pub const ACTIONS: [(&str, DebugAction); 20] = [
     ),
 ];
 
-/// Sunrise's own debug keys: fixed, so they never enter the options table that
-/// vanilla parity compares (`MAPPINGS`). Off until the AI Agent page enables
-/// them; `Game` decides that in `debug_action`.
-const SUNRISE_ACTIONS: [(&str, DebugAction); 2] = [
-    ("key.keyboard.r", DebugAction::RecordSession),
-    ("key.keyboard.e", DebugAction::ExportRepro),
-];
-
 /// GLFW's key actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyAction {
@@ -110,6 +98,10 @@ pub trait DebugHost {
     /// One matching mapping of `handleDebugKeys`; whether its condition held
     /// (vanilla's `debugAction = true`). `shift`: `event.hasShiftDown()`.
     fn debug_action(&mut self, action: DebugAction, shift: bool) -> bool;
+    /// A combination no mapping of `handleDebugKeys` took, offered to the mods
+    /// (`debug_key_pressed`); whether one of them used it, which keeps the overlay as a
+    /// handled combination does.
+    fn other_debug_key(&mut self, key: &str, shift: bool) -> bool;
 }
 
 /// What `KeyboardHandler.tick` reports while the debug crash keys are held.
@@ -231,15 +223,15 @@ impl DebugKeys {
             return true;
         }
         let mut did = false;
+        let mut mapped = false;
         for (name, action) in ACTIONS {
             if binds.get(name) == key {
+                mapped = true;
                 did |= host.debug_action(action, shift);
             }
         }
-        for (name, action) in SUNRISE_ACTIONS {
-            if key == name {
-                did |= host.debug_action(action, shift);
-            }
+        if !mapped {
+            did = host.other_debug_key(key, shift);
         }
         did
     }
@@ -280,6 +272,10 @@ mod tests {
         actions: Vec<(DebugAction, bool)>,
         /// Actions whose condition fails (no player, reduced debug info...).
         refused: Vec<DebugAction>,
+        /// Combinations no mapping took, as the mods were offered them.
+        others: Vec<String>,
+        /// The ones a mod used.
+        used_others: Vec<String>,
     }
     impl DebugHost for Host {
         fn screen(&self) -> OpenScreen {
@@ -294,6 +290,10 @@ mod tests {
         fn debug_action(&mut self, action: DebugAction, shift: bool) -> bool {
             self.actions.push((action, shift));
             !self.refused.contains(&action)
+        }
+        fn other_debug_key(&mut self, key: &str, _: bool) -> bool {
+            self.others.push(key.to_owned());
+            self.used_others.iter().any(|k| k == key)
         }
     }
     const F3: &str = "key.keyboard.f3";
@@ -315,6 +315,29 @@ mod tests {
         assert!(!release(&mut k, &mut h, &b, F3));
         assert_eq!(h.overlay, 1);
         assert!(!k.modifier_down);
+    }
+
+    #[test]
+    fn a_combination_no_mapping_takes_goes_to_the_mods() {
+        let (mut k, mut h, b) = (DebugKeys::default(), Host::default(), KeyBinds::default());
+        h.used_others.push("key.keyboard.r".into());
+        press(&mut k, &mut h, &b, F3, 0);
+        // F3+R: no debug mapping is bound to R, a mod uses it, and R does not reach the game.
+        assert!(!press(&mut k, &mut h, &b, "key.keyboard.r", 10));
+        assert!(!release(&mut k, &mut h, &b, F3));
+        assert_eq!(
+            (h.others.clone(), h.overlay),
+            (vec!["key.keyboard.r".to_owned()], 0)
+        );
+        // F3+Y: offered too, nobody uses it, so F3's release toggles the overlay as vanilla does.
+        press(&mut k, &mut h, &b, F3, 20);
+        assert!(press(&mut k, &mut h, &b, "key.keyboard.y", 30));
+        release(&mut k, &mut h, &b, F3);
+        assert_eq!(h.overlay, 1);
+        // F3+G is a debug mapping's: the mods are not asked.
+        press(&mut k, &mut h, &b, F3, 40);
+        press(&mut k, &mut h, &b, "key.keyboard.g", 50);
+        assert_eq!(h.others, ["key.keyboard.r", "key.keyboard.y"]);
     }
 
     #[test]

@@ -37,7 +37,8 @@ First-use costs (pipelines compiled in the frame) block the render thread in the
 shader compiler: the frame's wall time grows, its CPU time hardly. The driver's shader cache hides them
 after the first run on a machine: give the game a resources folder whose shaders differ to see them cold.
 
-One game per render distance, from a fresh world (seed 1234, creative), driven over sunrise-ctl.
+One game per render distance, from a fresh world (seed 1234, creative), driven through the dev binary's typed
+Driver (tools/driver.py; `cargo build --profile fast -p sunrise-dev`).
 The game runs with SUNRISE_SPIKES, the slow ring's threshold, and a client capture records each scenario; the
 report keeps the slowest frames' spans, read with `sunrise-perf query ticks` (build it beside the game:
 `cargo build --profile fast -p sunrise-perf`), next to each scenario's figures.
@@ -52,7 +53,6 @@ Results: .local/pacing-bench/<label>-rd<N>.json. Use alternated A/B runs on a lo
 import argparse
 import json
 import math
-import os
 import subprocess
 import time
 from pathlib import Path
@@ -61,7 +61,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, perf_bench as pb
+from tools import driver, lab, perf_bench as pb
 
 WORK = lab.ROOT / ".local/pacing-bench"
 SCENARIOS = ["fly16", "ocean", "fly64", "elytra", "teleport", "nether", "portal", "inventory", "mobs", "items",
@@ -145,11 +145,11 @@ def capture_frames(perf, capture, run=subprocess.run):
 
 def captured(control, home, perf, action):
     """`action()` with a client capture running (frame times and spans, no samples): (its result, the capture's slow frames)."""
-    control("profile client start --no-samples")
+    control("profile", side="client", request={"start": {"samples": False}})
     try:
         result = action()
     finally:
-        stopped = control("profile client stop")
+        stopped = control("profile", side="client", request={"stop": {"bench": None}})
     return result, capture_frames(perf, home / stopped["path"])
 
 
@@ -180,15 +180,20 @@ def stats(frame_ms):
 
 def record(control, action, seconds):
     """Resets the frame stats, runs action(), waits `seconds` and returns every frame time since."""
-    control("stats reset")
+    control("stats", reset=True)
     action()
     time.sleep(seconds)
-    reply = control("stats raw reset")
+    reply = control("stats", raw=True, reset=True)
     return reply.get("frame_ms") or [], reply.get("cpu_ms") or []
 
 
+def flying(control):
+    """Whether the player is flying (`status`'s player, `Abilities.flying`)."""
+    return (control("status").get("player") or {}).get("flying")
+
+
 def living_player(control, scenario):
-    state = control("state")
+    state = control("status")
     if not state.get("player") or state["player"].get("health", 0) <= 0 or state.get("screen") == "dead":
         raise RuntimeError(f"{scenario}: the player is dead or missing")
     return state
@@ -196,30 +201,31 @@ def living_player(control, scenario):
 
 def prepare_flight(control, scenario):
     state = living_player(control, scenario)
-    if state.get("gamemode") != "creative":
+    if not state.get("creative"):
         raise RuntimeError(f"{scenario}: creative flight is required")
 
     def toggle():
         # Hold each press across a tick: an instantaneous tap can be missed by movement.
         try:
-            control("key space down")
-            control("wait 2")
-            control("key space up")
-            control("wait 2")
-            control("key space down")
-            control("wait 2")
+            control("key", key="space", action="down")
+            control("wait", ticks=2)
+            control("key", key="space", action="up")
+            control("wait", ticks=2)
+            control("key", key="space", action="down")
+            control("wait", ticks=2)
         finally:
-            control("key space up")
-        control("wait 2")
+            control("key", key="space", action="up")
+        control("wait", ticks=2)
 
     # `fly` changes the camera's flying flag only. Toggle through normal movement so
     # the server knows too, and its abilities packet on a dimension change keeps it.
-    if state["player"].get("flying"):
+    if flying(control):
         toggle()
-        if living_player(control, scenario)["player"].get("flying"):
+        if flying(control):
             raise RuntimeError(f"{scenario}: could not reset creative flight")
     toggle()
-    if not living_player(control, scenario)["player"].get("flying"):
+    living_player(control, scenario)
+    if not flying(control):
         raise RuntimeError(f"{scenario}: could not enable creative flight")
 
 
@@ -234,29 +240,29 @@ def scenario(name, control, distance):
 
     if name in ("fly16", "ocean"):
         _, start, end, pitch = next(s for s in pb.SCENES if s[0] == {"fly16": "village"}.get(name, name))
-        control("tp {} {} {}".format(*start))
-        control("fly {0} {1} {2} {0} {1} {2} 0.1 {3}".format(*start, pitch))
+        control("tp", at=list(start))
+        control.hold(start, pitch)
         pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
         time.sleep(2)
-        reply = control("fly {} {} {} {} {} {} 12 {} raw".format(*start, *end, pitch))
+        reply = control.fly(start, end, 12, pitch, raw=True)
         add((reply.get("frame_ms") or [], reply.get("cpu_ms") or []))
     elif name in ("fly64", "elytra"):
         start, end = {
             "fly64": ((3000.0, 140.0, -3000.0), (3000.0, 140.0, -1080.0)),
             "elytra": ((-3000.0, 160.0, 3000.0), (-2010.0, 160.0, 3000.0)),
         }[name]
-        control("tp {} {} {}".format(*start))
-        control("fly {0} {1} {2} {0} {1} {2} 0.1 20".format(*start))
+        control("tp", at=list(start))
+        control.hold(start, 20)
         pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
         time.sleep(2)
-        reply = control("fly {} {} {} {} {} {} 30 20 raw".format(*start, *end))
+        reply = control.fly(start, end, 30, 20, raw=True)
         add((reply.get("frame_ms") or [], reply.get("cpu_ms") or []))
     elif name == "teleport":
         targets = [(-3000, 150, 2000), (1500, 150, 2500), (4000, 150, -500), (0, 150, -3500),
                    (-2500, 150, -1500), (2500, 150, 1000), (-500, 150, 4000), (3500, 150, 3500)]
         for x, y, z in targets:
-            add(record(control, lambda: (control(f"tp {x} {y} {z}"),
-                                         control(f"fly {x} {y} {z} {x} {y} {z} 0.1 10")), 5))
+            add(record(control, lambda: (control("tp", at=[x, y, z]),
+                                         control.hold((x, y, z), 10)), 5))
     elif name in ("nether", "end"):
         prepare_flight(control, name)
         trips = {
@@ -267,65 +273,66 @@ def scenario(name, control, distance):
         }
         for dim, (x, y, z) in trips[name]:
             # Through chat, as a player types it: `command` waits on the server thread in the frame.
-            add(record(control, lambda: control(f"chat /execute in minecraft:{dim} run tp @s {x} {y} {z}"), 8),
+            add(record(control, lambda: control("chat", text=f"/execute in minecraft:{dim} run tp @s {x} {y} {z}"), 8),
                 f"{dim} {x}")
             state = living_player(control, name)
-            if state.get("dimension") != f"minecraft:{dim}" or not state["player"].get("flying"):
+            fly = flying(control)
+            if state.get("dimension") != f"minecraft:{dim}" or not fly:
                 raise RuntimeError(f"{name}: expected a flying player in minecraft:{dim}, "
-                                   f"got {state.get('dimension')} (flying={state['player'].get('flying')})")
+                                   f"got {state.get('dimension')} (flying={fly})")
     elif name == "weather":
         x, y, z = 4000, 150, 4000
-        control(f"command execute in minecraft:overworld run tp @s {x} {y} {z}")
-        control(f"fly {x} {y} {z} {x} {y} {z} 0.1 10")
+        control("command", command=f"execute in minecraft:overworld run tp @s {x} {y} {z}")
+        control.hold((x, y, z), 10)
         pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
         time.sleep(2)
         for step, command in [("rain", "weather rain"), ("thunder", "weather thunder"),
                               ("lightning", f"summon minecraft:lightning_bolt {x + 8} {y - 20} {z + 8}"),
                               ("clear", "weather clear")]:
-            add(record(control, lambda: control(f"chat /{command}"), 4), step)
+            add(record(control, lambda: control("chat", text=f"/{command}"), 4), step)
     elif name == "post":
         x, y, z = 5600, 200, 5600
-        control(f"command execute in minecraft:overworld run tp @s {x} {y} {z} 0 10")
-        control(f"fly {x} {y} {z} {x} {y} {z} 0.1 10")
+        control("command", command=f"execute in minecraft:overworld run tp @s {x} {y} {z} 0 10")
+        control.hold((x, y, z), 10)
         pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
         time.sleep(2)
         for i, mob in enumerate(["creeper", "spider", "enderman", "cave_spider"]):
-            control(f"chat /summon minecraft:{mob} {x + 3 * i} {y} {z + 6} {{NoAI:1b,NoGravity:1b,Tags:[\"p{i}\"]}}")
+            control("chat", text=f"/summon minecraft:{mob} {x + 3 * i} {y} {z + 6} {{NoAI:1b,NoGravity:1b,Tags:[\"p{i}\"]}}")
         time.sleep(1)
-        add(record(control, lambda: control("chat /effect give @e[tag=p0] minecraft:glowing 60"), 2), "glowing")
-        add(record(control, lambda: control("chat /gamemode spectator"), 2), "spectator")
+        add(record(control, lambda: control("chat", text="/effect give @e[tag=p0] minecraft:glowing 60"), 2), "glowing")
+        add(record(control, lambda: control("chat", text="/gamemode spectator"), 2), "spectator")
         for i, mob in enumerate(["creeper", "spider", "enderman", "cave_spider"]):
-            add(record(control, lambda: control(f"chat /spectate @e[tag=p{i},limit=1]"), 2), f"spectate {mob}")
-        add(record(control, lambda: control("chat /spectate"), 2), "stop")
-        control("chat /gamemode creative")
+            add(record(control, lambda: control("chat", text=f"/spectate @e[tag=p{i},limit=1]"), 2), f"spectate {mob}")
+        add(record(control, lambda: control("chat", text="/spectate"), 2), "stop")
+        control("chat", text="/gamemode creative")
     elif name == "particles":
         x, y, z = 5000, 200, 5000
-        control(f"command execute in minecraft:overworld run tp @s {x} {y} {z} 0 10")
-        control(f"fly {x} {y} {z} {x} {y} {z} 0.1 10")
+        control("command", command=f"execute in minecraft:overworld run tp @s {x} {y} {z} 0 10")
+        control.hold((x, y, z), 10)
         pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
         time.sleep(2)
         for kind in PARTICLES:
-            add(record(control, lambda: control(f"chat /particle minecraft:{kind} {x} {y} {z + 5} 1 1 1 0.05 60 force"),
+            add(record(control, lambda: control("chat", text=f"/particle minecraft:{kind} {x} {y} {z + 5} 1 1 1 0.05 60 force"),
                        0.6), kind)
     elif name == "portal":
         living_player(control, name)
         # A creative player crosses a portal after one tick in it (Player.getPortalWaitTime).
         for x, y, z in [(1200, 120, -1200), (-1800, 120, 600)]:
-            control(f"command execute in minecraft:overworld run tp @s {x + 3} {y} {z}")
-            control(f"fly {x + 3} {y} {z} {x + 3} {y} {z} 0.1 10")
+            control("command", command=f"execute in minecraft:overworld run tp @s {x + 3} {y} {z}")
+            control.hold((x + 3, y, z), 10)
             pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
-            control(f"command fill {x} {y} {z - 1} {x} {y + 4} {z + 2} minecraft:obsidian")
-            control(f"command fill {x} {y + 1} {z} {x} {y + 3} {z + 1} minecraft:nether_portal[axis=z]")
+            control("command", command=f"fill {x} {y} {z - 1} {x} {y + 4} {z + 2} minecraft:obsidian")
+            control("command", command=f"fill {x} {y + 1} {z} {x} {y + 3} {z + 1} minecraft:nether_portal[axis=z]")
             time.sleep(1)
-            add(record(control, lambda: control(f"tp {x + 0.5} {y + 1} {z + 1.0}"), 8))
+            add(record(control, lambda: control("tp", at=[x + 0.5, y + 1, z + 1.0]), 8))
             dimension = str(living_player(control, name).get("dimension"))
             if not dimension.endswith("the_nether"):
                 raise RuntimeError(f"the portal at {x} {y} {z} led to {dimension}, not the Nether")
     elif name in ("mobs", "items", "block_entities"):
         # Hovering in the air facing south; each thing appears 6-12 blocks ahead, in a new spot.
         x, y, z = 6000, 200, 6000
-        control(f"command execute in minecraft:overworld run tp @s {x} {y} {z} 0 10")
-        control(f"fly {x} {y} {z} {x} {y} {z} 0.1 10")
+        control("command", command=f"execute in minecraft:overworld run tp @s {x} {y} {z} 0 10")
+        control.hold((x, y, z), 10)
         pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
         time.sleep(2)
         things = {"mobs": MOBS, "items": ITEMS, "block_entities": BLOCK_ENTITIES}[name]
@@ -339,7 +346,7 @@ def scenario(name, control, distance):
             else:
                 command = f"setblock {at[0]} {at[1]} {at[2]} minecraft:{thing}"
             # Through chat, as a player types it: `command` waits on the server thread in the frame.
-            add(record(control, lambda: control(f"chat /{command}"), 0.6))
+            add(record(control, lambda: control("chat", text=f"/{command}"), 0.6))
     elif name == "screens":
         # First opens: the creative inventory and each of its tabs, then (in survival) the inventory
         # and its recipe book; each opened a second time to compare. Tabs and the recipe book button
@@ -348,26 +355,26 @@ def scenario(name, control, distance):
         tabs = [(left + 27 * i + 13, top - 12) for i in range(6)] + \
                [(left + 27 * i + 13, top + 136 + 12) for i in range(6)]
         for n in (1, 2):
-            add(record(control, lambda: control("key e tap"), 1), f"creative inventory, open {n}")
+            add(record(control, lambda: control("key", key="e", action="tap"), 1), f"creative inventory, open {n}")
             for i, (tx, ty) in enumerate(tabs):
-                add(record(control, lambda: control(f"click-at {tx} {ty}"), 0.6), f"tab {i}, open {n}")
-            control("key esc tap")
+                add(record(control, lambda: control("click-at", x=tx, y=ty), 0.6), f"tab {i}, open {n}")
+            control("key", key="esc", action="tap")
             time.sleep(0.5)
-        control("chat /gamemode survival")
+        control("chat", text="/gamemode survival")
         time.sleep(1)
         for n in (1, 2):
-            add(record(control, lambda: control("key e tap"), 1), f"inventory, open {n}")
-            add(record(control, lambda: control("click-at 239 107"), 1), f"recipe book shown, open {n}")
-            add(record(control, lambda: control("click-at 239 107"), 0.6), f"recipe book hidden, open {n}")
-            control("key esc tap")
+            add(record(control, lambda: control("key", key="e", action="tap"), 1), f"inventory, open {n}")
+            add(record(control, lambda: control("click-at", x=239, y=107), 1), f"recipe book shown, open {n}")
+            add(record(control, lambda: control("click-at", x=239, y=107), 0.6), f"recipe book hidden, open {n}")
+            control("key", key="esc", action="tap")
             time.sleep(0.5)
-        control("chat /gamemode creative")
+        control("chat", text="/gamemode creative")
     elif name == "reload":
         # F3+T: every resource reloaded, as a player presses it.
         def reload():
-            control("key f3 down")
-            control("key t tap")
-            control("key f3 up")
+            control("key", key="f3", action="down")
+            control("key", key="t", action="tap")
+            control("key", key="f3", action="up")
         add(record(control, reload, 15), "F3+T")
     elif name in WORLD_CHANGES:
         for step, result in world_change(name, control, distance, lambda action, seconds: record(control, action, seconds)):
@@ -377,7 +384,7 @@ def scenario(name, control, distance):
             for _ in range(20):
                 control("open-inventory")
                 time.sleep(0.15)
-                control("key esc tap")
+                control("key", key="esc", action="tap")
                 time.sleep(0.15)
             for _ in range(20):
                 control("pause")
@@ -392,12 +399,12 @@ def world_change(name, control, distance, record):
     """Builds `name`'s setup in the air (y 200, away from terrain) in front of the camera, then
     records it running: a list of (step, (frame times, cpu times))."""
     cx, y, cz = 9000 + 300 * WORLD_CHANGES.index(name), 200, 9000
-    control(f"command execute in minecraft:overworld run tp @s {cx} {y + 22} {cz - 34} 0 30")
-    control(f"fly {cx} {y + 22} {cz - 34} {cx} {y + 22} {cz - 34} 0.1 30")
+    control("command", command=f"execute in minecraft:overworld run tp @s {cx} {y + 22} {cz - 34} 0 30")
+    control.hold((cx, y + 22, cz - 34), 30)
     pb.wait_loaded(control, lambda p: True, 300, pb.view_chunks(distance))
     # Typed in chat, as a player does: `command` blocks the frame on the server tick.
     def chat(command):
-        control(f"chat /{command}")
+        control("chat", text=f"/{command}")
         time.sleep(0.06)
     steps = []
     if name == "tnt":
@@ -450,7 +457,7 @@ def world_change(name, control, distance, record):
 
 
 def launch(args, distance, tag):
-    """A fresh game on its title screen: (process, control, log path, log file, game dir, socket, game home)."""
+    """A fresh game on its title screen: (game, log file, game dir, game home). `game` is a `driver.DevGame`."""
     import shutil
     game_dir = WORK / f"game-{args.label}-rd{distance}{tag}"
     shutil.rmtree(game_dir, ignore_errors=True)
@@ -467,10 +474,7 @@ def launch(args, distance, tag):
         if "enableVsync:false\n" not in text:
             raise RuntimeError("perf_bench's options no longer set enableVsync:false")
         options.write_text(text.replace("enableVsync:false\n", "enableVsync:true\n"))
-    sock = Path("/tmp") / f"sunrise-pacing-{os.getpid()}{tag}.sock"
-    sock.unlink(missing_ok=True)
-    client = Path(args.build).resolve() / "sunrise-client"
-    command = [str(client), "--resources", str(Path(args.resources).resolve()), "--control-socket", str(sock),
+    command = ["--resources", str(Path(args.resources).resolve()),
                "--no-pause", "--weather", "clear", "--time", "6000"]
     if args.size:
         width, _, height = args.size.partition("x")
@@ -483,10 +487,9 @@ def launch(args, distance, tag):
         env[k] = v
     log_path = WORK / f"{args.label}-rd{distance}{tag}.log"
     log = log_path.open("w")
-    proc = subprocess.Popen(command, cwd=game_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
-    control = pb.Control(sock)
+    control = driver.DevGame(driver.binary(args.build), command, cwd=game_dir, env=env, log=log)
     pb.poll(control, lambda s: s.get("screen") == "title" and s.get("renderer"), 300)
-    return proc, control, log_path, log, game_dir, sock, Path(env["SUNRISE_HOME"])
+    return control, log, game_dir, Path(env["SUNRISE_HOME"])
 
 
 def dedicated_server(args, distance, directory):
@@ -517,23 +520,23 @@ def play(args, distance, names, result):
     perf = Path(args.perf or Path(args.build) / "sunrise-perf").resolve()
     if not perf.exists():
         raise SystemExit(f"{perf} is missing: build it with `cargo build --profile fast -p sunrise-perf` or pass --perf")
-    proc, control, _, log, game_dir, sock, home = launch(args, distance, "-join" if joining else "")
+    control, log, game_dir, home = launch(args, distance, "-join" if joining else "")
     server = None
     try:
         if joining:
             server, port = dedicated_server(args, distance, WORK / f"server-{args.label}-rd{distance}")
         else:
-            control(f"open {pb.WORLD} {pb.SEED} creative")
+            control("open-world", folder=pb.WORLD, seed=pb.SEED, creative=True)
             pb.wait_loaded(control, lambda p: True, args.timeout, pb.view_chunks(distance))
         for name in names:
             def run_scenario():
                 if name != "join":
                     return scenario(name, control, distance)
-                control("stats reset")
-                control(f"connect 127.0.0.1:{port}")
+                control("stats", reset=True)
+                control("connect", address=f"127.0.0.1:{port}")
                 pb.wait_loaded(control, lambda p: True, args.timeout, pb.view_chunks(distance))
                 time.sleep(5)
-                reply = control("stats raw reset")
+                reply = control("stats", raw=True, reset=True)
                 return reply.get("frame_ms") or [], reply.get("cpu_ms") or []
             (frames, cpu), slow = captured(control, home, perf, run_scenario)
             slowest, slow_count = slowest_frames(slow, 12, args.spike_ms)
@@ -546,13 +549,8 @@ def play(args, distance, names, result):
             print(f"rd{distance} {name}: " + ", ".join(f"{k} {v}" for k, v in entry.items()
                                                      if k not in ("cpu", "slowest_spans", "frame_ms")), flush=True)
     finally:
-        try:
-            control("quit", timeout=60)
-        except (OSError, ValueError, RuntimeError):
-            pass
-        pb.stop(proc)
+        control.quit()
         log.close()
-        sock.unlink(missing_ok=True)
         shutil.rmtree(game_dir, ignore_errors=True)
         if server:
             server.stop()

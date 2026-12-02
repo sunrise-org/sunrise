@@ -112,6 +112,15 @@ pub trait ItemsHost {
     #[forward_api_output]
     fn item_from_snbt(&self, snbt: &str) -> Option<ItemStack>;
     /// Side: both.
+    /// The stack's component patch only, not the whole stack (no item, no count), as one
+    /// SNBT compound, as `DataComponentPatch.CODEC` writes it to NBT: `{"minecraft:custom_name":"Blade","minecraft:damage":5}` (keys sorted), with a
+    /// removal as `"!minecraft:food":{}`. Every component the stack sets is written, an
+    /// override equal to the item's default included, and transient components are left
+    /// out. A stack with no patch is `{}`. Only the patch: the item and count are
+    /// [`ItemStack::item`] and [`ItemStack::count`]. Builds one string; no registry is read.
+    #[forward_api_inputs]
+    fn item_to_snbt(&self, stack: &ItemStack) -> String;
+    /// Side: both.
     /// Encode an optional item stack as JSON with vanilla's `ItemStack.OPTIONAL_CODEC`
     /// (`ItemStack.CODEC` wrapped in `ExtraCodecs.optionalEmptyMap`) over `JsonOps`:
     /// `None` (an empty stack) encodes as `{}`, and `Some(stack)` encodes as

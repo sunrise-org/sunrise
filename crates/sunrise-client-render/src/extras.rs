@@ -65,14 +65,6 @@ pub struct Extras {
     pub chat_animation: bool,
     /// The indicator bar at the left of a chat line (on by default, as vanilla).
     pub chat_indicator: bool,
-    /// No AI: every AI feature hidden and off (`sunrise_core::no_ai`; the launcher writes it too).
-    pub no_ai: bool,
-    /// Agents may control the game the player starts: it opens its control socket for
-    /// sunrise-ctl and MCP clients (off by default; an agent's own launch always opens it).
-    pub agent_control: bool,
-    /// F3+R and F3+E start/stop a repro recording and write its bundle (off by
-    /// default: a recording copies the world).
-    pub repro_keys: bool,
     /// The wheel over a cycle button in the settings changes it (`CycleButton.mouseScrolled`,
     /// on by default as vanilla); off, the wheel only scrolls the list.
     pub wheel_cycles_settings: bool,
@@ -105,9 +97,6 @@ impl Default for Extras {
             last_shader_pack: String::new(),
             chat_animation: false,
             chat_indicator: true,
-            no_ai: false,
-            agent_control: false,
-            repro_keys: false,
             wheel_cycles_settings: false,
             music_off: Vec::new(),
             music_page: false,
@@ -158,9 +147,6 @@ impl Extras {
                 "lastShaderPack" => e.last_shader_pack = value.to_owned(),
                 "chatAnimation" => e.chat_animation = flag(e.chat_animation),
                 "chatIndicator" => e.chat_indicator = flag(e.chat_indicator),
-                sunrise_core::no_ai::KEY => e.no_ai = flag(e.no_ai),
-                "agentControl" => e.agent_control = flag(e.agent_control),
-                "reproKeys" => e.repro_keys = flag(e.repro_keys),
                 // Retired: every install wrote `wheelCyclesSettings` as true while it was the default.
                 "wheelCyclesSettings" => {}
                 "wheelCyclesListSettings" => {
@@ -207,9 +193,6 @@ impl Extras {
         push("lastShaderPack", &self.last_shader_pack);
         push("chatAnimation", &bool_text(self.chat_animation));
         push("chatIndicator", &bool_text(self.chat_indicator));
-        push(sunrise_core::no_ai::KEY, &bool_text(self.no_ai));
-        push("agentControl", &bool_text(self.agent_control));
-        push("reproKeys", &bool_text(self.repro_keys));
         push(
             "wheelCyclesListSettings",
             &bool_text(self.wheel_cycles_settings),
@@ -318,11 +301,6 @@ pub enum Item {
     ChatAnimation,
     /// The coloured bar at the left of a chat line.
     ChatIndicator,
-    /// Not on the Gameplay page: the AI Agent page shows No AI and Agent Control.
-    NoAi,
-    AgentControl,
-    /// On the AI Agent page, next to Agent Control: the F3 recording shortcuts.
-    ReproKeys,
     WheelCyclesSettings,
     Pregen,
     /// Chat options.
@@ -369,9 +347,6 @@ impl Item {
             Item::UiSoundReserve => "sunrise.extras.ui_sound_reserve",
             Item::MusicPage => "sunrise.extras.music_page",
             Item::ShaderPackKey => "sunrise.extras.shader_pack_key",
-            Item::NoAi => "sunrise.extras.no_ai",
-            Item::AgentControl => "sunrise.extras.agent_control",
-            Item::ReproKeys => "sunrise.extras.repro_keys",
             Item::ChatAnimation => "sunrise.extras.chat_animation",
             Item::ChatIndicator => "sunrise.extras.chat_indicator",
             Item::WheelCyclesSettings => "sunrise.extras.wheel_cycles_settings",
@@ -388,9 +363,6 @@ impl Item {
             Item::UiSoundReserve => "sunrise.extras.ui_sound_reserve.tooltip",
             Item::MusicPage => "sunrise.extras.music_page.tooltip",
             Item::ShaderPackKey => "sunrise.extras.shader_pack_key.tooltip",
-            Item::NoAi => "sunrise.extras.no_ai.tooltip",
-            Item::AgentControl => "sunrise.extras.agent_control.tooltip",
-            Item::ReproKeys => "sunrise.extras.repro_keys.tooltip",
             Item::ChatAnimation => "sunrise.extras.chat_animation.tooltip",
             Item::ChatIndicator => "sunrise.extras.chat_indicator.tooltip",
             Item::WheelCyclesSettings => "sunrise.extras.wheel_cycles_list_settings.tooltip",
@@ -418,9 +390,6 @@ impl Item {
             Item::ShaderPackKey => "Shader pack key",
             Item::ChatAnimation => "Smooth chat",
             Item::ChatIndicator => "Message indicator",
-            Item::NoAi => "No AI",
-            Item::AgentControl => "Agent Control",
-            Item::ReproKeys => "Recording shortcuts",
             Item::WheelCyclesSettings => "Scroll wheel changes settings",
             Item::Pregen => "Chunk pregeneration",
             Item::Chat(o) => o.caption(),
@@ -459,15 +428,6 @@ impl Item {
                 "A new chat line slides in from the left while it fades in, instead of appearing whole."
             }
             Item::ChatIndicator => "The coloured bar at the left of a chat line.",
-            Item::NoAi => {
-                "Hides and turns off every AI feature: agent control, sunrise-ctl and the MCP servers. The launcher's switch too."
-            }
-            Item::AgentControl => {
-                "Your own AI agent can play this game through sunrise-ctl or an MCP client, on this computer only."
-            }
-            Item::ReproKeys => {
-                "F3+R starts or stops a repro recording and F3+E writes its bundle. Off by default: a recording copies the world."
-            }
             Item::Chat(o) => o.description(),
             Item::WheelCyclesSettings => {
                 "The scroll wheel over a button in the settings changes its value, as in vanilla. Off, the wheel only scrolls the list."
@@ -498,9 +458,6 @@ impl Item {
             Item::MusicPage => e.music_page,
             Item::ChatAnimation => e.chat_animation,
             Item::ChatIndicator => e.chat_indicator,
-            Item::NoAi => e.no_ai,
-            Item::AgentControl => e.agent_control,
-            Item::ReproKeys => e.repro_keys,
             Item::WheelCyclesSettings => e.wheel_cycles_settings,
             Item::Pregen => e.pregen,
             Item::Chat(o) => o.switch(&e.chat),
@@ -527,9 +484,6 @@ impl Item {
             Item::MusicPage => e.music_page = !e.music_page,
             Item::ChatAnimation => e.chat_animation = !e.chat_animation,
             Item::ChatIndicator => e.chat_indicator = !e.chat_indicator,
-            Item::NoAi => e.no_ai = !e.no_ai,
-            Item::AgentControl => e.agent_control = !e.agent_control,
-            Item::ReproKeys => e.repro_keys = !e.repro_keys,
             Item::WheelCyclesSettings => e.wheel_cycles_settings = !e.wheel_cycles_settings,
             Item::Pregen => e.pregen = !e.pregen,
             Item::Chat(o) => o.cycle(&mut e.chat),

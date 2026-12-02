@@ -1,0 +1,8 @@
+id = "sunrise_agent"
+name = "Sunrise Agent Control"
+version = "0.1.0"
+description = "Lets your own AI agent or a script play the game through sunrise-ctl and its MCP server. Turn it off to turn off agent control."
+authors = ["The Sunrise contributors"]
+license = "PolyForm Shield 1.0.0"
+side = "client"
+builtin = true

@@ -18,7 +18,7 @@ console` attaches through a pipe, runs two commands and shows what they log.
 
 Everything runs in a fresh temporary folder with fresh SUNRISE_HOME and XDG folders and no audio. Logs go
 to --out. Build first:
-    cargo build --profile fast -p sunrise-game -p sunrise-client-lib --bins -p sunrise-bots -p sunrise-server
+    cargo build --profile fast -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins -p sunrise-bots -p sunrise-server
 """
 import argparse
 import http.client

@@ -14,7 +14,20 @@ use sunrise_telemetry::{Item, Payload, Source, outbox};
 
 #[path = "benchmark_retention.rs"]
 mod benchmark_retention;
-pub use benchmark_retention::{keep_benchmark, version};
+pub use benchmark_retention::version;
+
+/// Keeps an opted-in benchmark report in the launcher's outbox.
+pub fn keep_benchmark(home: &Path, report: &sunrise_bench::Report) {
+    let Ok(data) = serde_json::to_value(report.for_upload()) else {
+        return;
+    };
+    if let Err(e) = outbox::push(
+        home,
+        &Item::new(Source::Game, version(), Payload::Benchmark(data)),
+    ) {
+        log::warn!("Sunrise: could not keep the benchmark report to send: {e}");
+    }
+}
 
 /// A session shorter than this says too little to keep.
 const MIN_SECONDS: f32 = 60.0;

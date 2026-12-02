@@ -144,7 +144,9 @@ impl ClientBossBarEntry {
 pub enum BlockBreakingState {
     /// No block is currently being broken.
     Idle,
-    /// The client's current breaking target and predicted progress.
+    /// The client's current breaking target and predicted progress. Match it with `..`:
+    /// fields may be added.
+    #[non_exhaustive]
     Breaking {
         /// The target block.
         position: BlockPos,
@@ -152,7 +154,24 @@ pub enum BlockBreakingState {
         progress: f32,
         /// The visible crack stage, 0 through 9; absent while progress is zero.
         stage: Option<u8>,
+        /// Ticks spent breaking this block (`MultiPlayerGameMode.destroyTicks`), counted from
+        /// 0 when breaking starts; a whole number, as the client's prediction counts it.
+        ticks: f32,
     },
+}
+
+impl BlockBreakingState {
+    /// A [`Self::Breaking`] state from its parts.
+    // hidden: a game-side helper, not part of the mod surface
+    #[doc(hidden)]
+    pub fn breaking(position: BlockPos, progress: f32, stage: Option<u8>, ticks: f32) -> Self {
+        Self::Breaking {
+            position,
+            progress,
+            stage,
+            ticks,
+        }
+    }
 }
 
 /// The live player list as the Tab overlay draws it (`PlayerTabOverlay`), read with

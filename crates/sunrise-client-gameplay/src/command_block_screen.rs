@@ -114,6 +114,14 @@ impl CommandBlockScreen {
         let state = (self.track_output, self.mode, self.conditional, self.auto);
         button_narration(b, state, rect, tr)
     }
+    /// Whether `b` is one of the switches, `CycleButton`s that show only their value (so
+    /// [`Self::label`] is the value's message).
+    pub fn is_cycle(b: Button) -> bool {
+        match b {
+            Button::Output | Button::Mode | Button::Conditional | Button::Auto => true,
+            Button::Done | Button::Cancel => false,
+        }
+    }
     pub fn label(&self, b: Button) -> Text {
         let tr = |key: &str| Text::translate(key, &[]);
         match b {

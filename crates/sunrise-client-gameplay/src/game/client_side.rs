@@ -14,11 +14,6 @@ pub(in crate::game) mod advancements_client;
 #[cfg(feature = "client")]
 #[path = "interface/advancements_screen.rs"]
 pub mod advancements_screen;
-#[path = "runtime/agent/mod.rs"]
-pub mod agent;
-#[cfg(feature = "client")]
-#[path = "runtime/agent_settings.rs"]
-pub(in crate::game) mod agent_settings;
 #[cfg(feature = "client")]
 #[path = "mobs/allays_client.rs"]
 pub(in crate::game) mod allays_client;
@@ -147,6 +142,9 @@ pub(in crate::game) mod dialogs;
 #[path = "mobs/dragon_client.rs"]
 pub(in crate::game) mod dragon_client;
 #[cfg(feature = "client")]
+#[path = "runtime/driver.rs"]
+pub(in crate::game) mod driver;
+#[cfg(feature = "client")]
 #[path = "interface/dynamic_lights.rs"]
 pub(in crate::game) mod dynamic_lights;
 #[cfg(any(test, feature = "client"))]
@@ -169,8 +167,6 @@ pub(in crate::game) mod equipment_piece;
 #[cfg(feature = "client")]
 #[path = "runtime/event_loop.rs"]
 pub mod event_loop;
-#[path = "runtime/events.rs"]
-pub(in crate::game) mod events;
 #[cfg(feature = "client")]
 #[path = "interface/extras.rs"]
 pub mod extras;
@@ -250,9 +246,7 @@ pub(in crate::game) mod ime;
 #[cfg(feature = "client")]
 #[path = "modding/initial_client_models.rs"]
 pub(in crate::game) mod initial_client_models;
-#[cfg(feature = "client")]
-#[path = "runtime/input_trace.rs"]
-pub mod input_trace;
+pub use crate::input_origin;
 #[cfg(feature = "client")]
 #[path = "world/integrated_client.rs"]
 pub mod integrated_client;
@@ -442,6 +436,9 @@ mod native_render_hooks_tests;
 #[path = "modding/native_render_state_modifiers.rs"]
 pub mod native_render_state_modifiers;
 #[cfg(feature = "client")]
+#[path = "modding/native_saves.rs"]
+pub(in crate::game) mod native_saves;
+#[cfg(feature = "client")]
 #[path = "modding/native_section_dirty.rs"]
 pub(in crate::game) mod native_section_dirty;
 #[cfg(feature = "client")]
@@ -465,6 +462,10 @@ mod title_panorama_tests;
 mod world_text_frame_tests;
 #[cfg(feature = "client")]
 pub use crate::game::native_hooks as native_hooks_client;
+#[cfg(feature = "client")]
+#[cfg(test)]
+#[path = "modding/native_client_reads_tests.rs"]
+mod native_client_reads_tests;
 #[path = "modding/native_hotbar_slot.rs"]
 pub mod native_hotbar_slot;
 #[cfg(feature = "client")]
@@ -662,22 +663,13 @@ pub mod remote_tags;
 #[path = "network/remote_vehicles.rs"]
 pub mod remote_vehicles;
 #[cfg(feature = "client")]
-#[path = "interface/render_control.rs"]
-pub(in crate::game) mod render_control;
-#[cfg(feature = "client")]
 #[path = "interface/render_settings.rs"]
 pub(in crate::game) mod render_settings;
 #[path = "interface/render_tick.rs"]
 pub(in crate::game) mod render_tick;
 #[cfg(feature = "client")]
-#[path = "runtime/repro.rs"]
-pub(in crate::game) mod repro;
-#[cfg(feature = "client")]
 #[path = "runtime/resource_loader.rs"]
 pub mod resource_loader;
-#[cfg(feature = "client")]
-#[path = "runtime/saves_control.rs"]
-pub(in crate::game) mod saves_control;
 #[cfg(feature = "client")]
 #[path = "world/saving_client.rs"]
 pub(in crate::game) mod saving_client;
@@ -694,6 +686,10 @@ pub mod screen_widgets;
 #[cfg(feature = "client")]
 #[path = "interface/screens.rs"]
 pub(in crate::game) mod screens;
+#[cfg(feature = "client")]
+#[cfg(test)]
+#[path = "interface/screenshot_request_tests.rs"]
+pub(in crate::game) mod screenshot_request_tests;
 #[cfg(feature = "client")]
 #[path = "runtime/screenshot_sequence.rs"]
 pub(in crate::game) mod screenshot_sequence;
@@ -756,9 +752,6 @@ pub(in crate::game) mod stack_attribute_tooltip;
 #[cfg(feature = "client")]
 #[path = "interface/startup_menu.rs"]
 pub mod startup_menu;
-#[cfg(feature = "client")]
-#[path = "runtime/station_control.rs"]
-pub(in crate::game) mod station_control;
 #[path = "blocks/stations.rs"]
 pub mod stations;
 #[cfg(feature = "client")]
@@ -829,9 +822,6 @@ pub(in crate::game) mod trident_client;
 #[cfg(feature = "client")]
 #[path = "interface/tutorial.rs"]
 pub(in crate::game) mod tutorial;
-#[cfg(feature = "client")]
-#[path = "runtime/ui_control.rs"]
-pub(in crate::game) mod ui_control;
 #[cfg(feature = "client")]
 #[path = "items/using_item_client.rs"]
 pub(in crate::game) mod using_item_client;
@@ -988,9 +978,6 @@ pub mod lan_actions_client;
 #[cfg(feature = "client")]
 #[path = "network/lan/mod_client.rs"]
 pub(in crate::game) mod lan_client;
-#[cfg(feature = "client")]
-#[path = "administration/lan_op_client.rs"]
-pub(in crate::game) mod lan_op_client;
 #[cfg(feature = "client")]
 #[path = "network/lan_particles_client.rs"]
 pub(in crate::game) mod lan_particles_client;
@@ -1205,8 +1192,9 @@ pub struct ClientState {
         nether_portal_client::respawn_attributes_state::RespawnAttributes,
     pub(in crate::game) packet_holds: std::cell::RefCell<native_net::packet_hold::Holds>,
     pub(in crate::game) native_leave: Option<native_disconnect::LeaveRequest>,
-    /// The running agent action from the control socket (game/runtime/agent/mod.rs).
-    pub agent: agent::Agent,
+    /// A control fixture's barrier with no server thread: hold simulation and packet handling,
+    /// not transport threads (the Driver's `server-hold`).
+    pub(in crate::game) hold_server: bool,
     /// Connected to a server: the world comes from the network (game/network/remote/mod.rs).
     pub remote: Option<remote_client::Remote>,
     /// The packet's entity type, available to the constructor's size callback.
@@ -1676,10 +1664,6 @@ pub struct ClientState {
     /// `CreativeModeInventoryScreen.ignoreTextInput`: the chat key opened the
     /// search tab, so the letter it carries is not typed into the box.
     pub(in crate::game::client_side) creative_ignore_text: bool,
-    /// The Agent Control setting the socket was last opened or closed for (`agent_settings`).
-    pub(in crate::game::client_side) agent_control_on: bool,
-    /// When an agent's last command came.
-    pub(in crate::game::client_side) agent_last: Option<Instant>,
     pub(in crate::game::client_side) frame_stats: sunrise_sim::control::FrameStats,
     /// This thread's and all threads' allocation counts at the last rendered frame.
     pub(in crate::game::client_side) alloc_mark: Option<(
@@ -1766,6 +1750,9 @@ pub struct ClientState {
     pub(in crate::game::client_side) text_selection: sunrise_client::clipboard::AppendSelection,
     /// The client loop consumes a mod's quit request outside the calling hook.
     pub(in crate::game::client_side) client_quit: std::cell::Cell<saving::ClientQuit>,
+    /// The client loop runs a mod's open-world or join-server request outside the calling hook.
+    pub(in crate::game::client_side) mod_title_request:
+        std::cell::RefCell<Option<sunrise_client::title::Action>>,
     /// The world was saved for the application ending (`save_for_exit`).
     pub saved_for_exit: bool,
     /// The last world frame reached the swap chain. A window the compositor
@@ -1849,9 +1836,10 @@ pub struct ClientState {
     /// The mod screen of a menu open on this client (`native_screen`).
     pub mod_screen: ClientOnly<Option<native_hooks_client::OpenNativeScreen>>,
     pub creative_screen: ClientOnly<Creative>,
-    /// Control replies waiting for a rendered frame or a benchmark deadline.
+    /// The one capture outside F2 and the world icon: the control command's reply or a mod's
+    /// `request_screenshot`.
     pub(in crate::game::client_side) pending_screenshot:
-        ClientOnly<Option<std::sync::mpsc::Sender<String>>>,
+        ClientOnly<Option<screenshot_writer::ScreenshotWaiter>>,
     /// `screenshot-sequence` while it runs.
     pub(in crate::game::client_side) screenshot_sequence:
         ClientOnly<Option<screenshot_sequence::Sequence>>,
@@ -1859,7 +1847,9 @@ pub struct ClientState {
     pub(in crate::game::client_side) pending_render_capture:
         ClientOnly<Option<std::sync::mpsc::Sender<String>>>,
     pub(in crate::game::client_side) pending_bench:
-        ClientOnly<Option<(Instant, std::sync::mpsc::Sender<String>, bool)>>,
+        ClientOnly<Option<(Instant, driver::Responder, bool)>>,
+    /// The Driver's queue, when `--benchmark` or the `sunrise-dev` binary drives the game.
+    pub(in crate::game::client_side) driver: ClientOnly<Option<driver::DriverHost>>,
     /// Main-hand input captured by a client mod, independent of living-item use.
     pub client_item_use: ClientShared<Option<native_claimed_items::ActiveClientItemUse>>,
     /// The server menu (its window id and `ClientMenu` generation) the open mod screen was
@@ -1883,12 +1873,6 @@ pub struct ClientState {
         ClientOnly<RefCell<particle_culling::ParticleAsyncState>>,
     /// A scripted flight from the control socket (`fly`).
     pub(in crate::game::client_side) flight: ClientOnly<Option<control::Flight>>,
-    /// Widget commands waiting for the frame after a click (game/runtime/ui_control.rs).
-    pub(in crate::game::client_side) ui_wait: ClientOnly<ui_control::UiWait>,
-    /// Who caused each input event: a person, an agent or the game (game/runtime/input_trace.rs).
-    pub(in crate::game::client_side) input_trace: ClientOnly<input_trace::InputTrace>,
-    /// A repro recording, export or replay (game/runtime/repro.rs).
-    pub(in crate::game::client_side) repro: ClientOnly<repro::Repro>,
     /// Client work survives a disconnect; packets and credits stay with their physical listener.
     pub client_tasks: ClientOnly<sunrise_client::net::ClientTasks>,
     pub(in crate::game::client_side) pending_client_tasks:
@@ -2013,7 +1997,7 @@ impl ClientState {
             respawn_attributes: Default::default(),
             packet_holds: Default::default(),
             native_leave: None,
-            agent: agent::Agent::default(),
+            hold_server: false,
             remote: None,
             constructing_size_kind: None,
             realm_session: false,
@@ -2256,8 +2240,6 @@ impl ClientState {
             bee_stinger_model: prepared.bee_stinger_model,
             creative_search_named: None,
             creative_ignore_text: false,
-            agent_control_on: false,
-            agent_last: None,
             frame_stats: Default::default(),
             alloc_mark: None,
             tick_script: effects.tick_script,
@@ -2296,6 +2278,7 @@ impl ClientState {
             gamemode_switcher: None,
             text_selection: Default::default(),
             client_quit: std::cell::Cell::new(saving::ClientQuit::Running),
+            mod_title_request: std::cell::RefCell::new(None),
             saved_for_exit: false,
             frame_drawn: true,
             world_icon: None,
@@ -2347,10 +2330,8 @@ impl ClientState {
             screenshot_sequence: wc.screenshot_sequence,
             pending_render_capture: wc.pending_render_capture,
             pending_bench: wc.pending_bench,
+            driver: wc.driver,
             flight: wc.flight,
-            ui_wait: wc.ui_wait,
-            input_trace: wc.input_trace,
-            repro: wc.repro,
             occlusion: wc.occlusion,
             async_particle_culler: wc.async_particle_culler,
             native_mod_screen_menu: None,
@@ -2498,10 +2479,6 @@ pub(in crate::game) mod payload_transport_client;
 #[cfg(feature = "client")]
 #[path = "interface/advancements/toast_client.rs"]
 pub mod advancement_toast;
-
-#[cfg(feature = "client")]
-#[path = "runtime/blockctl_client.rs"]
-pub(in crate::game) mod blockctl_client;
 
 #[path = "network/raw_backlog.rs"]
 pub(in crate::game) mod raw_backlog;

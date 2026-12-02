@@ -754,3 +754,10 @@ if let Some(bytes) = ticket.poll_readback(host)? {
   device's memory: running out is `BufferError::ExceedsDeviceLimit`.
 - **Letting go.** `ticket.release(host)` drops a ticket you no longer want. See `ReadbackTicket`
   for how reloads and device replacement affect outstanding tickets.
+
+## Saving the frame as a PNG
+
+`ClientHost::request_screenshot(ScreenshotPath::new(path)?)` writes the next drawn frame to an
+absolute path, as vanilla's `Screenshot.grab` does, and returns a `ScreenshotTicket`. The result
+arrives in the `screenshot_taken` hook with that ticket once the file is written. One capture is
+pending at a time; see the rustdoc on `request_screenshot` and `ScreenshotError` for the refusals.

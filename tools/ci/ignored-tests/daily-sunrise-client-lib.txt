@@ -22,10 +22,6 @@ sunrise-client-lib client_perf::tests::health_samples_carry_the_process_gauges_a
 sunrise-client-lib client_perf::tests::sampled::each_side_samples_its_own_thread_and_side_client_selects_the_render_thread lib daily slow
 sunrise-client-lib client_perf::tests::sampled::the_render_thread_samples_count_the_frames_the_run_made lib daily slow
 sunrise-client-lib client_perf::tests::status_grows_with_the_capture lib daily slow
-sunrise-sim control::tests::a_request_longer_than_the_limit_is_refused lib daily network
-sunrise-sim control::tests::long_tcp_endpoint_opens lib daily network
-sunrise-sim control::tests::tcp_endpoint_round_trip lib daily network
-sunrise-sim control::tests::tcp_refuses_a_wrong_token lib daily network
 sunrise-sim datapack_net::transport::tests::incompressible_large_registry_snapshot_fits_each_frame_and_activates_only_when_complete lib daily slow
 sunrise-sim entities::armor_stand_motion_tests::a_no_gravity_stand_stays_put lib daily resources
 sunrise-sim entities::armor_stand_motion_tests::a_stand_lands_on_and_stops_at_the_entity_boxes_it_is_given lib daily resources
@@ -74,7 +70,6 @@ sunrise-sim lan::tests::lan_and_loopback_configs_use_the_neutral_reason_without_
 sunrise-sim lan::viewed_levels::tests::a_viewed_sound_reaches_a_viewer_holding_its_chunk_within_its_distance lib daily network
 sunrise-sim lan::viewed_levels::tests::with_no_viewer_no_copy_is_built lib daily network
 sunrise-sim lan::waypoints::tests::moves_by_receiver_match_the_loop lib daily slow
-sunrise-client-lib launch::tests::launch_refuses_a_socket_path_too_long bin:sunrise-ctl daily child-process
 sunrise-sim menu::equip_movement::tests::occupied_equipment_cursor_and_hotbar_swaps_ask_once_per_click lib daily resources
 sunrise-sim mobs::ai::age_up_tests::a_goat_that_grows_up_on_its_tick_gets_the_adult_attack_damage lib daily resources
 sunrise-sim mobs::ai::age_up_tests::age_clocks_tick_with_no_ai_and_respect_baby_age_lock lib daily resources

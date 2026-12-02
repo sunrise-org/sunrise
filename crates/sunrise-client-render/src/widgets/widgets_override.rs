@@ -42,6 +42,19 @@ pub struct EngineWidgetKey {
     pub occurrence: u32,
 }
 
+/// The value an engine widget shows, as its drawer holds it (engine text, not yet the mod API's).
+#[derive(Clone, Debug, PartialEq)]
+pub enum EngineWidgetValue {
+    /// `EditBox.getValue`.
+    Text(String),
+    /// `AbstractSliderButton.value`, `0.0..=1.0`.
+    Number(f64),
+    /// The message of `CycleButton.getValue`, without the caption.
+    Choice(Text),
+    /// `Checkbox.selected`.
+    Checked(bool),
+}
+
 /// One engine widget discovered during a collector pass or observed during a live override pass.
 #[derive(Clone, Debug)]
 pub struct CollectedWidget {
@@ -51,6 +64,12 @@ pub struct CollectedWidget {
     pub active: bool,
     pub tab_order_group: i32,
     pub native_action: Option<u64>,
+    /// The kind its drawer declared with [`with_widget_state`], else the one its bucket implies.
+    pub kind: mod_api::client::widgets::WidgetKind,
+    /// The value its drawer declared with [`with_widget_state`].
+    pub value: Option<EngineWidgetValue>,
+    /// Whether its drawer drew it keyboard-focused (`ContainerEventHandler.getFocused`).
+    pub focused: bool,
 }
 
 /// Mod-applied overrides for one engine widget on the active screen instance.
@@ -198,6 +217,7 @@ thread_local! {
     static SELECTED_ENGINE_WIDGET: RefCell<Option<EngineWidgetKey>> = const { RefCell::new(None) };
     static LAST_TARGET_META: RefCell<Option<(EngineWidgetKey, i32)>> = const { RefCell::new(None) };
     static NATIVE_ACTION: Cell<Option<u64>> = const { Cell::new(None) };
+    static WIDGET_STATE: RefCell<Option<(mod_api::client::widgets::WidgetKind, Option<EngineWidgetValue>)>> = const { RefCell::new(None) };
 }
 
 /// Clone the collector identity and resolved `tab_order_group` of the engine widget most recently
@@ -342,6 +362,43 @@ pub fn with_native_action<R>(tag: u64, f: impl FnOnce() -> R) -> R {
     }
     let _guard = Guard(NATIVE_ACTION.replace(Some(tag)));
     f()
+}
+
+/// Declare the kind and value of the next engine widget resolved within `f`, for
+/// `ScreenChild::kind` and `ScreenChild::value`. `value` runs only while widgets are being
+/// collected or overridden, so the unmodded draw path costs two `Cell::get` checks.
+pub fn with_widget_state<R>(
+    kind: mod_api::client::widgets::WidgetKind,
+    value: impl FnOnce() -> Option<EngineWidgetValue>,
+    f: impl FnOnce() -> R,
+) -> R {
+    if BYPASS_OVERRIDES.get() || !(COLLECTING.get() || HAS_OVERRIDES.get()) {
+        return f();
+    }
+    struct Guard(
+        Option<(
+            mod_api::client::widgets::WidgetKind,
+            Option<EngineWidgetValue>,
+        )>,
+    );
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            WIDGET_STATE.set(self.0.take());
+        }
+    }
+    let _guard = Guard(WIDGET_STATE.replace(Some((kind, value()))));
+    f()
+}
+
+/// The kind a widget of `bucket` is when its drawer declared none.
+fn bucket_kind(bucket: WidgetBucket) -> mod_api::client::widgets::WidgetKind {
+    use mod_api::client::widgets::WidgetKind;
+    match bucket {
+        WidgetBucket::Button => WidgetKind::Button,
+        WidgetBucket::Slider => WidgetKind::Slider,
+        WidgetBucket::Field => WidgetKind::EditBox,
+        WidgetBucket::Checkbox => WidgetKind::Checkbox,
+    }
 }
 
 /// Resolve a captured drag target's `(original_rect, resolved_rect)` directly from the active
@@ -710,6 +767,11 @@ pub fn resolve_engine_widget(input: EngineWidgetInput<'_>) -> ResolvedEngineWidg
     }
     let mut key = engine_widget_key(input.bucket, input.label, input.explicit_key, 0);
     let native_action = NATIVE_ACTION.get();
+    // The first widget resolved under `with_widget_state` takes the declared state.
+    let (kind, value) = WIDGET_STATE
+        .take()
+        .unwrap_or_else(|| (bucket_kind(input.bucket), None));
+    let focused = input.focused;
     if collecting {
         COLLECTOR.with_borrow_mut(|slot| {
             let Some(state) = slot.as_mut() else {
@@ -736,6 +798,9 @@ pub fn resolve_engine_widget(input: EngineWidgetInput<'_>) -> ResolvedEngineWidg
                 active: input.active,
                 tab_order_group: input.tab_order_group,
                 native_action,
+                kind,
+                value,
+                focused,
             });
         });
         return ResolvedEngineWidget::Skip;
@@ -766,6 +831,9 @@ pub fn resolve_engine_widget(input: EngineWidgetInput<'_>) -> ResolvedEngineWidg
             active: input.active,
             tab_order_group: input.tab_order_group,
             native_action,
+            kind,
+            value,
+            focused,
         });
         if pass.maps.suppress_all {
             pass.output.hits.push(EngineHitEntry {

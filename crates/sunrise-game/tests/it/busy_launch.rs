@@ -27,7 +27,7 @@ fn invalid_options_keep_usage_status_even_when_the_managed_install_is_busy() {
     let _busy = registry.lock(&directory, LockMode::Exclusive).unwrap();
     for (args, status, error) in [
         (vec!["--width", "wide"], 2, "--width:"),
-        (vec!["--bogus", "value"], 2, "--bogus: unknown option"),
+        (vec!["--seed"], 2, "missing value after --seed"),
         (vec!["--frames", "1"], 78, "operation would block"),
     ] {
         let output = Command::new(&executable)

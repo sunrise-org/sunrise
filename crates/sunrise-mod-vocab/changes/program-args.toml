@@ -1,0 +1,7 @@
+ids = [
+  "handle:RegistrationContext::program_args",
+  "handle:runtime_environment::RuntimeEnvironment::program_args",
+  "handle:runtime_environment::RuntimeEnvironment::with_program_args",
+]
+why = "Gives mods the command-line arguments the engine's client parser did not take (vanilla Main's non-option arguments, NeoForge's program arguments), with --control and --control-socket, so the agent-control mod finds its endpoint in register without engine code naming it (#7300 R5). The client parser now collects unknown options instead of refusing them."
+migrate = "Additive: nothing to change."

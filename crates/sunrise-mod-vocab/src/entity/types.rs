@@ -785,9 +785,10 @@ impl ItemEntityRef {
     pub fn entity(self) -> EntityRef {
         self.0
     }
-    /// Read the live `ItemEntity.getItem` on the server, without copying the stack.
-    /// This sees earlier writes, including those in an open transaction. Aborting that
-    /// transaction rolls back its journaled writes.
+    /// Read the live `ItemEntity.getItem`, without copying the stack. On the server this
+    /// sees earlier writes, including those in an open transaction; aborting that
+    /// transaction rolls back its journaled writes. On a client it is the stack the server
+    /// last synced (`ItemEntity.DATA_ITEM`).
     ///
     /// Returns `Some` of `read`'s result, or `None` without calling it if the item was
     /// removed, the handle is stale, or the stack is unavailable. Use

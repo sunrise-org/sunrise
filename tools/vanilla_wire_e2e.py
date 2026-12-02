@@ -25,7 +25,7 @@ Rules (vanilla's code in brackets):
   python3 tools/vanilla_wire_e2e.py --rules no-play-before-login --login-delay 2
 
 Every game and server here runs in fresh temporary folders (SUNRISE_HOME, SUNRISE_LAUNCHER_HOME, XDG_*), with no
-audio and no self-update. Needs .local (the vanilla jars and prepared resources) and a built sunrise-client and
+audio and no self-update. Needs .local (the vanilla jars and prepared resources) and a built sunrise-official and
 sunrise-ctl (--bin DIR, default target/fast).
 """
 import argparse
@@ -197,7 +197,7 @@ def run(args, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin', default=str(lab.cargo_target() / 'fast'), help='sunrise-client and sunrise-ctl')
+    parser.add_argument('--bin', default=str(lab.cargo_target() / 'fast'), help='sunrise-official and sunrise-ctl')
     parser.add_argument('--out', default=str(lab.LOCAL / 'vanilla-wire-e2e'))
     parser.add_argument('--rules', default=','.join(RULES), type=lambda s: s.split(','),
                         help='comma-separated rule names (default: all)')

@@ -8,7 +8,7 @@
 
 use crate::{
     game::{ClientGame, host::draw::GameDrawContext},
-    input_trace::InputOrigin,
+    input_origin::InputOrigin,
 };
 use mod_api::{__private::game::CallbackOwner, DrawContext, client::widgets::ContextMenuEntry};
 use std::collections::HashSet;
@@ -90,21 +90,6 @@ impl ContextMenuInput {
         }
         if !self.unowned_keys.is_empty() {
             self.unowned_keys.clear();
-        }
-    }
-
-    pub(super) fn clear_agent(&mut self) {
-        if !self.owned_buttons.is_empty() {
-            self.owned_buttons
-                .retain(|(source, _)| *source != MouseSource::Agent);
-        }
-        if !self.owned_keys.is_empty() {
-            self.owned_keys
-                .retain(|(source, _)| *source != KeySource::Agent);
-        }
-        if !self.unowned_keys.is_empty() {
-            self.unowned_keys
-                .retain(|(source, _)| *source != KeySource::Agent);
         }
     }
 

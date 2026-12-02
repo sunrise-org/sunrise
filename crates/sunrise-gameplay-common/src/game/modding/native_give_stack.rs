@@ -1,5 +1,5 @@
 //! SNBT and JSON item parsing/encoding for mods (`item_from_snbt`, `item_to_json`, `item_from_json`).
-use crate::game::api_values::{StackReadError, TryIntoApi, stack_value};
+use crate::game::api_values::{StackReadError, TryIntoApi, decode_stack_record, stack_value};
 use mod_api::{ItemJsonError, StackError, StackWriteError};
 use sunrise_items::item_nbt;
 use sunrise_world::component_value::json::JsonError;
@@ -54,6 +54,16 @@ pub trait NativeGiveStackGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             log::warn!("{caller}: item_from_snbt: {error}");
         })
         .ok()
+    }
+
+    /// `DataComponentPatch.CODEC` over NBT, written as SNBT: the explicit component snapshot the
+    /// control replies print. The patch codec never reads the item, so none is resolved.
+    fn item_to_snbt(&self, stack: &mod_api::ItemStack) -> String {
+        let engine = decode_stack_record(stack, std::sync::Arc::from(""));
+        sunrise_items::item_data::component_snapshot(&engine).map_or_else(
+            || "{}".to_owned(),
+            |patch| sunrise_game_data::snbt::to_snbt(&patch),
+        )
     }
 
     /// `ItemStack.OPTIONAL_CODEC` (`ExtraCodecs.optionalEmptyMap(ItemStack.CODEC)`) over `JsonOps`.

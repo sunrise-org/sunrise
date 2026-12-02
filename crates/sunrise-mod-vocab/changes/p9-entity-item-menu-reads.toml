@@ -1,0 +1,20 @@
+ids = [
+  "method:prelude::ItemsHost::item_to_snbt",
+  "method:prelude::ItemEntitiesHost::item_entity",
+  "method:prelude::EntitiesHost::experience_orb",
+  "method:prelude::EntitiesServerHost::experience_orb",
+  "trait:prelude::EntitiesServerHost",
+  "trait:prelude::MerchantsHost",
+  "method:prelude::MerchantsHost::merchant",
+  "method:prelude::MerchantsServerHost::merchant",
+  "trait:prelude::MerchantsServerHost",
+  "handle:ItemEntityRef::with_stack",
+  "handle:ExperienceOrbRef::value",
+  "handle:MerchantRef::profession",
+  "handle:MerchantRef::level",
+  "handle:MerchantRef::villager_type",
+  "handle:PlayerRef::container_menu",
+  "type:BlockBreakingState",
+]
+why = "Client mods read what the server syncs to the window: a dropped item's stack (ItemEntity.DATA_ITEM), an orb's value (ExperienceOrb.DATA_VALUE) and a villager's VillagerData now answer on both sides, so item_entity, experience_orb (moved from EntitiesServerHost to EntitiesHost) and merchant (moved from MerchantsServerHost to the new MerchantsHost) narrow on a client too; the emptied EntitiesServerHost and MerchantsServerHost are removed. item_to_snbt prints a stack's component patch as DataComponentPatch.CODEC writes it, and a client's player_container_menu answers for the lectern's menu (LecternMenu, one book slot) as for every other vanilla MenuType. BlockBreakingState::Breaking gains `ticks` (MultiPlayerGameMode.destroyTicks) and is #[non_exhaustive]."
+migrate = "Replace `EntitiesServerHost::experience_orb` with `EntitiesHost::experience_orb` and `MerchantsServerHost::merchant` with `MerchantsHost::merchant` in explicit trait calls and imports; method calls through `host.` and the prelude need no change. A client mod that expected these narrowers and reads to answer None or Unavailable on a client now gets the synced values. A mod that built `BlockBreakingState::Breaking` or matched all its fields now matches it with `..` (it can no longer build one)."

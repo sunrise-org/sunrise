@@ -270,7 +270,18 @@ pub trait ScreensClientHost {
     /// Live access to the open screen's widgets (both the game's own controls and mounted mod
     /// widgets), exposing the same [`ScreenWidgets`] surface handed to `Hooks::screen_init_pre`
     /// and `Hooks::screen_init_post`. Returns `None` while playing with no screen or overlay open,
-    /// or outside a client window.
+    /// or outside a client window: a headless client has no framebuffer, so it is always `None`
+    /// there.
+    ///
+    /// Covers every screen the engine draws: the overlays (command, link, code of conduct, server
+    /// resource pack prompt, dialogs, book, sign editor) and the win screen; options and debug
+    /// options over the title; the title screen family (title, world list, create world,
+    /// multiplayer) and the remote loading overlay; and every in-world screen (pause, death,
+    /// statistics, advancements, world options, friends, social interactions, server links,
+    /// command block, inventories and the rest). A mod's own screen lists only the widgets mods
+    /// mounted on it. Each [`ScreenChild`](crate::client::widgets::ScreenChild) carries its
+    /// [`WidgetKind`](crate::client::widgets::WidgetKind), its live
+    /// [`WidgetValue`](crate::client::widgets::WidgetValue) and whether it has focus.
     ///
     /// Mutations take effect on the next frame and on subsequent input; stale widget identifiers
     /// from a closed or rebuilt screen return `false` without panicking. Call from a tick, input,
@@ -281,6 +292,32 @@ pub trait ScreensClientHost {
     /// The sign the sign editor is on, its block position and side; None when
     /// no sign editor is open or outside a world.
     fn sign_editor(&self) -> Option<SignEditView>;
+    /// Side: client.
+    /// The book screen open now: a written book's (`BookViewScreen`), a lectern's
+    /// (`LecternScreen`, with the lectern's position) or a book and quill's editor, signing
+    /// included (with no lectern). The page is the one shown, from 0 (`currentPage`), and
+    /// `pages` the book's page count (`getNumPages`): a lectern's screen reads 0 pages until
+    /// the server's menu sends its book. None when no book screen is open or outside a world.
+    /// Cost: a few field reads.
+    #[game_method(open_book_view)]
+    fn open_book(&self) -> Option<BookView>;
+    /// Side: client.
+    /// The server dialog open now (`DialogScreen`, opened by `ClientboundShowDialogPacket` or a
+    /// `show_dialog` click): its definition as the server sent it and what each input holds
+    /// at this moment, typed text included. None when no dialog is open, and while the
+    /// waiting-for-response screen shows after an action (the dialog is gone then); still
+    /// the dialog while the warning screen covers it, since Back returns to it.
+    /// Text the API cannot represent loses its opaque metadata in the copy.
+    /// Cost: one copy of the dialog's texts and values.
+    #[forward_api_output]
+    #[game_method(open_dialog_view)]
+    fn open_dialog(&self) -> Option<DialogView>;
+    /// Side: client.
+    /// The chat box while the chat screen (or the in-bed chat) is open (`ChatScreen.input`):
+    /// its text, and the command suggestions list when it shows
+    /// (`CommandSuggestions.SuggestionsList`) with the entry selected in it. None when no
+    /// chat screen is open. Cost: one copy of the text and the shown suggestions.
+    fn chat_input(&self) -> Option<ChatInputView>;
     /// Side: client.
     /// The mod whose own screen is currently open, if one is (Escape, or
     /// another screen replacing it, closes it). This is a live query for the

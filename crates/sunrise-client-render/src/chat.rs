@@ -1414,21 +1414,18 @@ impl Chat {
         draws.push(GuiDraw::Pop);
         (tooltip, draws)
     }
+    /// The newest `n` messages' contents (`ChatComponent.allMessages`), newest first: whole
+    /// messages, not the lines they wrap to.
+    pub fn recent_messages(&self, n: usize) -> impl DoubleEndedIterator<Item = &Text> {
+        self.messages.iter().take(n).map(|m| &m.content)
+    }
     /// Plain text of the newest messages (for tests and the control socket).
     pub fn recent_lines(&self, n: usize) -> Vec<String> {
-        self.messages
-            .iter()
-            .take(n)
-            .map(|m| m.content.plain())
-            .collect()
+        self.recent_messages(n).map(Text::plain).collect()
     }
     /// The newest messages as components, styles included (control socket).
     pub fn recent_components(&self, n: usize) -> Vec<serde_json::Value> {
-        self.messages
-            .iter()
-            .take(n)
-            .map(|m| m.content.component())
-            .collect()
+        self.recent_messages(n).map(Text::component).collect()
     }
 }
 
@@ -2490,6 +2487,13 @@ impl ChatScreen {
     }
     pub fn suggestions_visible(&self) -> bool {
         self.suggestions.is_some()
+    }
+    /// The suggestions list while it shows (`CommandSuggestions.SuggestionsList`): every entry,
+    /// and the index of the selected one (`current`).
+    pub fn shown_suggestions(&self) -> Option<(&[Suggestion], usize)> {
+        self.suggestions
+            .as_ref()
+            .map(|list| (list.list.as_slice(), list.current))
     }
     /// `CommandSuggestions.getUsageNarration` while the list shows
     /// (`isVisible`): whether Tab cycles it or fills the input in, and

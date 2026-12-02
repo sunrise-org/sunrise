@@ -164,22 +164,11 @@ SCENARIOS = {
 }
 
 
-def sunrise_lines(lines):
-    """A scenario's lines for sunrise-ctl: menu slot ids become its inventory indices (hotbar 0-8, main 9-35)."""
-    out = []
-    for line in lines:
-        w = line.split()
-        if w[0] == 'click-slot':
-            slot = int(w[1])
-            w[1] = str(slot - 36 if 36 <= slot <= 44 else slot)
-        out.append(' '.join(w))
-    return out
-
-
 def script(name, spec, sunrise):
     steps = {0: ['key 1 tap', 'key w down'], 2: ['key w up']}
     for tick, lines in spec['steps'].items():
-        steps.setdefault(tick + PRELUDE, []).extend(sunrise_lines(lines) if sunrise else lines)
+        # click-slot takes vanilla's menu slot index on both games.
+        steps.setdefault(tick + PRELUDE, []).extend(lines)
     return {'name': name, 'ticks': spec['ticks'] + PRELUDE, 'steps': {str(k): v for k, v in sorted(steps.items())}}
 
 
@@ -275,7 +264,7 @@ class HeadlessGame(Game):
                                 SUNRISE_TELEMETRY_URL='off', SUNRISE_TICK_SCRIPT=scripts / 'scenario.json')
         self.base = [str(lab.binary(bins, 'sunrise-ctl')), '--socket', str(work / 'c.sock')]
         self.log = self.home / 'logs' / 'latest.log'
-        reply = self('launch', '--game', lab.binary(bins, 'sunrise-client'), '--headless', '--resources', resources)
+        reply = self('launch', '--game', lab.binary(bins, 'sunrise-official'), '--headless', '--resources', resources)
         self.pid = reply.get('pid')
 
 

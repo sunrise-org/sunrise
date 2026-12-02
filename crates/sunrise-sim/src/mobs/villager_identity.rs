@@ -40,3 +40,12 @@ pub fn reported_profession(mob: &Mob) -> String {
         |index| profession_id(index).to_owned(),
     )
 }
+
+/// `VillagerData.type` as a registry id (`minecraft:plains`): the mob's synced type variant.
+pub fn villager_type_id(mob: &Mob) -> String {
+    let types = &villager::VILLAGER_TYPES;
+    format!(
+        "minecraft:{}",
+        types[mob.extra.variant as usize % types.len()]
+    )
+}

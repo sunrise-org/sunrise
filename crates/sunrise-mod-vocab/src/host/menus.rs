@@ -163,6 +163,41 @@ pub trait MenusClientBackend {
     /// Built per call with one Vec allocation and a table lookup; cache for the menu.
     fn menu_slot_kinds(&self, menu: MenuRef) -> Option<Vec<MenuSlotKind>>;
     /// Side: client.
+    /// The local player's open menu's synced data slot `index` as this client holds it
+    /// (`AbstractContainerMenu.dataSlots`, `ContainerData.get`): the values the server's
+    /// `ClientboundContainerSetDataPacket` sends, read back from the state the client decoded
+    /// them into, in vanilla's slot order for the menu type:
+    ///
+    /// - brewing stand: 0 `brewTime`, 1 `fuel`;
+    /// - furnace, blast furnace, smoker: 0 `litTime`, 1 `litDuration`, 2 `cookingProgress`,
+    ///   3 `cookingTotalTime`;
+    /// - enchantment: 0..=2 `costs`, 3 `enchantmentSeed`, 4..=6 `enchantClue` (the
+    ///   enchantment's network id from the server's registry, -1 for none), 7..=9 `levelClue`
+    ///   (-1 for none);
+    /// - anvil: 0 `cost`;
+    /// - stonecutter: 0 `selectedRecipeIndex` (-1 for none);
+    /// - loom: 0 `selectedBannerPatternIndex` (-1 for none);
+    /// - beacon: 0 `levels`, 1 `primaryPower`, 2 `secondaryPower` (the effect's network id
+    ///   plus one, 0 for none, as `BeaconMenu` encodes them);
+    /// - lectern: 0 `page`;
+    /// - crafter: 0..=8 the slot states (1 disabled, 0 enabled), 9 `triggered`.
+    ///
+    /// Returns `None` for a stale, foreign or closed menu, an index past the menu type's slots,
+    /// a menu type with no data slots (inventory, crafting, chests, smithing, grindstone,
+    /// cartography, merchant), a content mod's menu, an `enchantClue` or beacon power whose
+    /// name the server's registries don't list, and a lectern whose book screen is not
+    /// showing. A value the server has not sent yet reads as the menu's starting value.
+    /// Reading sends nothing. Cost: a match and, for a clue or power, one registry lookup.
+    fn menu_data_slot(&self, menu: MenuRef, index: usize) -> Option<i32>;
+    /// Side: client.
+    /// The local player's open stonecutter's visible recipes' results in button order
+    /// (`StonecutterMenu.getVisibleRecipes`, each entry's `optionDisplay` result), the list the
+    /// client builds for the input it holds from the recipes the server sent; empty with no
+    /// input or no recipe for it. The selected button is [`MenuRef::data_slot`] 0.
+    /// Returns `None` for a stale, foreign or closed menu, and any menu but a stonecutter.
+    /// Built per call, one clone per recipe.
+    fn menu_stonecutter_recipes(&self, menu: MenuRef) -> Option<Vec<ItemStack>>;
+    /// Side: client.
     /// The local player's open merchant menu's synchronized offers, copied in display order
     /// (`MerchantMenu.getOffers`). Includes both payments, the result with its components,
     /// and the synchronized stock and price data. Use [`MerchantOffer::cost_a_count`] for

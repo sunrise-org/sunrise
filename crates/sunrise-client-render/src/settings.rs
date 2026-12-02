@@ -626,13 +626,25 @@ impl Settings {
     pub fn with_option(&self, key: &str, value: &str) -> Result<Self, String> {
         let mut file = self.to_file();
         file.set_text(key, value)?;
+        let edited = key == "renderDistance";
+        Ok(self.with_file_edited(file, edited))
+    }
+    /// These settings with `options.txt` read from `file` (a mod's `set_*_options`, from
+    /// [`Self::to_file`] with its changes); Sunrise's own files and the video modes stay, as
+    /// for [`Self::with_option`]. A render distance that differs from the current one counts as
+    /// the player's edit, as `with_option("renderDistance", ..)` does.
+    pub fn with_file(&self, file: OptionsFile) -> Self {
+        let edited = Self::from_file(file.clone()).render_distance != self.render_distance;
+        self.with_file_edited(file, edited)
+    }
+    fn with_file_edited(&self, file: OptionsFile, render_distance_edited: bool) -> Self {
         let from = Self::from_file(file);
-        let (render_distance_saved, render_distance_edited) = if key == "renderDistance" {
+        let (render_distance_saved, render_distance_edited) = if render_distance_edited {
             (from.render_distance, true)
         } else {
             (self.render_distance_saved, self.render_distance_edited)
         };
-        Ok(Self {
+        Self {
             sunrise: self.sunrise.clone(),
             sunrise_saved: self.sunrise_saved.clone(),
             render_distance_saved,
@@ -642,7 +654,7 @@ impl Settings {
             mods: self.mods.clone(),
             video_modes: self.video_modes.clone(),
             ..from
-        })
+        }
     }
     /// The `options.txt` text (Options.save).
     pub fn serialize(&self) -> String {
@@ -912,8 +924,7 @@ impl Settings {
             reduced_debug_info: self.reduced_debug_info,
             language: self.language.clone(),
             mods: self.mods.clone(),
-            no_ai: self.extras.no_ai,
-            agent_control: self.extras.agent_control,
+            ..SimSettings::default()
         }
     }
 
@@ -929,8 +940,6 @@ impl Settings {
         self.reduced_debug_info = sim.reduced_debug_info;
         self.language.clone_from(&sim.language);
         self.mods.clone_from(&sim.mods);
-        self.extras.no_ai = sim.no_ai;
-        self.extras.agent_control = sim.agent_control;
     }
 }
 

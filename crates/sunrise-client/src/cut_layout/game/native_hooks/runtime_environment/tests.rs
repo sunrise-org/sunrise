@@ -19,6 +19,8 @@ use {
 struct Observed {
     pub registration: Vec<RuntimeEnvironment>,
     later: Vec<RuntimeEnvironment>,
+    /// `RegistrationContext::program_args` at each registration.
+    program_args: Vec<Vec<String>>,
     tests: usize,
 }
 #[cfg(feature = "client")]
@@ -36,16 +38,14 @@ fn from_host(host: &dyn Host, tests: bool) -> RuntimeEnvironment {
 #[mod_api::__subscriptions]
 impl Hooks for Probe {
     fn register(&self, _: &mut dyn mod_api::Registrar, cx: &RegistrationContext) {
-        self.0
-            .lock()
-            .unwrap()
-            .registration
-            .push(RuntimeEnvironment::new(
-                cx.dist(),
-                cx.game_version().to_owned(),
-                cx.sunrise_version().to_owned(),
-                cx.game_tests_enabled(),
-            ));
+        let mut observed = self.0.lock().unwrap();
+        observed.program_args.push(cx.program_args().to_vec());
+        observed.registration.push(RuntimeEnvironment::new(
+            cx.dist(),
+            cx.game_version().to_owned(),
+            cx.sunrise_version().to_owned(),
+            cx.game_tests_enabled(),
+        ));
     }
     fn client_tick_pre(
         &self,
@@ -90,6 +90,7 @@ fn native_process_environment_in_registration_and_game_hosts() {
             "client_env_one",
             "client_env_true",
             "client_env_false",
+            "client_program_args",
             "dedicated_off",
             "dedicated_before",
             "dedicated_after",
@@ -168,6 +169,11 @@ fn native_process_environment_in_registration_and_game_hosts() {
     if case.ends_with("operand") {
         args.extend(["--world".to_owned(), "--game-tests".to_owned()]);
     }
+    if case.ends_with("program_args") {
+        args.extend(
+            ["--control", "--foo", "bar", "--control-socket", "/x.sock"].map(str::to_owned),
+        );
+    }
     let cwd = std::env::current_dir().unwrap();
     let launch = LaunchArguments::parse(args.into_iter(), &cwd, &cwd, None).unwrap();
     let options = Options::from_launch(launch.clone()).unwrap().unwrap();
@@ -178,7 +184,22 @@ fn native_process_environment_in_registration_and_game_hosts() {
         );
     }
     // The same entry capture used before the executable loads any code.
-    sunrise_level::runtime_env::runtime_environment::capture(&launch);
+    sunrise_level::runtime_env::runtime_environment::capture(&launch, options.program_args.clone());
+    // The unknown `--foo` takes `bar` as its value; `--control` stays a switch, and the engine
+    // still reads both control options itself.
+    let program_args: &[&str] = if case.ends_with("program_args") {
+        assert_eq!(
+            options.control.as_deref(),
+            Some(std::path::Path::new("/x.sock"))
+        );
+        &["--control", "--foo", "bar", "--control-socket", "/x.sock"]
+    } else {
+        &[]
+    };
+    assert_eq!(
+        sunrise_level::runtime_env::runtime_environment::get().program_args(),
+        program_args
+    );
     let expected = RuntimeEnvironment::new(
         if dedicated {
             Dist::DedicatedServer
@@ -245,6 +266,14 @@ fn native_process_environment_in_registration_and_game_hosts() {
         "Hooks::register must execute"
     );
     assert!(observed.registration.iter().all(|value| value == &expected));
+    assert!(
+        observed
+            .program_args
+            .iter()
+            .all(|args| args.as_slice() == program_args),
+        "{:?}",
+        observed.program_args
+    );
     assert_eq!(
         observed.later.len(),
         if case.starts_with("client") { 2 } else { 1 },

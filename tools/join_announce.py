@@ -8,10 +8,10 @@ tools/net_capture.py, for vanilla's own client and for a Sunrise build, and the 
   python3 tools/join_announce.py diff .local/join-announce/vanilla .local/join-announce/official [--md FILE]
 
 `record` writes `capture.jsonl` (the proxy's lines) and `serverbound.json` (the client's packets in order:
-state, id, name, payload hex). `--bin` is a folder holding `sunrise-client` (and `sunrise-ctl` beside it).
+state, id, name, payload hex). `--bin` is a folder holding `sunrise-official` (and `sunrise-ctl` beside it).
 The server has no plugins and signals nothing Sunrise-specific. Games run in fresh temporary folders
 (HOME, SUNRISE_HOME, SUNRISE_LAUNCHER_HOME, XDG_*, no audio); the vanilla client runs on a private Xvfb screen.
-Needs .local (vanilla jars, prepared resources), and for `sunrise` a built sunrise-client and sunrise-ctl.
+Needs .local (vanilla jars, prepared resources), and for `sunrise` a built sunrise-official and sunrise-ctl.
 
 Outputs (`client.log`, `capture.jsonl`, `serverbound.json`, and `diff` / `--md` tables) are derived from the
 vanilla client: keep every output under `.local/` and never commit, attach, or paste them publicly. Only packet

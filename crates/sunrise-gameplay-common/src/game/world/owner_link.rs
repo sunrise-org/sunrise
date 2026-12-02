@@ -11,10 +11,9 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        mpsc::{Receiver, Sender, SyncSender},
+        mpsc::{Sender, SyncSender},
     },
 };
-use sunrise_core::geometry::Vec3;
 use sunrise_perf_format::v1::StopReason;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,14 +73,6 @@ pub enum OwnerRequest {
 
 /// The agent-control asks, answered on the server thread in the owner's level.
 pub enum ControlRequest {
-    /// `simulation blocks`: the server's own blocks in a box.
-    Blocks {
-        lo: [i32; 3],
-        hi: [i32; 3],
-        reply: Reply<Value>,
-    },
-    /// `simulation`: the server's clock and projectiles.
-    Simulation(Reply<Value>),
     /// `server-hold`: stop or resume the server's tick.
     HoldServer { held: bool, done: Reply<()> },
     /// A console command run as the owner: the chat lines it produced and its outcome.
@@ -91,50 +82,10 @@ pub enum ControlRequest {
     },
     /// `time`: the server's day time.
     SetDayTime { time: i64, done: Reply<()> },
-    /// `summon`: the new mob's id.
-    Summon {
-        kind: String,
-        at: [f64; 3],
-        baby: bool,
-        reply: Reply<Result<u32, String>>,
-    },
-    /// `mobs`: the mobs near `center`.
-    MobsAt {
-        radius: f64,
-        center: Vec3,
-        reply: Reply<Value>,
-    },
-    /// `hurtlog`.
-    HurtLog(Reply<Value>),
-    /// `save` and `save-all`.
-    Save {
-        all: bool,
-        reply: Reply<Result<(), String>>,
-    },
-    /// `setblock`, `fill`, `getblock` and `container`, with their words.
-    BlockCommand {
-        words: Vec<String>,
-        reply: Reply<Result<Option<Value>, String>>,
-    },
     /// The explicit memory report: the server's own parts.
     ServerSide(Reply<ServerSide>),
     /// A profiling sample, delivered directly to the worker while it is wanted.
     MemorySample(ServerMemoryRequest),
-    /// `lan op NAME LEVEL`: whether a guest of that name was found.
-    SetOp {
-        name: String,
-        level: u8,
-        reply: Reply<bool>,
-    },
-    /// The save folder of the server's world.
-    WorldRoot(Reply<PathBuf>),
-    /// The recording's copy: save, then hold the server thread until `copied` is dropped.
-    SaveThenWait {
-        saved: Sender<Result<(), String>>,
-        copied: Receiver<()>,
-    },
-    /// Owner's server-side shield disable cooldown ticks.
-    ShieldCooldown(Reply<Result<u32, String>>),
     /// `sculk` control command, executed in the owner guest's turn.
     Sculk {
         words: Vec<String>,
@@ -147,14 +98,4 @@ pub enum ControlRequest {
     },
     /// Server-side `fishing` and `fight` fields for `sunrise-ctl status`.
     StatusExtras(Reply<Result<(Option<Value>, Value), String>>),
-    /// `xp` station control command; returns resulting experience level.
-    GiveLevels {
-        levels: i32,
-        reply: Reply<Result<i32, String>>,
-    },
-    /// `effect` / `effect clear` station control command.
-    StationEffect {
-        effect: Option<sunrise_level::effects::EffectInstance>,
-        reply: Reply<Result<(), String>>,
-    },
 }

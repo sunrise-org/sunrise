@@ -695,6 +695,9 @@ pub struct Levels {
     /// The levels a mod asked to have saved (`level_request_save`), each once, saved at the start
     /// of the next server tick.
     pub requested_saves: Vec<Dim>,
+    /// A whole-world save a mod asked for (`request_world_save`), with whether it flushes; run
+    /// at the start of the next server tick.
+    pub requested_world_save: Option<bool>,
     /// The levels mods opened while the server runs, and the requests waiting to be applied.
     pub runtime: super::runtime_levels::RuntimeTable,
     /// The entities that travelled to another level lately: the id each had, to the id it
@@ -800,6 +803,7 @@ impl Levels {
         self.tick_order.clear();
         self.active_closed = false;
         self.requested_saves.clear();
+        self.requested_world_save = None;
         self.runtime.clear();
     }
 
@@ -2394,6 +2398,17 @@ impl crate::game::ServerGame<'_> {
     pub fn run_requested_saves(&mut self) {
         if sunrise_gameplay_common::game::CommonGame::admit_entity_save().is_err() {
             return;
+        }
+        if let Some(flush) = self.server.levels.0.requested_world_save.take()
+            && self.common.is_logical_server()
+        {
+            if flush {
+                let keys: Vec<_> = self.common.world.chunks.keys().copied().collect();
+                self.common.world.modified.extend(keys);
+            }
+            if let Err(e) = self.save_game_with(true) {
+                log::error!("saving the world on a mod's request failed: {e}");
+            }
         }
         let requested = std::mem::take(&mut self.server.levels.0.requested_saves);
         if requested.is_empty() || !self.common.is_logical_server() {

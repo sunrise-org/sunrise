@@ -1,0 +1,4 @@
+# The P9 living reads and client_damage_event (#7300): each is #[ignore = "daily"] and runs its game fixture in a process of its own.
+# Rows: PACKAGE TEST TARGET daily REASON, sorted (README.md).
+sunrise-client-gameplay game::native_hooks::client_damage_event_tests::a_client_hears_damage_events_of_living_entities_it_tracks lib daily child-process
+sunrise-client-gameplay game::native_hooks::client_damage_event_tests::a_client_reads_the_living_data_of_entities_it_tracks lib daily child-process

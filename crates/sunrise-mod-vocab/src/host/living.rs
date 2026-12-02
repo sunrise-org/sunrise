@@ -9,8 +9,10 @@ pub trait LivingHost {
     /// player, an armor stand or the dragon), or None for another kind or a
     /// stale handle.
     ///
-    /// On a client, only the local player is one: the client keeps the others'
-    /// equipment, effects and health only as far as it draws them. API 382.
+    /// On a client, every living entity the client tracks is one: the local
+    /// player and the mobs, other players, armor stands and dragon the server
+    /// sent it. Their reads answer from what the server synced; each read says
+    /// which it keeps for the local player alone. API 382.
     fn living(&self, entity: EntityRef) -> Option<LivingRef>;
 }
 /// The handles' reads of the `living` area, implemented by the game and reached through [`Backend`].
@@ -48,32 +50,39 @@ pub trait LivingBackend {
     /// The ticks the entity has glided (`LivingEntity.getFallFlyingTicks`),
     /// counted from 0 again the tick after the glide ends. Players (including
     /// inactive guests) and mobs read their own stored body counter. None
-    /// for an armor stand or the dragon.
+    /// for an armor stand or the dragon, and on a client for any entity but
+    /// the local player: the client keeps no other entity's glide clock.
     fn living_gliding_ticks(&self, living: LivingRef) -> Option<i32>;
     /// Side: both.
     /// Whether the entity glides on elytra (`LivingEntity.isFallFlying`;
     /// Paper's `LivingEntity#isGliding`). The player in place and the guests
     /// answer from their fall-flying flag, a mob from its own. None for an
-    /// armor stand or the dragon: the game keeps no glide for them.
+    /// armor stand or the dragon: the game keeps no glide for them. On a
+    /// client, None for any entity but the local player.
     fn living_is_gliding(&self, living: LivingRef) -> Option<bool>;
     /// Side: both.
     /// Whether the entity sleeps in a bed (`LivingEntity.isSleeping`): the
     /// player in place, a guest, or a villager or wandering trader asleep in
     /// its bed. Other mobs never sleep. None for an armor stand or the
-    /// dragon.
+    /// dragon. On a client, any other tracked entity answers from the bed
+    /// the server synced (`LivingEntity.SLEEPING_POS_ID`): another player in
+    /// bed sleeps too.
     fn living_is_sleeping(&self, living: LivingRef) -> Option<bool>;
     /// Side: both.
     /// The head of the bed the entity sleeps in (`LivingEntity.getSleepingPos`),
     /// as the block position it lies at. A guest keeps the bed it last slept
     /// in while it sleeps, a villager or wandering trader its own. None for
-    /// an awake entity, another mob, an armor stand or the dragon.
+    /// an awake entity, another mob, an armor stand or the dragon. On a
+    /// client, any other tracked entity reads the bed the server synced
+    /// (`LivingEntity.SLEEPING_POS_ID`).
     fn living_sleeping_pos(&self, living: LivingRef) -> Option<[i32; 3]>;
     /// Side: both.
     /// Whether the entity jumps (`LivingEntity.isJumping`; Paper's
     /// `LivingEntity#isJumping`): the player in place answers from their
     /// own jump state. The guests' jump is their client's, and a mob has no
     /// jump controller in the game's own AI, so both read false. None for
-    /// an armor stand or the dragon.
+    /// an armor stand or the dragon. On a client, every entity but the local
+    /// player reads false: their jump is the server's.
     fn living_is_jumping(&self, living: LivingRef) -> Option<bool>;
     /// Side: both.
     /// The ticks before a held jump can jump again (`LivingEntity.noJumpDelay`: 10 after a
@@ -87,32 +96,57 @@ pub trait LivingBackend {
     /// the block at its feet: a ladder, a vine, a scaffold or an open
     /// trapdoor above a ladder. A spectator never climbs; a gliding entity
     /// ignores blocks tagged to glide through, such as vines. None for an
-    /// armor stand or the dragon.
+    /// armor stand or the dragon. On a client, a tracked mob or another
+    /// player answers from the blocks the client has at its feet, with
+    /// another player's spectator mode not read.
     fn living_is_climbing(&self, living: LivingRef) -> Option<bool>;
     /// Side: both.
     /// Whether the entity is a baby (`LivingEntity.isBaby`): a mob answers
     /// from its age, negative until it grows up. A player, an armor stand
-    /// and the dragon are never babies.
+    /// and the dragon are never babies. On a client, a tracked mob answers
+    /// from the baby flag the server synced (`AgeableMob.DATA_BABY_ID`, or a
+    /// zombie's or piglin's own), for a species that can be a baby.
     fn living_baby(&self, living: LivingRef) -> Option<bool>;
     /// Side: both.
     /// The entity's health (`LivingEntity.getHealth`; Paper's
     /// `Damageable#getHealth`). During a player's turn only that player
     /// resolves: the hub is out for their action, and other players'
-    /// handles read `None` until it is back.
+    /// handles read `None` until it is back. On a client, a tracked entity
+    /// answers from the health the server synced (`LivingEntity.DATA_HEALTH_ID`),
+    /// 0 once it dies.
     fn living_health(&self, living: LivingRef) -> Option<f32>;
     /// Side: both.
     /// The entity's absorption amount (`LivingEntity.getAbsorptionAmount`; Paper's
     /// `Damageable#getAbsorptionAmount`), the extra hearts that take a hit before
     /// health does. Resolves as `living_health` does: during a player's turn only
-    /// that player. None for an armor stand and the dragon, which carry none.
+    /// that player. None for an armor stand and the dragon, which carry none,
+    /// and on a client for any entity but the local player.
     fn living_absorption(&self, living: LivingRef) -> Option<f32>;
     /// Side: both.
     /// The entity's maximum health (`LivingEntity.getMaxHealth`; Paper's
     /// `Damageable#getMaxHealth`). Players and guests read their attribute
     /// map; a mob, an armor stand and the dragon their own fields (the
     /// armor stand the fixed 20 the game seeds it with, the dragon its
-    /// 200) until live attribute maps cover them.
+    /// 200) until live attribute maps cover them. On a client, a tracked mob
+    /// reads the maximum the server synced (`ClientboundUpdateAttributesPacket`).
     fn living_max_health(&self, living: LivingRef) -> Option<f32>;
+    /// Side: both.
+    /// The ticks left of the entity's hurt flash (`LivingEntity.hurtTime`): 10
+    /// when a hit hurts it, counting down a tick at a time to 0. On a server, the
+    /// hit's own clock; on a client, the copy the server's damage event restarts
+    /// (`LivingEntity.handleDamageEvent`), which the local player's camera tilts
+    /// by. An armor stand reads its own. None for a stale handle, a guest whose
+    /// body is not loaded, or another kind of entity. O(1).
+    fn living_hurt_time(&self, living: LivingRef) -> Option<i32>;
+    /// Side: both.
+    /// The ticks the entity has been dead (`LivingEntity.deathTime`): 0 while it
+    /// lives, then counted up a tick at a time by `LivingEntity.tickDeath` while it
+    /// is dead. On a client, a tracked mob counts its
+    /// death animation from the health the server synced, and the local player its
+    /// death screen's clock. None for a stale handle, the server's player in place
+    /// outside a connection's turn (it keeps no death clock), or another kind of
+    /// entity. O(1).
+    fn living_death_time(&self, living: LivingRef) -> Option<i32>;
     /// Side: server.
     /// Whether the entity is alive (`LivingEntity.isAlive`; Paper's
     /// `Entity#isDead` is its inverse). A dying mob, mid death
@@ -248,8 +282,9 @@ pub trait LivingBackend {
     /// Side: both.
     /// `LivingEntity.getUsedItemHand` while `isUsingItem`: the hand of the item
     /// a player or a mob is ordinarily using, None when it uses none. On a client,
-    /// the local player's only. [`crate::ClientItemUseBehavior`] intercepts input
-    /// without entering this state.
+    /// the local player's own use, and for another tracked entity the use the
+    /// server synced (`LivingEntity.DATA_LIVING_ENTITY_FLAGS`).
+    /// [`crate::ClientItemUseBehavior`] intercepts input without entering this state.
     fn living_used_item_hand(&self, living: LivingRef) -> Option<Hand>;
     /// Side: both.
     /// `LivingEntity.isBlocking`: whether a player or a mob holds up an item that blocks attacks

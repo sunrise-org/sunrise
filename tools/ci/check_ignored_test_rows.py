@@ -304,13 +304,19 @@ def legacy_problems(head, base, renames):
 
     Existing readers stay until their lane migrates; a function that newly reaches one, or a reader that moves to
     another file, is refused: new tests get prepared data only from the boundary. `renames` maps a base path to
-    its path now (`git diff -M`), so a moved file keeps its debt."""
+    its path now (`git diff -M`), so a moved file keeps its debt, also when the move put it in another Cargo
+    package or target (a binary that became its own crate): a renamed file answers with the target it was built by."""
     known = {(package, target, renames.get(path, path), *rest)
              for package, target, path, *rest in (legacy_identity(record) for record in base
                                                   if record["seed"] == "legacy")}
+    # A renamed file's target in the base, by its path now.
+    moved = {renames[record["path"]]: (record["package"], record["target"]) for record in base
+             if record["seed"] == "legacy" and record["path"] in renames}
     problems = []
     for record in head:
         if record["seed"] != "legacy" or legacy_identity(record) in known:
+            continue
+        if record["path"] in moved and (*moved[record["path"]], *legacy_identity(record)[2:]) in known:
             continue
         what = (f"calls `{record['reference']}`, which may read the prepared root" if record["kind"] == "unresolved"
                 else f"reaches a read of the prepared root ({record['chain']})")
@@ -408,6 +414,10 @@ def base_records(base, head_records, head_target_files, changed_paths):
         extracted = Path(directory)
         roots = ignored_inventory.target_roots(extracted, tested=True)
         scannable = affected & {(package, target) for package, target, path, _ in roots if (extracted / path).is_file()}
+        # A target whose root file changed or moved (a binary that became its own crate): its debt follows the
+        # renamed files (legacy_problems), so the base's records of it are needed under the target it had there.
+        scannable |= {(package, target) for package, target, path, _ in roots
+                      if path in changed_paths and (extracted / path).is_file()}
         scanned = ignored_inventory.references(extracted, BOUNDARY, LEGACY_LITERALS, LEGACY_FRAGMENTS,
                                                targets=scannable) if scannable else ()
     return kept + tuple(record for record in scanned if record["seed"] == "legacy")

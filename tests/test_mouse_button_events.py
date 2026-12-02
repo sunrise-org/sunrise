@@ -21,11 +21,11 @@ use std::collections::HashSet;
 #[derive(Clone, Copy, PartialEq)] enum ElementState { Pressed, Released }
 struct PointerSample;
 enum WindowEvent { MouseInput { state: ElementState, button: i32 }, Resized(()), Other }
-mod input_trace {
+mod input_origin {
     #[derive(Clone, Copy, PartialEq)]
     pub enum InputOrigin { User, Agent }
 }
-use input_trace::InputOrigin;
+use input_origin::InputOrigin;
 fn glfw_button(button: i32) -> i32 { button }
 fn glfw_modifiers(modifiers: u32) -> u32 { modifiers }
 struct ClientState { physical_buttons: HashSet<i32>, modifiers: u32, container_owned_up: bool, physical_presses: u64, synthetic_input: std::cell::Cell<bool> }

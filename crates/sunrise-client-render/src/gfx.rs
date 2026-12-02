@@ -284,7 +284,7 @@ mod readback;
 mod resident;
 mod reuse;
 mod screenshot;
-pub use screenshot::{PendingScreenshot, ScreenshotSave};
+pub use screenshot::{PendingScreenshot, ScreenshotSave, screenshot_destination};
 mod screenshot_readback;
 mod stars;
 mod surface_setup;

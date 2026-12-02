@@ -17,7 +17,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use sunrise_client_gameplay::game::event_loop::EventLoopCtl;
-use sunrise_client_gameplay::input_trace::InputOrigin;
+use sunrise_client_gameplay::input_origin::InputOrigin;
 use winit::event::{
     DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
 };
@@ -108,7 +108,9 @@ pub(crate) fn send_key_control(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
     line: &str,
 ) {
-    game.replay_line(line, &NoLoop);
+    if let Err(e) = game.script_line(line, &NoLoop) {
+        log::warn!("Sunrise: {line}: {e}");
+    }
 }
 
 pub(crate) fn take_log(log: &Arc<Mutex<Vec<String>>>) -> Vec<String> {

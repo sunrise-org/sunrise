@@ -33,7 +33,7 @@ impl Commands for FakeCommands {
         self.known.contains(line)
     }
     fn run_command_with_output(&mut self, line: &str) -> CommandResult {
-        CommandResult::new(self.run_command(line), Vec::new())
+        CommandResult::new(self.run_command(line), Vec::new(), None)
     }
     fn run_command_with_feedback(
         &mut self,

@@ -1,0 +1,3 @@
+# The whole-world save a mod requests (#7300): #[ignore = "daily"], its game fixture in a process of its own.
+# Rows: PACKAGE TEST TARGET daily REASON, sorted (README.md).
+sunrise-gameplay game::server_side::server_lifecycle_fixtures::a_requested_world_save_runs_once_on_the_next_tick lib daily child-process

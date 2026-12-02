@@ -602,16 +602,28 @@ pub(crate) fn row(batch: &mut HudBatch, atlas: &HudAtlas, cols: &Columns, y: f32
                     };
                     style::slider(batch, atlas, control, &value, position, states);
                 } else {
-                    match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-                        bucket: crate::widgets::WidgetBucket::Slider,
-                        rect: control,
-                        label: Some(&value),
-                        explicit_key: None,
-                        active: live,
-                        hovered: hover,
-                        focused,
-                        tab_order_group: 0,
-                    }) {
+                    match crate::widgets::with_widget_state(
+                        mod_api::client::widgets::WidgetKind::Slider,
+                        || {
+                            Some(crate::widgets::EngineWidgetValue::Number(f64::from(
+                                position,
+                            )))
+                        },
+                        || {
+                            crate::widgets::resolve_engine_widget(
+                                crate::widgets::EngineWidgetInput {
+                                    bucket: crate::widgets::WidgetBucket::Slider,
+                                    rect: control,
+                                    label: Some(&value),
+                                    explicit_key: None,
+                                    active: live,
+                                    hovered: hover,
+                                    focused,
+                                    tab_order_group: 0,
+                                },
+                            )
+                        },
+                    ) {
                         crate::widgets::ResolvedEngineWidget::Skip => {}
                         crate::widgets::ResolvedEngineWidget::Unchanged => {
                             batch.text_styled(atlas, &value, start, ty, soft, true);

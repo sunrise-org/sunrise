@@ -211,7 +211,7 @@ jobs:
       - name: Build the official game, sunrise-ctl, sunrise-prepare, sunrise-server and sunrise-port-pack
         run: |
           cargo build --release --locked --timings ${TARGET:+--target "$TARGET"} \
-            -p sunrise-official --bin sunrise-official -p sunrise-client-lib --bin sunrise-ctl \
+            -p sunrise-official --bin sunrise-official -p sunrise-ctl --bin sunrise-ctl \
             -p sunrise-prepare --bin sunrise-prepare \
             -p sunrise-server --bin sunrise-server -p sunrise-port-pack --bin sunrise-port-pack
       - name: The official game is the game players get, under its name

@@ -8,6 +8,7 @@ description = "The dedicated server's vanilla files: server.properties, eula.txt
 
 [dependencies]
 sunrise-core = { path = "../sunrise-core" }
+sunrise-control = { path = "../sunrise-control" }
 # server.properties and eula.txt are Java-properties files..
 sunrise-java-properties = { path = "../sunrise-java-properties" }
 sunrise-protocol = { path = "../sunrise-protocol" }

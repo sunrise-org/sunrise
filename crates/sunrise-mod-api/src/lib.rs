@@ -55,6 +55,10 @@
 extern crate self as mod_api;
 
 pub use mod_vocab::*;
+/// The local control endpoint the built-in agent-control mod listens on.
+pub mod control;
+/// Text a mod keeps for a bug report, scrubbed as the engine's own.
+pub mod report;
 /// Platform-owned crash attribution with shared vocabulary types.
 #[doc(hidden)]
 pub mod content {

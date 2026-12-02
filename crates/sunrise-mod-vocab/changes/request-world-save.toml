@@ -1,0 +1,5 @@
+ids = [
+  "method:prelude::ConfigServerHost::request_world_save",
+]
+why = "Lets a server mod save the whole world as /save-all does (MinecraftServer.saveEverything: players, every level, level.dat), which an integrated server's console cannot run because save-all is a dedicated-server command. The agent-control mod's save, save-all and record-start need the owner's player file on disk before the recording copies the world (#7300 P11). Queued for the next server tick like level_request_save, so no hook runs inside the call; world_saved reports it."
+migrate = "Additive: nothing to change."

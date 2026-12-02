@@ -1,0 +1,6 @@
+{
+  "sunrise_agent.agent_control": "Agent Control",
+  "sunrise_agent.agent_control.tooltip": "Lets your own AI agent or a script play this game through sunrise-ctl. Only programs of this user on this computer can connect.",
+  "sunrise_agent.recording_shortcuts": "Recording shortcuts",
+  "sunrise_agent.recording_shortcuts.tooltip": "F3+R starts a repro recording or stops it and writes its bundle; F3+E writes a bundle now."
+}

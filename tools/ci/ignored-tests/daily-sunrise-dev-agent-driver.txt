@@ -1,0 +1,2 @@
+# The typed Driver (#7300): the dev binary answers steps through the game's frame loop.
+sunrise-dev driver_steps_answer_through_the_frame_loop test:driver daily game-boot

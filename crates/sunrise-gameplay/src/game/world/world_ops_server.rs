@@ -1,7 +1,6 @@
 //! Server-side implementations of `side_ops::world` and server-only world/save/control helpers.
 use super::*;
 use crate::game::native_hooks::fire;
-use serde_json::{Value, json};
 
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
@@ -555,54 +554,6 @@ impl crate::game::ServerGame<'_> {
             dedicated::events::record_server("saved", serde_json::json!({}));
         }
         Ok(())
-    }
-
-    /// The hurts and melee attacks each player logged since the last call
-    /// (`PlayerMotion::hurt_log`, `attack_log`), taken out.
-    pub(in crate::game) fn control_hurt_log(&mut self) -> Value {
-        fn drain(
-            name: &str,
-            hurt_log: &mut Vec<sunrise_sim::health::HurtRecord>,
-            attack_log: &mut Vec<sunrise_sim::health::AttackRecord>,
-        ) -> Value {
-            let hurts: Vec<Value> = hurt_log
-                .drain(..)
-                .map(|r| {
-                    json!({
-                        "t": r.game_time, "source": r.source, "amount": r.amount,
-                        "blocked": r.blocked, "taken": r.taken, "hurt": r.hurt,
-                        "armor": r.armor, "toughness": r.toughness, "health": r.health,
-                        "fire_ticks": r.fire_ticks, "knockback": r.knockback,
-                    })
-                })
-                .collect();
-            let attacks: Vec<Value> = attack_log
-                .drain(..)
-                .map(|r| {
-                    json!({
-                        "t": r.game_time, "target": r.target, "id": r.id, "killed": r.killed, "amount": r.amount,
-                        "scale": r.scale, "crit": r.crit, "landed": r.landed, "dealt": r.dealt,
-                    })
-                })
-                .collect();
-            json!({ "name": name, "hurts": hurts, "attacks": attacks })
-        }
-        let mut players = Vec::new();
-        if let Some(p) = self.common.player.as_mut() {
-            players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
-        }
-        if let Some(host) = self.server.lan.as_mut() {
-            host.hub.guests.update_all(|g| {
-                let name = g.name.clone();
-                if let Some(m) = g.motion.as_mut() {
-                    players.push(drain(&name, &mut m.hurt_log, &mut m.attack_log));
-                } else if let Some((mut hurts, mut attacks)) = g.logs_kept.take() {
-                    // Dead, not yet respawned: what its last body logged.
-                    players.push(drain(&name, &mut hurts, &mut attacks));
-                }
-            });
-        }
-        json!({ "ok": true, "players": players })
     }
 }
 

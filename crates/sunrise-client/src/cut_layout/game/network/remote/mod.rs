@@ -98,6 +98,9 @@ pub(crate) mod tests {
     pub(crate) mod client_epochs_tests {
         include!("client_epochs_tests.rs");
     }
+    pub(crate) mod agent_reads_tests {
+        include!("agent_reads_tests.rs");
+    }
     #[cfg(test)]
     pub(crate) mod client_handles_tests {
         use sunrise_gameplay_common::game::GameGameExt1;
@@ -116,6 +119,10 @@ pub(crate) mod tests {
     #[cfg(test)]
     pub(crate) mod client_menu_tests {
         include!("client_menu_tests.rs");
+    }
+    #[cfg(test)]
+    pub(crate) mod menu_data_slots_tests {
+        include!("menu_data_slots_tests.rs");
     }
     #[cfg(test)]
     pub(crate) mod client_player_reads_tests {

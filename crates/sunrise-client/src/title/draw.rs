@@ -518,16 +518,22 @@ impl Title {
                 let default_rect = [x, y, width, BOX];
                 self.erase_check.set(default_rect);
                 let hover = (x..x + width).contains(&cursor.0) && (y..y + BOX).contains(&cursor.1);
-                match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-                    bucket: crate::widgets::WidgetBucket::Checkbox,
-                    rect: default_rect,
-                    label: Some(&label_text),
-                    explicit_key: None,
-                    active: true,
-                    hovered: hover,
-                    focused: false,
-                    tab_order_group: 0,
-                }) {
+                match crate::widgets::with_widget_state(
+                    mod_api::client::widgets::WidgetKind::Checkbox,
+                    || Some(crate::widgets::EngineWidgetValue::Checked(*erase_cache)),
+                    || {
+                        crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                            bucket: crate::widgets::WidgetBucket::Checkbox,
+                            rect: default_rect,
+                            label: Some(&label_text),
+                            explicit_key: None,
+                            active: true,
+                            hovered: hover,
+                            focused: false,
+                            tab_order_group: 0,
+                        })
+                    },
+                ) {
                     crate::widgets::ResolvedEngineWidget::Skip => {}
                     crate::widgets::ResolvedEngineWidget::Unchanged => {
                         crate::widgets::record(&label, default_rect, true);
@@ -769,16 +775,22 @@ impl Title {
                 let default_rect = [x, y, width, BOX];
                 self.warning_check.set(default_rect);
                 let hover = (x..x + width).contains(&cursor.0) && (y..y + BOX).contains(&cursor.1);
-                match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-                    bucket: crate::widgets::WidgetBucket::Checkbox,
-                    rect: default_rect,
-                    label: Some(&label_text),
-                    explicit_key: None,
-                    active: true,
-                    hovered: hover,
-                    focused: false,
-                    tab_order_group: 0,
-                }) {
+                match crate::widgets::with_widget_state(
+                    mod_api::client::widgets::WidgetKind::Checkbox,
+                    || Some(crate::widgets::EngineWidgetValue::Checked(*check)),
+                    || {
+                        crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                            bucket: crate::widgets::WidgetBucket::Checkbox,
+                            rect: default_rect,
+                            label: Some(&label_text),
+                            explicit_key: None,
+                            active: true,
+                            hovered: hover,
+                            focused: false,
+                            tab_order_group: 0,
+                        })
+                    },
+                ) {
                     crate::widgets::ResolvedEngineWidget::Skip => {}
                     crate::widgets::ResolvedEngineWidget::Unchanged => {
                         crate::widgets::record(&label, default_rect, true);
@@ -943,21 +955,34 @@ impl Title {
                     b.trailing
                         .map(|(sprite, size)| crate::ui::ButtonIcon::Trailing { sprite, size })
                 });
-            crate::ui::button_decorated(
-                batch,
-                atlas,
-                rect,
-                label.as_ref(),
-                crate::ui::ButtonVisualState {
-                    active: b.enabled,
-                    hovered: inside,
-                    focused: self.focused_button == Some(b.id),
+            crate::widgets::with_widget_state(
+                if self.is_cycle(&b) {
+                    mod_api::client::widgets::WidgetKind::Cycle
+                } else {
+                    mod_api::client::widgets::WidgetKind::Button
                 },
-                crate::ui::ButtonStyle {
-                    icon,
-                    ..crate::ui::ButtonStyle::default()
+                || {
+                    self.cycle_value(&b)
+                        .map(|v| crate::widgets::EngineWidgetValue::Choice(Text::literal(v)))
                 },
-                |_| self.button_narration(&b),
+                || {
+                    crate::ui::button_decorated(
+                        batch,
+                        atlas,
+                        rect,
+                        label.as_ref(),
+                        crate::ui::ButtonVisualState {
+                            active: b.enabled,
+                            hovered: inside,
+                            focused: self.focused_button == Some(b.id),
+                        },
+                        crate::ui::ButtonStyle {
+                            icon,
+                            ..crate::ui::ButtonStyle::default()
+                        },
+                        |_| self.button_narration(&b),
+                    )
+                },
             );
         }
         // `TitleScreen.init`'s bottom `PlainTextButton`: added last, after Quit Game.

@@ -223,16 +223,26 @@ impl crate::game::ClientGame<'_> {
         let [x, y, cw, ch] = layout.check;
         let hover = ui::hovered(cursor, x, y, cw, ch);
         match sunrise_client::widgets::with_native_action(0, || {
-            sunrise_client::widgets::resolve_engine_widget(
-                sunrise_client::widgets::EngineWidgetInput {
-                    bucket: sunrise_client::widgets::WidgetBucket::Checkbox,
-                    rect: layout.check,
-                    label: Some(&layout.label),
-                    explicit_key: None,
-                    active: true,
-                    hovered: hover,
-                    focused: false,
-                    tab_order_group: 0,
+            sunrise_client::widgets::with_widget_state(
+                mod_api::client::widgets::WidgetKind::Checkbox,
+                || {
+                    Some(sunrise_client::widgets::EngineWidgetValue::Checked(
+                        prompt.stop_showing,
+                    ))
+                },
+                || {
+                    sunrise_client::widgets::resolve_engine_widget(
+                        sunrise_client::widgets::EngineWidgetInput {
+                            bucket: sunrise_client::widgets::WidgetBucket::Checkbox,
+                            rect: layout.check,
+                            label: Some(&layout.label),
+                            explicit_key: None,
+                            active: true,
+                            hovered: hover,
+                            focused: false,
+                            tab_order_group: 0,
+                        },
+                    )
                 },
             )
         }) {

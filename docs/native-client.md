@@ -134,7 +134,7 @@ local socket; under control, losing window focus does not pause the game or
 release held keys, so a script can play while you use other windows.
 
 ```sh
-cargo build --release -p sunrise-game -p sunrise-client-lib --bins
+cargo build --release -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins
 C=target/release/sunrise-ctl
 $C launch --world Survival --seed 5 --wait   # start the game, open or create the world, wait for it
 $C state                                     # player, world, screen, crosshair target

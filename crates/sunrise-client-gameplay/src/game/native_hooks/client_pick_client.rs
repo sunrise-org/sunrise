@@ -147,11 +147,6 @@ impl crate::game::ClientGame<'_> {
             && self.pick_distance(point) <= reach
             && self.pick_target_live(result)
     }
-    /// How many picks (a tick's or a frame's) have been taken: an agent command that turned
-    /// waits for the count to move before it reads the target.
-    pub(crate) fn client_picks(&self) -> u64 {
-        self.client.client_pick.taken
-    }
     pub fn pick_distance(&self, point: [f64; 3]) -> f64 {
         (0..3)
             .map(|i| (point[i] - self.client.client_pick.origin[i]).powi(2))

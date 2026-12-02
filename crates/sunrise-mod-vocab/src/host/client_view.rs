@@ -62,6 +62,13 @@ pub trait ClientViewClientHost {
     /// The applied client pause state, not whether a pause screen is open.
     fn is_paused(&self) -> bool;
     /// Side: client.
+    /// Whether the world has finished loading (`LevelLoadStatusManager.levelReady`, which
+    /// closes the level loading screen): the title screen is gone, the local player is in the
+    /// world and no streamed chunk is waiting to be meshed or uploaded. False on the title
+    /// screen, while joining, and again while new chunks are pending after a teleport or a
+    /// dimension change. It is the condition `sunrise-ctl wait-for loaded` waits for.
+    fn level_ready(&self) -> bool;
+    /// Side: client.
     /// The clock of the world this window shows, for client mods: its game
     /// time and time of day as the server last sent them
     /// (`ClientboundSetTimePacket`), advanced each tick between packets; none
@@ -171,4 +178,13 @@ pub trait ClientViewClientHost {
     /// held attack starts no break. Read-only: vanilla has no public setter. 0 outside a
     /// client world.
     fn mining_destroy_delay(&self) -> u32;
+    /// Side: client.
+    /// Whether chunk (`x`, `z`) (chunk coordinates) is drawn: every section of it that is not
+    /// only air has compiled geometry (`LevelRenderer.isSectionCompiled` for each of them), the
+    /// compiled-section state F3's `C:` count of rendered sections draws from. A section that
+    /// is being compiled again after an edit keeps its old geometry and still counts.
+    /// False for a chunk this client has not loaded, and with no renderer (headless).
+    /// Cost: one look per section of that one chunk. Call it while waiting for terrain to
+    /// appear, never on every frame or for every chunk in view.
+    fn chunk_rendered(&self, x: i32, z: i32) -> bool;
 }

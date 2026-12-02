@@ -16,15 +16,13 @@ use winit::event::WindowEvent;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    /// A run that a person's stray key, click or mouse move would spoil: a screenshot sequence, a
-    /// `SUNRISE_TICK_SCRIPT` scenario or a `record-replay`. While one runs, the keyboard, mouse
+    /// A run that a person's stray key, click or mouse move would spoil: a screenshot sequence or a
+    /// `SUNRISE_TICK_SCRIPT` scenario. While one runs, the keyboard, mouse
     /// and pad at this computer don't reach the game (`locks_out`, `poll_pads`), the window's
     /// focus stays as the run found it (`held_focus`) and its pointer grab stays inside the game
     /// (`internal_grab`).
     pub(in crate::game::client_side) fn scripted_run(&self) -> bool {
-        self.client.screenshot_sequence.0.is_some()
-            || self.client.tick_script.playing()
-            || self.client.repro.0.replaying()
+        self.client.screenshot_sequence.0.is_some() || self.client.tick_script.playing()
     }
 }
 
@@ -47,8 +45,8 @@ fn is_input(event: &WindowEvent) -> bool {
 /// A person's input during a scripted run is dropped. What the run itself sends (the control
 /// socket, a replay, the game's own) still plays.
 #[cfg(feature = "client")]
-fn locks_out(origin: input_trace::InputOrigin, scripted: bool, event: &WindowEvent) -> bool {
-    scripted && origin == input_trace::InputOrigin::User && is_input(event)
+fn locks_out(origin: input_origin::InputOrigin, scripted: bool, event: &WindowEvent) -> bool {
+    scripted && origin == input_origin::InputOrigin::User && is_input(event)
 }
 
 /// A person clicking into the window or away from it during a scripted run. A replay's look and
@@ -56,12 +54,12 @@ fn locks_out(origin: input_trace::InputOrigin, scripted: bool, event: &WindowEve
 /// the focus it started with, and the last change applies once it ends (`settle_after_run`).
 #[cfg(feature = "client")]
 fn held_focus(
-    origin: input_trace::InputOrigin,
+    origin: input_origin::InputOrigin,
     scripted: bool,
     event: &WindowEvent,
 ) -> Option<bool> {
     match event {
-        WindowEvent::Focused(focused) if scripted && origin == input_trace::InputOrigin::User => {
+        WindowEvent::Focused(focused) if scripted && origin == input_origin::InputOrigin::User => {
             Some(*focused)
         }
         _ => None,
@@ -86,11 +84,11 @@ enum Unclaimed {
 /// The pointer's position still passes, so the press that claims a menu lands where it points.
 #[cfg(feature = "client")]
 fn at_unclaimed(
-    origin: input_trace::InputOrigin,
+    origin: input_origin::InputOrigin,
     unclaimed: bool,
     event: &WindowEvent,
 ) -> Unclaimed {
-    if !unclaimed || origin != input_trace::InputOrigin::User {
+    if !unclaimed || origin != input_origin::InputOrigin::User {
         return Unclaimed::Passes;
     }
     match event {
@@ -110,13 +108,13 @@ fn at_unclaimed(
 /// kept for the claim, where a Ctrl held since before the click would otherwise read as up.
 #[cfg(feature = "client")]
 fn held_modifiers(
-    origin: input_trace::InputOrigin,
+    origin: input_origin::InputOrigin,
     unclaimed: bool,
     event: &WindowEvent,
 ) -> Option<winit::event::Modifiers> {
     match event {
         WindowEvent::ModifiersChanged(modifiers)
-            if unclaimed && origin == input_trace::InputOrigin::User =>
+            if unclaimed && origin == input_origin::InputOrigin::User =>
         {
             Some(*modifiers)
         }
@@ -133,7 +131,7 @@ impl crate::game::ClientGame<'_> {
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         event: WindowEvent,
-        origin: input_trace::InputOrigin,
+        origin: input_origin::InputOrigin,
     ) {
         self.handle_window_event_with_sample(event_loop, id, event, origin, None);
     }
@@ -143,7 +141,7 @@ impl crate::game::ClientGame<'_> {
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         event: WindowEvent,
-        origin: input_trace::InputOrigin,
+        origin: input_origin::InputOrigin,
         retained_sample: Option<PointerSample>,
     ) {
         self.handle_window_event_as(event_loop, id, event, origin, retained_sample);
@@ -154,7 +152,7 @@ impl crate::game::ClientGame<'_> {
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
         mut event: WindowEvent,
-        origin: input_trace::InputOrigin,
+        origin: input_origin::InputOrigin,
         retained_sample: Option<PointerSample>,
     ) {
         // A headless game has no window: its events (the frame, the control socket's input)
@@ -208,7 +206,7 @@ impl crate::game::ClientGame<'_> {
             Some(retained_sample.unwrap_or_else(|| {
                 // Only the coordinate scale matters here, not the screen extent.
                 let window = self.pointer_space([1, 1]);
-                if origin == input_trace::InputOrigin::User {
+                if origin == input_origin::InputOrigin::User {
                     window.os_sample(*position)
                 } else {
                     window.physical_sample(*position)
@@ -219,7 +217,6 @@ impl crate::game::ClientGame<'_> {
         };
         // Who caused it, before the event is handled: the trace wants the
         // window's own keys, never the ones the socket made up.
-        self.trace_window_event(origin, &event, cursor_sample);
         if let WindowEvent::KeyboardInput { event, .. } = &event
             && let PhysicalKey::Code(key) = event.physical_key
         {
@@ -278,7 +275,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         let resized = matches!(event, WindowEvent::Resized(_));
-        let mouse_press_millis = (origin == input_trace::InputOrigin::User
+        let mouse_press_millis = (origin == input_origin::InputOrigin::User
             && mouse.is_some_and(|(_, pressed, _)| pressed))
         .then(|| self.millis());
         let title_settled = self.handle_window_event_inner_as(
@@ -389,6 +386,12 @@ impl crate::game::ClientGame<'_> {
             event_loop.exit();
             return;
         }
+        // A mod's open-world or join-server request, after the hook that made it.
+        if let Err(error) = self.run_mod_title_request() {
+            self.common.error = Some(error);
+            event_loop.exit();
+            return;
+        }
         sunrise_level::spans::time("server_packs", || self.tick_server_packs());
         sunrise_level::spans::time("control", || self.poll_control(event_loop));
         if self.client.pending_save.0.is_some() {
@@ -413,7 +416,7 @@ impl crate::game::ClientGame<'_> {
                     event_loop,
                     id,
                     WindowEvent::RedrawRequested,
-                    input_trace::InputOrigin::Game,
+                    input_origin::InputOrigin::Game,
                 );
             } else {
                 w.request_redraw();
@@ -424,7 +427,7 @@ impl crate::game::ClientGame<'_> {
                 event_loop,
                 WindowId::dummy(),
                 WindowEvent::RedrawRequested,
-                input_trace::InputOrigin::Game,
+                input_origin::InputOrigin::Game,
             );
             return;
         }
@@ -570,7 +573,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
         } else {
             None
         };
-        self.handle_window_event(event_loop, id, event, input_trace::InputOrigin::User);
+        self.handle_window_event(event_loop, id, event, input_origin::InputOrigin::User);
         if let Some((event, modifiers)) = key {
             use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
             let name = match event.physical_key {
@@ -622,7 +625,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
 
 #[cfg(feature = "client")]
 fn track_window_state(
-    origin: input_trace::InputOrigin,
+    origin: input_origin::InputOrigin,
     event: &WindowEvent,
     hovered: &mut bool,
     occluded: &mut bool,
@@ -630,7 +633,7 @@ fn track_window_state(
     match event {
         WindowEvent::CursorEntered { .. } => *hovered = true,
         WindowEvent::CursorLeft { .. } => *hovered = false,
-        WindowEvent::CursorMoved { .. } if origin == input_trace::InputOrigin::User => {
+        WindowEvent::CursorMoved { .. } if origin == input_origin::InputOrigin::User => {
             *hovered = true;
         }
         WindowEvent::Occluded(now) => *occluded = *now,
@@ -641,7 +644,7 @@ fn track_window_state(
 #[cfg(all(test, feature = "client"))]
 mod tests {
     use super::*;
-    use input_trace::InputOrigin;
+    use input_origin::InputOrigin;
     use winit::dpi::{PhysicalPosition, PhysicalSize};
     use winit::event::{Ime, Modifiers, TouchPhase};
     use winit::keyboard::ModifiersState;

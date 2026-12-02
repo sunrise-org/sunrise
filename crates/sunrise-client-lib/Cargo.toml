@@ -24,8 +24,6 @@ sunrise-client-render = { path = "../sunrise-client-render" }
 sunrise-command = { path = "../sunrise-command" }
 sunrise-items = { path = "../sunrise-items" }
 sunrise-core = { path = "../sunrise-core" }
-# `sunrise-ctl mcp`: the Model Context Protocol, shared with the launcher and the server.
-sunrise-mcp = { path = "../sunrise-mcp" }
 # The server thread ahead of the workers (MinecraftServer.spin's Thread.setPriority).
 sunrise-optifine = { path = "../sunrise-optifine" }
 sunrise-threads = { path = "../sunrise-threads" }
@@ -157,10 +155,6 @@ sunrise-game-data = { path = "../sunrise-game-data", features = ["test-language-
 sunrise-perf = { path = "../sunrise-perf" }
 # Every WGSL shader translated as wgpu's DirectX 12 backend does (gfx.rs tests).
 naga = { version = "30.0.1", features = ["wgsl-in", "hlsl-out", "msl-out", "spv-out"] }
-
-[[bin]]
-name = "sunrise-ctl"
-path = "../sunrise-client/src/bin/sunrise-ctl/main.rs"
 
 [[example]]
 name = "chunk_load_bench"

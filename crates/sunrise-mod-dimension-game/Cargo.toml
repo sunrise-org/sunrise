@@ -12,6 +12,8 @@ sunrise-mod-api = { path = "../sunrise-mod-api" }
 log = "0.4"
 
 sunrise-mod-host = { path = "../sunrise-mod-host" }
+# Agent control: the harness drives this game with sunrise-ctl.
+sunrise-agent = { path = "../../extras/mods/agent" }
 
 [lints]
 workspace = true

@@ -170,6 +170,54 @@ pub struct ModKeyMappingRef {
     pub(super) slot: usize,
 }
 
+/// One registered key mapping of this client
+/// ([`key_mappings`](crate::prelude::ClientInputClientHost::key_mappings)), a row of
+/// `Options.keyMappings`: its name, its category and the handle its reads and writes take.
+// no wire: process-local client mapping roster row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KeyMappingInfo {
+    /// `KeyMapping.getName`: a vanilla mapping's name (`key.jump`), a mod's label translation key
+    /// (`KeyRegistration::label`).
+    pub name: String,
+    /// `KeyMapping.getCategory`: a vanilla category's id (`minecraft:movement`), a mod's category
+    /// translation key within its mod's heading (`KeyRegistration::category`), empty for none.
+    pub category: String,
+    /// Whose mapping it is, with its handle.
+    pub mapping: KeyMappingId,
+}
+
+impl KeyMappingInfo {
+    /// Construct a roster row.
+    pub fn new(name: String, category: String, mapping: KeyMappingId) -> Self {
+        Self {
+            name,
+            category,
+            mapping,
+        }
+    }
+}
+
+/// Which mapping a [`KeyMappingInfo`] is: vanilla's or a mod's, as its resolved handle.
+// no wire: process-local client mapping handles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeyMappingId {
+    /// A vanilla mapping, as [`vanilla_key_mapping`](crate::prelude::ClientInputClientHost::vanilla_key_mapping)
+    /// resolves its name.
+    Vanilla(VanillaKeyMappingRef),
+    /// A mod's mapping (`Registrar::register_key_mapping`), as
+    /// [`mod_key_mapping`](crate::prelude::ClientInputClientHost::mod_key_mapping) resolves it.
+    Mod {
+        /// The registering mod's id.
+        owner: String,
+        /// The mapping's id within that mod (`KeyRegistration::id`).
+        id: String,
+        /// The resolved handle.
+        mapping: ModKeyMappingRef,
+    },
+}
+
 /// Why resolving or using a vanilla key mapping, or reading a translated mod key label, was refused.
 // no wire: refusal of a process-local client mapping operation
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,6 +234,13 @@ pub enum MappingError {
     Unavailable,
     /// The translated binding label could not be represented as API text.
     Label(TextFormError),
+    /// [`set_key_mapping`](crate::prelude::ClientOptionsClientHost::set_key_mapping) was given
+    /// a key that is not a key or mouse button name Controls knows (`key.keyboard.j`,
+    /// `key.mouse.left`, `key.keyboard.unknown` for none).
+    UnknownBinding {
+        /// The key name given.
+        binding: String,
+    },
 }
 
 impl NoBackend for MappingError {
@@ -207,6 +262,9 @@ impl std::fmt::Display for MappingError {
             Self::Stale => f.write_str("stale vanilla mapping handle"),
             Self::Unavailable => f.write_str("client mappings are unavailable"),
             Self::Label(error) => write!(f, "invalid mapping label: {error}"),
+            Self::UnknownBinding { binding } => {
+                write!(f, "unknown key or mouse button {binding:?}")
+            }
         }
     }
 }
@@ -343,29 +401,84 @@ pub struct Camera {
     pub dimension: String,
 }
 
-/// A snapshot of the client's input preferences.
+/// A snapshot of the client's input preferences, the Controls and Mouse Settings options. Read it
+/// with `ClientHost::input_options`, change fields and pass it to `set_input_options`; its
+/// [`Default`] is vanilla's defaults (`Options`' initial values).
 #[derive(Clone, Copy, Debug, PartialEq)]
-// exhaustive: the game builds it with a literal; mods only read it
+#[non_exhaustive]
 // no wire: local client input options snapshot.
 pub struct ClientInputOptions {
-    /// Mouse sensitivity, normally between 0 and 1.
+    /// Mouse sensitivity, 0 to 1 (`options.txt` `mouseSensitivity`, `Options.sensitivity`).
     pub sensitivity: f32,
-    /// Whether horizontal mouse movement is inverted.
+    /// Whether horizontal mouse movement is inverted (`invertXMouse`, `Options.invertMouseX`).
     pub invert_x: bool,
-    /// Whether vertical mouse movement is inverted.
+    /// Whether vertical mouse movement is inverted (`invertYMouse`, `Options.invertMouseY`).
     pub invert_y: bool,
-    /// Multiplier applied to mouse wheel movement.
+    /// Multiplier applied to mouse wheel movement (`mouseWheelSensitivity`).
     pub mouse_wheel_sensitivity: f32,
-    /// Whether scroll input is reduced to discrete steps.
+    /// Whether scroll input is reduced to discrete steps (`discrete_mouse_scroll`,
+    /// `Options.discreteMouseScroll`).
     pub discrete_scroll: bool,
-    /// Whether crouching toggles instead of requiring a held key.
+    /// Whether crouching toggles instead of requiring a held key (`toggleCrouch`).
     pub toggle_crouch: bool,
-    /// Whether sprinting toggles instead of requiring a held key.
+    /// Whether sprinting toggles instead of requiring a held key (`toggleSprint`).
     pub toggle_sprint: bool,
-    /// Whether automatic jumping is enabled.
+    /// Whether automatic jumping is enabled (`autoJump`).
     pub auto_jump: bool,
-    /// Whether cinematic smooth camera is active (`Options.smoothCamera`).
+    /// Whether cinematic smooth camera is active (`Options.smoothCamera`, not saved).
     pub smooth_camera: bool,
+    /// Whether attacking toggles instead of requiring a held key (`toggleAttack`,
+    /// `Options.toggleAttack`).
+    pub toggle_attack: bool,
+    /// Whether using an item toggles instead of requiring a held key (`toggleUse`,
+    /// `Options.toggleUse`).
+    pub toggle_use: bool,
+    /// Ticks between two forward presses that start sprinting, 0 to 10 (`sprintWindow`,
+    /// `Options.sprintWindow`).
+    pub sprint_window: i32,
+    /// Whether the creative inventory shows the Operator Utilities tab (`operatorItemsTab`,
+    /// `Options.operatorItemsTab`).
+    pub operator_items_tab: bool,
+    /// Whether the camera turns with a minecart the player rides (`rotateWithMinecart`,
+    /// `Options.rotateWithMinecart`).
+    pub rotate_with_minecart: bool,
+    /// Whether screens may change the pointer's shape (`allowCursorChanges`,
+    /// `Options.allowCursorChanges`).
+    pub allow_cursor_changes: bool,
+    /// Whether Control + left click counts as a right click (`ctrlClickEmulatesRightClick`,
+    /// `Options.ctrlClickEmulatesRightClick`).
+    pub ctrl_click_emulates_right_click: bool,
+    /// Whether the quit shortcut (Command/Control + Q) quits the game (`quitShortcuts`,
+    /// `Options.quitShortcuts`).
+    pub quit_shortcuts: bool,
+    /// Whether the pause menu opens when the window loses focus (`pauseOnLostFocus`,
+    /// `Options.pauseOnLostFocus`, toggled with F3+P).
+    pub pause_on_lost_focus: bool,
+}
+
+impl Default for ClientInputOptions {
+    fn default() -> Self {
+        Self {
+            sensitivity: 0.5,
+            invert_x: false,
+            invert_y: false,
+            mouse_wheel_sensitivity: 1.0,
+            discrete_scroll: false,
+            toggle_crouch: false,
+            toggle_sprint: false,
+            auto_jump: false,
+            smooth_camera: false,
+            toggle_attack: false,
+            toggle_use: false,
+            sprint_window: 7,
+            operator_items_tab: false,
+            rotate_with_minecart: false,
+            allow_cursor_changes: true,
+            ctrl_click_emulates_right_click: false,
+            quit_shortcuts: true,
+            pause_on_lost_focus: true,
+        }
+    }
 }
 
 /// Snapshot of the open screen's vanilla recipe book (`RecipeBookComponent.isVisible`,
@@ -428,66 +541,169 @@ impl RecipeEntry {
     }
 }
 
-/// A snapshot of the client's graphics preferences.
+/// A snapshot of the client's graphics preferences, the Video Settings options. Read it with
+/// `ClientHost::graphics_options`, change fields and pass it to `set_graphics_options`; its
+/// [`Default`] is vanilla's defaults (`Options`' initial values).
 #[derive(Clone, Copy, Debug, PartialEq)]
-// exhaustive: the game builds it with a literal; mods only read it
+#[non_exhaustive]
 // no wire: local client graphics options snapshot.
 pub struct ClientGraphicsOptions {
-    /// Field of view in degrees, 30 to 110.
+    /// Field of view in degrees, 30 to 110 (`fov`).
     pub fov: f32,
-    /// Render distance in chunks.
+    /// Render distance in chunks (`renderDistance`).
     pub render_distance: i32,
-    /// Simulation distance in chunks.
+    /// Simulation distance in chunks (`simulationDistance`).
     pub simulation_distance: i32,
-    /// Brightness, 0 to 1.
+    /// Brightness, 0 to 1 (`gamma`).
     pub brightness: f32,
-    /// Frame rate limit; 260 means unlimited.
+    /// Frame rate limit; 260 means unlimited (`maxFps`, `Options.framerateLimit`).
     pub max_fps: u32,
-    /// Whether vertical sync is on.
+    /// Whether vertical sync is on (`enableVsync`): the session's value while one is set.
     pub vsync: bool,
-    /// Whether the window is fullscreen.
+    /// Whether the window is fullscreen (`fullscreen`).
     pub fullscreen: bool,
-    /// Whether the view bobs while walking.
+    /// Whether the view bobs while walking (`bobView`): the session's value while one is set.
     pub view_bobbing: bool,
-    /// Whether smooth lighting is on.
+    /// Whether smooth lighting is on (`ao`, `Options.ambientOcclusion`).
     pub smooth_lighting: bool,
-    /// Particle setting: 0 all, 1 decreased, 2 minimal.
+    /// Particle setting: 0 all, 1 decreased, 2 minimal (`particles`).
     pub particles: u8,
-    /// Entity distance scale.
+    /// Entity distance scale (`entityDistanceScaling`).
     pub entity_distance: f32,
-    /// Biome blend radius.
+    /// Biome blend radius (`biomeBlendRadius`).
     pub biome_blend: i32,
+    /// How clouds are drawn (`renderClouds`, `Options.cloudStatus`): the session's value while
+    /// one is set, as [`crate::prelude::ClientOptionsClientHost::cloud_status`] reads it.
+    pub clouds: CloudStatus,
+    /// How far clouds are drawn, in chunks, 2 to 128 (`cloudRange`, `Options.cloudRange`).
+    pub cloud_range: i32,
+    /// Whether entities cast shadows (`entityShadows`, `Options.entityShadows`).
+    pub entity_shadows: bool,
+    /// Graphics preset: 0 fast, 1 fancy, 2 fabulous, 3 custom (`graphicsPreset`,
+    /// `Options.graphicsPreset`).
+    pub graphics_preset: u8,
+    /// Chunk builder priority: 0 none, 1 player affected, 2 nearby (`prioritizeChunkUpdates`,
+    /// `Options.prioritizeChunkUpdates`).
+    pub prioritize_chunk_updates: u8,
+    /// Whether translucent geometry is sorted and drawn the improved way
+    /// (`improvedTransparency`, `Options.improvedTransparency`).
+    pub improved_transparency: bool,
+    /// Whether leaves are drawn as cutouts (`cutoutLeaves`, `Options.cutoutLeaves`).
+    pub cutout_leaves: bool,
+    /// Seconds a new chunk section takes to fade in, 0 to 2 (`chunkSectionFadeInTime`,
+    /// `Options.chunkSectionFadeInTime`).
+    pub chunk_section_fade_in_time: f64,
+    /// Whether the screen edges are darkened (`vignette`, `Options.vignette`).
+    pub vignette: bool,
+    /// How far rain and snow are drawn, in blocks, 3 to 10 (`weatherRadius`,
+    /// `Options.weatherRadius`).
+    pub weather_radius: i32,
+    /// Mipmap levels, 0 to 4 (`mipmapLevels`, `Options.mipmapLevels`).
+    pub mipmap_levels: i32,
+    /// Anisotropic filtering as a power of two, 1 to 3 (`maxAnisotropyBit`,
+    /// `Options.maxAnisotropyBit`).
+    pub max_anisotropy_bit: i32,
+    /// Texture filtering: 0 none, 1 RGSS, 2 anisotropic (`textureFiltering`,
+    /// `Options.textureFiltering`).
+    pub texture_filtering: u8,
+    /// When the frame rate drops while the game is inactive: 0 minimized, 1 AFK
+    /// (`inactivityFpsLimit`, `Options.inactivityFpsLimit`).
+    pub inactivity_fps_limit: u8,
+    /// Whether fullscreen takes the display exclusively (`exclusiveFullscreen`,
+    /// `Options.exclusiveFullscreen`).
+    pub exclusive_fullscreen: bool,
+    /// Preferred graphics backend: 0 default, 1 OpenGL, 2 Vulkan (`preferredGraphicsBackend`,
+    /// `Options.preferredGraphicsBackend`).
+    pub preferred_graphics_backend: u8,
+    /// FOV effects scale, 0 to 1 (`fovEffectScale`, `Options.fovEffectScale`).
+    pub fov_effect_scale: f64,
+    /// Darkness pulse scale, 0 to 1 (`darknessEffectScale`, `Options.darknessEffectScale`).
+    pub darkness_effect_scale: f64,
+    /// Enchantment glint speed, 0 to 1 (`glintSpeed`, `Options.glintSpeed`).
+    pub glint_speed: f64,
+    /// Enchantment glint strength, 0 to 1 (`glintStrength`, `Options.glintStrength`).
+    pub glint_strength: f64,
+    /// Whether the autosave indicator shows (`showAutosaveIndicator`,
+    /// `Options.showAutosaveIndicator`).
+    pub show_autosave_indicator: bool,
+    /// Whether macOS shows its menu bar over fullscreen (`macFullscreenMenuVisibility`,
+    /// `Options.macFullscreenMenuVisibility`).
+    pub mac_fullscreen_menu_visibility: bool,
 }
 
-/// A snapshot of the client's GUI and accessibility preferences.
-#[derive(Clone, Copy, Debug, PartialEq)]
-// exhaustive: the game builds it with a literal; mods only read it
+impl Default for ClientGraphicsOptions {
+    fn default() -> Self {
+        Self {
+            fov: 70.0,
+            render_distance: 12,
+            simulation_distance: 12,
+            brightness: 0.5,
+            max_fps: 120,
+            vsync: true,
+            fullscreen: false,
+            view_bobbing: true,
+            smooth_lighting: true,
+            particles: 0,
+            entity_distance: 1.0,
+            biome_blend: 2,
+            clouds: CloudStatus::Fancy,
+            cloud_range: 128,
+            entity_shadows: true,
+            graphics_preset: 1,
+            prioritize_chunk_updates: 0,
+            improved_transparency: false,
+            cutout_leaves: true,
+            chunk_section_fade_in_time: 0.75,
+            vignette: true,
+            weather_radius: 10,
+            mipmap_levels: 4,
+            max_anisotropy_bit: 2,
+            texture_filtering: 0,
+            inactivity_fps_limit: 1,
+            exclusive_fullscreen: false,
+            preferred_graphics_backend: 0,
+            fov_effect_scale: 1.0,
+            darkness_effect_scale: 1.0,
+            glint_speed: 0.5,
+            glint_strength: 0.75,
+            show_autosave_indicator: true,
+            mac_fullscreen_menu_visibility: false,
+        }
+    }
+}
+
+/// A snapshot of the client's GUI, accessibility, skin and online preferences (Video Settings'
+/// GUI options, Accessibility, Language, Skin Customization and Online). Read it with
+/// `ClientHost::gui_options`, change fields and pass it to `set_gui_options`; its [`Default`] is
+/// vanilla's defaults (`Options`' initial values).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 // no wire: local client GUI options snapshot.
 pub struct ClientGuiOptions {
-    /// Requested GUI scale; 0 means automatic.
+    /// Requested GUI scale; 0 means automatic (`guiScale`).
     pub gui_scale: u32,
-    /// Attack indicator: 0 off, 1 crosshair, 2 hotbar.
+    /// Attack indicator: 0 off, 1 crosshair, 2 hotbar (`attackIndicator`).
     pub attack_indicator: u8,
-    /// Whether the main hand is the left one.
+    /// Whether the main hand is the left one (`mainHand`).
     pub main_hand_left: bool,
-    /// Whether the debug screen shows reduced information.
+    /// Whether the debug screen shows reduced information (`reducedDebugInfo`).
     pub reduced_debug_info: bool,
     /// Current `advancedItemTooltips` preference, toggled with F3+H.
     /// This is the user's preference, independent of a tooltip request's advanced flag.
     pub advanced_item_tooltips: bool,
-    /// Whether the high contrast resource pack is on.
+    /// Whether the high contrast resource pack is on (`highContrast`).
     pub high_contrast: bool,
-    /// Whether subtitles are shown.
+    /// Whether subtitles are shown (`showSubtitles`).
     pub show_subtitles: bool,
-    /// Multiplier for how long subtitles and toasts stay.
+    /// Multiplier for how long subtitles and toasts stay (`notificationDisplayTime`).
     pub notification_display_time: f32,
-    /// Opacity of the background behind text, 0 to 1.
+    /// Opacity of the background behind text, 0 to 1 (`textBackgroundOpacity`).
     pub text_background_opacity: f32,
     /// The "Text Background: Chat only" switch (`backgroundForChatOnly`, on by default): only
     /// chat takes [`Self::text_background_opacity`]; every other backdrop keeps its caller's
     /// default. [`Self::background_opacity`] and [`Self::background_color`] resolve it.
     pub background_for_chat_only: bool,
-    /// Menu background blur radius.
+    /// Menu background blur radius (`menuBackgroundBlurriness`).
     pub menu_blur: i32,
     /// Distortion / screen effect intensity scale (`Options.screenEffectScale`, 0 to 1).
     pub screen_effect_scale: f32,
@@ -495,6 +711,108 @@ pub struct ClientGuiOptions {
     /// the Damage Tilt accessibility option): the factor of vanilla's own hurt tilt, so a mod's
     /// camera shake can scale with it as that tilt does.
     pub damage_tilt_strength: f64,
+    /// Whether the Unicode font is forced (`forceUnicodeFont`, `Options.forceUnicodeFont`).
+    pub force_unicode_font: bool,
+    /// Whether Japanese glyph variants are used (`japaneseGlyphVariants`,
+    /// `Options.japaneseGlyphVariants`).
+    pub japanese_glyph_variants: bool,
+    /// The narrator: 0 off, 1 all, 2 chat, 3 system (`narrator`, `Options.narrator`).
+    pub narrator: u8,
+    /// Whether Control + B toggles the narrator (`narratorHotkey`, `Options.narratorHotkey`).
+    pub narrator_hotkey: bool,
+    /// Whether the block outline is drawn in high contrast (`highContrastBlockOutline`,
+    /// `Options.highContrastBlockOutline`).
+    pub high_contrast_block_outline: bool,
+    /// Whether lightning flashes the sky (`hideLightningFlashes`, `Options.hideLightningFlash`).
+    pub hide_lightning_flashes: bool,
+    /// Whether the title screen hides its splash text (`hideSplashTexts`,
+    /// `Options.hideSplashTexts`).
+    pub hide_splash_texts: bool,
+    /// Whether the loading screen's background is black (`darkMojangStudiosBackground`,
+    /// `Options.darkMojangStudiosBackground`).
+    pub dark_mojang_studios_background: bool,
+    /// Title panorama scroll speed, 0 to 1 (`panoramaScrollSpeed`, `Options.panoramaSpeed`).
+    pub panorama_scroll_speed: f64,
+    /// The debug screen's own GUI scale; 0 follows the GUI scale (`debugGuiScale`,
+    /// `Options.debugGuiScale`).
+    pub debug_gui_scale: i32,
+    /// The language code, such as `en_us` (`lang`, `Options.languageCode`). A change loads the
+    /// language, as the Language screen's Done does.
+    pub language: String,
+    /// Whether the skin's cape shows (`modelPart_cape`, `Options.modelParts`).
+    pub model_part_cape: bool,
+    /// Whether the skin's jacket layer shows (`modelPart_jacket`, `Options.modelParts`).
+    pub model_part_jacket: bool,
+    /// Whether the skin's left sleeve layer shows (`modelPart_left_sleeve`, `Options.modelParts`).
+    pub model_part_left_sleeve: bool,
+    /// Whether the skin's right sleeve layer shows (`modelPart_right_sleeve`,
+    /// `Options.modelParts`).
+    pub model_part_right_sleeve: bool,
+    /// Whether the skin's left trouser layer shows (`modelPart_left_pants_leg`,
+    /// `Options.modelParts`).
+    pub model_part_left_pants_leg: bool,
+    /// Whether the skin's right trouser layer shows (`modelPart_right_pants_leg`,
+    /// `Options.modelParts`).
+    pub model_part_right_pants_leg: bool,
+    /// Whether the skin's hat layer shows (`modelPart_hat`, `Options.modelParts`).
+    pub model_part_hat: bool,
+    /// Whether Realms notifications show (`realmsNotifications`, `Options.realmsNotifications`).
+    pub realms_notifications: bool,
+    /// Whether servers may list this player (`allowServerListing`,
+    /// `Options.allowServerListing`).
+    pub allow_server_listing: bool,
+    /// What friends see of this player: 0 none, 1 limited, 2 all (`sharePresence`,
+    /// `Options.sharePresence`).
+    pub share_presence: u8,
+    /// Whether friends' notifications show in game (`inGameNotification`,
+    /// `Options.inGameNotification`).
+    pub in_game_notification: bool,
+    /// Whether optional telemetry is sent (`telemetryOptInExtra`,
+    /// `Options.telemetryOptInExtra`).
+    pub telemetry_opt_in_extra: bool,
+}
+
+impl Default for ClientGuiOptions {
+    fn default() -> Self {
+        Self {
+            gui_scale: 0,
+            attack_indicator: 1,
+            main_hand_left: false,
+            reduced_debug_info: false,
+            advanced_item_tooltips: false,
+            high_contrast: false,
+            show_subtitles: false,
+            notification_display_time: 1.0,
+            text_background_opacity: 0.5,
+            background_for_chat_only: true,
+            menu_blur: 5,
+            screen_effect_scale: 1.0,
+            damage_tilt_strength: 1.0,
+            force_unicode_font: false,
+            japanese_glyph_variants: false,
+            narrator: 0,
+            narrator_hotkey: true,
+            high_contrast_block_outline: false,
+            hide_lightning_flashes: false,
+            hide_splash_texts: false,
+            dark_mojang_studios_background: false,
+            panorama_scroll_speed: 1.0,
+            debug_gui_scale: 0,
+            language: "en_us".into(),
+            model_part_cape: true,
+            model_part_jacket: true,
+            model_part_left_sleeve: true,
+            model_part_right_sleeve: true,
+            model_part_left_pants_leg: true,
+            model_part_right_pants_leg: true,
+            model_part_hat: true,
+            realms_notifications: true,
+            allow_server_listing: true,
+            share_presence: 2,
+            in_game_notification: false,
+            telemetry_opt_in_extra: false,
+        }
+    }
 }
 
 impl ClientGuiOptions {
@@ -518,41 +836,166 @@ impl ClientGuiOptions {
     }
 }
 
-/// A snapshot of the client's chat preferences.
+/// A snapshot of the client's chat preferences, the Chat Settings options. Read it with
+/// `ClientHost::chat_options`, change fields and pass it to `set_chat_options`; its [`Default`]
+/// is vanilla's defaults (`Options`' initial values).
 #[derive(Clone, Copy, Debug, PartialEq)]
-// exhaustive: the game builds it with a literal; mods only read it
+#[non_exhaustive]
 // no wire: local client chat options snapshot.
 pub struct ClientChatOptions {
-    /// Which chat is shown: 0 all, 1 commands only, 2 hidden.
+    /// Which chat is shown: 0 all, 1 commands only, 2 hidden (`chatVisibility`).
     pub visibility: u8,
-    /// Whether colours in chat show.
+    /// Whether colours in chat show (`chatColors`).
     pub colors: bool,
-    /// Whether links in chat are clickable.
+    /// Whether links in chat are clickable (`chatLinks`).
     pub links: bool,
     /// Raw `chatOpacity` preference, 0 to 1; text opacity is `value * 0.9 + 0.1`.
     /// Background opacity is [`ClientGuiOptions::text_background_opacity`].
     pub opacity: f32,
-    /// Chat scale.
+    /// Chat scale (`chatScale`).
     pub scale: f32,
-    /// Chat width, 0 to 1 of its range.
+    /// Chat width, 0 to 1 of its range (`chatWidth`).
     pub width: f32,
-    /// Chat height while the chat is open, 0 to 1 of its range.
+    /// Chat height while the chat is open, 0 to 1 of its range (`chatHeightFocused`).
     pub height_focused: f32,
-    /// Chat height while the chat is closed, 0 to 1 of its range.
+    /// Chat height while the chat is closed, 0 to 1 of its range (`chatHeightUnfocused`).
     pub height_unfocused: f32,
-    /// Chat line spacing.
+    /// Chat line spacing (`chatLineSpacing`).
     pub line_spacing: f32,
-    /// Seconds between player chat messages showing.
+    /// Seconds between player chat messages showing (`chatDelay`).
     pub delay: f64,
+    /// Whether opening a chat link asks first (`chatLinksPrompt`, `Options.chatLinksPrompt`).
+    pub links_prompt: bool,
+    /// Whether command suggestions show as the player types (`autoSuggestions`,
+    /// `Options.autoSuggestions`).
+    pub auto_suggestions: bool,
+    /// Whether only signed chat shows (`onlyShowSecureChat`, `Options.onlyShowSecureChat`).
+    pub only_show_secure_chat: bool,
+    /// Whether an unsent chat line is kept when the chat closes (`saveChatDrafts`,
+    /// `Options.saveChatDrafts`).
+    pub save_chat_drafts: bool,
+    /// Whether messages from hidden players are hidden by name too (`hideMatchedNames`,
+    /// `Options.hideMatchedNames`).
+    pub hide_matched_names: bool,
 }
 
-/// A snapshot of the client's audio preferences.
-#[derive(Clone, Copy, Debug, PartialEq)]
-// exhaustive: the game builds it with a literal; mods only read it
+impl Default for ClientChatOptions {
+    fn default() -> Self {
+        Self {
+            visibility: 0,
+            colors: true,
+            links: true,
+            opacity: 1.0,
+            scale: 1.0,
+            width: 1.0,
+            height_focused: 1.0,
+            height_unfocused: 0.4375,
+            line_spacing: 0.0,
+            delay: 0.0,
+            links_prompt: true,
+            auto_suggestions: true,
+            only_show_secure_chat: false,
+            save_chat_drafts: false,
+            hide_matched_names: true,
+        }
+    }
+}
+
+/// One of vanilla's options screens, or the credits, for
+/// [`open_screen`](crate::prelude::ClientOptionsClientHost::open_screen): the screens the options
+/// screen's buttons open (`OptionsScreen`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+// no wire: a local client screen request.
+pub enum VanillaScreen {
+    /// Video Settings (`VideoSettingsScreen`).
+    Video,
+    /// Controls (`ControlsScreen`).
+    Controls,
+    /// Key Binds (`KeyBindsScreen`).
+    KeyBinds,
+    /// Music & Sounds (`SoundOptionsScreen`).
+    Sounds,
+    /// Language (`LanguageSelectScreen`).
+    Language,
+    /// Chat Settings (`ChatOptionsScreen`).
+    Chat,
+    /// Skin Customization (`SkinCustomizationScreen`).
+    SkinCustomization,
+    /// Accessibility Settings (`AccessibilityOptionsScreen`).
+    Accessibility,
+    /// Online Options (`OnlineOptionsScreen`).
+    Online,
+    /// Resource Packs (`PackSelectionScreen`).
+    PackSelection,
+    /// Credits & Attribution (`CreditsAndAttributionScreen`).
+    CreditsAndAttribution,
+}
+
+/// A snapshot of the client's audio preferences, the Music & Sounds options. Read it with
+/// `ClientHost::audio_options`, change fields and pass it to `set_audio_options`; its
+/// [`Default`] is vanilla's defaults (`Options`' initial values). Each volume is 0 to 1
+/// (`options.txt` `soundCategory_<source>`, `Options.getSoundSourceVolume`).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 // no wire: local client audio options snapshot.
 pub struct ClientAudioOptions {
-    /// Master volume, 0 to 1.
+    /// Master volume (`soundCategory_master`).
     pub master_volume: f32,
+    /// Music volume (`soundCategory_music`).
+    pub music_volume: f32,
+    /// Jukebox and note block volume (`soundCategory_record`).
+    pub record_volume: f32,
+    /// Weather volume (`soundCategory_weather`).
+    pub weather_volume: f32,
+    /// Block volume (`soundCategory_block`).
+    pub block_volume: f32,
+    /// Hostile creature volume (`soundCategory_hostile`).
+    pub hostile_volume: f32,
+    /// Friendly creature volume (`soundCategory_neutral`).
+    pub neutral_volume: f32,
+    /// Player volume (`soundCategory_player`).
+    pub player_volume: f32,
+    /// Ambient and environment volume (`soundCategory_ambient`).
+    pub ambient_volume: f32,
+    /// Voice and speech volume (`soundCategory_voice`).
+    pub voice_volume: f32,
+    /// Interface volume (`soundCategory_ui`).
+    pub ui_volume: f32,
+    /// The output device's name; empty for the system default (`soundDevice`,
+    /// `Options.soundDevice`). A change opens that device, as the Device button does.
+    pub sound_device: String,
+    /// Whether sounds are positioned for headphones (`directionalAudio`,
+    /// `Options.directionalAudio`).
+    pub directional_audio: bool,
+    /// When the playing track's toast shows: 0 never, 1 on the pause menu, 2 on the pause menu
+    /// and as a toast (`musicToast`, `Options.musicToast`).
+    pub music_toast: u8,
+    /// How often music plays: 0 default, 1 frequent, 2 constant (`musicFrequency`,
+    /// `Options.musicFrequency`).
+    pub music_frequency: u8,
+}
+
+impl Default for ClientAudioOptions {
+    fn default() -> Self {
+        Self {
+            master_volume: 1.0,
+            music_volume: 1.0,
+            record_volume: 1.0,
+            weather_volume: 1.0,
+            block_volume: 1.0,
+            hostile_volume: 1.0,
+            neutral_volume: 1.0,
+            player_volume: 1.0,
+            ambient_volume: 1.0,
+            voice_volume: 1.0,
+            ui_volume: 1.0,
+            sound_device: String::new(),
+            directional_audio: false,
+            music_toast: 0,
+            music_frequency: 0,
+        }
+    }
 }
 
 // no wire: borrowed call-scoped view; transport uses owned snapshots rather than serializing references.
@@ -982,6 +1425,190 @@ pub struct SignEditView {
     pub pos: BlockPos,
     /// Whether the side being edited is the sign's front (`true`) or back (`false`).
     pub front: bool,
+}
+
+/// The book screen open now (`ScreensClientHost::open_book`): the page it shows, how many it
+/// has, and the lectern it reads from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+// no wire: local client book screen snapshot.
+pub struct BookView {
+    /// The page shown, from 0 (`BookViewScreen.currentPage`).
+    pub page: u32,
+    /// How many pages the book has (`BookViewScreen.getNumPages`).
+    pub pages: u32,
+    /// The lectern's block position when the screen is a `LecternScreen`; None for a book held
+    /// in hand.
+    pub lectern: Option<BlockPos>,
+}
+
+impl BookView {
+    /// Construct a book screen snapshot.
+    pub fn new(page: u32, pages: u32, lectern: Option<BlockPos>) -> Self {
+        Self {
+            page,
+            pages,
+            lectern,
+        }
+    }
+}
+
+/// The server dialog open now (`ScreensClientHost::open_dialog`): its definition
+/// (`Dialog`, `CommonDialogData`) and the values its inputs hold.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+// no wire: local client dialog screen snapshot.
+pub struct DialogView {
+    /// The dialog's type (`DialogTypes`).
+    pub kind: DialogKind,
+    /// `CommonDialogData.title`.
+    pub title: Text,
+    /// `CommonDialogData.body`, in order.
+    pub body: Vec<DialogBody>,
+    /// `CommonDialogData.inputs`, in order, each with its current value.
+    pub inputs: Vec<DialogInput>,
+    /// The labels of the buttons the screen draws, in order: the type's own buttons, then its
+    /// exit button when it has one.
+    pub buttons: Vec<Text>,
+    /// `CommonDialogData.canCloseWithEscape`.
+    pub can_close_with_escape: bool,
+    /// `CommonDialogData.afterAction`.
+    pub after_action: DialogAfterAction,
+}
+
+impl DialogView {
+    /// Construct a dialog snapshot.
+    pub fn new(
+        kind: DialogKind,
+        title: Text,
+        body: Vec<DialogBody>,
+        inputs: Vec<DialogInput>,
+        buttons: Vec<Text>,
+        can_close_with_escape: bool,
+        after_action: DialogAfterAction,
+    ) -> Self {
+        Self {
+            kind,
+            title,
+            body,
+            inputs,
+            buttons,
+            can_close_with_escape,
+            after_action,
+        }
+    }
+}
+
+/// A dialog's type (`DialogTypes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+// no wire: part of a local dialog snapshot.
+pub enum DialogKind {
+    /// `minecraft:notice` (`NoticeDialog`).
+    Notice,
+    /// `minecraft:confirmation` (`ConfirmationDialog`).
+    Confirmation,
+    /// `minecraft:multi_action` (`MultiActionDialog`).
+    MultiAction,
+    /// `minecraft:server_links` (`ServerLinksDialog`).
+    ServerLinks,
+    /// `minecraft:dialog_list` (`DialogListDialog`).
+    DialogList,
+}
+
+/// One element of a dialog's body (`DialogBody`).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+// no wire: part of a local dialog snapshot.
+pub enum DialogBody {
+    /// `PlainMessage`: its contents.
+    Message(Text),
+    /// `ItemBody`: the item's id as the server sent it (`ItemStackTemplate.item`).
+    Item(String),
+}
+
+/// One input of a dialog (`Input`): the key its value goes by and what it holds now.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+// no wire: part of a local dialog snapshot.
+pub struct DialogInput {
+    /// `Input.key`.
+    pub key: String,
+    /// The control's current value.
+    pub value: DialogInputValue,
+}
+
+impl DialogInput {
+    /// Construct an input snapshot.
+    pub fn new(key: String, value: DialogInputValue) -> Self {
+        Self { key, value }
+    }
+}
+
+/// What a dialog input holds, by its control (`InputControl`).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+// no wire: part of a local dialog snapshot.
+pub enum DialogInputValue {
+    /// `TextInput`: the text in its box.
+    Text(String),
+    /// `BooleanInput`: whether it is checked.
+    Boolean(bool),
+    /// `SingleOptionInput`: the id of the chosen option.
+    SingleOption(String),
+    /// `NumberRangeInput`: the value at the slider's position, after its step
+    /// (`RangeInfo.computeScaledValue`).
+    NumberRange(f32),
+}
+
+/// What a dialog's screen does after one of its actions (`DialogAction`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+// no wire: part of a local dialog snapshot.
+pub enum DialogAfterAction {
+    /// `CLOSE`: the screen closes.
+    Close,
+    /// `NONE`: the screen stays open.
+    None,
+    /// `WAIT_FOR_RESPONSE`: the waiting-for-response screen replaces it.
+    WaitForResponse,
+}
+
+/// The chat box (`ScreensClientHost::chat_input`): its text and the suggestions shown under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+// no wire: local client chat screen snapshot.
+pub struct ChatInputView {
+    /// The text in the box (`ChatScreen.input.getValue`).
+    pub text: String,
+    /// The suggestions list when it shows (`CommandSuggestions.isVisible`); None when hidden.
+    pub suggestions: Option<ChatSuggestionsView>,
+}
+
+impl ChatInputView {
+    /// Construct a chat box snapshot.
+    pub fn new(text: String, suggestions: Option<ChatSuggestionsView>) -> Self {
+        Self { text, suggestions }
+    }
+}
+
+/// The command suggestions list shown under the chat box (`CommandSuggestions.SuggestionsList`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+// no wire: part of a local chat screen snapshot.
+pub struct ChatSuggestionsView {
+    /// Every suggestion's text, in the list's order (`Suggestion.getText`), the ones scrolled
+    /// out of view included.
+    pub entries: Vec<String>,
+    /// The index in `entries` of the selected suggestion (`SuggestionsList.current`).
+    pub selected: usize,
+}
+
+impl ChatSuggestionsView {
+    /// Construct a suggestions list snapshot.
+    pub fn new(entries: Vec<String>, selected: usize) -> Self {
+        Self { entries, selected }
+    }
 }
 
 /// What a [`ScreenRegion`] is: one of the parts vanilla 26.3 draws outside a container screen's panel.

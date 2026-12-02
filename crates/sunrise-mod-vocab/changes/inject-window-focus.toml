@@ -1,0 +1,5 @@
+ids = [
+  "method:prelude::ClientInputClientHost::inject_window_focus",
+]
+why = "Lets a client mod deliver a window focus change as the window system does, beside inject_key and inject_pointer_button, so the agent-control mod keeps sunrise-ctl's window-focus (pad_menu_e2e and pad_parity_e2e drive Pause on Lost Focus with it) without engine code for it (#7300)."
+migrate = "Additive: nothing to change."

@@ -1,0 +1,3 @@
+# The daily tests of sunrise-client-gameplay: each is #[ignore = "daily"] in its source and runs once a day in the daily run,
+# where it must pass (README.md). Rows: PACKAGE TEST TARGET daily REASON, sorted; tools/ci/move_to_daily.py writes them.
+sunrise-client-gameplay game::client_side::screenshot_request_tests::a_requested_screenshot_is_written_and_reported_with_its_ticket lib daily child-process

@@ -42,8 +42,9 @@ def close(g):
 
 
 def build():
-    subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib',
-                    '--bin', 'sunrise-client', '--bin', 'sunrise-ctl', '--example', 'old_world_fixture'], cwd=lan.ROOT, check=True)
+    subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl', '-p', 'sunrise-official',
+                    '--bin', 'sunrise-client', '--bin', 'sunrise-ctl', '--bin', 'sunrise-official', '--example', 'old_world_fixture'], cwd=lan.ROOT, check=True)
+    lab.stage_builtins()
     meta = json.loads(subprocess.run(['cargo', 'metadata', '--format-version', '1', '--no-deps'], cwd=lan.ROOT,
                                      capture_output=True, text=True, check=True).stdout)
     return Path(meta['target_directory']) / 'fast'

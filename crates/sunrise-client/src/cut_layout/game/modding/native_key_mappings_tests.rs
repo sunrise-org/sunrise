@@ -45,7 +45,9 @@ impl Hooks for Keys {
 }
 
 fn line(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, line: &str) {
-    game.replay_line(line, &NoLoop);
+    if let Err(e) = game.script_line(line, &NoLoop) {
+        log::warn!("Sunrise: {line}: {e}");
+    }
 }
 fn heard() -> Vec<String> {
     std::mem::take(&mut *HEARD.lock().unwrap())

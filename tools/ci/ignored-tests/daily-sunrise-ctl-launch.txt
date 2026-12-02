@@ -1,0 +1,2 @@
+# sunrise-ctl moved into the agent-control mod (extras/mods/agent/ctl); its launch test starts a child process.
+sunrise-ctl launch::tests::launch_refuses_a_socket_path_too_long bin:sunrise-ctl daily child-process

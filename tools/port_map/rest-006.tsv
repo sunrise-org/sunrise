@@ -78,7 +78,7 @@ BlockStateParser.suggestOpenVaguePropertiesOrNbt	inline	crates/sunrise-command/s
 BlockStateParser.suggestOpenPropertiesOrNbt	inline	crates/sunrise-command/src/block.rs::BlockParser::fill_suggestions
 BlockStateParser.suggestBlockIdOrTag	inline	crates/sunrise-command/src/block.rs::BlockParser::fill_suggestions	BlockIdOrTag suggestion
 BlockStateParser.setValue	inline	crates/sunrise-command/src/block.rs::BlockParser::read_properties	value check and store into properties
-BlockStateParser.serialize	port	crates/sunrise-gameplay-common/src/game/runtime/blockctl.rs::Game::state_text	name[prop=value,...]
+BlockStateParser.serialize	port	crates/sunrise-gameplay-common/src/game/modding/native_block_states.rs::Game::block_state_string	name[prop=value,...]
 BlockPosArgument.getSpawnablePos	missing		minor: no spawnable-bounds check for /spawnpoint and /setworldspawn positions
 BlockPosArgument.parse	port	crates/sunrise-command/src/args.rs::ArgType::parse	ArgType::BlockPos arm
 BlockPosArgument.listSuggestions	port	crates/sunrise-command/src/args.rs::suggest_coordinates	3D block coordinates

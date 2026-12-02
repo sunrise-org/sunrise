@@ -4,6 +4,9 @@
 screen is open. A multiplayer game continues running while its pause screen is open.
 The pause-change pre hook sees the old state; the post hook sees the new state.
 
+`ClientHost::level_ready()` tells whether the world has finished loading, the condition
+`sunrise-ctl wait-for loaded` waits for.
+
 `ClientHost::gui_ticks()` reads the HUD's signed 32-bit tick counter (`Hud.getGuiTicks`).
 It advances once per unpaused client tick, including on the title screen, and wraps like
 Java's `int`. Pausing holds it; a server tick freeze does not. This is not world game time

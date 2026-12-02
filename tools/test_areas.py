@@ -225,7 +225,7 @@ def main(argv=None):
         source.add_argument("--changed-files", metavar="FILE", help="the areas these paths (one per line) touch")
         command.add_argument("--daily", action="store_true", help="also the area's daily tests (needs prepared data)")
         command.add_argument("--lan", action="store_true", help="also the area's LAN checks (starts two games)")
-    commands.choices["run"].add_argument("--lan-bin-dir", metavar="DIR", help="prebuilt sunrise-client and sunrise-ctl "
+    commands.choices["run"].add_argument("--lan-bin-dir", metavar="DIR", help="prebuilt sunrise-official and sunrise-ctl "
                                          "for lan_e2e.py, built for the opt-in LAN checks, which run only on them")
     coverage = commands.add_parser("coverage")
     coverage.add_argument("--files", action="store_true", help="list each tracked file no area claims")

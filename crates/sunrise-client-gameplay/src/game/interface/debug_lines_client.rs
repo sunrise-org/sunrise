@@ -114,6 +114,25 @@ impl ClientGame<'_> {
             0
         ));
     }
+    /// A mod's `chunk_rendered`: every section of the loaded column that may hold a block
+    /// other than air (its palette's, as `LevelChunkSection.hasOnlyAir` reads) has compiled
+    /// geometry in the renderer, the state behind the `C:` line above.
+    pub(in crate::game) fn chunk_rendered(&self, x: i32, z: i32) -> bool {
+        let (Some(renderer), Some(chunk)) = (
+            self.client.renderer.0.as_ref(),
+            self.common.world.chunks.get(&(x, z)),
+        ) else {
+            return false;
+        };
+        let compiled = renderer.compiled_sections(x, z);
+        let world = &self.common.world;
+        chunk.sections.iter().enumerate().all(|(index, section)| {
+            compiled.contains(index)
+                || !section
+                    .blocks
+                    .maybe_has(|id| !world.is_air(sunrise_world::registry::BlockStateId(id)))
+        })
+    }
     /// `DebugEntryChunkSourceStats`: `ClientLevel.gatherChunkSourceStats`
     /// (the chunk storage's size and its loaded chunks, then the entities,
     /// the sections holding them and the chunks that tick them), and the

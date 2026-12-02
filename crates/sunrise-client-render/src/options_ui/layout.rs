@@ -32,15 +32,6 @@ impl OptionsUi {
     pub fn layout_changed(&mut self) {
         self.relayout();
     }
-    /// The Agent page's status lines and recording flag, from the game's
-    /// poll: the page lays out again only when one of them changed.
-    pub fn set_agent_status(&mut self, status: Vec<String>, recording: bool) {
-        if self.agent_status != status || self.agent_recording != recording {
-            self.agent_status = status;
-            self.agent_recording = recording;
-            self.relayout();
-        }
-    }
     /// The page's layout at `(w, h)`: made on the first read after an open, a
     /// resize or a revision change, then read as is.
     pub(super) fn built_layout(

@@ -1,0 +1,18 @@
+ids = [
+  "trait:prelude::SavesClientHost",
+  "method:prelude::SavesClientHost::saved_worlds",
+  "method:prelude::SavesClientHost::world_folder",
+  "method:prelude::SavesClientHost::rename_world",
+  "method:prelude::SavesClientHost::backup_world",
+  "method:prelude::SavesClientHost::delete_world",
+  "method:prelude::SavesClientHost::saved_servers",
+  "method:prelude::SavesClientHost::request_open_world",
+  "method:prelude::SavesClientHost::request_join_server",
+  "type:SavedWorld",
+  "type:SavedServer",
+  "type:OpenWorld",
+  "type:NewWorldMode",
+  "type:SavedWorldError",
+]
+why = "Exposes the client's saved worlds and server list as the Select World, Edit World and Multiplayer screens use them (LevelStorageSource.loadLevelSummaries, LevelStorageAccess.renameLevel/deleteLevel, EditWorldScreen.makeBackupAndShowToast, ServerList.load), refused while that world is open, plus deferred open-world and join-server requests run after the calling hook through the title screen's own load path (WorldOpenFlows, ConnectScreen.startConnecting), so client mods can manage and enter saves without the control socket."
+migrate = "Additive: nothing to change."

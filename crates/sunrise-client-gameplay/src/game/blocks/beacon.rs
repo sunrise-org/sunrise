@@ -152,7 +152,7 @@ impl crate::game::ClientGame<'_> {
             .block_entities
             .put(lease, BlockEntity::Beacon(b));
     }
-    fn beacon_levels(&self) -> i32 {
+    pub(in crate::game) fn beacon_levels(&self) -> i32 {
         let Some((s, ui)) = self.station_and_ui() else {
             return 0;
         };

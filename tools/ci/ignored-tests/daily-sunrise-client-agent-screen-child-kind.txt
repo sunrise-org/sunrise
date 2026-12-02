@@ -1,0 +1,2 @@
+# ScreenChild kind, value and selected (#7300 P3)
+sunrise-client cut_layout::game::client_side::native_hooks_client::base::screen_widgets_tests::screen_children_report_kind_value_and_focus lib daily child-process

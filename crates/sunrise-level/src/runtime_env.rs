@@ -51,12 +51,14 @@ pub mod runtime_environment {
         )
     }
 
-    pub fn capture(launch: &LaunchArguments) {
+    /// Freezes the snapshot, with `program_args`: the arguments the client parser did not
+    /// take (`Options::program_args`).
+    pub fn capture(launch: &LaunchArguments, program_args: Vec<String>) {
         ENVIRONMENT
-            .set(snapshot(
-                launch,
-                std::env::var("SUNRISE_GAME_TESTS").ok().as_deref(),
-            ))
+            .set(
+                snapshot(launch, std::env::var("SUNRISE_GAME_TESTS").ok().as_deref())
+                    .with_program_args(program_args),
+            )
             .expect("process runtime environment captured once");
     }
 

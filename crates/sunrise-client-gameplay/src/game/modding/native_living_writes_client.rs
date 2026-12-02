@@ -2,9 +2,82 @@ use super::commands_common::Target;
 use mod_api::LivingRef;
 
 impl crate::game::ClientGame<'_> {
+    /// What a living handle names on a client: the local player, or a mob, another player, an
+    /// armor stand or the dragon this client tracks, whose reads answer from what the server
+    /// synced. None for any other kind of entity or a stale handle.
     pub(in crate::game) fn client_living_read_target(&self, living: LivingRef) -> Option<Target> {
-        match self.native_client_entity_target(living.entity())? {
-            Target::Player => Some(Target::Player),
+        self.native_client_entity_target(living.entity())
+            .filter(|target| target.is_living())
+    }
+
+    /// `LivingEntity.hurtTime` on a client: the local player's hurt animation (what the
+    /// camera's hurt tilt reads), or a tracked body's flash, both restarted by the server's
+    /// damage event and counted down by the client's tick.
+    pub(in crate::game) fn living_hurt_time(&self, living: LivingRef) -> Option<i32> {
+        match self.client_living_read_target(living)? {
+            Target::Player => Some(self.common.player.as_ref()?.health.hurt_animation_time),
+            Target::Mob(id) => Some(
+                self.common
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id && !m.removed)?
+                    .hurt_time,
+            ),
+            Target::Stand(id) => Some(
+                self.common
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id)?
+                    .hurt_time,
+            ),
+            Target::Dragon(id) => Some(
+                self.common
+                    .entities
+                    .dragon
+                    .as_ref()
+                    .filter(|d| d.id == id)?
+                    .hurt_time,
+            ),
+            // `client_living_read_target` names living bodies only.
+            _ => None,
+        }
+    }
+
+    /// `LivingEntity.deathTime` on a client: the local player's death screen clock (0 while it
+    /// lives), or a tracked body's death animation, counted from the health the server synced.
+    pub(in crate::game) fn living_death_time(&self, living: LivingRef) -> Option<i32> {
+        match self.client_living_read_target(living)? {
+            Target::Player => {
+                self.common.player.as_ref()?;
+                Some(self.death_time().unwrap_or(0))
+            }
+            Target::Mob(id) => Some(
+                self.common
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id && !m.removed)?
+                    .death_time,
+            ),
+            Target::Stand(id) => Some(i32::from(
+                self.common
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id)?
+                    .death_time,
+            )),
+            Target::Dragon(id) => Some(
+                self.common
+                    .entities
+                    .dragon
+                    .as_ref()
+                    .filter(|d| d.id == id)?
+                    .death_time,
+            ),
+            // `client_living_read_target` names living bodies only.
             _ => None,
         }
     }

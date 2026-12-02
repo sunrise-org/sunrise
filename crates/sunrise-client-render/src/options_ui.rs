@@ -1373,8 +1373,6 @@ pub enum Page {
     /// Sunrise Settings (`sunrise_ui`): one screen of every page Sunrise adds, as a mod's
     /// settings screen hangs off vanilla's Options.
     Sunrise,
-    /// AI Agent: agent control on or off, whether an agent is connected, the connection details.
-    Agent,
     /// SkinCustomizationScreen: the skin layers and Main Hand.
     Skin,
     /// OnlineOptionsScreen: server listing, Realms and friends notifications.
@@ -1415,7 +1413,6 @@ impl Page {
             | Self::PackOptions
             | Self::Extras
             | Self::Sunrise
-            | Self::Agent
             | Self::Music => "options",
         }
     }
@@ -1436,7 +1433,6 @@ pub(crate) enum Act {
     Push(Page),
     Done,
     Cycle(Opt),
-    Extra(crate::extras::Item),
     Key(&'static str),
     ResetKey(&'static str),
     ResetKeys,
@@ -1452,11 +1448,6 @@ pub(crate) enum Act {
     AccessibilityHelp,
     /// Credits & Attribution's Credits button (WinScreen without the poem).
     Credits,
-    CopyAgentDetails,
-    /// AI Agent: start or stop the repro recording.
-    ToggleRecording,
-    /// AI Agent: write the repro bundle now.
-    ExportRepro,
     /// The Music page: play this track of this event now.
     PlayMusicTrack(String, String),
     /// The Music page: turn this track off, or back on.
@@ -1601,12 +1592,6 @@ pub enum Event {
     NativeSetting(usize, usize),
     /// Roll the credits (`CreditsAndAttributionScreen.openCreditsScreen`).
     Credits,
-    /// Copy how an agent connects (the AI Agent page).
-    CopyAgentDetails,
-    /// The AI Agent page's recording button: start or stop.
-    ToggleRecording,
-    /// The AI Agent page's export button.
-    ExportRepro,
     /// The narrator option changed (after its `Changed`): the option's
     /// `onValueUpdate`, `GameNarrator.updateNarratorStatus`.
     Narrator,
@@ -1707,10 +1692,6 @@ pub struct OptionsUi {
     pub calibration: Option<crate::hdr_calibration::Calibration>,
     /// The window as calibration found it before making it fullscreen (the game keeps it).
     pub calibration_window: Option<crate::hdr_calibration::WindowState>,
-    /// The AI Agent page's status lines (set by the game while it shows).
-    pub agent_status: Vec<String>,
-    /// A repro recording is running: the AI Agent page's button says stop.
-    pub agent_recording: bool,
     /// The Music page's groups (set by the game when it opens the page).
     pub music_groups: Vec<MusicGroup>,
     /// `(textureFiltering, maxAnisotropyBit, mipmapLevels)` when entering video/graphics settings.
@@ -1795,8 +1776,6 @@ impl Default for OptionsUi {
             pack_configs: Default::default(),
             calibration: None,
             calibration_window: None,
-            agent_status: Vec::new(),
-            agent_recording: false,
             music_groups: Vec::new(),
             video_atlas_snapshot: None,
             focus: None,
@@ -1868,9 +1847,6 @@ fn tooltip_text(s: &Settings, wd: &Widget) -> Option<Text> {
         return pages::tooltip(*page, *row);
     };
     let mut tip = None;
-    if let Act::Extra(item) = act {
-        tip = Some(Text::literal(item.description_text()));
-    }
     if let Act::Push(page) = act
         && let Some(text) = pages::sunrise_page_tooltip(*page)
     {
@@ -2125,14 +2101,6 @@ impl OptionsUi {
     pub fn clear_navigation_focus(&mut self) {
         self.focus = None;
         self.focus_from_keyboard = false;
-    }
-    /// A switch from `sunrise-extras.txt` on the AI Agent page: "Caption: On".
-    fn extra_button(&self, s: &Settings, item: crate::extras::Item) -> Widget {
-        let label = Text::option_name_value(
-            Text::literal(item.caption_text()),
-            Text::literal(item.value(&s.extras)),
-        );
-        button(0.0, 0.0, 150.0, label, Act::Extra(item))
     }
     fn settings_search_active(&self) -> bool {
         self.settings_search.focused
@@ -2443,7 +2411,6 @@ impl OptionsUi {
             Page::Credits => "credits_and_attribution.screen.title",
             // `sunrise-ctl options` names some of its pages by what they were before.
             Page::Sunrise | Page::Extras | Page::ShaderPacks => "sunrise.pages.settings",
-            Page::Agent => "sunrise.pages.agent",
             Page::Music => "sunrise.pages.music",
         }
     }
@@ -2558,51 +2525,6 @@ impl OptionsUi {
 
     fn list_rows(&self, s: &Settings) -> Vec<Row> {
         match self.page() {
-            Page::Agent => {
-                // No AI first: it hides every AI feature, so with it on it is all the page has,
-                // and turns them back on from here.
-                let no_ai = self.extra_button(s, crate::extras::Item::NoAi);
-                let mut rows = vec![Row::Buttons(no_ai, None)];
-                if s.extras.no_ai {
-                    return rows;
-                }
-                rows.push(Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::AgentControl),
-                    Some(button(
-                        0.0,
-                        0.0,
-                        150.0,
-                        tr("sunrise.agent.copy_details"),
-                        Act::CopyAgentDetails,
-                    )),
-                ));
-                rows.push(Row::Buttons(
-                    button(
-                        0.0,
-                        0.0,
-                        150.0,
-                        tr(if self.agent_recording {
-                            "sunrise.agent.record_stop"
-                        } else {
-                            "sunrise.agent.record_session"
-                        }),
-                        Act::ToggleRecording,
-                    ),
-                    Some(button(
-                        0.0,
-                        0.0,
-                        150.0,
-                        tr("sunrise.agent.export_repro"),
-                        Act::ExportRepro,
-                    )),
-                ));
-                rows.push(Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::ReproKeys),
-                    None,
-                ));
-                rows.extend(self.agent_status.iter().cloned().map(Row::Note));
-                rows
-            }
             Page::Video => {
                 // Vanilla's VideoSettingsScreen as vanilla lays it out: what Video Settings...
                 // opens. Extended graphics settings live in the built-in Video+ mod.
@@ -3306,14 +3228,6 @@ impl OptionsUi {
                         Act::Cycle(opt) => {
                             events.extend(self.cycle_option(s, *opt, self.shift, framebuffer));
                         }
-                        Act::Extra(item) => {
-                            if let Some(name) = item.key_name() {
-                                self.selected_key = Some(name);
-                            } else {
-                                item.cycle(&mut s.extras);
-                                events.push(Event::Changed);
-                            }
-                        }
                         Act::PlayMusicTrack(event, track) => {
                             events.push(Event::PlayMusicTrack(event.clone(), track.clone()));
                         }
@@ -3367,9 +3281,6 @@ impl OptionsUi {
                         }
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::Credits => events.push(Event::Credits),
-                        Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
-                        Act::ToggleRecording => events.push(Event::ToggleRecording),
-                        Act::ExportRepro => events.push(Event::ExportRepro),
                         Act::None => {}
                     }
                 }
@@ -3600,10 +3511,6 @@ impl OptionsUi {
                 _ => {}
             }
         }
-        enum HoveredControl {
-            Cycle(Opt),
-            Extra(crate::extras::Item),
-        }
         let layout = self.built_layout(s, size.0, size.1);
         let (widgets, top, bottom, _) = layout.parts();
         // A list's row takes the wheel only with the extra on.
@@ -3616,21 +3523,12 @@ impl OptionsUi {
                 active: true,
                 act: Act::Cycle(opt),
                 ..
-            } if takes_wheel(wd) => Some(HoveredControl::Cycle(*opt)),
-            WKind::Button {
-                active: true,
-                act: Act::Extra(item),
-                ..
-            } if takes_wheel(wd) => Some(HoveredControl::Extra(*item)),
+            } if takes_wheel(wd) => Some(*opt),
             _ => None,
         });
         match hovered {
-            Some(HoveredControl::Cycle(opt)) if amount != 0.0 => {
+            Some(opt) if amount != 0.0 => {
                 (true, self.cycle_option(s, opt, amount > 0.0, framebuffer))
-            }
-            Some(HoveredControl::Extra(item)) if amount != 0.0 => {
-                item.cycle(&mut s.extras);
-                (true, vec![Event::Changed])
             }
             Some(_) => (false, Vec::new()),
             None if cursor.1 >= top
@@ -4477,14 +4375,6 @@ impl OptionsUi {
                         Act::Cycle(opt) => {
                             events.extend(self.cycle_option(s, opt, shift, self.framebuffer));
                         }
-                        Act::Extra(item) => {
-                            if let Some(name) = item.key_name() {
-                                self.selected_key = Some(name);
-                            } else {
-                                item.cycle(&mut s.extras);
-                                events.push(Event::Changed);
-                            }
-                        }
                         Act::PlayMusicTrack(event, track) => {
                             events.push(Event::PlayMusicTrack(event, track.clone()));
                         }
@@ -4538,9 +4428,6 @@ impl OptionsUi {
                         }
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::Credits => events.push(Event::Credits),
-                        Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
-                        Act::ToggleRecording => events.push(Event::ToggleRecording),
-                        Act::ExportRepro => events.push(Event::ExportRepro),
                         Act::None => {}
                     }
                     return (true, events);
@@ -4800,12 +4687,6 @@ mod tests {
         fresh(&mut ui, &s, "waiting for a mod key", &mut stale);
         ui.key_released(&mut s, K::ShiftLeft);
         fresh(&mut ui, &s, "modifier-only bind", &mut stale);
-
-        // The Agent page's status and recording, as the game's poll sets them.
-        ui.show(Page::Agent);
-        fresh(&mut ui, &s, "agent page", &mut stale);
-        ui.set_agent_status(vec!["Running.".into()], true);
-        fresh(&mut ui, &s, "agent status", &mut stale);
 
         // The language page's search click moves the list back to the top.
         ui.show(Page::Language);
@@ -5287,34 +5168,6 @@ mod tests {
         );
     }
 
-    /// The AI Agent page joins caption and value with the language's `options.generic_value`
-    /// (26.3's templates), not an English ": " (#6072).
-    #[test]
-    fn extras_captions_use_the_languages_separator() {
-        struct Vanilla;
-        impl lang::ResourceSource for Vanilla {
-            fn read(&self, path: &str) -> Option<Vec<u8>> {
-                let generic = match path {
-                    "assets/minecraft/lang/fr_fr.json" => "%s : %s",
-                    "assets/minecraft/lang/zh_cn.json" => "%s：%s",
-                    _ => return None,
-                };
-                serde_json::to_vec(&serde_json::json!({ "options.generic_value": generic })).ok()
-            }
-        }
-        let s = Settings::default();
-        let ui = OptionsUi::default();
-        for (code, shown) in [("fr_fr", "Sans IA : Non"), ("zh_cn", "关闭 AI：关")] {
-            let (label, _) = lang::scoped(lang::Language::load(&[&Vanilla], code), || {
-                match ui.extra_button(&s, crate::extras::Item::NoAi).kind {
-                    WKind::Button { label, .. } => label.plain(),
-                    _ => String::new(),
-                }
-            });
-            assert_eq!(label, shown, "{code}");
-        }
-    }
-
     /// The texts of an options page, as laid out in `code`'s language, and the keys it lacked.
     fn page_texts(code: &str, pages: &[Page]) -> (Vec<String>, Vec<String>) {
         let s = Settings::default();
@@ -5372,13 +5225,12 @@ mod tests {
             .filter(|k| k.starts_with("sunrise.") || !graphics.contains(k))
             .collect();
         assert_eq!(missed, Vec::<String>::new());
-        // Every page's name and the rows that open Sunrise's other pages are there, in the
-        // table's words, not as their keys.
-        let (opens, _) = lang::scoped(de(), || {
-            let keys = ["sunrise.settings.tab.tools", "sunrise.pages.open.agent"];
+        // Every page's name is there, in the table's words, not as its key.
+        let (names, _) = lang::scoped(de(), || {
+            let keys = ["sunrise.settings.tab.gameplay"];
             keys.map(lang::get)
         });
-        for text in &opens {
+        for text in &names {
             assert!(!text.starts_with("sunrise."), "{text}");
             assert!(texts.contains(text), "{text:?} not in {texts:?}");
         }
@@ -6451,69 +6303,6 @@ mod tests {
         assert_eq!(take_cursor(), Cursor::Arrow);
     }
 
-    #[test]
-    fn a_clicked_extras_tooltip_leaves_with_the_pointer() {
-        let atlas = atlas();
-        let mut s = Settings::default();
-        let mut ui = OptionsUi::default();
-        ui.show(Page::Agent);
-        let (widgets, _, _, _) = ui.layout(&s, 480.0, 480.0);
-        let extra = widgets
-            .iter()
-            .find(|w| {
-                matches!(
-                    &w.kind,
-                    WKind::Button {
-                        act: Act::Extra(item),
-                        ..
-                    } if item.key_name().is_none()
-                )
-            })
-            .unwrap();
-        ui.click(
-            &mut s,
-            &atlas,
-            extra.x + 1.0,
-            extra.y + 1.0,
-            (480.0, 480.0),
-            [960, 540],
-            false,
-            false,
-        );
-        // The pointer is still on the clicked widget: it carries the
-        // description (`setTooltip`, drawn while hovered).
-        let mut on = HudBatch::scratch([480, 480]);
-        ui.draw_test_frame(
-            &s,
-            NONE,
-            &mut on,
-            &atlas,
-            (extra.x + extra.w / 2.0, extra.y + extra.h / 2.0),
-            &mut |_, _| {},
-        );
-        // The pointer moved off: the description goes with it. A mouse
-        // focus a click left behind (the look-up keeps the click's widget,
-        // `focus_from_keyboard` false) does not keep the tooltip against
-        // the widget, like vanilla's `MenuTooltipPositioner` does for a
-        // keyboard focus.
-        let mut off = HudBatch::scratch([480, 480]);
-        ui.draw_test_frame(
-            &s,
-            NONE,
-            &mut off,
-            &atlas,
-            (extra.x + extra.w + 40.0, extra.y + extra.h + 40.0),
-            &mut |_, _| {},
-        );
-        assert!(
-            off.vertices.len() < on.vertices.len(),
-            "a click left {} tooltip vertices behind when the pointer left ({} vs {})",
-            on.vertices.len() - off.vertices.len(),
-            on.vertices.len(),
-            off.vertices.len(),
-        );
-    }
-
     /// OptionsScreen's Video Settings button opens VideoSettingsScreen, not Sunrise's graphics
     /// settings, which are Sunrise Settings' first pages.
     #[test]
@@ -6551,7 +6340,7 @@ mod tests {
                 .listed(&s, size)
                 .contains(&(Tab::Shaders, SunriseRow::ShadowCache))
         );
-        ui.sunrise.show(Tab::Tools);
+        ui.sunrise.show(Tab::Gameplay);
         assert!(ui.video_open());
     }
 
@@ -8033,7 +7822,6 @@ mod tests {
                     WKind::Button { act, .. } => match act {
                         Act::Cycle(Opt::GraphicsBackend) => "graphics-api".to_owned(),
                         Act::Cycle(opt) => format!("{opt:?}"),
-                        Act::Extra(e) => format!("extra:{e:?}"),
                         Act::Push(to) => {
                             ways_in
                                 .entry(format!("{to:?}"))
@@ -8120,7 +7908,7 @@ mod tests {
         // Video Settings... is vanilla's VideoSettingsScreen; the graphics settings are Sunrise
         // Settings'.
         assert!(main.contains(&Page::Video) && !main.contains(&Page::ShaderPacks));
-        // Without registered pages, only Tools opens another Sunrise page.
+        // Without registered pages, no row opens another Sunrise page.
         let opens = |s: &Settings| -> Vec<(Tab, Page)> {
             use crate::settings_shell::Screen;
             let sheets = crate::sunrise_ui::SunriseScreen::default().sheets(s);
@@ -8135,39 +7923,7 @@ mod tests {
             });
             rows.collect()
         };
-        assert_eq!(opens(&s), [(Tab::Tools, Page::Agent)]);
-        // No AI keeps the way to the AI Agent page, where it is turned off again.
-        let mut no_ai = Settings::default();
-        no_ai.extras.no_ai = true;
-        assert_eq!(opens(&no_ai), opens(&s));
-        ui.push(Page::Agent);
-        let (widgets, _, _, _) = ui.layout(&no_ai, 427.0, 240.0);
-        let acts: Vec<&Act> = widgets
-            .iter()
-            .filter_map(|w| match &w.kind {
-                WKind::Button { act, .. } if *act != Act::Done => Some(act),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            acts,
-            [&Act::Extra(crate::extras::Item::NoAi)],
-            "with No AI on, the page has No AI alone"
-        );
-        ui.stack.pop();
-        // The AI Agent page: the switch, Copy and the status the game sets.
-        ui.push(Page::Agent);
-        ui.agent_status = vec!["Waiting for an agent.".into()];
-        let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);
-        let acts: Vec<&Act> = widgets
-            .iter()
-            .filter_map(|w| match &w.kind {
-                WKind::Button { act, .. } => Some(act),
-                _ => None,
-            })
-            .collect();
-        assert!(acts.contains(&&Act::Extra(crate::extras::Item::AgentControl)));
-        assert!(acts.contains(&&Act::CopyAgentDetails));
+        assert_eq!(opens(&s), []);
     }
 
     #[test]

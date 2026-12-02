@@ -38,8 +38,9 @@ impl crate::game::ServerGame<'_> {
         level: mod_api::PermissionLevel,
         suppress_output: bool,
     ) -> mod_api::CommandResult {
-        let (success, lines) = self.run_entity_command(entity, line, level, suppress_output);
-        mod_api::CommandResult::new(success, lines.iter().map(Text::plain).collect())
+        let (success, lines, result) =
+            self.run_entity_command(entity, line, level, suppress_output);
+        mod_api::CommandResult::new(success, lines.iter().map(Text::plain).collect(), result)
     }
 
     fn run_entity_command(
@@ -48,13 +49,13 @@ impl crate::game::ServerGame<'_> {
         line: &str,
         level: mod_api::PermissionLevel,
         suppress_output: bool,
-    ) -> (bool, Vec<Text>) {
+    ) -> (bool, Vec<Text>, Option<i32>) {
         use super::commands::Target;
         if self.server.lan.is_none() {
-            return (false, Vec::new());
+            return (false, Vec::new(), None);
         }
         let Some(target) = self.native_entity_target(entity) else {
-            return (false, Vec::new());
+            return (false, Vec::new(), None);
         };
         let line = line.strip_prefix('/').unwrap_or(line);
         let permission = level.level();
@@ -62,11 +63,11 @@ impl crate::game::ServerGame<'_> {
             // The acting player, in place for this turn.
             Target::Player => match self.server.lan_acting_uuid {
                 Some(uuid) => self.run_command_as_player(uuid, line, permission, suppress_output),
-                None => (false, Vec::new()),
+                None => (false, Vec::new(), None),
             },
             Target::Guest(conn) => {
                 let Some(host) = &self.server.lan else {
-                    return (false, Vec::new());
+                    return (false, Vec::new(), None);
                 };
                 let Some(uuid) = host
                     .hub
@@ -74,7 +75,7 @@ impl crate::game::ServerGame<'_> {
                     .filter(|g| host.hub.here(g))
                     .map(|g| g.uuid)
                 else {
-                    return (false, Vec::new());
+                    return (false, Vec::new(), None);
                 };
                 self.as_guest(conn, |game| {
                     game.run_command_as_player(uuid, line, permission, suppress_output)
@@ -83,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             }
             target => {
                 let Some(pos) = self.target_position(target) else {
-                    return (false, Vec::new());
+                    return (false, Vec::new(), None);
                 };
                 // `CommandSource.NULL`: no feedback, no failure, no operator told.
                 let source = execute::Source {
@@ -113,12 +114,12 @@ impl crate::game::ServerGame<'_> {
         line: &str,
         permission: u8,
         suppress_output: bool,
-    ) -> (bool, Vec<Text>) {
+    ) -> (bool, Vec<Text>, Option<i32>) {
         use super::commands::Target;
         // `ServerPlayer.createCommandSourceStack`: the player's own position and
         // rotation, never an outer command's (`player_source` reads those).
         let Some(pos) = self.target_position(Target::Player) else {
-            return (false, Vec::new());
+            return (false, Vec::new(), None);
         };
         let source = execute::Source {
             pos,
@@ -127,13 +128,13 @@ impl crate::game::ServerGame<'_> {
             ..self.player_source()
         };
         let outer_admins = std::mem::take(&mut self.server.admin_feedback);
-        let (ok, lines) = self.run_command_from(source, line, permission);
+        let (ok, lines, result) = self.run_command_from(source, line, permission);
         for line in &lines {
             self.native_send(uuid, system_chat(line));
         }
         self.send_admin_feedback();
         self.server.admin_feedback = outer_admins;
-        (ok, lines)
+        (ok, lines, result)
     }
     /// `line` run from `source` at `permission`, with what it tells its source:
     /// the outer command's source, state and output are kept apart and put back.
@@ -142,7 +143,7 @@ impl crate::game::ServerGame<'_> {
         source: execute::Source,
         line: &str,
         permission: u8,
-    ) -> (bool, Vec<Text>) {
+    ) -> (bool, Vec<Text>, Option<i32>) {
         let silent = source.silent;
         let outer = self.server.command_source.replace(source);
         let filter = std::mem::replace(&mut self.server.native_command_filter, true);
@@ -154,17 +155,16 @@ impl crate::game::ServerGame<'_> {
             if silent { None } else { Some(Vec::new()) },
         );
         let outer_exec = std::mem::take(&mut self.server.exec.0);
-        let outer_results = self.server.cmds.0.results.take();
         let level = std::mem::replace(&mut self.common.ui.registries.permission, permission);
-        let ok = self.run_command(line);
+        // The outer source's callbacks are kept apart and put back.
+        let (ok, outcome) = self.recording_command_outcome(|game| game.run_command(line));
         self.common.ui.registries.permission = level;
         self.server.exec.0 = outer_exec;
-        self.server.cmds.0.results = outer_results;
         let lines = std::mem::replace(&mut self.server.chat_capture, capture).unwrap_or_default();
         self.server.console_broadcast = console;
         self.server.native_command_filter = filter;
         self.server.command_source = outer;
-        (ok, lines)
+        (ok, lines, outcome.map(|(_, result)| result))
     }
 }
 

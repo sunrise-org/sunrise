@@ -1,0 +1,5 @@
+# The control transport moved out of sunrise-sim (#7300); its TCP tests bind localhost ports.
+sunrise-control tests::a_request_longer_than_the_limit_is_refused lib daily network
+sunrise-control tests::long_tcp_endpoint_opens lib daily network
+sunrise-control tests::tcp_endpoint_round_trip lib daily network
+sunrise-control tests::tcp_refuses_a_wrong_token lib daily network

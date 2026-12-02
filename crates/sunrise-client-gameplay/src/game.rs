@@ -58,11 +58,6 @@ pub(in crate::game) use client_side::activity;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::advancements_screen;
-#[allow(unused_imports)]
-pub(in crate::game) use client_side::agent;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
-pub(in crate::game) use client_side::agent_settings;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::beacon;
@@ -195,8 +190,6 @@ pub(in crate::game) use client_side::equipment_piece;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub use client_side::event_loop;
-#[allow(unused_imports)]
-pub(in crate::game) use client_side::events;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub use client_side::game_client::WindowKeyInput;
@@ -372,7 +365,7 @@ pub(in crate::game) use client_side::ime;
 pub(in crate::game) use client_side::initial_client_models;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
-pub use client_side::input_trace;
+pub use client_side::input_origin;
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::interactions;
 #[cfg(feature = "client")]
@@ -796,21 +789,12 @@ pub(in crate::game) use client_side::remote_tags;
 pub(in crate::game) use client_side::remote_vehicles;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
-pub(in crate::game) use client_side::render_control;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
 pub(in crate::game) use client_side::render_settings;
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::render_tick;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
-pub(in crate::game) use client_side::repro;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
 pub(in crate::game) use client_side::resource_loader;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
-pub(in crate::game) use client_side::saves_control;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::saving_client;
@@ -870,9 +854,6 @@ pub(in crate::game) use client_side::stack_attribute_tooltip;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::startup_menu;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
-pub(in crate::game) use client_side::station_control;
 #[allow(unused_imports)]
 pub use client_side::stations;
 #[cfg(feature = "client")]
@@ -940,9 +921,6 @@ pub(in crate::game) use client_side::trident_client;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::tutorial;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
-pub(in crate::game) use client_side::ui_control;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::using_item_client;
@@ -1154,15 +1132,13 @@ pub(in crate::game) struct WrappedClientInit {
     recipe_ui: client_side::ClientOnly<recipe_book::RecipeUi>,
     spawners: client_side::ClientOnly<client_side::spawner_client::SpawnerState>,
     mod_screen: client_side::ClientOnly<Option<client_side::native_hooks_client::OpenNativeScreen>>,
-    pending_screenshot: client_side::ClientOnly<Option<std::sync::mpsc::Sender<String>>>,
+    pending_screenshot:
+        client_side::ClientOnly<Option<client_side::screenshot_writer::ScreenshotWaiter>>,
     screenshot_sequence: client_side::ClientOnly<Option<screenshot_sequence::Sequence>>,
     pending_render_capture: client_side::ClientOnly<Option<std::sync::mpsc::Sender<String>>>,
-    pending_bench:
-        client_side::ClientOnly<Option<(Instant, std::sync::mpsc::Sender<String>, bool)>>,
+    pending_bench: client_side::ClientOnly<Option<(Instant, client_side::driver::Responder, bool)>>,
+    driver: client_side::ClientOnly<Option<client_side::driver::DriverHost>>,
     flight: client_side::ClientOnly<Option<control::Flight>>,
-    ui_wait: client_side::ClientOnly<ui_control::UiWait>,
-    input_trace: client_side::ClientOnly<input_trace::InputTrace>,
-    repro: client_side::ClientOnly<repro::Repro>,
     occlusion: client_side::ClientOnly<entity_culling::EntityOcclusion>,
     async_particle_culler: client_side::ClientOnly<RefCell<particle_culling::ParticleAsyncState>>,
     pending_uploads: client_side::ClientOnly<Vec<sunrise_client::streaming::MeshUpload>>,
@@ -1217,10 +1193,8 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             screenshot_sequence: client_side::ClientOnly::new(None),
             pending_render_capture: client_side::ClientOnly::new(None),
             pending_bench: client_side::ClientOnly::new(None),
+            driver: client_side::ClientOnly::new(None),
             flight: client_side::ClientOnly::new(None),
-            ui_wait: client_side::ClientOnly::new(Default::default()),
-            input_trace: client_side::ClientOnly::new(Default::default()),
-            repro: client_side::ClientOnly::new(Default::default()),
             occlusion: client_side::ClientOnly::new(Default::default()),
             async_particle_culler: client_side::ClientOnly::new(RefCell::new(Default::default())),
             pending_uploads: client_side::ClientOnly::new(Vec::new()),

@@ -7907,37 +7907,6 @@ impl crate::game::ServerGame<'_> {
         self.convert_to_moved(from, kind, params, pre_checked, None, after)
     }
 
-    /// The `summon` command: spawn a mob in front of the player or at a position.
-    pub(in crate::game) fn summon_command_mob(
-        &mut self,
-        kind: &str,
-        at: Option<[f64; 3]>,
-        baby: bool,
-    ) -> Result<u32> {
-        let at = match at {
-            Some(a) => a,
-            None => self.common.default_summon_position()?,
-        };
-        let id = self
-            .spawn_mob_spawned(kind, at, SpawnSite::Finalizing(SpawnReason::Command))
-            .ok_or_else(|| format!("unknown or unsupported mob {kind}"))?;
-        if baby
-            && let Some(m) = self
-                .common
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-        {
-            m.extra.age = if m.species() == Species::Sniffer {
-                sunrise_sim::mobs::sniffer::BABY_START_AGE
-            } else {
-                -24000
-            };
-        }
-        Ok(id)
-    }
-
     /// What the generator finalizes this level's structure mobs with.
     pub(in crate::game) fn share_spawn_conditions(&self) {
         if let Some(terrain) = self.common.end.locator() {

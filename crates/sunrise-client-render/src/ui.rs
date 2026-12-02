@@ -759,31 +759,37 @@ pub struct TabButtonSpec<'a> {
 /// `TabButton`: draws one tab of a `TabNavigationBar`, resolving through the engine widget
 /// collector and override table.
 pub fn tab_button(batch: &mut HudBatch, atlas: &HudAtlas, spec: TabButtonSpec<'_>) {
-    let (rect, message, active, hovered, alpha, label_text_color, override_hl) =
-        match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-            bucket: crate::widgets::WidgetBucket::Button,
-            rect: spec.rect,
-            label: Some(spec.label),
-            explicit_key: None,
-            active: spec.active,
-            hovered: spec.hovered,
-            focused: false,
-            tab_order_group: 0,
-        }) {
-            crate::widgets::ResolvedEngineWidget::Skip => return,
-            crate::widgets::ResolvedEngineWidget::Unchanged => {
-                (spec.rect, None, spec.active, spec.hovered, 1.0, None, None)
-            }
-            crate::widgets::ResolvedEngineWidget::Draw(props) => (
-                props.rect,
-                props.message,
-                props.active,
-                props.hovered,
-                props.alpha,
-                props.label_text_color,
-                props.override_render_highlighted_sprite,
-            ),
-        };
+    let resolved = crate::widgets::with_widget_state(
+        mod_api::client::widgets::WidgetKind::Tab,
+        || None,
+        || {
+            crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                bucket: crate::widgets::WidgetBucket::Button,
+                rect: spec.rect,
+                label: Some(spec.label),
+                explicit_key: None,
+                active: spec.active,
+                hovered: spec.hovered,
+                focused: false,
+                tab_order_group: 0,
+            })
+        },
+    );
+    let (rect, message, active, hovered, alpha, label_text_color, override_hl) = match resolved {
+        crate::widgets::ResolvedEngineWidget::Skip => return,
+        crate::widgets::ResolvedEngineWidget::Unchanged => {
+            (spec.rect, None, spec.active, spec.hovered, 1.0, None, None)
+        }
+        crate::widgets::ResolvedEngineWidget::Draw(props) => (
+            props.rect,
+            props.message,
+            props.active,
+            props.hovered,
+            props.alpha,
+            props.label_text_color,
+            props.override_render_highlighted_sprite,
+        ),
+    };
     let [x, y, w, h] = rect;
     let label = message.as_ref().unwrap_or(spec.label);
     if spec.record_label {
@@ -1324,16 +1330,22 @@ pub fn slider_ext(
         label_text_color,
         tab_order_group,
         tooltip_hint,
-    ) = match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-        bucket: crate::widgets::WidgetBucket::Slider,
-        rect: orig_rect,
-        label: Some(label),
-        explicit_key: None,
-        active,
-        hovered: hover,
-        focused,
-        tab_order_group: 0,
-    }) {
+    ) = match crate::widgets::with_widget_state(
+        mod_api::client::widgets::WidgetKind::Slider,
+        || Some(crate::widgets::EngineWidgetValue::Number(f64::from(value))),
+        || {
+            crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                bucket: crate::widgets::WidgetBucket::Slider,
+                rect: orig_rect,
+                label: Some(label),
+                explicit_key: None,
+                active,
+                hovered: hover,
+                focused,
+                tab_order_group: 0,
+            })
+        },
+    ) {
         crate::widgets::ResolvedEngineWidget::Skip => return,
         crate::widgets::ResolvedEngineWidget::Unchanged => {
             (orig_rect, None, hover, active, 1.0, None, 0, None)
@@ -2484,16 +2496,22 @@ impl EditBox {
     ) {
         let orig_rect = [self.x, self.y, self.width, self.height];
         let msg_text = (!self.message.is_empty()).then(|| Text::literal(self.message.as_str()));
-        let resolved = crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-            bucket: crate::widgets::WidgetBucket::Field,
-            rect: orig_rect,
-            label: msg_text.as_ref(),
-            explicit_key: None,
-            active: true,
-            hovered: false,
-            focused: self.focused,
-            tab_order_group: 0,
-        });
+        let resolved = crate::widgets::with_widget_state(
+            mod_api::client::widgets::WidgetKind::EditBox,
+            || Some(crate::widgets::EngineWidgetValue::Text(self.value.clone())),
+            || {
+                crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                    bucket: crate::widgets::WidgetBucket::Field,
+                    rect: orig_rect,
+                    label: msg_text.as_ref(),
+                    explicit_key: None,
+                    active: true,
+                    hovered: false,
+                    focused: self.focused,
+                    tab_order_group: 0,
+                })
+            },
+        );
         match resolved {
             crate::widgets::ResolvedEngineWidget::Skip => {}
             crate::widgets::ResolvedEngineWidget::Unchanged => {

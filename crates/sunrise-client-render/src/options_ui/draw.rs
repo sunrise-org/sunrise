@@ -359,15 +359,37 @@ impl OptionsUi {
                 tooltip = Some((lines, [wd.x, wd.y, wd.w, wd.h], positioner, is_focused));
             }
             match &wd.kind {
-                WKind::Button { label, active, .. } => {
-                    ui::focused_button(
-                        batch,
-                        atlas,
-                        [wd.x, wd.y, wd.w, wd.h],
-                        label,
-                        *active,
-                        pointer_over,
-                        is_focused,
+                WKind::Button { label, active, act } => {
+                    // `CycleButton`: its value's message, as `createLabelForValue` shows it.
+                    let cycle = if let Act::Cycle(opt) = act {
+                        Some(*opt)
+                    } else {
+                        None
+                    };
+                    crate::widgets::with_widget_state(
+                        if cycle.is_some() {
+                            mod_api::client::widgets::WidgetKind::Cycle
+                        } else {
+                            mod_api::client::widgets::WidgetKind::Button
+                        },
+                        || {
+                            cycle.map(|opt| {
+                                crate::widgets::EngineWidgetValue::Choice(Text::literal(
+                                    option_value(opt, s),
+                                ))
+                            })
+                        },
+                        || {
+                            ui::focused_button(
+                                batch,
+                                atlas,
+                                [wd.x, wd.y, wd.w, wd.h],
+                                label,
+                                *active,
+                                pointer_over,
+                                is_focused,
+                            )
+                        },
                     );
                     crate::widgets::last_narratable(|n| {
                         narrate_widget(n, s, wd, hover, list_key, framebuffer);

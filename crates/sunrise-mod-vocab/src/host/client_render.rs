@@ -286,6 +286,28 @@ pub trait ClientRenderClientHost {
     /// The optional device features render code can use, read from the adapter the game runs on
     /// ([`RenderCapabilities`]).
     fn render_capabilities(&self) -> RenderCapabilities;
+    /// Side: client.
+    /// Writes the next drawn frame as a PNG at `path`, as `Screenshot.grab` does at the end of
+    /// a frame: the window's own size, HUD and open screen included, with the `-hdr.png` copy
+    /// an HDR frame also gets. The PNG is encoded off the client thread. The result arrives in
+    /// the `screenshot_taken` hook with the returned ticket, after the file is written or the
+    /// capture failed; the `screenshot` hook (F2's) does not fire, no chat line is posted, and
+    /// an existing file at `path` is replaced. Parent folders are made at the write. A frame
+    /// lost with the graphics device, or with a renderer replaced before it drew, reports
+    /// [`ScreenshotError::Failed`] when that frame ends, and frees the slot.
+    ///
+    /// One capture is pending at a time: [`ScreenshotError::Busy`] while another one owns the
+    /// next frame or is still being written (see the variant). [`ScreenshotError::Unavailable`]
+    /// on a headless client, which draws no frame, and from inside a `screenshot_taken`
+    /// listener. [`ScreenshotError::InvalidPath`] for a file name the `screenshot` hook would
+    /// refuse or a symbolic link at `path` ([`ScreenshotPath`]). A refusal queues nothing. While
+    /// a capture is queued, an F2 press in the same frame takes no picture. Cost: the frame is
+    /// read back on the client thread, which waits for the GPU once; the encode and write run on
+    /// a worker.
+    fn request_screenshot(
+        &mut self,
+        path: ScreenshotPath,
+    ) -> Result<ScreenshotTicket, ScreenshotError>;
 }
 
 /// The retained instance-group and mesh operations behind [`InstanceGroupRef`] and [`MeshRef`].

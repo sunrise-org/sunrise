@@ -155,6 +155,8 @@ pub struct ChatUiState {
     /// F2 screenshots not written yet: each reports in chat once its PNG is.
     pub screenshot_messages: Vec<std::path::PathBuf>,
     pub screenshot_writes: Vec<super::screenshot_writer::ScreenshotWrite>,
+    /// The last ticket a mod's `request_screenshot` was given; 0 before the first.
+    pub screenshot_tickets: u64,
     /// The options screens.
     pub options: sunrise_client::options_ui::OptionsUi,
     /// Death screen cause and when the player died (buttons wait 20 ticks).
@@ -582,6 +584,44 @@ impl crate::game::ClientGame<'_> {
             .chat_ui
             .chat
             .set_history_limit(usize::try_from(limit).unwrap_or(usize::MAX));
+    }
+
+    /// The newest `n` whole messages of the chat (`ChatComponent.allMessages`), oldest first.
+    pub(in crate::game) fn chat_lines(&self, n: u32) -> Vec<mod_api::Text> {
+        self.client
+            .chat_ui
+            .chat
+            .recent_messages(usize::try_from(n).unwrap_or(usize::MAX))
+            .rev()
+            .map(sunrise_sim::api_text::to_api_inprocess)
+            .collect()
+    }
+
+    /// Whether the world has finished loading, as `sunrise-ctl wait-for loaded` waits for it
+    /// (`ClientViewClientHost::level_ready`): the title screen is gone, the local player is in
+    /// the world and no streamed chunk waits to be meshed or uploaded.
+    pub(in crate::game) fn level_ready(&self) -> bool {
+        self.client.title.0.is_none()
+            && self.common.player.is_some()
+            // `LevelLoadingScreen` is closed: until then a screen opened over the level is
+            // replaced when it closes.
+            && !self.remote_loading()
+            && self.client.streaming.pending() + self.client.pending_uploads.0.len() == 0
+    }
+
+    /// `ChatScreen.input` and its `CommandSuggestions` list, while the chat screen is open.
+    pub(in crate::game) fn chat_input(&self) -> Option<mod_api::ChatInputView> {
+        let screen = self.client.chat_ui.chat_screen.as_ref()?;
+        let suggestions = screen.shown_suggestions().map(|(list, selected)| {
+            mod_api::ChatSuggestionsView::new(
+                list.iter().map(|s| s.text.clone()).collect(),
+                selected,
+            )
+        });
+        Some(mod_api::ChatInputView::new(
+            screen.value().to_owned(),
+            suggestions,
+        ))
     }
 
     /// `ChatComponent.addClientSystemMessage`: a line the client adds itself.
@@ -1518,7 +1558,13 @@ impl crate::game::ClientGame<'_> {
     }
     /// F2: ScreenShot.grab into `screenshots/` with vanilla's file name.
     pub(in crate::game::client_side) fn take_screenshot(&mut self) -> Option<std::path::PathBuf> {
-        if self.client.screenshot_sequence.0.is_some() {
+        // A sequence's or a mod's request owns the next frame.
+        if self.client.screenshot_sequence.0.is_some()
+            || matches!(
+                self.client.pending_screenshot.0,
+                Some(super::screenshot_writer::ScreenshotWaiter::Queued { .. })
+            )
+        {
             return None;
         }
         let dir = sunrise_level::logging::player_dir().join("screenshots");
@@ -1581,11 +1627,12 @@ impl crate::game::ClientGame<'_> {
             .screenshot_messages
             .contains(&pending.path)
         {
+            let pending = self.start_requested_screenshot(pending)?;
             if !pending.background {
                 return Some(pending.save().map_err(|e| e.to_string()));
             }
             self.client.chat_ui.screenshot_writes.push(
-                super::screenshot_writer::ScreenshotWrite::start(pending, None, None, false),
+                super::screenshot_writer::ScreenshotWrite::start(pending, None, None, false, None),
             );
             return None;
         }
@@ -1622,6 +1669,7 @@ impl crate::game::ClientGame<'_> {
                 Some((root, file_name)),
                 message,
                 true,
+                None,
             ),
         );
         None

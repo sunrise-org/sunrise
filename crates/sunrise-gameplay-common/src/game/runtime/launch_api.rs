@@ -3,7 +3,7 @@
 //! Update it with: `SUNRISE_WRITE_DOCS=1 cargo test -p sunrise-gameplay-common --lib launch_api`.
 
 /// The Launch API's version (docs/api/stability.md): an addition makes the next patch.
-pub const VERSION: &str = "0.1.1";
+pub const VERSION: &str = "0.1.2";
 
 /// One option of the contract: its name, its value's placeholder (none for a flag), what it does.
 pub struct LaunchOption {
@@ -98,7 +98,7 @@ pub mod exit_code {
     pub const OK: i32 = 0;
     /// The game stopped on an error; a crash report was saved.
     pub const ERROR: i32 = 1;
-    /// The command line was refused (an unknown option, a missing or bad value); no crash report.
+    /// The command line was refused (a missing or bad value); no crash report.
     pub const USAGE: i32 = 2;
     /// A panic; a crash report was saved.
     pub const PANIC: i32 = 101;
@@ -115,7 +115,7 @@ const EXIT_CODES: &[(i32, &str)] = &[
     ),
     (
         exit_code::USAGE,
-        "The command line was refused: an unknown option, a missing or bad value. No crash report.",
+        "The command line was refused: a missing or bad value. No crash report.",
     ),
     (
         exit_code::PANIC,
@@ -196,8 +196,9 @@ pub fn markdown() -> String {
     let _ = writeln!(w, "## Options\n");
     let _ = writeln!(
         w,
-        "Any other option is refused with exit code 2, so ask `--launch-api` before passing one \
-         a build may not know.\n"
+        "Any other option, with the argument after it, is not read by the game: it goes to mods \
+         as their program arguments, as vanilla's parser leaves the options it does not know. \
+         Ask `--launch-api` before passing one a build may not know.\n"
     );
     let _ = writeln!(w, "| Option | What it does |\n| --- | --- |");
     for o in OPTIONS {
@@ -433,7 +434,7 @@ mod tests {
             error(&["--width", "wide"]),
             "--width: invalid digit found in string"
         );
-        assert_eq!(error(&["--bogus", "x"]), "--bogus: unknown option");
+        assert_eq!(error(&["--seed"]), "missing value after --seed");
     }
 
     /// Quick play opens one folder of saves/, as on vanilla: nothing outside it.

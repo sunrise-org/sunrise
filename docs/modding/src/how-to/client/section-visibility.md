@@ -79,3 +79,6 @@ the hook: the input and host describe the player's current level only.
 A mod whose decision changes calls `ClientHost::refresh_render_visibility` to rebuild the current level's
 meshes. Nothing is polled per tick or per frame. With no mod listening, nothing is captured or asked and the
 mesher runs as before.
+
+To wait until a chunk's terrain is drawn, for example before a screenshot, ask `ClientHost::chunk_rendered(x, z)`
+while the wait is pending: it is true once every section of that chunk holding more than air has compiled geometry.

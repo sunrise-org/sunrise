@@ -129,6 +129,8 @@ pub struct BookWidget {
     pub active: bool,
     /// Whether the widget's primary sprite has a `_highlighted` variant driven by hover/focus.
     pub highlightable: bool,
+    /// The search `EditBox`'s text (`EditBox.getValue`); `None` for the other widgets.
+    pub text: Option<String>,
 }
 
 /// Recipe book GUI calls paired with the interactive widgets (`EditBox`, category tabs,
@@ -344,6 +346,7 @@ pub fn draw_grouped(s: &Screen) -> DrawnBook {
         focused: s.search.focused,
         active: true,
         highlightable: true,
+        text: Some(s.search.value.clone()),
     });
     // updateTabs (`RecipeBookTabButton`s).
     let (tab_x, tab_y) = (xo - 30, yo + 3);
@@ -364,6 +367,7 @@ pub fn draw_grouped(s: &Screen) -> DrawnBook {
             focused: false,
             active: true,
             highlightable: false,
+            text: None,
         });
     }
     // The craftable filter (`CycleButton<Boolean>`).
@@ -423,6 +427,7 @@ pub fn draw_grouped(s: &Screen) -> DrawnBook {
         focused: false,
         active: true,
         highlightable: true,
+        text: None,
     });
     // RecipeBookPage.extractRenderState.
     if s.pages > 1 {
@@ -498,6 +503,7 @@ pub fn draw_grouped(s: &Screen) -> DrawnBook {
             focused: false,
             active: true,
             highlightable: false,
+            text: None,
         });
         if btn_hover {
             hovered = Some((stack, many, widget_idx, i));
@@ -549,6 +555,7 @@ pub fn draw_grouped(s: &Screen) -> DrawnBook {
             focused: false,
             active: true,
             highlightable: true,
+            text: None,
         });
     }
     out.push(Drawn {
@@ -933,6 +940,7 @@ fn overlay(
             focused: false,
             active: true,
             highlightable: true,
+            text: None,
         });
     }
     hovered_index

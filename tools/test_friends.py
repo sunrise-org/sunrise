@@ -119,7 +119,7 @@ class Game:
 
 def host_world(host):
     host('open Friends 0 creative')
-    host.wait('status', lambda v: v['player'] is not None and v['pending_chunks'] == 0, 120, 'host world')
+    host.wait('status', lambda v: v.get('ready') is True, 120, 'host world')
     host('friends host')
     return host.wait('friends status', lambda v: v['code'], 30, 'invite code')['code']
 

@@ -295,8 +295,7 @@ impl crate::game::ServerGame<'_> {
     /// `VillagerData.type`, a registry id (`minecraft:plains`).
     pub(in crate::game) fn merchant_villager_type(&self, merchant: MerchantRef) -> Option<String> {
         let mob = &self.common.entities.mobs[self.native_villager_index(merchant)?];
-        let name = VILLAGER_TYPES[mob.extra.variant as usize % VILLAGER_TYPES.len()];
-        Some(format!("minecraft:{name}"))
+        Some(villager::villager_type_id(mob))
     }
 
     /// `VillagerData.withType`: also the type a trading guest's session

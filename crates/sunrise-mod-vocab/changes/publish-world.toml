@@ -1,0 +1,7 @@
+ids = [
+  "method:prelude::NetworkClientHost::publish_world",
+  "type:PublishError",
+  "type:PublishSettings",
+]
+why = "Lets a client mod open the player's own world to the local network (IntegratedServer.publishServer) through the world options screen's path, with the game mode, guest command access and port, and read back the port (#7300 P7). Vanilla has no unpublish, so none is added."
+migrate = "Additive: nothing to change."

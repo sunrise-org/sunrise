@@ -67,6 +67,11 @@ impl DebugHost for Host<'_, '_> {
             g.set_client_mining(None);
         }
     }
+    fn other_debug_key(&mut self, key: &str, shift: bool) -> bool {
+        let mut handled = false;
+        self.game.native_debug_key_pressed(key, shift, &mut handled);
+        handled
+    }
     fn debug_action(&mut self, action: DebugAction, shift: bool) -> bool {
         self.game.run_debug_action(action, shift)
     }
@@ -967,18 +972,6 @@ impl crate::game::ClientGame<'_> {
             }
             DebugAction::DebugOptions => {
                 self.toggle_debug_options();
-                true
-            }
-            // Sunrise's own: a repro recording for a bug report (game/runtime/repro.rs).
-            // Off unless the AI Agent page enables the shortcuts.
-            DebugAction::RecordSession if !self.client.settings.extras.repro_keys => false,
-            DebugAction::ExportRepro if !self.client.settings.extras.repro_keys => false,
-            DebugAction::RecordSession => {
-                self.toggle_recording_key();
-                true
-            }
-            DebugAction::ExportRepro => {
-                self.export_repro_key();
                 true
             }
             DebugAction::DumpDynamicTextures => {

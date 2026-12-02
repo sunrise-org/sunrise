@@ -1,0 +1,10 @@
+ids = [
+  "method:prelude::ClientRenderClientHost::request_screenshot",
+  "hook:screenshot_taken",
+  "type:ScreenshotTakenEvent",
+  "type:ScreenshotError",
+  "type:ScreenshotPath",
+  "type:ScreenshotTicket",
+]
+why = "Lets a client mod capture the next frame as a PNG at an absolute path (Screenshot.grab, read back at the end of the frame) and hear the result in the new screenshot_taken listen hook once the file is written. One capture is pending at a time (Busy for a second request); headless clients and calls from inside screenshot_taken are Unavailable; the path gets the screenshot hook's file name and symbolic link checks. The F2-only screenshot hook does not fire for these captures."
+migrate = "Additive: nothing to change."

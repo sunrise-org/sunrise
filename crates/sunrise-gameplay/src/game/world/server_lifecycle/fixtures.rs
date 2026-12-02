@@ -534,3 +534,88 @@ fn debug_world_uses_fixed_spawn_without_create_spawn_position() {
     );
     assert!(!fired.load(Ordering::Relaxed));
 }
+
+/// `ConfigServerHost::request_world_save` (#7300): nothing is written inside the call; the next
+/// server tick saves the level and `level.dat` once, flushing because one request asked to, and
+/// `world_saved` reports it with its writes awaited.
+#[test]
+#[ignore = "daily"]
+fn a_requested_world_save_runs_once_on_the_next_tick() {
+    if !run_fresh_cases(
+        "game::server_side::server_lifecycle_fixtures::a_requested_world_save_runs_once_on_the_next_tick",
+        "SUNRISE_REQUESTED_WORLD_SAVE_CASE",
+        &["save"],
+    ) {
+        requested_world_save();
+    }
+}
+
+fn requested_world_save() {
+    use mod_api::WorldSavedEvent;
+    use sunrise_level::chunk::Chunk;
+    use sunrise_sim::save;
+
+    struct Saved(Arc<Mutex<Vec<bool>>>);
+    #[mod_api::__subscriptions]
+    impl Hooks for Saved {
+        fn world_saved(&self, _: &mut dyn ServerHost, event: &mut WorldSavedEvent) {
+            self.0.lock().unwrap().push(event.wait);
+        }
+    }
+
+    let saved = Arc::new(Mutex::new(Vec::new()));
+    with_mods(
+        vec![ModEntry::new("saver", Box::new(Saved(saved.clone())))].into(),
+        || {
+            with_game(|game| {
+                let root = tempfile::tempdir().unwrap();
+                game.join_world_rest().unwrap();
+                game.server.world_root = root.path().to_path_buf();
+                game.server.save.0 = Arc::new(save::SaveDir::new(
+                    game.server.world_root.clone(),
+                    save::LevelShape::OVERWORLD,
+                    Some(Default::default()),
+                ));
+                game.server.session_lock.0 = Some(save::SessionLock::acquire(root.path()).unwrap());
+                game.server.world_adopted = true;
+                game.level.name = "saved on request".into();
+                game.native_level_opened(Dim::Overworld);
+                game.world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                game.world.set(1, 64, 1, stone).unwrap();
+
+                let host: &mut dyn ServerHost = &mut *game;
+                assert!(host.request_world_save(false));
+                assert!(host.request_world_save(true));
+                assert!(
+                    saved.lock().unwrap().is_empty(),
+                    "nothing saves inside the call"
+                );
+                assert!(save::Level::read(root.path()).is_none(), "no level.dat yet");
+                assert_eq!(game.server.levels.0.requested_world_save, Some(true));
+
+                game.run_requested_saves();
+                assert_eq!(saved.lock().unwrap().as_slice(), [true]);
+                assert_eq!(game.server.levels.0.requested_world_save, None);
+                assert_eq!(
+                    save::Level::read(root.path()).unwrap().name,
+                    "saved on request"
+                );
+                let chunk = game
+                    .server
+                    .save
+                    .0
+                    .load(0, 0, registry, world_biomes!(game))
+                    .unwrap();
+                assert_eq!(chunk.block(1, 64, 1), stone);
+
+                // A later tick saves nothing more.
+                game.run_requested_saves();
+                assert_eq!(saved.lock().unwrap().len(), 1);
+            })
+        },
+    );
+}

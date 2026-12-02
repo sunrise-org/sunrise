@@ -697,8 +697,6 @@ pub(in crate::game) mod zombie_reinforcements;
 #[path = "mobs/zombie_villagers.rs"]
 pub mod zombie_villagers;
 
-#[path = "runtime/agent/mod_server.rs"]
-pub(in crate::game) mod agent_server;
 #[path = "modding/attachment_sync.rs"]
 pub(in crate::game) mod attachment_sync;
 #[path = "world/autosave_server.rs"]
@@ -739,8 +737,6 @@ pub(in crate::game) mod clocks_server;
 pub(in crate::game) mod collision_source_server;
 #[path = "administration/commands_common_server.rs"]
 pub(in crate::game) mod commands_common_server;
-#[path = "runtime/control_server.rs"]
-pub(in crate::game) mod control_server;
 #[path = "mobs/copper_golems_server.rs"]
 pub(in crate::game) mod copper_golems_server;
 #[path = "mobs/creatures/mod_client_server.rs"]
@@ -1787,9 +1783,6 @@ pub(in crate::game) mod native_passages_server;
 
 #[path = "modding/native_registry_entries_server.rs"]
 pub(in crate::game) mod native_registry_entries_server;
-
-#[path = "administration/lan_op.rs"]
-pub(in crate::game) mod lan_op;
 
 #[path = "items/durability.rs"]
 pub(in crate::game) mod durability;

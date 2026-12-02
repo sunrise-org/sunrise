@@ -504,15 +504,16 @@ def run(bins, out, checks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin-dir', help='prebuilt sunrise-client and sunrise-ctl (default: build with the fast profile)')
+    parser.add_argument('--bin-dir', help='prebuilt sunrise-official and sunrise-ctl (default: build with the fast profile)')
     parser.add_argument('--check', action='append', choices=list(CHECKS), help='run only these checks (repeatable)')
     parser.add_argument('--out', default=str(ROOT / '.local/server-e2e'), help='screenshots and logs go here')
     args = parser.parse_args()
     if args.bin_dir:
         bins = Path(args.bin_dir).resolve()
     else:
-        subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '--bins'],
+        subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl', '-p', 'sunrise-official', '--bins'],
                        cwd=ROOT, check=True)
+        lab.stage_builtins()
         bins = ROOT / 'target/fast'
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

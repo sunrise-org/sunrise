@@ -28,6 +28,9 @@ fn xkb_f3_reaches_debug_press_repeat_release_and_binding_capture() {
         fn debug_action(&mut self, _: DebugAction, _: bool) -> bool {
             false
         }
+        fn other_debug_key(&mut self, _: &str, _: bool) -> bool {
+            false
+        }
     }
     let mut host = Host(0);
     let mut debug = DebugKeys::default();

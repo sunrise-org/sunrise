@@ -393,13 +393,16 @@ pub fn start_client_game<'a>(
     if game.options.benchmark.is_none() {
         let _ = game.chat_tree_for(None);
     }
-    game.start_agent_control()?;
+    // The `sunrise-dev` binary's steps, when it started this game.
+    if let Some(queue) = sunrise_sim::driver::take_installed() {
+        game.client.driver.0 = Some(super::driver::DriverHost::new(queue));
+    }
     if let Some(scenario) = game.options.benchmark.clone() {
-        let control = game
-            .control
-            .get_or_insert_with(sunrise_sim::control::Server::local);
+        // The benchmark drives the game itself, in place of any other driver.
+        let (driver, queue) = sunrise_sim::driver::channel();
+        game.client.driver.0 = Some(super::driver::DriverHost::new(queue));
         sunrise_client::benchmark::start(
-            control.sender(),
+            driver,
             sunrise_client::benchmark::Setup {
                 scenario,
                 started,

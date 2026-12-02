@@ -51,6 +51,17 @@ pub trait NetworkClientHost {
     /// The saved command history (`command_history.txt`, 50 commands) keeps its own cap.
     fn set_chat_history_limit(&mut self, limit: u32);
     /// Side: client.
+    /// The newest `n` messages the chat holds (`ChatComponent.allMessages`), oldest first, each
+    /// as one whole message, not the lines it wraps to. They include the lines the client added
+    /// itself ([`chat_line`](Self::chat_line), `ChatComponent.addClientSystemMessage`) and
+    /// lines that arrived before the calling mod loaded; a message the Chat option hides was
+    /// never added, so it is not here. Fewer than `n` when the chat holds fewer (at most
+    /// [`chat_history_limit`](Self::chat_history_limit)); empty for `n = 0`.
+    /// A repeated line merged by the compact chat extra is one message. Opaque metadata the
+    /// API cannot represent is dropped from the copies. Cost: O(`n`) copies of the messages.
+    #[forward_api_output]
+    fn chat_lines(&self, n: u32) -> Vec<Text>;
+    /// Side: client.
     /// Sends directly through `ClientPacketListener.sendChat` or `sendCommand`
     /// (a leading `/` selects the command path). Chat passes through `client_chat`
     /// before signing; commands run the local dispatcher before being sent to the server.
@@ -115,4 +126,27 @@ pub trait NetworkClientHost {
     /// literal text stays unchanged. `DisconnectError::Unavailable` when no server or world is joined.
     /// The reason is local to the client, not encoded into a packet.
     fn disconnect(&mut self, reason: Option<Text>) -> Result<(), DisconnectError>;
+    /// Side: client.
+    /// Opens this client's own world to the local network (`IntegratedServer.publishServer`)
+    /// and returns the port it listens on. It goes the world options screen's way: the
+    /// world's default game mode becomes `settings.game_mode` when one is given, guests may
+    /// run commands when `settings.cheats` is set, and the chat shows the screen's line
+    /// (`menu.multiplayerOptions.publish.started.lan`, or `commands.publish.failed`). `settings.port` is bound as
+    /// given; `None` picks a free port as `HttpUtil.getAvailablePort` does.
+    ///
+    /// There is no unpublish: as in vanilla, the world stays open until it closes.
+    /// Errors: [`PublishError::NotIntegrated`] on the title screen or on a remote server,
+    /// [`PublishError::AlreadyPublished`] when the world is open already,
+    /// [`PublishError::Failed`] when the port cannot be bound, and
+    /// [`PublishError::Unavailable`] when the world's server does not answer.
+    /// The call waits, as the screen's Done does, for the server thread to answer between
+    /// two of its ticks.
+    fn publish_world(&mut self, settings: PublishSettings) -> Result<u16, PublishError>;
+    /// Side: client.
+    /// The port this client's own world listens on for the local network
+    /// (`IntegratedServer.getPort` while `isPublished`), however it was opened: the world
+    /// options screen, `/publish` or [`Self::publish_world`]. None while it is not published,
+    /// on a remote server and on the title screen. Cost: one atomic read.
+    #[game_method(lan_port)]
+    fn published_port(&self) -> Option<u16>;
 }

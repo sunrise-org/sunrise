@@ -125,6 +125,19 @@ pub enum Body<T = Text> {
     },
 }
 
+impl Body {
+    /// An `ItemBody`'s item id as the server sent it (empty when it sent none); None for a
+    /// `PlainMessage`.
+    pub fn item_id(&self) -> Option<String> {
+        match self {
+            Self::Item { item, .. } => {
+                Some(item.get("id").and_then(Source::string).unwrap_or_default())
+            }
+            Self::Message { .. } => None,
+        }
+    }
+}
+
 /// `Input`: the key its value goes by, and its control.
 #[derive(Clone, Debug)]
 pub struct Input<T = Text> {
@@ -1317,7 +1330,7 @@ impl Dialog {
             "title": self.title.plain(),
             "body": self.body.iter().map(|b| match b {
                 Body::Message { contents, .. } => contents.plain(),
-                Body::Item { item, .. } => item.get("id").and_then(Source::string).unwrap_or_default(),
+                Body::Item { .. } => b.item_id().unwrap_or_default(),
             }).collect::<Vec<_>>(),
             "inputs": inputs,
             "buttons": self.buttons().iter().map(|b| b.label.plain()).collect::<Vec<_>>(),

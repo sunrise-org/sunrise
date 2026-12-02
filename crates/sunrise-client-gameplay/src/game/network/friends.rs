@@ -35,12 +35,6 @@ pub(in crate::game) struct Sharing {
     paths: (u32, u32),
 }
 
-pub const HELP: &[&str] = &[
-    "friends host                   share the open world behind an invite code",
-    "friends stop                   stop sharing",
-    "friends status                 the code, how friends reach this host, the guests",
-];
-
 /// `SUNRISE_STUN_SERVERS`, else `friendsStun` in sunrise.txt, else the defaults.
 fn stun_servers() -> Vec<String> {
     if std::env::var_os("SUNRISE_STUN_SERVERS").is_some() {
@@ -341,29 +335,30 @@ impl ClientGame<'_> {
         }
     }
 
-    /// `sunrise-ctl friends ...`.
-    pub(in crate::game::client_side) fn friends_control(
+    /// Shares the open world with friends, stops sharing it, or reports how it is shared.
+    pub(in crate::game::client_side) fn friends_request(
         &mut self,
-        words: &[&str],
-    ) -> Result<Option<serde_json::Value>> {
+        request: sunrise_sim::driver::FriendsRequest,
+    ) -> Result<sunrise_sim::driver::Report> {
         use serde_json::json;
-        if words[0] != "friends" {
-            return Ok(None);
-        }
-        match words.get(1).copied() {
-            Some("host") => {
+        use sunrise_sim::driver::{Done, FriendsHost, FriendsRequest, FriendsStatus, Report};
+        match request {
+            FriendsRequest::Host => {
                 self.friends_start()?;
-                Ok(Some(json!({ "ok": true, "lan_port": self.lan_port() })))
+                Ok(Report::FriendsHost(FriendsHost {
+                    ok: true,
+                    lan_port: self.lan_port(),
+                }))
             }
-            Some("stop") => {
+            FriendsRequest::Stop => {
                 self.friends_stop();
-                Ok(Some(json!({ "ok": true })))
+                Ok(Report::Done(Done::OK))
             }
-            Some("status") => {
+            FriendsRequest::Status => {
                 self.tick_friends();
                 let view = self.friends_view();
                 let state = self.client.friends.as_ref().map(|s| s.host.state());
-                Ok(Some(json!({
+                Ok(Report::FriendsStatus(FriendsStatus(json!({
                     "sharing": view.sharing,
                     "code": view.code,
                     "short": state.as_ref().and_then(|s| s.short.as_ref().map(ToString::to_string)),
@@ -376,9 +371,8 @@ impl ClientGame<'_> {
                     "relayed": self.client.friends.as_ref().map_or(0, |s| s.paths.1),
                     "guests": view.guests,
                     "lan_port": self.lan_port(),
-                })))
+                }))))
             }
-            _ => Err("friends host|stop|status".into()),
         }
     }
 }

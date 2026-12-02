@@ -874,6 +874,14 @@ impl Renderer {
             std::time::Instant::now(),
         )
     }
+    /// The sections of column (`x`, `z`) with a compiled mesh, an empty one too
+    /// (`LevelRenderer.isSectionCompiled`), as `section_compiled_and_visible` reads them.
+    pub fn compiled_sections(&self, x: i32, z: i32) -> SectionMask {
+        self.detail_columns
+            .get(&(x, z))
+            .copied()
+            .unwrap_or_default()
+    }
     /// Milliseconds since `key` was uploaded; a section not in `section_uploaded` is old.
     fn section_elapsed_ms(&self, key: SectionKey, now: std::time::Instant) -> u64 {
         self.section_uploaded.get(&key).map_or(u64::MAX, |t| {

@@ -8,7 +8,7 @@ reference implementation. Proposed in horizon-rust/horizon#3545.
 
 | | |
 | --- | --- |
-| Version | 0.1.1, printed by `sunrise-client --launch-api` and `sunrise-prepare --launch-api` |
+| Version | 0.1.2, printed by `sunrise-client --launch-api` and `sunrise-prepare --launch-api` |
 | Level | experimental ([stability.md](stability.md)): preview once preparing and the guide are covered too |
 | Covers | starting `sunrise-client`: its options, the session JSON, the exit codes, the crash report's path; preparing with `sunrise-prepare`: `--launch-api`, `--output`, `--check`, `--complete`, `--progress json` |
 | Not yet | finding a build (see Not there yet) |
@@ -120,6 +120,9 @@ test keeps the contract and the code together.
 
 ## Changelog
 
+- 0.1.2: `sunrise-client` no longer refuses an option it doesn't know: it keeps it, with the word after it, for
+  the mods to read (vanilla `Main` ignores options it doesn't know). `--control` and `--control-socket` are read
+  by the built-in agent-control mod.
 - 0.1.1: `sunrise-client` advertises `--developer-single-player` and the
   `developer_single_player` capability for unsigned developer launches; the shared preparer
   version moves with the game's Launch API.

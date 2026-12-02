@@ -190,6 +190,9 @@ jobs:
           if grep -q "'--example', 'client_probe'" "${scripts[@]}"; then
             cargo build --profile fast -p sunrise-client-lib --example client_probe
           fi
+          if grep -q "'sunrise-game', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl', '-p', 'sunrise-official', '--bins', \*lab.VANILLA_GAME" "${scripts[@]}"; then
+            cargo build --locked --profile fast -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins "${vanilla[@]}"
+          fi
           if grep -q "'sunrise-game', '-p', 'sunrise-client-lib', '--bins', \*lab.VANILLA_GAME" "${scripts[@]}"; then
             cargo build --locked --profile fast -p sunrise-game -p sunrise-client-lib --bins "${vanilla[@]}"
           fi

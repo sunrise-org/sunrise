@@ -66,6 +66,15 @@ def cargo_target():
     return ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
 
 
+def stage_builtins(bin_dir=None):
+    """Copy the built-in mods' packages beside a `sunrise-official` build (`<bin_dir>/sunrise-native-mods`),
+    as a release ships them: without them the official game refuses to start. `bin_dir` defaults to the fast
+    profile's folder."""
+    out = Path(bin_dir) if bin_dir else cargo_target() / "fast"
+    subprocess.run(["cargo", "run", "--locked", "-q", "-p", "xtask", "--", "stage-builtins", "client", str(out)],
+                   cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+
+
 _PARITY_FIXTURES = {}
 
 

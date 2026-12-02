@@ -13,8 +13,8 @@ use mod_api::{
     ScreenView, ScreenWidget, ScreenWidgetId, ScreenWidgets, Text as ApiText,
     client::widgets::{
         Button, ButtonPress, ButtonSprites, ButtonState, ScreenChild, TextEdit, TextField,
-        TextFieldCallback, TextFieldFormatter, WidgetNarration, WidgetTooltip,
-        is_allowed_chat_character,
+        TextFieldCallback, TextFieldFormatter, WidgetKind, WidgetNarration, WidgetTooltip,
+        WidgetValue, is_allowed_chat_character,
     },
 };
 use std::cell::{Cell, RefCell};
@@ -182,6 +182,37 @@ pub(in crate::game) struct EngineChildSlot {
     pub(in crate::game) default_active: bool,
     pub(in crate::game) default_tab_order_group: i32,
     pub(in crate::game) native_action: Option<u64>,
+    /// What the control is, its value and whether it was focused, as last drawn.
+    pub(in crate::game) kind: WidgetKind,
+    pub(in crate::game) value: Option<WidgetValue>,
+    pub(in crate::game) focused: bool,
+}
+
+impl EngineChildSlot {
+    /// The slot for engine widget `item`, listed as `id`.
+    pub(in crate::game) fn collected(id: ScreenWidgetId, item: widgets::CollectedWidget) -> Self {
+        let default_message = item.message.as_ref().and_then(|t| t.try_into_api().ok());
+        let value = item.value.and_then(|value| match value {
+            widgets::EngineWidgetValue::Text(text) => Some(WidgetValue::Text(text)),
+            widgets::EngineWidgetValue::Number(n) => Some(WidgetValue::Number(n)),
+            widgets::EngineWidgetValue::Choice(text) => {
+                text.try_into_api().ok().map(WidgetValue::Choice)
+            }
+            widgets::EngineWidgetValue::Checked(on) => Some(WidgetValue::Checked(on)),
+        });
+        Self {
+            id,
+            key: item.key,
+            default_rect: item.rect,
+            default_message,
+            default_active: item.active,
+            default_tab_order_group: item.tab_order_group,
+            native_action: item.native_action,
+            kind: item.kind,
+            value,
+            focused: item.focused,
+        }
+    }
 }
 
 /// How an incoming pointer click should be routed against active engine widget overrides.
@@ -874,6 +905,7 @@ impl ScreenWidgetMount {
                 child.label_text_color = state.label_text_color;
                 child.tab_order_group = state.tab_order_group;
                 child.override_render_highlighted_sprite = state.override_render_highlighted_sprite;
+                child.kind = WidgetKind::Button;
                 Some(child)
             }
             MountedWidgetKind::TextField {
@@ -893,6 +925,8 @@ impl ScreenWidgetMount {
                 child.visible = *visible;
                 child.alpha = *alpha;
                 child.tab_order_group = *tab_order_group;
+                child.kind = WidgetKind::EditBox;
+                child.value = Some(WidgetValue::Text(edit_box.value.clone()));
                 Some(child)
             }
             MountedWidgetKind::Custom(widget) => call_owner(
@@ -1173,6 +1207,9 @@ impl crate::game::ClientGame<'_> {
             let mut inner = self.client.screen_state.0.widgets.inner.borrow_mut();
             let mut out = Vec::with_capacity(inner.order.len());
             let order = inner.order.clone();
+            let focused_id = inner
+                .focused
+                .and_then(|idx| inner.entries.get(idx)?.as_ref().map(|entry| entry.id));
             for id in order {
                 if let Some(slot) = inner.engine_children.iter().find(|s| s.id == id) {
                     let ov = inner.engine_overrides.overrides.get(&slot.key);
@@ -1200,6 +1237,9 @@ impl crate::game::ClientGame<'_> {
                     child.override_render_highlighted_sprite = ov
                         .and_then(|o| o.override_render_highlighted_sprite)
                         .flatten();
+                    child.kind = slot.kind;
+                    child.value = slot.value.clone();
+                    child.selected = slot.focused;
                     out.push(child);
                     continue;
                 }
@@ -1225,6 +1265,8 @@ impl crate::game::ClientGame<'_> {
                             child.tab_order_group = state.tab_order_group;
                             child.override_render_highlighted_sprite =
                                 state.override_render_highlighted_sprite;
+                            child.kind = WidgetKind::Button;
+                            child.selected = focused_id == Some(id);
                             out.push(child);
                         }
                         MountedWidgetKind::TextField {
@@ -1244,6 +1286,9 @@ impl crate::game::ClientGame<'_> {
                             child.hovered = *visible && point_in_rect(mouse, rect);
                             child.alpha = *alpha;
                             child.tab_order_group = *tab_order_group;
+                            child.kind = WidgetKind::EditBox;
+                            child.value = Some(WidgetValue::Text(edit_box.value.clone()));
+                            child.selected = focused_id == Some(id);
                             out.push(child);
                         }
                         MountedWidgetKind::Custom(widget) => {
@@ -1258,6 +1303,7 @@ impl crate::game::ClientGame<'_> {
                                     child.visible = widget.visible();
                                     child.hovered = child.visible && point_in_rect(mouse, rect);
                                     child.tab_order_group = widget.tab_order_group();
+                                    child.selected = focused_id == Some(id);
                                     child
                                 },
                             ) {
@@ -1300,17 +1346,8 @@ impl crate::game::ClientGame<'_> {
                 inner.engine_id_by_key.insert(item.key.clone(), fresh);
                 fresh
             };
-            let default_message = item.message.as_ref().and_then(|t| t.try_into_api().ok());
             new_ids.push(id);
-            new_slots.push(EngineChildSlot {
-                id,
-                key: item.key,
-                default_rect: item.rect,
-                default_message,
-                default_active: item.active,
-                default_tab_order_group: item.tab_order_group,
-                native_action: item.native_action,
-            });
+            new_slots.push(EngineChildSlot::collected(id, item));
         }
         let old_ids: Vec<ScreenWidgetId> = inner.engine_children.iter().map(|s| s.id).collect();
         if old_ids != new_ids {
@@ -1375,18 +1412,9 @@ impl crate::game::ClientGame<'_> {
             let mut id_by_key = HashMap::with_capacity(collected.len());
             for item in collected {
                 let id = self.alloc_widget_id();
-                let default_message = item.message.as_ref().and_then(|t| t.try_into_api().ok());
                 id_by_key.insert(item.key.clone(), id);
                 new_ids.push(id);
-                new_slots.push(EngineChildSlot {
-                    id,
-                    key: item.key,
-                    default_rect: item.rect,
-                    default_message,
-                    default_active: item.active,
-                    default_tab_order_group: item.tab_order_group,
-                    native_action: item.native_action,
-                });
+                new_slots.push(EngineChildSlot::collected(id, item));
             }
             let mut inner = self.client.screen_state.0.widgets.inner.borrow_mut();
             let existing_order = std::mem::take(&mut inner.order);
@@ -2517,21 +2545,17 @@ impl crate::game::ClientGame<'_> {
             let collected = self.discover_screen_widgets();
             for item in collected {
                 let id = mount.alloc_id();
-                let api_msg = item.message.as_ref().and_then(|t| t.try_into_api().ok());
-                let mut child = ScreenChild::new(id, item.rect, api_msg.clone());
-                child.active = item.active;
-                child.tab_order_group = item.tab_order_group;
+                let slot = EngineChildSlot::collected(id, item);
+                let mut child =
+                    ScreenChild::new(id, slot.default_rect, slot.default_message.clone());
+                child.active = slot.default_active;
+                child.tab_order_group = slot.default_tab_order_group;
+                child.kind = slot.kind;
+                child.value = slot.value.clone();
+                child.selected = slot.focused;
                 mount.children.push(child);
                 mount.engine_ids.push(id);
-                engine_children.push(EngineChildSlot {
-                    id,
-                    key: item.key,
-                    default_rect: item.rect,
-                    default_message: api_msg,
-                    default_active: item.active,
-                    default_tab_order_group: item.tab_order_group,
-                    native_action: item.native_action,
-                });
+                engine_children.push(slot);
             }
         }
 

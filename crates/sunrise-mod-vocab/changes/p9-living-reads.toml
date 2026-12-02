@@ -1,0 +1,9 @@
+ids = [
+  "handle:LivingRef::hurt_time",
+  "handle:LivingRef::death_time",
+  "hook:client_damage_event",
+  "type:ClientDamageEventEvent",
+  "type:HookId",
+]
+why = "Adds LivingRef::hurt_time (LivingEntity.hurtTime) and LivingRef::death_time (LivingEntity.deathTime) on both sides, and the client hook client_damage_event (vanilla LivingEntity.handleDamageEvent from ClientboundDamageEventPacket): the hurt entity, the damage type id and the kinds of the causing and direct entities. On a client, LivingHost::living now resolves every tracked living entity, not only the local player, so health, baby, max health, sleeping, used item hand and the other reads answer from the server's synced data; reads the client keeps for its own player alone say so and read None for others."
+migrate = "Additive. A mod that matches HookId exhaustively adds the ClientDamageEvent arm. A client mod that took LivingHost::living returning Some as meaning the local player checks the entity instead (ClientHost::local_player)."

@@ -129,6 +129,26 @@ impl ClientGame<'_> {
         true
     }
 
+    /// `ClientInputClientHost::inject_window_focus` (`Minecraft.setWindowActive`): the window
+    /// event the window system would send.
+    pub fn inject_window_focus(&mut self, focused: bool) -> bool {
+        if !self.common.options.execution_role.is_client() {
+            return false;
+        }
+        self.with_synthetic_input(|game| {
+            game.with_deferred_loop(|game, lp| {
+                game.handle_window_event_inner_as(
+                    lp,
+                    winit::event::WindowEvent::Focused(focused),
+                    None,
+                    None,
+                    crate::input_origin::InputOrigin::Agent,
+                );
+            })
+        });
+        true
+    }
+
     /// `ClientInputClientHost::inject_pointer_button` (`MouseHandler.onButton`).
     pub fn inject_pointer_button(
         &mut self,

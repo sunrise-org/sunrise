@@ -4567,6 +4567,15 @@ name = "sunrise-addresses"
 version = "0.1.0"
 
 [[package]]
+name = "sunrise-agent"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
+ "sunrise-mod-api",
+]
+
+[[package]]
 name = "sunrise-assets"
 version = "0.1.0"
 dependencies = [
@@ -4803,7 +4812,6 @@ dependencies = [
  "sunrise-items",
  "sunrise-java-properties",
  "sunrise-level",
- "sunrise-mcp",
  "sunrise-mod-api",
  "sunrise-mod-api-macros",
  "sunrise-mod-package",
@@ -4917,6 +4925,14 @@ name = "sunrise-connected"
 version = "0.1.0"
 
 [[package]]
+name = "sunrise-control"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "serde_json",
+]
+
+[[package]]
 name = "sunrise-controllers"
 version = "0.1.0"
 dependencies = [
@@ -4945,6 +4961,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunrise-ctl"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sunrise-control",
+ "sunrise-core",
+ "sunrise-level",
+ "sunrise-mcp",
+ "sunrise-mod-package",
+ "sunrise-threads",
+]
+
+[[package]]
 name = "sunrise-deflate"
 version = "0.1.0"
 dependencies = [
@@ -4957,6 +4986,18 @@ name = "sunrise-dependency-rule"
 version = "0.1.0"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "sunrise-dev"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sunrise-core",
+ "sunrise-game",
+ "sunrise-official",
+ "sunrise-sim",
+ "tempfile",
 ]
 
 [[package]]
@@ -5252,11 +5293,13 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "sunrise-control",
  "sunrise-core",
  "sunrise-mod-api-gen",
  "sunrise-mod-api-macros",
  "sunrise-mod-runtime",
  "sunrise-mod-vocab",
+ "sunrise-system",
 ]
 
 [[package]]
@@ -5319,6 +5362,7 @@ name = "sunrise-mod-dimension-game"
 version = "0.1.0"
 dependencies = [
  "log",
+ "sunrise-agent",
  "sunrise-client",
  "sunrise-mod-api",
  "sunrise-mod-host",
@@ -5504,6 +5548,7 @@ dependencies = [
  "jei",
  "log",
  "sunrise-addresses",
+ "sunrise-agent",
  "sunrise-client-gameplay",
  "sunrise-controllers",
  "sunrise-core",
@@ -5772,6 +5817,7 @@ dependencies = [
  "getrandom 0.3.4",
  "log",
  "serde",
+ "sunrise-control",
  "sunrise-core",
  "sunrise-java-properties",
  "sunrise-protocol",
@@ -5840,6 +5886,7 @@ dependencies = [
  "sunrise-bench",
  "sunrise-border",
  "sunrise-command",
+ "sunrise-control",
  "sunrise-core",
  "sunrise-entity-data",
  "sunrise-game-data",

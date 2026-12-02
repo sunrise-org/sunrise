@@ -134,6 +134,7 @@ pub mod data_map_net;
 pub mod datapack_net;
 pub mod debugworld;
 pub mod dialog;
+pub mod driver;
 pub mod enchantment_levels;
 pub mod end_gateway;
 pub mod entities;

@@ -97,7 +97,7 @@ pub fn start(
         options,
         _capture,
     } = startup;
-    runtime_environment::capture(&launch);
+    runtime_environment::capture(&launch, options.program_args.clone());
     sunrise_threads::configure_allocator();
     #[cfg(feature = "client")]
     sunrise_look::give();

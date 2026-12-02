@@ -10,7 +10,8 @@ pub mod duration;
 pub mod eula;
 pub mod json;
 pub mod missing_mods;
-pub mod private_file;
+/// Owner-only files; it lives in `sunrise-control`, the lighter crate the mod API reaches.
+pub use sunrise_control::private_file;
 pub mod profiles;
 pub mod properties;
 pub mod seed_text;

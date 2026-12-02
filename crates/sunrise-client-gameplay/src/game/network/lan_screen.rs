@@ -105,6 +105,23 @@ enum Button {
 }
 
 impl Button {
+    /// Whether this is one of the switches, `CycleButton`s ([`WorldOptions::cycle_value`]).
+    fn is_cycle(self) -> bool {
+        match self {
+            Button::DefaultMode
+            | Button::PersonalMode
+            | Button::Cheats
+            | Button::Difficulty
+            | Button::Lan
+            | Button::CommandAccess
+            | Button::Force => true,
+            Button::Lock
+            | Button::GameRules
+            | Button::Restrictions
+            | Button::Apply
+            | Button::Cancel => false,
+        }
+    }
     fn tag(self) -> u64 {
         match self {
             Self::DefaultMode => 0,
@@ -288,26 +305,22 @@ impl WorldOptions {
             .find(|(b, bx, by, bw)| self.active(*b) && ui::hovered((x, y), *bx, *by, *bw, 20.0))
             .map(|b| b.0)
     }
-    fn label(&self, b: Button) -> Text {
+    /// The caption and current value of switch `b`, a `CycleButton`; `None` for the other buttons.
+    fn cycle_value(&self, b: Button) -> Option<(&'static str, Text)> {
         let mode = |m: i32| {
             Text::translate(
                 &format!("selectWorld.gameMode.{}", MODES[m as usize & 3]),
                 &[],
             )
         };
-        match b {
-            Button::DefaultMode => {
-                labelled("options.worldOptions.game_mode", mode(self.default_mode))
-            }
-            Button::PersonalMode => labelled(
+        Some(match b {
+            Button::DefaultMode => ("options.worldOptions.game_mode", mode(self.default_mode)),
+            Button::PersonalMode => (
                 "options.worldOptions.personal_game_mode",
                 mode(self.personal_mode),
             ),
-            Button::Cheats => labelled("selectWorld.allowCommands", on_off(self.cheats)),
-            Button::Lock => Text::translate("narrator.button.difficulty_lock", &[]),
-            Button::GameRules => Text::translate("editGamerule.inGame.button", &[]),
-            Button::Restrictions => Text::translate("restrictions_screen.button", &[]),
-            Button::Difficulty => labelled(
+            Button::Cheats => ("selectWorld.allowCommands", on_off(self.cheats)),
+            Button::Difficulty => (
                 "options.difficulty",
                 Text::translate(
                     &format!(
@@ -317,17 +330,39 @@ impl WorldOptions {
                     &[],
                 ),
             ),
-            Button::Lan => labelled("menu.multiplayerOptions.lan", on_off(self.lan)),
-            Button::CommandAccess => labelled(
+            Button::Lan => ("menu.multiplayerOptions.lan", on_off(self.lan)),
+            Button::CommandAccess => (
                 "options.worldOptions.guest.command_access",
                 on_off(self.guest_commands && self.lan && self.cheats),
             ),
-            Button::Force => labelled(
+            Button::Force => (
                 "options.worldOptions.guest.force_game_mode",
                 on_off(self.force || !self.lan || self.hardcore),
             ),
+            Button::Lock
+            | Button::GameRules
+            | Button::Restrictions
+            | Button::Apply
+            | Button::Cancel => return None,
+        })
+    }
+    fn label(&self, b: Button) -> Text {
+        if let Some((caption, value)) = self.cycle_value(b) {
+            return labelled(caption, value);
+        }
+        match b {
+            Button::Lock => Text::translate("narrator.button.difficulty_lock", &[]),
+            Button::GameRules => Text::translate("editGamerule.inGame.button", &[]),
+            Button::Restrictions => Text::translate("restrictions_screen.button", &[]),
             Button::Apply => Text::translate("menu.multiplayerOptions.applyChanges", &[]),
             Button::Cancel => Text::translate("gui.cancel", &[]),
+            Button::DefaultMode
+            | Button::PersonalMode
+            | Button::Cheats
+            | Button::Difficulty
+            | Button::Lan
+            | Button::CommandAccess
+            | Button::Force => Text::empty(),
         }
     }
     /// What button `b` narrates: the switches are `CycleButton`s ("<name>:
@@ -1156,15 +1191,28 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             widgets::with_native_action(b.tag(), || {
-                ui::button_as(
-                    batch,
-                    atlas,
-                    [bx, by, bw, 20.0],
-                    &o.label(b),
-                    active,
-                    hover,
-                    None,
-                    |rect| o.narration(b, rect, tr),
+                widgets::with_widget_state(
+                    if b.is_cycle() {
+                        mod_api::client::widgets::WidgetKind::Cycle
+                    } else {
+                        mod_api::client::widgets::WidgetKind::Button
+                    },
+                    || {
+                        o.cycle_value(b)
+                            .map(|(_, value)| widgets::EngineWidgetValue::Choice(value))
+                    },
+                    || {
+                        ui::button_as(
+                            batch,
+                            atlas,
+                            [bx, by, bw, 20.0],
+                            &o.label(b),
+                            active,
+                            hover,
+                            None,
+                            |rect| o.narration(b, rect, tr),
+                        )
+                    },
                 );
             });
             if b == Button::Lan {
@@ -1942,11 +1990,14 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
+    /// Applies the screen's changes from `before` to `wanted`. On this client's own world it
+    /// returns the server's answer, the port it is published on, if any; `None` on a remote
+    /// server or when the server did not answer.
     pub(in crate::game::client_side) fn apply_world_options_client(
         &mut self,
         before: &Snapshot,
         wanted: &Snapshot,
-    ) {
+    ) -> Option<Option<u16>> {
         if self.external_server() {
             if self.common.ui.registries.permission >= 2 {
                 if wanted.difficulty != before.difficulty {
@@ -1958,36 +2009,79 @@ impl crate::game::ClientGame<'_> {
                     self.send(S::LockDifficulty(play::LockDifficulty { locked: true }));
                 }
             }
-            return;
+            return None;
         }
-        if let Some(server) = &self.client.integrated {
-            // The server applies them; the window tells what came of
-            // Open to LAN (ShareToLanScreen's messages).
-            let (b, w) = (*before, *wanted);
-            if let Some((closed, published_port)) =
-                server.ask(|done| OwnerRequest::ApplyWorldOptions {
-                    before: b,
-                    wanted: w,
-                    done,
-                })
-            {
-                if closed {
-                    self.friends_lan_closed();
-                }
-                if w.lan != b.lan || (w.lan && w.port != b.port) {
-                    let message = match (w.lan, published_port) {
-                        (true, Some(port)) => Text::translate(
-                            "menu.multiplayerOptions.publish.started.lan",
-                            &[Text::literal(port.to_string())],
-                        ),
-                        (true, None) => Text::translate("commands.publish.failed", &[]),
-                        (false, _) => {
-                            Text::translate("menu.multiplayerOptions.publish.stopped", &[])
-                        }
-                    };
-                    self.send_publish_message(message);
-                }
-            }
+        let server = self.client.integrated.as_ref()?;
+        // The server applies them; the window tells what came of
+        // Open to LAN (ShareToLanScreen's messages).
+        let (b, w) = (*before, *wanted);
+        let (closed, published_port) = server.ask(|done| OwnerRequest::ApplyWorldOptions {
+            before: b,
+            wanted: w,
+            done,
+        })?;
+        if closed {
+            self.friends_lan_closed();
+        }
+        if w.lan != b.lan || (w.lan && w.port != b.port) {
+            let message = match (w.lan, published_port) {
+                (true, Some(port)) => Text::translate(
+                    "menu.multiplayerOptions.publish.started.lan",
+                    &[Text::literal(port.to_string())],
+                ),
+                (true, None) => Text::translate("commands.publish.failed", &[]),
+                (false, _) => Text::translate("menu.multiplayerOptions.publish.stopped", &[]),
+            };
+            self.send_publish_message(message);
+        }
+        Some(published_port)
+    }
+
+    /// A mod's `publish_world` (`IntegratedServer.publishServer`): the world options screen's
+    /// Done with LAN turned on, from the options the server holds now.
+    pub(in crate::game) fn publish_world(
+        &mut self,
+        settings: mod_api::PublishSettings,
+    ) -> Result<u16, mod_api::PublishError> {
+        use mod_api::PublishError;
+        let server = self
+            .client
+            .integrated
+            .as_ref()
+            .ok_or(PublishError::NotIntegrated)?;
+        let state = server
+            .ask(OwnerRequest::ServerOptions)
+            .ok_or(PublishError::Unavailable)?;
+        if state.port.is_some() {
+            return Err(PublishError::AlreadyPublished);
+        }
+        // What `open_world_options` would show and its `snapshot` read back, LAN off.
+        let before = Snapshot {
+            default_mode: state.default_mode,
+            personal_mode: state.personal_mode,
+            cheats: state.cheats,
+            difficulty: state.difficulty,
+            locked: state.difficulty_locked || state.hardcore,
+            lan: false,
+            port: 0,
+            guest_commands: false,
+            force: state.force,
+        };
+        let wanted = Snapshot {
+            default_mode: settings
+                .game_mode
+                .map_or(before.default_mode, |mode| mode.id()),
+            lan: true,
+            port: settings
+                .port
+                .unwrap_or_else(sunrise_sim::lan::available_port),
+            guest_commands: settings.cheats,
+            ..before
+        };
+        match self.apply_world_options_client(&before, &wanted) {
+            Some(Some(port)) => Ok(port),
+            Some(None) => Err(PublishError::Failed),
+            None => Err(PublishError::Unavailable),
         }
     }
 }

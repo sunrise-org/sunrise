@@ -59,6 +59,9 @@ READERS = {
         # The installed-client daily builds and installs the fn-replace-check `lower` fixture.
         "tools/ci/fn-replace-check/lower",
     ],
+    "sunrise-agent": ["research-lock.json"],
+    "sunrise-ctl": ["docs/sunrise-ctl-commands.md", "research-lock.json"],
+    "sunrise-dev": ["crates/sunrise-core/src/prepared_test_root.rs"],
     # The pinned Rust, the mods library's template and the packager's game/SDK lock pair.
     "sunrise-native-build": [
         "crates/sunrise-client/src/native_mod_entry.rs.template", "extras/libraries/geckolib",

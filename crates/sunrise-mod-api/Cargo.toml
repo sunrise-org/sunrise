@@ -13,6 +13,8 @@ name = "mod_api"
 sunrise-mod-vocab = { path = "../sunrise-mod-vocab" }
 sunrise-mod-runtime = { path = "../sunrise-mod-runtime" }
 sunrise-core = { path = "../sunrise-core" }
+sunrise-control = { path = "../sunrise-control" }
+sunrise-system = { path = "../sunrise-system" }
 sunrise-mod-api-macros = { path = "../sunrise-mod-api-macros" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["raw_value"] }

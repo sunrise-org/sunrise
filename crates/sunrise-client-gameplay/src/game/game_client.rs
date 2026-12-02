@@ -1,5 +1,5 @@
 use crate::game::client_side::key_codes::{glfw_button, glfw_modifiers};
-use crate::game::client_side::{context_menu, input_trace};
+use crate::game::client_side::{context_menu, input_origin};
 use crate::game::event_loop::EventLoopCtl;
 use crate::game::loading_window::{build_renderer, loading_frame};
 use crate::game::motion_ids::motion_block_entity;
@@ -1393,7 +1393,7 @@ impl crate::game::ClientGame<'_> {
             event,
             cursor_sample,
             mouse_press_millis,
-            input_trace::InputOrigin::User,
+            input_origin::InputOrigin::User,
         )
     }
 
@@ -1413,7 +1413,7 @@ impl crate::game::ClientGame<'_> {
         event: WindowEvent,
         cursor_sample: Option<sunrise_client::window::PointerSample>,
         mouse_press_millis: Option<u64>,
-        origin: input_trace::InputOrigin,
+        origin: input_origin::InputOrigin,
     ) -> bool {
         let before_screen =
             |game: &mut Self| game.prepare_window_event(event_loop, &event, cursor_sample);
@@ -1451,7 +1451,6 @@ impl crate::game::ClientGame<'_> {
                     {
                         return Ok(());
                     }
-                    self.agent_cancel("the game window was closed; the game saves and exits");
                     self.begin_closing_save(true)?;
                 }
                 // Input method composition: the committed text types like a key's text.
@@ -1479,7 +1478,7 @@ impl crate::game::ClientGame<'_> {
                         // system keeps the grab: the window asks for it back
                         // when the focus returns (`regrab_on_refocus`).
                         let held = self.client.captured;
-                        if self.common.control.is_none() {
+                        if !self.driven() {
                             self.client.keys.clear();
                             let options = self.toggle_options();
                             self.client
@@ -2150,36 +2149,7 @@ impl crate::game::ClientGame<'_> {
                         );
                     }
                     self.common.clock.end_frame(self.common.pause);
-                    self.poll_screenshot_writes();
-                    let mut consumed = !self.client.chat_ui.screenshot_messages.is_empty();
-                    let finished = self
-                        .client
-                        .renderer
-                        .0
-                        .as_mut()
-                        .and_then(|r| r.screenshot_result.take())
-                        .and_then(|result| match result {
-                            Ok(pending) => self.save_screenshot(pending),
-                            Err(error) => {
-                                let result = Err(error);
-                                self.finish_screenshot(&result, None);
-                                Some(result)
-                            }
-                        });
-                    if let Some(result) = &finished
-                        && let Some(reply) = self.client.pending_screenshot.0.take()
-                    {
-                        let _ = reply.send(
-                            match result {
-                                Ok([w, h]) => {
-                                    serde_json::json!({ "ok": true, "width": w, "height": h })
-                                }
-                                Err(e) => serde_json::json!({ "error": e }),
-                            }
-                            .to_string(),
-                        );
-                        consumed = true;
-                    }
+                    self.finish_frame_screenshots();
                     if let Some(result) = self
                         .client
                         .renderer
@@ -2190,12 +2160,6 @@ impl crate::game::ClientGame<'_> {
                     {
                         let value = result.unwrap_or_else(|e| serde_json::json!({ "error": e }));
                         let _ = reply.send(value.to_string());
-                    }
-                    // A result nobody asked for was the world icon's
-                    // (`tick_world_icon`): a failure tries again a second
-                    // later, as `tryTakeScreenshotIfNeeded` does.
-                    if !consumed && let Some(Err(error)) = finished {
-                        log::warn!("Sunrise: couldn't save the world icon: {error}");
                     }
                     self.record_streaming_work(rendered, block_entity_work, &frame_spans);
                     if let Some(gpu_ms) = own_work {

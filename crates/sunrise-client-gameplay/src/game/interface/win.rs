@@ -18,8 +18,6 @@ pub(in crate::game) enum Finish {
     RemoteRespawn,
     /// Back to Credits & Attribution.
     Options,
-    /// Back to the game (`sunrise-ctl credits`).
-    Closed,
 }
 pub(in crate::game) struct Win {
     screen: WinScreen,
@@ -43,12 +41,6 @@ impl crate::game::ClientGame<'_> {
         self.clear_device_keys();
         self.set_screen(Screen::Win);
         self.capture(false);
-    }
-    /// Stop the scroll `scroll` pixels in (`sunrise-ctl credits ... SCROLL`).
-    pub(in crate::game::client_side) fn hold_win_screen(&mut self, scroll: f32) {
-        if let Some(win) = self.client.win.as_mut() {
-            win.screen.hold(scroll);
-        }
     }
     /// `WinScreen.isPauseScreen`: only the credits without the poem pause.
     pub(in crate::game::client_side) fn win_screen_pauses(&self) -> bool {
@@ -143,11 +135,8 @@ impl crate::game::ClientGame<'_> {
             .stop_playing_music(&credits, None, &mut self.client.audio.0);
         match win.finish {
             Finish::Options => self.set_screen(Screen::Options),
-            Finish::Closed if self.client.title.0.is_some() => self.set_screen(Screen::Playing),
-            Finish::RemoteRespawn | Finish::Closed => {
-                if win.finish == Finish::RemoteRespawn {
-                    self.remote_respawn();
-                }
+            Finish::RemoteRespawn => {
+                self.remote_respawn();
                 self.set_screen(Screen::Playing);
                 self.capture(true);
             }

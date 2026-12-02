@@ -692,6 +692,11 @@ impl RegistrationContext {
     pub fn game_tests_enabled(&self) -> bool {
         self.runtime().game_tests_enabled()
     }
+    /// The command-line arguments the engine's parser did not take
+    /// ([`RuntimeEnvironment::program_args`](crate::RuntimeEnvironment::program_args)).
+    pub fn program_args(&self) -> &[String] {
+        self.runtime().program_args()
+    }
     fn runtime(&self) -> &crate::RuntimeEnvironment {
         self.runtime
             .as_ref()

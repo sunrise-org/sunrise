@@ -1,0 +1,1 @@
+sunrise-client cut_layout::game::client_side::lan_client::publish_world_tests::a_mod_publishes_its_own_world_once lib daily child-process

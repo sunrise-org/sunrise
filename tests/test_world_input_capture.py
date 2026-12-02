@@ -152,7 +152,7 @@ impl Window {
 struct WindowId;
 impl WindowId { fn dummy() -> Self { WindowId } }
 enum WindowEvent { Focused(bool), ModifiersChanged(u8) }
-mod input_trace { pub enum InputOrigin { User } }
+mod input_origin { pub enum InputOrigin { User } }
 trait EventLoopCtl {}
 struct Loop;
 impl EventLoopCtl for Loop {}
@@ -219,7 +219,7 @@ impl ClientGame {
     fn dialog_open(&self) -> bool { false }
     fn scripted_run(&self) -> bool { self.scripted }
     fn handle_window_event(&mut self, _: &dyn EventLoopCtl, _: WindowId, event: WindowEvent,
-                           _: input_trace::InputOrigin) {
+                           _: input_origin::InputOrigin) {
         // The `Focused` arm of the game's handler, as far as the pointer goes.
         match event {
             WindowEvent::Focused(focused) => {
@@ -561,7 +561,7 @@ struct DeviceId;
 enum DeviceEvent { MouseMotion { delta: (f64, f64) }, Other }
 #[derive(PartialEq)] enum Screen { Playing, Paused }
 struct Options { offscreen: bool }
-mod input_trace {
+mod input_origin {
     pub enum InputOrigin { User }
     pub enum TraceKind { Motion { x: f64, y: f64 } }
 }
@@ -580,7 +580,7 @@ struct ClientGame {
 impl ClientGame {
     fn scripted_run(&self) -> bool { self.scripted }
     // The input trace records the motion; it does not change the turn.
-    fn note_input(&mut self, _: input_trace::InputOrigin, _: input_trace::TraceKind) {}
+    fn note_input(&mut self, _: input_origin::InputOrigin, _: input_origin::TraceKind) {}
     // Handing input back from the controller does not change the turn either.
     fn pad_yield_input(&mut self, _: &ActiveEventLoop) {}
     // `game/pad/capture.rs`: the radial menu owns the pad while it is open.

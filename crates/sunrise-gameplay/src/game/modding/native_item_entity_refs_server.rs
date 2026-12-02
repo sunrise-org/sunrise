@@ -269,7 +269,7 @@ mod tests {
             game.add_orb([3.0, 64.0, 5.0], 7);
             game.add_orb([3.0, 64.0, 5.0], 3);
             let orb = |game: &crate::game::ServerGame<'_>, i: usize| {
-                mod_api::prelude::EntitiesServerHost::experience_orb(
+                mod_api::prelude::EntitiesHost::experience_orb(
                     game,
                     game.entity(game.entities.orbs[i].core.id).unwrap(),
                 )
@@ -343,7 +343,7 @@ mod tests {
             game.add_orb([8.0, 64.0, 8.0], 7);
             game.add_orb([8.0, 64.0, 8.0], 3);
             let orb = |game: &crate::game::ServerGame<'_>, i: usize| {
-                mod_api::prelude::EntitiesServerHost::experience_orb(
+                mod_api::prelude::EntitiesHost::experience_orb(
                     game,
                     game.entity(game.entities.orbs[i].core.id).unwrap(),
                 )
@@ -411,7 +411,7 @@ mod tests {
                 game.server.xp_delay = 0;
                 game.experience = Default::default();
                 game.add_orb([8.0, 64.0, 8.0], 7);
-                let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
+                let orb = mod_api::prelude::EntitiesHost::experience_orb(
                     game,
                     game.entity(game.entities.orbs[0].core.id).unwrap(),
                 )
@@ -432,7 +432,7 @@ mod tests {
                 fixture_resident_column(&mut game.world, (0, 0));
                 let guest = game.player(12).unwrap();
                 game.add_orb([3.0, 64.0, 5.0], 7);
-                let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
+                let orb = mod_api::prelude::EntitiesHost::experience_orb(
                     game,
                     game.entity(game.entities.orbs[0].core.id).unwrap(),
                 )
@@ -668,7 +668,7 @@ mod tests {
             let item = game
                 .item_entity(game.entity(game.entities.dropped[0].core.id).unwrap())
                 .unwrap();
-            let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
+            let orb = mod_api::prelude::EntitiesHost::experience_orb(
                 game,
                 game.entity(game.entities.orbs[0].core.id).unwrap(),
             )

@@ -30,15 +30,11 @@ pub trait EntitiesHost {
     /// resolves by the event's dimension even before it is installed; in
     /// `client_level_unload`, the retiring level still resolves. API 373.
     fn level(&self, dimension: &str) -> Option<LevelRef>;
-}
-/// The server host's methods of the `entities` area, implemented by the game and reached through [`ServerHost`].
-#[sunrise_mod_api_macros::host_area]
-pub trait EntitiesServerHost {
-    /// Side: server.
-    /// Narrows `entity` to an [`ExperienceOrbRef`] across the active and parked
-    /// server levels. Returns `Ok(None)` when the handle is stale, removed, held
-    /// out, or names a non-orb entity; returns `Err(LevelReadError::Unavailable)`
-    /// on a client or outside the world phase.
+    /// Side: both.
+    /// Narrows `entity` to an [`ExperienceOrbRef`]: on a server across the active and
+    /// parked server levels, on a client an orb the server tracks to this window.
+    /// Returns `Ok(None)` when the handle is stale, removed, held out, or names a
+    /// non-orb entity; returns `Err(LevelReadError::Unavailable)` outside the world phase.
     fn experience_orb(&self, entity: EntityRef)
     -> Result<Option<ExperienceOrbRef>, LevelReadError>;
 }
@@ -47,11 +43,11 @@ pub trait EntitiesServerHost {
 #[doc(hidden)]
 #[sunrise_mod_api_macros::host_area]
 pub trait EntitiesBackend {
-    /// Side: server.
-    /// The orb's signed points value (`ExperienceOrb.getValue()`, `DATA_VALUE` int).
-    /// Works across active and parked server levels. Returns
-    /// `Err(LevelReadError::Stale)` for a stale, removed, or held-out orb, and
-    /// `Err(LevelReadError::Unavailable)` on a client or outside the world phase.
+    /// Side: both.
+    /// The orb's signed points value (`ExperienceOrb.getValue()`, `DATA_VALUE` int):
+    /// on a server across active and parked server levels, on a client the value the
+    /// server synced. Returns `Err(LevelReadError::Stale)` for a stale, removed, or
+    /// held-out orb, and `Err(LevelReadError::Unavailable)` outside the world phase.
     fn experience_orb_value(&self, orb: ExperienceOrbRef) -> Result<i32, LevelReadError>;
     /// Side: server.
     /// How many orbs are merged into this one (`ExperienceOrb.count`), each worth

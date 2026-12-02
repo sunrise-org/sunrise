@@ -1093,6 +1093,16 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn world_dir(&self) -> Option<PathBuf> {
         (!self.server.world_root.as_os_str().is_empty()).then(|| self.server.world_root.clone())
     }
+    /// Queue a whole-world save for the start of the next server tick
+    /// (`ConfigServerHost::request_world_save`); a flush asked by any request wins.
+    pub(in crate::game) fn request_world_save(&mut self, flush: bool) -> bool {
+        if !self.common.is_logical_server() || self.server.world_root.as_os_str().is_empty() {
+            return false;
+        }
+        let queued = &mut self.server.levels.0.requested_world_save;
+        *queued = Some(queued.unwrap_or(false) || flush);
+        true
+    }
 
     pub fn player_perform_action(
         &mut self,

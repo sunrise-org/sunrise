@@ -69,6 +69,9 @@ produces the swing and its packet.
 
 ## Reading live vanilla mappings
 
+`host.key_mappings()` lists every registered mapping in Controls order, vanilla's then the mods', each
+with its name, category and a `KeyMappingId` holding the resolved handle the reads below take.
+
 Resolve a vanilla mapping name such as `key.forward` once with `host.vanilla_key_mapping(name)`
 during `client_setup`. Keep the `VanillaKeyMappingRef` for later callbacks. Rebinding, replacing options,
 or changing worlds or screens does not invalidate it. Save the canonical mapping name, not the handle;
@@ -125,6 +128,15 @@ same owner and id in a callback on the current client. Rebinding and resetting d
 Persist the owner and id, not the handle. `Unavailable` means the host or phase does not provide client
 mapping access. The label call reports `Stale` and `Unavailable` through `MappingError` and can also
 return `MappingError::Label` if the text cannot be converted.
+
+## Changing the player's options and key binds
+
+`ClientHost::set_input_options`, `set_graphics_options`, `set_gui_options`, `set_chat_options` and
+`set_audio_options` each take the snapshot its getter returns: read it, change a field and pass it back.
+The changed fields go through their options as the options screens set them, `options.txt` is saved and
+the change applies at once. `host.set_key_mapping("key.jump", "key.keyboard.j")` rebinds a vanilla
+mapping as Key Binds does and saves it; it returns `MappingError::Unknown` or `UnknownBinding` for a
+name it doesn't know and changes nothing then.
 
 ## Input injection, focus and recipe-book reads
 

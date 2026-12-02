@@ -218,8 +218,6 @@ impl crate::game::ClientGame<'_> {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
-        // A repro recording is finished and bundled before the process may go away.
-        self.repro_on_exit();
         self.finish_perf();
         self.connection_left(sunrise_hooks::connection::Left::Quit);
         if self.client.saved_for_exit {
@@ -253,9 +251,6 @@ impl crate::game::ClientGame<'_> {
         self.client.destroying.clear();
         self.set_client_mining(None);
         // Pause-menu and death-screen exits use the normal world-close action.
-        // A recording cannot cross into another world, and a replay feeding the
-        // title screen is nonsense.
-        self.repro_world_closed();
         self.clear_waypoints();
         sunrise_level::environment::Environment::set_level_attributes(
             Vec::new(),

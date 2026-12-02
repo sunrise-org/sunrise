@@ -1,4 +1,7 @@
-"""A client profiles the server it joined over sunrise:perf (docs/perf-platform.md section 4.2): a dedicated Sunrise server and a vanilla one."""
+"""A client profiles the server it joined over sunrise:perf (docs/perf-platform.md section 4.2): a dedicated Sunrise server and a vanilla one.
+
+The client is `sunrise-dev`, driven through its typed Driver (tools/driver.py); the dedicated server is `sunrise-client --dedicated`
+with its console on standard input, as before (it has no control endpoint in this flow). --bin-dir holds both, and sunrise-perf."""
 import argparse
 import gzip
 import json
@@ -12,7 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import agent_control_e2e as ac, lab
+from tools import agent_control_e2e as ac, driver, lab
 from tools.server_bench import DONE, Server  # noqa: E402
 
 EXE = '.exe' if os.name == 'nt' else ''
@@ -31,29 +34,44 @@ class Failed(Exception):
     pass
 
 
-def ctl_for(bins, work, env):
-    socket = work / 'c.sock'
-
-    def ctl(*words, expect_error=False):
-        result = subprocess.run([str(bins / f'sunrise-ctl{EXE}'), '--socket', str(socket), *map(str, words)],
-                                cwd=work, env=env, capture_output=True, text=True, timeout=600)
-        lines = result.stdout.strip().splitlines()
-        reply = json.loads(lines[-1]) if lines else {'error': result.stderr.strip()}
-        failed = result.returncode != 0 or (isinstance(reply, dict) and 'error' in reply)
-        if expect_error is not None and failed != expect_error:
-            raise Failed(f'{" ".join(map(str, words))}: {reply}')
-        return reply
-
-    return ctl
+def profile(game, request, side=None):
+    """The `profile` step: `request` is `"status"`, `{"start": {options}}`, `{"stop": {"bench": None}}` or `{"mark": NAME}`."""
+    fields = {'request': request}
+    if side:
+        fields['side'] = side
+    return game('profile', **fields)
 
 
-def client_capture(bins, ctl, work, seconds):
+def refused(game, request, side=None):
+    """The reason the game gave for refusing a `profile` step; `Failed` when it did not refuse."""
+    try:
+        profile(game, request, side)
+    except driver.StepError as e:
+        return str(e)
+    raise Failed(f'{request} was not refused')
+
+
+def wait_loaded(game, limit=300):
+    """Waits until the player is in the world with no chunk queued (the old `wait-for loaded`)."""
+    deadline = time.time() + limit
+    while time.time() < deadline:
+        try:
+            status = game('status', timeout=10)
+            if status.get('player') and status.get('screen') == 'playing' and status.get('pending_chunks') == 0:
+                return
+        except (OSError, ValueError, RuntimeError):
+            pass
+        time.sleep(0.1)
+    raise Failed(f'not loaded after {limit} s')
+
+
+def client_capture(bins, game, work, seconds):
     """A bare capture of `seconds` on the joined server: the warning codes and the mark names in the client's file."""
-    started = ctl('profile', 'start', '--seconds', seconds)
+    started = profile(game, {'start': {'seconds': seconds}})
     if started['sides'] != ['client']:
         raise Failed(f'a bare start on a server: {started}')
     deadline = time.time() + 60
-    while ctl('profile', 'status')['capturing']:
+    while profile(game, 'status')['capturing']:
         if time.time() > deadline:
             raise Failed('a timed capture never finished')
         time.sleep(0.3)
@@ -82,11 +100,22 @@ def start_server(command, folder, props, log):
 
 def join(bins, resources, port):
     work, env = ac.scratch('serverprofile', resources)
-    ctl = ctl_for(bins, work, env)
-    ctl('launch', '--offscreen', '--no-pause')
-    ctl('connect', f'127.0.0.1:{port}', PLAYER)
-    ctl('wait-for', 'loaded', '--timeout', 300)
-    return work, ctl
+    log = (work / 'c.log').open('w')
+    game = driver.DevGame(driver.binary(bins), ['--resources', str(resources), '--offscreen', '--no-pause'], cwd=work, env=env,
+                          log=log)
+    try:
+        deadline = time.time() + 300
+        while not (game('status', timeout=10).get('screen') == 'title'):
+            if time.time() > deadline:
+                raise Failed('the client never reached the title screen')
+            time.sleep(0.1)
+        game('connect', address=f'127.0.0.1:{port}', name=PLAYER)
+        wait_loaded(game)
+    except BaseException:
+        game.stop()
+        log.close()
+        raise
+    return work, game
 
 
 def check_sunrise(bins, resources, scratch, out):
@@ -95,13 +124,13 @@ def check_sunrise(bins, resources, scratch, out):
     folder = scratch / 'sunrise'
     command = [bins / f'sunrise-client{EXE}', '--resources', lab.RESOURCES, '--dedicated', '--nogui']
     server = start_server(command, folder, dict(PROPERTIES, **{'server-port': str(port)}), out / 'sunrise-server.log')
-    work = ctl = None
+    work = game = None
     try:
-        work, ctl = join(bins, resources, port)
+        work, game = join(bins, resources, port)
         reports = folder / 'reports'
         server.console(f'deop {PLAYER}')
         time.sleep(1)
-        why = ctl('profile', 'server', 'start', '--seconds', 30, expect_error=True)['error']
+        why = refused(game, {'start': {'seconds': 30}}, 'server')
         if 'operator level 4' not in why:
             raise Failed(f'a player who is not an operator was not refused: {why}')
         if reports.exists() and list(reports.glob('profile-*.hzperf')):
@@ -111,7 +140,7 @@ def check_sunrise(bins, resources, scratch, out):
 
         server.console(f'op {PLAYER}')
         time.sleep(1)
-        started = ctl('profile', 'server', 'start', '--seconds', 30, '--no-samples')
+        started = profile(game, {'start': {'seconds': 30, 'samples': False}}, 'server')
         if started['sides'] != ['server'] or not started['path'].startswith('reports/profile-'):
             raise Failed(f'start: {started}')
         server.console('sunrise-report 5')
@@ -119,7 +148,7 @@ def check_sunrise(bins, resources, scratch, out):
             time.sleep(1)
         if not any('already being recorded' in l for l in server.since(0)):
             raise Failed('the console started a report over the player\'s')
-        stopped = ctl('profile', 'server', 'stop')
+        stopped = profile(game, {'stop': {'bench': None}}, 'server')
         made = folder / started['path']
         if not made.exists() or not gzip.decompress(made.read_bytes()):
             raise Failed(f'the server has no copy at {made}')
@@ -132,9 +161,9 @@ def check_sunrise(bins, resources, scratch, out):
         if not any(f"{PLAYER}'s server profile saved to {started['path']}" in l for l in lines):
             raise Failed('the server log does not name the player at the end')
 
-        timed = ctl('profile', 'server', 'start', '--seconds', 2)
+        timed = profile(game, {'start': {'seconds': 2}}, 'server')
         deadline = time.time() + 60
-        while ctl('profile', 'status')['capturing']:
+        while profile(game, 'status')['capturing']:
             if time.time() > deadline:
                 raise Failed('a timed capture never finished')
             time.sleep(0.5)
@@ -142,28 +171,33 @@ def check_sunrise(bins, resources, scratch, out):
             raise Failed('the timed capture left no file')
 
         deadline = time.time() + 30
-        while 'error' in ctl('profile', 'server', 'start', expect_error=None):
+        while True:
+            try:
+                profile(game, {'start': {}}, 'server')
+                break
+            except driver.StepError:
+                pass
             if time.time() > deadline:
                 raise Failed('the timed capture\'s file never finished arriving')
             time.sleep(0.5)
-        ctl('disconnect')
+        game('disconnect')
         deadline = time.time() + 30
         while not any(f'{PLAYER} left; their server profile stops' in l for l in server.since(0)):
             if time.time() > deadline:
                 raise Failed('the server kept the profile of a player who left')
             time.sleep(0.5)
-        ctl('connect', f'127.0.0.1:{port}', PLAYER)
-        ctl('wait-for', 'loaded', '--timeout', 300)
-        again = ctl('profile', 'server', 'start', '--seconds', 2)
+        game('connect', address=f'127.0.0.1:{port}', name=PLAYER)
+        wait_loaded(game)
+        again = profile(game, {'start': {'seconds': 2}}, 'server')
         deadline = time.time() + 60
-        while ctl('profile', 'status')['capturing']:
+        while profile(game, 'status')['capturing']:
             if time.time() > deadline:
                 raise Failed('the capture after a reconnect never finished')
             time.sleep(0.5)
         if not (folder / again['path']).exists():
             raise Failed('the capture after a reconnect left no file')
 
-        codes, marks = client_capture(bins, ctl, work, 3)
+        codes, marks = client_capture(bins, game, work, 3)
         if codes or marks != ['server_started']:
             raise Failed(f'a bare capture at level 4 holds warnings {codes} and marks {marks}')
         merged = sorted(work.rglob('profile-*.hzperf'), key=lambda p: p.stat().st_mtime)[-1]
@@ -172,7 +206,7 @@ def check_sunrise(bins, resources, scratch, out):
             raise Failed(f'a bare capture at level 4 holds the sides {sides}')
         server.console(f'deop {PLAYER}')
         time.sleep(1)
-        codes, marks = client_capture(bins, ctl, work, 2)
+        codes, marks = client_capture(bins, game, work, 2)
         if codes != ['WARNING_CODE_SERVER_DENIED'] or marks:
             raise Failed(f'a bare capture refused by the server holds warnings {codes} and marks {marks}')
         files = sorted(p.name for p in reports.glob('profile-*.hzperf'))
@@ -180,11 +214,9 @@ def check_sunrise(bins, resources, scratch, out):
             raise Failed(f'the server holds {files}')
         print(f'sunrise: the server kept {files}')
     finally:
-        if ctl:
-            try:
-                ctl('quit')
-            except Failed:
-                pass
+        if game:
+            game.quit()
+            game.log.close()
         server.stop()
         if work:
             shutil.rmtree(work, ignore_errors=True)
@@ -200,22 +232,20 @@ def check_vanilla(bins, resources, scratch, out):
     folder = scratch / 'vanilla'
     server = start_server(['java', '-jar', jar, 'nogui'], folder, dict(PROPERTIES, **{'server-port': str(port)}),
                           out / 'vanilla-server.log')
-    work = ctl = None
+    work = game = None
     try:
-        work, ctl = join(bins, resources, port)
-        why = ctl('profile', 'server', 'start', expect_error=True)['error']
+        work, game = join(bins, resources, port)
+        why = refused(game, {'start': {}}, 'server')
         if "isn't running Sunrise" not in why:
             raise Failed(f'a vanilla server: {why}')
-        codes, marks = client_capture(bins, ctl, work, 2)
+        codes, marks = client_capture(bins, game, work, 2)
         if codes != ['WARNING_CODE_SERVER_NOT_SUNRISE'] or marks:
             raise Failed(f'a bare capture on a vanilla server holds warnings {codes} and marks {marks}')
         print(f'vanilla: refused with {why!r}, the client file warns {codes}')
     finally:
-        if ctl:
-            try:
-                ctl('quit')
-            except Failed:
-                pass
+        if game:
+            game.quit()
+            game.log.close()
         server.stop()
         if work:
             shutil.rmtree(work, ignore_errors=True)

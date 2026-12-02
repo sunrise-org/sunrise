@@ -326,12 +326,24 @@ pub struct CommandResult {
     /// Success and failure messages received by the source, in order, as plain text.
     /// Player chat delivery is preserved. Silent sources have no feedback lines.
     pub feedback: Vec<String>,
+    /// The command's integer result, the value `execute store result` stores, as the source's
+    /// `CommandResultCallback` received it: a command's own count (`/time query gametime`'s
+    /// time, `/kill`'s entities), 1 for one that only succeeds, 0 for one that parsed and then
+    /// failed (`No entity was found`), and for an `execute` that forks the last fork's. None
+    /// when no command reached the callback (a syntax error, an unknown command, an `execute`
+    /// that forked to no target, a line that did not run).
+    pub result: Option<i32>,
 }
 
 impl CommandResult {
-    /// Build a result from the execution outcome and the source's feedback lines.
-    pub fn new(success: bool, feedback: Vec<String>) -> Self {
-        Self { success, feedback }
+    /// Build a result from the execution outcome, the source's feedback lines and the
+    /// command's integer result.
+    pub fn new(success: bool, feedback: Vec<String>, result: Option<i32>) -> Self {
+        Self {
+            success,
+            feedback,
+            result,
+        }
     }
 }
 

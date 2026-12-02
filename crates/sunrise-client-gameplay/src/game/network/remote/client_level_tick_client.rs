@@ -28,7 +28,6 @@ impl crate::game::ClientGame<'_> {
         self.tick_debug_connection();
         self.fire_pending_block_entity_loads();
         self.common.ticks += 1;
-        self.repro_tick();
         // Hud.tick ends with ChatComponent.tick.
         let chat_ticks = self.visual_ticks();
         self.client

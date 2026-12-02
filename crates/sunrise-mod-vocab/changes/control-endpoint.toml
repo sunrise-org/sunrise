@@ -1,0 +1,11 @@
+ids = [
+  "mod:control",
+  "type:control::ControlListener",
+  "type:control::ControlRequest",
+  "type:control::ControlReply",
+  "handle:control::ControlReply::detached",
+  "fn:control::default_control_path",
+  "fn:control::check_control_path",
+]
+why = "The agent-control built-in mod (#7300) owns the control endpoint that used to be the engine's. The mod API exposes the endpoint as its own narrow types over the engine's sunrise-control transport: open, take a line, reply (or a detached reply nobody waits for, for replays), client count, path. The line protocol stays the mod's."
+migrate = "Additive: nothing to change."

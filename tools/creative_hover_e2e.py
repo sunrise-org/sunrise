@@ -23,7 +23,7 @@ from tools.bundle_tooltip_e2e import longest_tooltip_border
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--game', type=Path, default=ROOT / 'target/fast/sunrise-client')
+    parser.add_argument('--game', type=Path, default=ROOT / 'target/fast/sunrise-official')
     parser.add_argument('--ctl', type=Path, default=ROOT / 'target/fast/sunrise-ctl')
     parser.add_argument('--resources', type=Path, default=ROOT / '.local/sunrise-client/26.3')
     parser.add_argument('--output', type=Path)

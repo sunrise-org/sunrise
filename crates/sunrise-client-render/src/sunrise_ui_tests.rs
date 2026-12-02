@@ -49,17 +49,14 @@ fn sheet_of_screen(screen: &SunriseScreen, s: &Settings) -> Vec<(SunriseRow, Str
 }
 
 #[test]
-fn sunrise_settings_keeps_shaders_pack_options_gameplay_and_tools() {
+fn sunrise_settings_keeps_shaders_pack_options_and_gameplay() {
     let s = Settings::default();
     let ids: Vec<Tab> = SunriseScreen::default()
         .sheets(&s)
         .iter()
         .map(|sheet| sheet.id)
         .collect();
-    assert_eq!(
-        ids,
-        [Tab::Shaders, Tab::PackOptions, Tab::Gameplay, Tab::Tools]
-    );
+    assert_eq!(ids, [Tab::Shaders, Tab::PackOptions, Tab::Gameplay]);
 }
 
 #[test]
@@ -67,7 +64,7 @@ fn a_page_of_one_group_shows_no_group_name() {
     let s = Settings::default();
     let mut shell = Shell::<SunriseScreen>::default();
     crate::options_ui::TEST_PAGES.set(Some(&EXTRA_PAGES));
-    for tab in [Tab::PackOptions, Tab::Tools, Tab::Extras] {
+    for tab in [Tab::PackOptions, Tab::Extras] {
         shell.show(tab);
         let (lines, _) = shell.lines_at(&s, SIZE);
         assert_eq!(lines[0].group.map(|g| g.0), Some(""), "{tab:?}");
@@ -82,25 +79,6 @@ fn a_page_of_one_group_shows_no_group_name() {
     let (lines, _) = shell.lines_at(&s, SIZE);
     assert_eq!(lines[0].group.map(|g| g.0), Some(shader_ui::INSTALLED));
     assert!(lines[1].y > 0.0);
-}
-
-#[test]
-fn tools_open_the_ai_agent_page_with_no_ai_on_too() {
-    let mut s = Settings::default();
-    for no_ai in [false, true] {
-        s.extras.no_ai = no_ai;
-        let mut shell = Shell::<SunriseScreen>::default();
-        shell.show(Tab::Tools);
-        let rows: Vec<SunriseRow> = shell
-            .listed(&s, SIZE)
-            .into_iter()
-            .map(|(_, row)| row)
-            .collect();
-        assert_eq!(rows, [SunriseRow::Open(Page::Agent)], "No AI {no_ai}");
-        let at = shell.point_at(&s, SIZE, SunriseRow::Open(Page::Agent));
-        let outputs = shell.click(&mut s, at, SIZE, false, false, false);
-        assert!(outputs.contains(&Output::Push(Page::Agent)), "{outputs:?}");
-    }
 }
 
 #[test]
@@ -337,12 +315,13 @@ fn each_page_gets_the_description_lines_its_rows_had() {
         shell.show(tab);
         shell.columns_at(&s, SIZE).bottom
     };
-    let tools = bottom(Tab::Tools);
-    assert_eq!(tools - bottom(Tab::Gameplay), 3.0 * 10.0);
-    assert_eq!(tools - bottom(Tab::Shaders), 10.0);
+    // Resource Pack Options' one note row, as the Tools page's one row was.
+    let one = bottom(Tab::PackOptions);
+    assert_eq!(one - bottom(Tab::Gameplay), 3.0 * 10.0);
+    assert_eq!(one - bottom(Tab::Shaders), 10.0);
     crate::options_ui::TEST_PAGES.set(Some(&EXTRA_PAGES));
-    for tab in [Tab::Tools, Tab::Extras, Tab::PackOptions] {
-        assert_eq!(bottom(tab), tools, "{tab:?}");
+    for tab in [Tab::Extras, Tab::PackOptions] {
+        assert_eq!(bottom(tab), one, "{tab:?}");
     }
 }
 

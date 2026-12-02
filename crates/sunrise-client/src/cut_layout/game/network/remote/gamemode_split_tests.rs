@@ -1082,7 +1082,6 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
 
                 // #18: synthetic button and key edges route through per-binding dispatch once per
                 // binding, even when movement, toggle, and plain actions share a rebound input.
-                let (reply, _rx) = std::sync::mpsc::channel();
                 game.set_screen(Screen::Playing);
                 game.handle_packet(player_info_mode(SELF_UUID, 3)).unwrap();
                 assert!(game.own_player_is_spectator());
@@ -1095,8 +1094,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                     game.pending_mapping_clicks("key.spectatorHotbar"),
                     spec_before + 1
                 );
-                game.control_command("mouse middle click", &reply, &NoopLoop)
-                    .unwrap();
+                game.script_line("mouse middle click", &NoopLoop).unwrap();
                 assert_eq!(game.pending_mapping_clicks("key.pickItem"), pick_before + 2);
                 assert_eq!(
                     game.pending_mapping_clicks("key.spectatorHotbar"),
@@ -1131,8 +1129,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                     game.pending_mapping_clicks("key.pickItem"),
                     game.pending_mapping_clicks("key.spectatorHotbar"),
                 ];
-                game.control_command("mouse middle down", &reply, &NoopLoop)
-                    .unwrap();
+                game.script_line("mouse middle down", &NoopLoop).unwrap();
                 assert!(game.mapped_key_down("key.forward"));
                 assert!(game.mapped_key_down("key.sneak"));
                 assert!(game.mapped_key_down("key.attack"));
@@ -1151,14 +1148,12 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                         "{name} after mouse middle down"
                     );
                 }
-                game.control_command("mouse middle up", &reply, &NoopLoop)
-                    .unwrap();
+                game.script_line("mouse middle up", &NoopLoop).unwrap();
                 assert!(!game.mapped_key_down("key.forward"));
                 assert!(game.mapped_key_down("key.sneak"));
                 assert!(!game.mapped_key_down("key.attack"));
                 assert!(!game.mapped_key_down("key.drop"));
-                game.control_command("mouse middle click", &reply, &NoopLoop)
-                    .unwrap();
+                game.script_line("mouse middle click", &NoopLoop).unwrap();
                 assert!(!game.mapped_key_down("key.sneak"));
 
                 // Rebinding key.mouse.left away from key.attack to key.forward dispatches only
@@ -1175,8 +1170,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                     .set("key.forward", "key.mouse.left");
                 let fwd_before = game.pending_mapping_clicks("key.forward");
                 let atk_before = game.pending_mapping_clicks("key.attack");
-                game.control_command("mouse left click", &reply, &NoopLoop)
-                    .unwrap();
+                game.script_line("mouse left click", &NoopLoop).unwrap();
                 assert_eq!(game.pending_mapping_clicks("key.forward"), fwd_before + 1);
                 assert_eq!(game.pending_mapping_clicks("key.attack"), atk_before);
 
@@ -1205,8 +1199,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                     game.pending_mapping_clicks("key.sneak"),
                     game.pending_mapping_clicks("key.attack"),
                 ];
-                game.control_command("key g tap", &reply, &NoopLoop)
-                    .unwrap();
+                game.script_line("key g tap", &NoopLoop).unwrap();
                 for (name, prev) in [
                     ("key.pickItem", key_before[0]),
                     ("key.drop", key_before[1]),

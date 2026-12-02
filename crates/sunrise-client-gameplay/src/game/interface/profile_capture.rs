@@ -30,6 +30,7 @@ use sunrise_perf_format::{
     files,
     v1::{BenchResult, ClientSettings, StopReason, Trigger},
 };
+use sunrise_sim::driver::TraceRequest;
 use sunrise_sim::perf_net::Link;
 use sunrise_sim::server_perf::{self, TickDetail, WorldCounts};
 
@@ -41,33 +42,12 @@ pub(in crate::game) const ENV_TRACE: &str = "SUNRISE_TRACE";
 
 pub(in crate::game) const TRACE_USAGE: &str = "trace [FILE [SECONDS] | stop]";
 
-/// What the `trace` words ask for.
-#[derive(Debug, PartialEq, Eq)]
-pub(in crate::game) enum Trace<'a> {
-    Status,
-    Stop,
-    Start { file: &'a str, seconds: Option<u32> },
-}
-
-/// The words after `trace`; SECONDS is a whole number in 1..=`MAX_WINDOW_S`, as for `profile --seconds`.
-pub(in crate::game) fn parse_trace<'a>(
-    words: &[&'a str],
-) -> std::result::Result<Trace<'a>, &'static str> {
-    match words {
-        [] => Ok(Trace::Status),
-        ["stop"] => Ok(Trace::Stop),
-        [file] => Ok(Trace::Start {
-            file,
-            seconds: None,
-        }),
-        [file, seconds] => match seconds.parse::<u32>() {
-            Ok(s) if s >= 1 && f64::from(s) <= server_perf::MAX_WINDOW_S => Ok(Trace::Start {
-                file,
-                seconds: Some(s),
-            }),
-            _ => Err(TRACE_USAGE),
-        },
-        _ => Err(TRACE_USAGE),
+/// A trace's length: 1 to `MAX_WINDOW_S` seconds.
+pub(in crate::game) fn trace_seconds(seconds: u32) -> std::result::Result<u32, &'static str> {
+    if seconds >= 1 && f64::from(seconds) <= server_perf::MAX_WINDOW_S {
+        Ok(seconds)
+    } else {
+        Err(TRACE_USAGE)
     }
 }
 
@@ -425,22 +405,22 @@ pub(in crate::game) fn profiler_words(literals: &[String], name: Option<&str>) -
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
-    /// `profile [client|server] start|stop|status|mark`; None while a `stop` waits for its file.
-    pub(in crate::game::client_side) fn profile_command(
-        &mut self,
-        words: &[&str],
-        reply: &Sender<String>,
-    ) -> Result<Option<serde_json::Value>> {
-        self.run_profile(words, reply, Trigger::Ctl)
-    }
-
     pub(in crate::game::client_side) fn run_profile(
         &mut self,
         words: &[&str],
         reply: &Sender<String>,
         trigger: Trigger,
     ) -> Result<Option<serde_json::Value>> {
-        let parsed = request::parse(words)?;
+        self.run_profile_request(request::parse(words)?, reply, trigger)
+    }
+
+    /// A parsed `profile` request; None while a `stop` waits for its file, which `reply` gets.
+    pub(in crate::game::client_side) fn run_profile_request(
+        &mut self,
+        parsed: request::Parsed,
+        reply: &Sender<String>,
+        trigger: Trigger,
+    ) -> Result<Option<serde_json::Value>> {
         match parsed.request {
             Request::Start(options) => {
                 if parsed.side == Some(ProfileSide::Server) && self.client.integrated.is_none() {
@@ -507,19 +487,19 @@ impl ClientGame<'_> {
         }
     }
 
-    /// `trace [FILE [SECONDS] | stop]`: a timeline-only capture written to FILE; None while a `stop` waits for its file.
-    pub(in crate::game::client_side) fn trace_command(
+    /// A `trace` request; None while a `stop` waits for its file, which `reply` gets.
+    pub(in crate::game::client_side) fn run_trace(
         &mut self,
-        words: &[&str],
+        request: TraceRequest,
         reply: &Sender<String>,
     ) -> Result<Option<serde_json::Value>> {
-        match parse_trace(words)? {
-            Trace::Status => json_of(&Traced {
+        match request {
+            TraceRequest::Status => json_of(&Traced {
                 ok: true,
                 tracing: self.client.profile.trace_file.is_some(),
                 file: self.client.profile.trace_file.clone(),
             }),
-            Trace::Stop => {
+            TraceRequest::Stop => {
                 if self.client.profile.trace_file.is_none() {
                     return Err("no trace is being written".into());
                 }
@@ -527,12 +507,12 @@ impl ClientGame<'_> {
                 self.client.profile.reply = Some(reply.clone());
                 Ok(None)
             }
-            Trace::Start { file, seconds } => {
+            TraceRequest::Start { file, seconds } => {
                 let options = StartOptions {
                     seconds,
                     samples: false,
                     timeline: true,
-                    file: Some(PathBuf::from(file)),
+                    file: Some(PathBuf::from(&file)),
                     ..StartOptions::default()
                 };
                 self.start_profile(None, &options, Trigger::Ctl)
@@ -540,7 +520,7 @@ impl ClientGame<'_> {
                 json_of(&Traced {
                     ok: true,
                     tracing: true,
-                    file: Some(file.to_owned()),
+                    file: Some(file),
                 })
             }
         }
@@ -1337,36 +1317,14 @@ pub(in crate::game) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn start<'a>(
-        file: &'a str,
-        seconds: Option<u32>,
-    ) -> std::result::Result<Trace<'a>, &'static str> {
-        Ok(Trace::Start { file, seconds })
-    }
-
-    #[test]
-    fn trace_words() {
-        assert_eq!(parse_trace(&[]), Ok(Trace::Status));
-        assert_eq!(parse_trace(&["stop"]), Ok(Trace::Stop));
-        assert_eq!(
-            parse_trace(&["/tmp/a.hzperf"]),
-            start("/tmp/a.hzperf", None)
-        );
-        assert_eq!(parse_trace(&["a", "2"]), start("a", Some(2)));
-        assert_eq!(parse_trace(&["a", "1"]), start("a", Some(1)));
-        assert_eq!(parse_trace(&["a", "600"]), start("a", Some(600)));
-    }
-
     #[test]
     fn trace_seconds_out_of_range_are_usage_errors() {
-        for bad in ["0", "601", "99999", "-1", "1.5", "x", ""] {
-            assert_eq!(
-                parse_trace(&["a", bad]),
-                Err(TRACE_USAGE),
-                "seconds {bad:?}"
-            );
+        for good in [1, 2, 600] {
+            assert_eq!(trace_seconds(good), Ok(good));
         }
-        assert_eq!(parse_trace(&["a", "2", "3"]), Err(TRACE_USAGE));
+        for bad in [0, 601, 99999] {
+            assert_eq!(trace_seconds(bad), Err(TRACE_USAGE), "seconds {bad}");
+        }
     }
     use std::time::Duration;
     use sunrise_gameplay_common::game::profile_capture_common::Phase;

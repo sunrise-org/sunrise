@@ -223,11 +223,13 @@ impl crate::game::ClientGame<'_> {
                 .mining
                 .as_ref()
                 .map_or(BlockBreakingState::Idle, |mining| {
-                    BlockBreakingState::Breaking {
-                        position: BlockPos::new(mining.pos[0], mining.pos[1], mining.pos[2]),
-                        progress: mining.progress,
-                        stage: mining.stage(),
-                    }
+                    BlockBreakingState::breaking(
+                        BlockPos::new(mining.pos[0], mining.pos[1], mining.pos[2]),
+                        mining.progress,
+                        mining.stage(),
+                        // `destroyTicks` is a float counted up by 1.0 a tick.
+                        mining.ticks as f32,
+                    )
                 }),
         )
     }
@@ -1199,20 +1201,25 @@ pub mod tests {
             assert_eq!(player.block_breaking(game), Some(BlockBreakingState::Idle));
             game.client.ambience.moodiness = 0.375;
             assert_eq!(player.ambient_mood(game), Some(0.375));
-            for (progress, stage) in [(0.0, None), (0.45, Some(4)), (1.0, Some(9))] {
+            for (progress, stage, ticks, destroy_ticks) in [
+                (0.0, None, 0, 0.0),
+                (0.45, Some(4), 3, 3.0),
+                (1.0, Some(9), 7, 7.0),
+            ] {
                 game.set_client_mining(Some(super::super::Mining {
                     pos: [4, 65, -2],
                     progress,
                     per_tick: 0.0,
-                    ticks: 3,
+                    ticks,
                 }));
                 assert_eq!(
                     player.block_breaking(game),
-                    Some(BlockBreakingState::Breaking {
-                        position: BlockPos::new(4, 65, -2),
+                    Some(BlockBreakingState::breaking(
+                        BlockPos::new(4, 65, -2),
                         progress,
                         stage,
-                    })
+                        destroy_ticks,
+                    ))
                 );
             }
             game.set_client_mining(None);

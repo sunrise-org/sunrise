@@ -594,20 +594,19 @@ pub(crate) mod tests {
                     assert_eq!(typed.lock().unwrap().as_str(), "é");
                     assert!(!sunrise_client::preedit::composing());
                     sunrise_client::preedit::reset();
-                    // The socket passes a held modifier into the editor, then releases both keys.
-                    let (reply, _) = std::sync::mpsc::channel();
+                    // A driven key passes a held modifier into the editor, then releases both keys.
                     for input in [
                         "key shift down",
                         "key tab tap",
                         "key shift up",
                         "key shift tap",
                     ] {
-                        game.control_command(input, &reply, &NoopLoop).unwrap();
+                        game.script_line(input, &NoopLoop).unwrap();
                     }
                     assert!(!game.has_shift_down());
                     assert!(!game.client.physical_keys.contains(&KeyCode::Tab));
                     assert!(!game.client.physical_keys.contains(&KeyCode::ShiftLeft));
-                    game.control_command("type Ωx", &reply, &NoopLoop).unwrap();
+                    game.type_chars_into_screen("Ωx").unwrap();
                     // Outside composition the same window dispatcher reaches the editor;
                     // Q is declined by both the editor and its widgets.
                     window_press(game, KeyCode::KeyQ);
@@ -657,16 +656,15 @@ pub(crate) mod tests {
                     // that saw the presses. No world is loaded on either screen.
                     releases.lock().unwrap().clear();
                     for line in ["key shift down", "key q down"] {
-                        game.control_command(line, &reply, &NoopLoop).unwrap();
+                        game.script_line(line, &NoopLoop).unwrap();
                     }
                     assert!(game.has_shift_down());
                     assert!(game.client.physical_keys.contains(&KeyCode::ShiftLeft));
                     assert!(game.client.physical_keys.contains(&KeyCode::KeyQ));
-                    game.control_command("key escape tap", &reply, &NoopLoop)
-                        .unwrap();
+                    game.script_line("key escape tap", &NoopLoop).unwrap();
                     assert_eq!(game.test_title().unwrap().mode.id(), "world_create");
                     for line in ["key shift up", "key q up"] {
-                        game.control_command(line, &reply, &NoopLoop).unwrap();
+                        game.script_line(line, &NoopLoop).unwrap();
                     }
                     assert!(!game.has_shift_down());
                     assert!(!game.client.physical_keys.contains(&KeyCode::ShiftLeft));

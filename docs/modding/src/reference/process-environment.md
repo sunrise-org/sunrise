@@ -12,6 +12,7 @@ A mod can ask which kind of process it runs in and which game it runs on, before
 | `game_version()` | Minecraft's version, exactly `sunrise_core::VANILLA_VERSION` |
 | `sunrise_version()` | Sunrise's version, the string crash reports print |
 | `game_tests_enabled()` | Whether the process runs with game tests on |
+| `program_args()` | The command-line arguments the game did not take, in order (vanilla's non-option arguments, NeoForge's program arguments): an option the game does not know with the word after it, and `--control` and `--control-socket PATH` |
 
 `dist()` names the process, not the logical side of the hook that is running: a hook on the integrated server of a
 client process still sees `Dist::Client`. `Dist` and `RuntimeEnvironment` are local reads, not Wire values. If a

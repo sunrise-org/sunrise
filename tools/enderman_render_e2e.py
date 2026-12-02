@@ -60,7 +60,7 @@ def main():
 
         try:
             server.wait_for(r'Done \(', timeout=60)
-            game = subprocess.Popen([str(args.bin_dir / 'sunrise-client'), '--resources', str(lab.RESOURCES),
+            game = subprocess.Popen([str(args.bin_dir / 'sunrise-official'), '--resources', str(lab.RESOURCES),
                                      '--server', f'127.0.0.1:{port}', '--name', 'RenderTest', '--offscreen',
                                      '--width', '1280', '--height', '720', '--render-distance', '4',
                                      '--control-socket', str(socket)], cwd=work, env=env, stdout=log, stderr=log)

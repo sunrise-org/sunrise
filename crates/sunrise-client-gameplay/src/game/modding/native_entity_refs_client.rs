@@ -6,6 +6,7 @@ use super::{
 use core::ops::ControlFlow;
 use mod_api::{EntityRef, LevelReadError, LevelRef};
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_sim::join_seq::residency::table::SectionSearch;
 
 #[path = "native_entity_nbt_client.rs"]
@@ -69,11 +70,126 @@ impl crate::game::ClientGame<'_> {
         .then(|| LevelRef::new(entity.epoch(), self.native_level_key()))
     }
 
+    /// A dropped item the server tracks to this window, as a handle.
     pub(in crate::game) fn client_item_entity(
         &self,
-        _entity: EntityRef,
+        entity: EntityRef,
     ) -> Option<mod_api::ItemEntityRef> {
-        None
+        self.client_dropped(entity)?;
+        Some(mod_api::ItemEntityRef::new(entity))
+    }
+
+    /// The client's copy of a tracked dropped item.
+    fn client_dropped(&self, entity: EntityRef) -> Option<&sunrise_sim::entities::ItemEntity> {
+        let Target::Item(id) = self.native_client_entity_target(entity)? else {
+            return None;
+        };
+        self.common
+            .entities
+            .dropped
+            .iter()
+            .find(|item| item.id() == id)
+    }
+
+    /// `ItemEntity.getItem` as the server synced it (`DATA_ITEM`).
+    pub(in crate::game) fn item_entity_stack(
+        &self,
+        item: mod_api::ItemEntityRef,
+        read: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>),
+    ) -> Option<()> {
+        use sunrise_gameplay_common::game::api_values::{project_stack, stack_read_metadata};
+        let stack = &self.client_dropped(item.entity())?.stack;
+        let metadata = stack_read_metadata(stack).ok()?;
+        let project = |metadata| project_stack(stack, metadata).ok();
+        read(mod_api::ItemStackView::resident(metadata, &project));
+        Some(())
+    }
+
+    /// The client's copy of a tracked experience orb.
+    fn client_orb(
+        &self,
+        entity: EntityRef,
+    ) -> Result<Option<&sunrise_sim::entities::ExperienceOrb>, LevelReadError> {
+        // A handle of an earlier world is stale; no client world is unavailable.
+        if let Err(error) = self.native_client_entity_context(entity) {
+            return if error == mod_api::EntityReadError::Stale {
+                Ok(None)
+            } else {
+                Err(LevelReadError::Unavailable)
+            };
+        }
+        let Some(Target::Orb(id)) = self.native_client_entity_target(entity) else {
+            return Ok(None);
+        };
+        Ok(self.common.entities.orbs.iter().find(|orb| orb.id() == id))
+    }
+
+    /// Narrows a tracked entity to an experience orb.
+    pub(in crate::game) fn experience_orb(
+        &self,
+        entity: EntityRef,
+    ) -> Result<Option<mod_api::ExperienceOrbRef>, LevelReadError> {
+        Ok(self
+            .client_orb(entity)?
+            .map(|_| mod_api::ExperienceOrbRef::new(entity)))
+    }
+
+    /// `ExperienceOrb.getValue()` as the server synced it (`DATA_VALUE`).
+    pub(in crate::game) fn experience_orb_value(
+        &self,
+        orb: mod_api::ExperienceOrbRef,
+    ) -> Result<i32, LevelReadError> {
+        self.client_orb(orb.entity())?
+            .map(|orb| orb.value)
+            .ok_or(LevelReadError::Stale)
+    }
+
+    /// The client's copy of a tracked villager or wandering trader.
+    fn client_merchant(&self, entity: EntityRef) -> Option<&sunrise_sim::mobs::Mob> {
+        use sunrise_sim::mobs::Species;
+        let Target::Mob(id) = self.native_client_entity_target(entity)? else {
+            return None;
+        };
+        self.common.entities.mobs.iter().find(|m| {
+            m.id() == id
+                && !m.removed
+                && matches!(m.species(), Species::Villager | Species::WanderingTrader)
+        })
+    }
+
+    /// The client's copy of a tracked villager: `VillagerData` holders only.
+    fn client_villager(&self, merchant: mod_api::MerchantRef) -> Option<&sunrise_sim::mobs::Mob> {
+        self.client_merchant(merchant.entity())
+            .filter(|m| m.species() == sunrise_sim::mobs::Species::Villager)
+    }
+
+    /// Narrows a tracked entity to a villager or wandering trader.
+    pub(in crate::game) fn merchant(&self, entity: EntityRef) -> Option<mod_api::MerchantRef> {
+        self.client_merchant(entity)?;
+        Some(mod_api::MerchantRef::new(entity))
+    }
+
+    /// `VillagerData.profession` as the server synced it.
+    pub(in crate::game) fn merchant_profession(
+        &self,
+        merchant: mod_api::MerchantRef,
+    ) -> Option<String> {
+        Some(self.client_villager(merchant)?.extra.profession.id())
+    }
+
+    /// `VillagerData.level` as the server synced it: `VillagerData` keeps at least 1.
+    pub(in crate::game) fn merchant_level(&self, merchant: mod_api::MerchantRef) -> Option<i32> {
+        Some(self.client_villager(merchant)?.extra.villager_level.max(1))
+    }
+
+    /// `VillagerData.type` as the server synced it.
+    pub(in crate::game) fn merchant_villager_type(
+        &self,
+        merchant: mod_api::MerchantRef,
+    ) -> Option<String> {
+        Some(sunrise_sim::mobs::villager::villager_type_id(
+            self.client_villager(merchant)?,
+        ))
     }
 
     /// Visit intersecting, readable entities in `ClientLevel.getEntities` query order.

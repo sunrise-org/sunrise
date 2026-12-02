@@ -1,6 +1,6 @@
 //! `sunrise-client --benchmark SCENARIO`: the run `tools/perf_bench.py` drives from outside, driven
 //! from inside, so anyone can measure their machine with nothing but the game. A thread sends the
-//! same control commands `sunrise-ctl` would, through the game's own command queue, and writes a
+//! game's Driver the same steps the `sunrise-dev` binary takes ([`crate::driver`]), and writes a
 //! report (docs/benchmark-report.md) to `benchmarks/` in the game folder.
 //!
 //! The scenes, the world (seed 1234, creative) and every step and figure match `tools/perf_bench.py`,
@@ -15,7 +15,9 @@ use serde_json::Value;
 use sunrise_bench::compare::Ab;
 use sunrise_bench::{App, Frames, Kind, Report};
 
-use crate::control::Request;
+use crate::driver::{
+    Client, GpuPassMode, ProfileAction, ProfileRequest, ProfileSide, StartOptions, Step,
+};
 
 pub const SEED: i64 = 1234;
 /// The world the benchmark creates under `saves/`, replaced on every run.
@@ -67,10 +69,20 @@ const PAIRS: u32 = 8;
 /// Frame-rate settings the benchmark can set for a run; `a` is the default.
 pub struct Switch {
     pub name: &'static str,
+    /// The Driver step that reads and sets it, whose `mode` is `a` or `b`.
     pub word: &'static str,
+    /// The field of the step's report that holds the value.
     pub key: &'static str,
     pub a: &'static str,
     pub b: &'static str,
+}
+
+impl Switch {
+    /// The step that sets the switch to `value`, or reads it with `None`.
+    fn step(&self, value: Option<&str>) -> Result<Step, String> {
+        serde_json::from_value(serde_json::json!({ "step": self.word, "mode": value }))
+            .map_err(|e| format!("{} {}: {e}", self.name, value.unwrap_or_default()))
+    }
 }
 pub const SWITCHES: [Switch; 4] = [
     Switch {
@@ -171,44 +183,43 @@ pub struct Setup {
     pub profile: bool,
 }
 
-/// Starts the driver; the game quits when it is done, and the report's path is printed.
-pub fn start(requests: Sender<Request>, setup: Setup, keep_benchmark: fn(&Path, &Report)) {
+/// Starts the run on its own thread, driving the game through `driver`; the game quits when it is
+/// done, and the report's path is printed.
+pub fn start(driver: Client, setup: Setup, keep_benchmark: fn(&Path, &Report)) {
     thread::Builder::new()
         .name("sunrise-benchmark".into())
         .spawn(move || {
-            let control = Control(requests);
+            let control = Control(driver);
             match run(&control, setup, keep_benchmark) {
                 Ok(path) => println!("Sunrise: benchmark report {}", path.display()),
                 Err(e) => eprintln!("Sunrise: benchmark failed: {e}"),
             }
-            let _ = control.call("quit");
+            let _ = control.call(Step::Quit);
         })
         .expect("spawn the benchmark thread");
 }
 
-struct Control(Sender<Request>);
+struct Control(Client);
 
 impl Control {
-    fn call(&self, line: &str) -> Result<Value, String> {
-        let (reply, response) = mpsc::channel();
+    /// The step's report; a refusal is the game's reason, after the step.
+    fn call(&self, step: Step) -> Result<crate::driver::Report, String> {
+        let name = step.to_string();
+        // Flights and loads answer when they finish.
         self.0
-            .send(Request {
-                line: line.to_owned(),
-                reply,
-            })
-            .map_err(|_| "the game has exited".to_owned())?;
-        // Flights and loads reply when they finish.
-        let text = response
-            .recv_timeout(LOAD_LIMIT)
-            .map_err(|_| format!("{line}: no reply"))?;
-        let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        match value.get("error").and_then(Value::as_str) {
-            Some(e) => Err(format!("{line}: {e}")),
-            None => Ok(value),
-        }
+            .call(step, LOAD_LIMIT)
+            .map_err(|e| format!("{name}: {e}"))
+    }
+    /// The report's fields, as its command replied with them.
+    fn value(&self, step: Step) -> Result<Value, String> {
+        self.call(step)
+            .map(|report| serde_json::to_value(report).unwrap_or(Value::Null))
     }
     fn status(&self) -> Value {
-        self.call("status").unwrap_or(Value::Null)
+        match self.call(Step::Status) {
+            Ok(crate::driver::Report::Status(status)) => status.0,
+            _ => Value::Null,
+        }
     }
 }
 
@@ -225,9 +236,16 @@ fn time_passes(control: &Control, scene: &str, report: &mut Report) -> Result<bo
     {
         return Ok(false);
     }
-    control.call("gpu-passes on")?;
-    let held = control.call(&format!("bench {}", SETTLE.as_secs_f64()));
-    control.call("gpu-passes off")?;
+    control.call(Step::GpuPasses {
+        mode: Some(GpuPassMode::On),
+    })?;
+    let held = control.value(Step::Bench {
+        seconds: SETTLE.as_secs_f64(),
+        raw: false,
+    });
+    control.call(Step::GpuPasses {
+        mode: Some(GpuPassMode::Off),
+    })?;
     for (pass, ms) in held?["gpu_passes"].as_object().into_iter().flatten() {
         let pass: String = pass
             .trim()
@@ -345,7 +363,7 @@ fn run(
         .write_to(&setup.game_dir.join("benchmarks"))
         .map_err(|e| e.to_string())?;
     if setup.profile {
-        match control.call(&stop_capture(&written)) {
+        match control.value(stop_capture(&written)) {
             Ok(done) => println!("Sunrise: benchmark capture {}", text(&done["path"])),
             Err(e) => eprintln!("Sunrise: the benchmark capture failed: {e}"),
         }
@@ -354,11 +372,21 @@ fn run(
 }
 
 /// Starts the capture the run's frames feed; its trigger is the benchmark's.
-const START_CAPTURE: &str = "profile client start";
+fn start_capture() -> Step {
+    Step::Profile(ProfileRequest {
+        side: Some(ProfileSide::Client),
+        request: ProfileAction::Start(StartOptions::default()),
+    })
+}
 
 /// Ends the capture with the written report embedded in it.
-fn stop_capture(report: &Path) -> String {
-    format!("profile client stop --bench {}", report.display())
+fn stop_capture(report: &Path) -> Step {
+    Step::Profile(ProfileRequest {
+        side: Some(ProfileSide::Client),
+        request: ProfileAction::Stop {
+            bench: Some(report.display().to_string()),
+        },
+    })
 }
 
 /// Opens the benchmark world and flies the scenario in it.
@@ -375,7 +403,11 @@ fn measure(
         _ => {}
     }
     replace_world(&setup.game_dir)?;
-    control.call(&format!("open {WORLD} {SEED} creative"))?;
+    control.call(Step::OpenWorld {
+        folder: WORLD.into(),
+        seed: Some(SEED),
+        creative: true,
+    })?;
     // The world opens on a worker: its folder may not exist yet when `open` replies.
     std::fs::create_dir_all(setup.game_dir.join("saves").join(WORLD)).map_err(|e| e.to_string())?;
     std::fs::write(
@@ -387,13 +419,13 @@ fn measure(
     report.metric("startup.world_ms", &[ms(loaded - setup.started)]);
 
     if setup.profile {
-        control.call(START_CAPTURE)?;
+        control.call(start_capture())?;
     }
 
     match scenario {
         Scenario::Scenes(scenes) => {
             for &(name, start, end, pitch) in scenes {
-                control.call("time 6000")?;
+                control.call(Step::Time { ticks: 6000 })?;
                 load_scene(control, name, start, end, pitch, report)?;
                 if !time_passes(control, name, report)? {
                     thread::sleep(SETTLE);
@@ -422,7 +454,7 @@ fn keeping_switch<T>(
     switch: &Switch,
     run: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let initial = control.call(switch.word)?[switch.key].clone();
+    let initial = control.value(switch.step(None)?)?[switch.key].clone();
     let result = run();
     let restored = restore(control, switch, &initial);
     match result {
@@ -433,24 +465,24 @@ fn keeping_switch<T>(
 
 /// Sends the arm whose reply has the value the switch had.
 fn restore(control: &Control, switch: &Switch, initial: &Value) -> Result<(), String> {
-    if control.call(switch.word)?[switch.key] == *initial {
+    if control.value(switch.step(None)?)?[switch.key] == *initial {
         return Ok(());
     }
     for value in [switch.a, switch.b] {
-        if control.call(&format!("{} {value}", switch.word))?[switch.key] == *initial {
+        if control.value(switch.step(Some(value))?)?[switch.key] == *initial {
             return Ok(());
         }
     }
     Err(format!("{} could not be put back", switch.name))
 }
 
-/// Sets a switch with its control word; a refusal (GPU culling not offered) is the game's reason.
+/// Sets a switch with its step; a refusal (GPU culling not offered) is the game's reason.
 fn apply_set(control: &Control, name: &str, value: &str) -> Result<(), String> {
     let switch = SWITCHES
         .iter()
         .find(|s| s.name == name)
         .ok_or("unknown switch")?;
-    control.call(&format!("{} {value}", switch.word)).map(drop)
+    control.call(switch.step(Some(value))?).map(drop)
 }
 
 /// Teleports to a scene's start, holds there and waits for the view to load, reporting the load.
@@ -464,12 +496,9 @@ fn load_scene(
 ) -> Result<(), String> {
     let meshed = control.status()["meshed_sections"].as_f64().unwrap_or(0.0);
     let generated = control.status()["generated_chunks"].as_f64().unwrap_or(0.0);
-    let [x, y, z] = start;
-    control.call(&format!("tp {x} {y} {z}"))?;
+    control.call(Step::Tp { at: start })?;
     let teleported = Instant::now();
-    // A zero-length flight holds the player at the start, flying.
-    control.call(&format!("fly {x} {y} {z} {x} {y} {z} 0.1 {pitch}"))?;
-    control.call(&format!("look {:.3} {pitch}", yaw(start, end)))?;
+    hold(control, start, yaw(start, end), pitch)?;
     let loaded = wait_loaded(control, near(start))?;
     let load = loaded - teleported;
     report.metric(&format!("chunks.{name}.load_ms"), &[ms(load)]);
@@ -485,6 +514,27 @@ fn load_scene(
         );
     }
     Ok(())
+}
+
+/// A zero-length flight holds the player at `at`, flying, then the view turns to `yaw`.
+fn hold(control: &Control, at: [f64; 3], yaw: f64, pitch: f64) -> Result<(), String> {
+    control.call(Step::Fly {
+        from: at,
+        to: at,
+        seconds: 0.1,
+        pitch: pitch as f32,
+        raw: false,
+    })?;
+    control.call(look(yaw, pitch))?;
+    Ok(())
+}
+
+/// Facing `yaw` to the thousandth of a degree, as `tools/perf_bench.py` sets it.
+fn look(yaw: f64, pitch: f64) -> Step {
+    Step::Look {
+        yaw: ((yaw * 1000.0).round() / 1000.0) as f32,
+        pitch: pitch as f32,
+    }
 }
 
 /// Whether a status position is within 2 blocks of `target`.
@@ -510,11 +560,14 @@ fn fly(
     pitch: f64,
     steady: &mut Vec<(Instant, Instant)>,
 ) -> Result<Frames, String> {
-    let ([x, y, z], [ex, ey, ez]) = (start, end);
     let begin = Instant::now();
-    let flight = control.call(&format!(
-        "fly {x} {y} {z} {ex} {ey} {ez} {seconds} {pitch} raw"
-    ))?;
+    let flight = control.value(Step::Fly {
+        from: start,
+        to: end,
+        seconds,
+        pitch: pitch as f32,
+        raw: true,
+    })?;
     steady.push((begin, Instant::now()));
     frames_of(&flight, phase, 0)
 }
@@ -568,14 +621,16 @@ fn trip(
     report: &mut Report,
     steady: &mut Vec<(Instant, Instant)>,
 ) -> Result<(), String> {
-    for line in [
-        "command gamerule advance_time false",
-        "command gamerule advance_weather false",
-        "command weather clear",
-        "time 6000",
+    for command in [
+        "gamerule advance_time false",
+        "gamerule advance_weather false",
+        "weather clear",
     ] {
-        control.call(line)?;
+        control.call(Step::Command {
+            command: command.into(),
+        })?;
     }
+    control.call(Step::Time { ticks: 6000 })?;
     let (from, to) = (TRAVEL_FROM, TRAVEL_TO);
     load_scene(control, "travel", from, to, TRAVEL_PITCH, report)?;
     let flight = fly(
@@ -592,9 +647,7 @@ fn trip(
     timing_metrics(report, "travel", blocks);
     report.frames.push(flight);
 
-    let [x, y, z] = to;
-    control.call(&format!("fly {x} {y} {z} {x} {y} {z} 0.1 {TRAVEL_PITCH}"))?;
-    control.call(&format!("look {:.3} {TRAVEL_PITCH}", yaw(from, to)))?;
+    hold(control, to, yaw(from, to), TRAVEL_PITCH)?;
     wait_loaded(control, near(to))?;
     Ok(())
 }
@@ -608,7 +661,10 @@ fn travel(
     trip(control, report, steady)?;
     let mut blocks = Vec::new();
     for repeat in 0..HOLD_BLOCKS {
-        let held = control.call(&format!("bench {BLOCK_SECONDS} raw"))?;
+        let held = control.value(Step::Bench {
+            seconds: BLOCK_SECONDS,
+            raw: true,
+        })?;
         blocks.push(frames_of(&held, "hold", repeat)?);
     }
     fps_metrics(report, "hold", &blocks);
@@ -633,16 +689,19 @@ fn ab_blocks(
     let began = Instant::now();
     let mut blocks = Vec::new();
     for pair in 0..plan.pairs {
-        control.call("time 6000")?;
+        control.call(Step::Time { ticks: 6000 })?;
         for (n, b) in [(0, pair % 2 == 0), (1, pair % 2 == 1)] {
             let (phase, value) = if b {
                 ("ab.b", switch.b)
             } else {
                 ("ab.a", switch.a)
             };
-            control.call(&format!("{} {value}", switch.word))?;
+            control.call(switch.step(Some(value))?)?;
             thread::sleep(plan.warmup);
-            let held = control.call(&format!("bench {BLOCK_SECONDS} raw"))?;
+            let held = control.value(Step::Bench {
+                seconds: BLOCK_SECONDS,
+                raw: true,
+            })?;
             blocks.push(frames_of(&held, phase, 2 * pair + n)?);
         }
     }
@@ -673,7 +732,7 @@ fn ab_blocks(
     report.frames.extend(blocks);
     report.ab = Some(ab);
     for (scene, value) in [("ab_a", switch.a), ("ab_b", switch.b)] {
-        control.call(&format!("{} {value}", switch.word))?;
+        control.call(switch.step(Some(value))?)?;
         time_passes(control, scene, report)?;
     }
     Ok(())
@@ -833,22 +892,99 @@ impl RssSampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::driver::{
+        self, Answer, Done, FrameSummary, GpuCulling, OnOff, OnOffAuto, Report as Reply,
+        SectionDrawMode, Status,
+    };
+    use serde_json::json;
+
+    /// A fake game on its own thread: `answer` replies to each step, and the thread returns the
+    /// steps it was sent, in order.
+    fn fake(
+        mut answer: impl FnMut(&Step) -> Answer + Send + 'static,
+    ) -> (Control, thread::JoinHandle<Vec<Step>>) {
+        let (client, queue) = driver::channel();
+        let game = thread::spawn(move || {
+            let mut steps = Vec::new();
+            while let Some(call) = queue.recv() {
+                let _ = call.reply.send(answer(&call.step));
+                steps.push(call.step);
+            }
+            steps
+        });
+        (Control(client), game)
+    }
+
+    fn done() -> Answer {
+        Ok(Reply::Done(Done::OK))
+    }
+
+    fn frames(value: Value) -> Answer {
+        Ok(Reply::Frames(FrameSummary(value)))
+    }
+
+    fn tp(at: [f64; 3]) -> Step {
+        Step::Tp { at }
+    }
+
+    fn fly(from: [f64; 3], to: [f64; 3], seconds: f64, pitch: f32, raw: bool) -> Step {
+        Step::Fly {
+            from,
+            to,
+            seconds,
+            pitch,
+            raw,
+        }
+    }
+
+    fn bench(seconds: f64, raw: bool) -> Step {
+        Step::Bench { seconds, raw }
+    }
+
+    fn gpu_culling(mode: Option<OnOffAuto>) -> Step {
+        Step::GpuCulling { mode }
+    }
 
     #[test]
-    fn the_capture_commands_are_the_ones_the_game_parses() {
-        use crate::perf_types::{self as request, ProfileSide, Request, StartOptions};
-        let words = |line: &str| request::parse(&line.split(' ').skip(1).collect::<Vec<_>>());
-        let start = words(START_CAPTURE).unwrap();
-        assert_eq!(start.side, Some(ProfileSide::Client));
-        assert_eq!(start.request, Request::Start(StartOptions::default()));
+    fn the_capture_steps_name_the_benchmarks_capture() {
         let path = Path::new("/home/a b/game/benchmarks/game-20261108-travel.json");
-        let stop = words(&stop_capture(path)).unwrap();
+        let Step::Profile(start) = start_capture() else {
+            panic!("a profile step")
+        };
+        assert_eq!(start.side, Some(ProfileSide::Client));
+        assert_eq!(start.request, ProfileAction::Start(StartOptions::default()));
+        assert_eq!(start.check(), Ok(()));
+        let Step::Profile(stop) = stop_capture(path) else {
+            panic!("a profile step")
+        };
         assert_eq!(stop.side, Some(ProfileSide::Client));
         assert_eq!(
             stop.request,
-            Request::Stop {
-                bench: Some(path.display().to_string())
+            ProfileAction::Stop {
+                bench: Some("/home/a b/game/benchmarks/game-20261108-travel.json".into())
             }
+        );
+    }
+
+    #[test]
+    fn every_switch_has_its_steps() {
+        for switch in &SWITCHES {
+            for value in [None, Some(switch.a), Some(switch.b)] {
+                let step = switch.step(value).expect("a step");
+                assert_eq!(step.name(), switch.word);
+            }
+        }
+        assert_eq!(
+            SWITCHES[3].step(Some("indirect")),
+            Ok(Step::SectionDraws {
+                mode: Some(SectionDrawMode::Indirect)
+            })
+        );
+        assert_eq!(
+            SWITCHES[1].step(Some("off")),
+            Ok(Step::SectionCull {
+                mode: Some(OnOff::Off)
+            })
         );
     }
 
@@ -901,10 +1037,11 @@ mod tests {
         assert_eq!(view_chunks(32), 2573);
         assert_eq!(view_chunks(0), 0);
     }
-    /// The status a fake control answers with: the player is where it should
-    /// be, nothing is queued, and the world holds `chunks` resident chunks.
-    fn status(chunks: u64) -> String {
-        serde_json::json!({
+
+    /// The status a fake game answers with: the player is where it should be, nothing is
+    /// queued, and the world holds `chunks` resident chunks.
+    fn status(chunks: u64) -> Value {
+        json!({
             "player": {"position": [0.0, 64.0, 0.0]},
             "pending_chunks": 0,
             "screen": "playing",
@@ -914,7 +1051,6 @@ mod tests {
             "meshed_sections": 0,
             "streaming": {},
         })
-        .to_string()
     }
 
     #[test]
@@ -925,30 +1061,24 @@ mod tests {
         // first chunk: the quiet rule alone would call that loaded, and the
         // scene would be measured over an empty view (#1749).
         const LATE: usize = 30;
-        let (tx, rx) = mpsc::channel::<Request>();
-        let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counted = std::sync::Arc::clone(&polls);
-        let server = thread::spawn(move || {
-            let mut seen = 0;
-            while let Ok(request) = rx.recv() {
-                if request.line == "status" {
-                    let chunks = if seen < LATE { 0 } else { 400 };
-                    seen += 1;
-                    counted.store(seen, std::sync::atomic::Ordering::SeqCst);
-                    let _ = request.reply.send(status(chunks));
-                } else {
-                    let _ = request.reply.send("{}".to_owned());
-                }
+        let mut seen = 0;
+        let (control, game) = fake(move |step| match step {
+            Step::Status => {
+                let chunks = if seen < LATE { 0 } else { 400 };
+                seen += 1;
+                Ok(Reply::Status(Status(status(chunks))))
             }
+            _ => done(),
         });
-        let control = Control(tx);
         wait_loaded(&control, |_| true).expect("the scene loads");
-        assert!(
-            polls.load(std::sync::atomic::Ordering::SeqCst) > LATE,
-            "the load finished before the chunks arrived"
-        );
         drop(control);
-        let _ = server.join();
+        let polls = game
+            .join()
+            .unwrap()
+            .iter()
+            .filter(|s| **s == Step::Status)
+            .count();
+        assert!(polls > LATE, "the load finished before the chunks arrived");
     }
 
     /// The wait before a flight times the passes and turns the timing off again before the
@@ -956,22 +1086,12 @@ mod tests {
     #[test]
     fn the_wait_times_the_passes_but_not_the_flight() {
         let time_on = |backend: &str| {
-            let (tx, rx) = mpsc::channel::<Request>();
-            let server = thread::spawn(move || {
-                let mut lines = Vec::new();
-                while let Ok(request) = rx.recv() {
-                    let reply = if request.line.starts_with("bench ") {
-                        serde_json::json!({
-                            "frames": 120,
-                            "gpu_passes": {"World": 1.5, "World after culling": 0.25, "HUD": 0.01},
-                        })
-                    } else {
-                        serde_json::json!({ "ok": true })
-                    };
-                    let _ = request.reply.send(reply.to_string());
-                    lines.push(request.line);
-                }
-                lines
+            let (control, game) = fake(|step| match step {
+                Step::Bench { .. } => frames(json!({
+                    "frames": 120,
+                    "gpu_passes": {"World": 1.5, "World after culling": 0.25, "HUD": 0.01},
+                })),
+                _ => done(),
             });
             let hardware = sunrise_bench::Hardware {
                 gpu: Some(sunrise_bench::Gpu {
@@ -981,98 +1101,107 @@ mod tests {
                 ..Default::default()
             };
             let mut report = Report::with_hardware(Kind::Game, App::default(), hardware);
-            let control = Control(tx);
             let timed = time_passes(&control, "forest", &mut report).expect("the wait runs");
             drop(control);
-            (timed, server.join().unwrap(), report.metrics)
+            (timed, game.join().unwrap(), report.metrics)
         };
 
-        let (timed, lines, metrics) = time_on("vulkan");
+        let (timed, steps, metrics) = time_on("vulkan");
         assert!(timed);
-        assert_eq!(lines, ["gpu-passes on", "bench 2", "gpu-passes off"]);
+        assert_eq!(
+            steps,
+            [
+                Step::GpuPasses {
+                    mode: Some(GpuPassMode::On)
+                },
+                bench(2.0, false),
+                Step::GpuPasses {
+                    mode: Some(GpuPassMode::Off)
+                },
+            ]
+        );
         let mean = |name: &str| metrics.get(name).map(|s| s.mean);
         assert_eq!(mean("gpu_pass.forest.world_ms"), Some(1.5));
         assert_eq!(mean("gpu_pass.forest.world_after_culling_ms"), Some(0.25));
         assert_eq!(mean("gpu_pass.forest.hud_ms"), Some(0.01));
         assert_eq!(metrics.len(), 3);
 
-        let (timed, lines, metrics) = time_on("metal");
+        let (timed, steps, metrics) = time_on("metal");
         assert!(!timed);
         assert!(
-            lines.is_empty(),
-            "Metal's overlapping passes are not timed: {lines:?}"
+            steps.is_empty(),
+            "Metal's overlapping passes are not timed: {steps:?}"
         );
         assert!(metrics.is_empty());
     }
 
     /// A fake game for the trip: the player stands where `tp` or `fly` put it and counts settle.
-    fn trip_server(rx: mpsc::Receiver<Request>) -> thread::JoinHandle<Vec<String>> {
-        thread::spawn(move || {
-            let (mut lines, mut at, mut polls) = (Vec::new(), [0.0_f64; 3], 0_u64);
-            while let Ok(request) = rx.recv() {
-                let words: Vec<&str> = request.line.split(' ').collect();
-                let reply = match words[0] {
-                    "status" => {
-                        polls += 1;
-                        let mut s: Value =
-                            serde_json::from_str(&status(400 + polls.min(3))).unwrap();
-                        s["player"]["position"] = serde_json::json!(at);
-                        s
-                    }
-                    "bench" | "fly" if words.contains(&"raw") => {
-                        serde_json::json!({
-                            "frames": 200,
-                            "frame_ms": vec![5.0; 200],
-                            "cpu_ms": vec![2.0; 200],
-                            "gpu_ms": vec![4.0; 200],
-                        })
-                    }
-                    _ => serde_json::json!({ "ok": true }),
-                };
-                if matches!(words[0], "tp" | "fly") {
-                    let n: Vec<f64> = words[1..4].iter().filter_map(|w| w.parse().ok()).collect();
-                    at = [n[0], n[1], n[2]];
+    fn trip_game() -> (Control, thread::JoinHandle<Vec<Step>>) {
+        let (mut at, mut polls) = ([0.0_f64; 3], 0_u64);
+        fake(move |step| {
+            let answer = match step {
+                Step::Status => {
+                    polls += 1;
+                    let mut s = status(400 + polls.min(3));
+                    s["player"]["position"] = json!(at);
+                    Ok(Reply::Status(Status(s)))
+                }
+                Step::Bench { raw: true, .. } | Step::Fly { raw: true, .. } => frames(json!({
+                    "frames": 200,
+                    "frame_ms": vec![5.0; 200],
+                    "cpu_ms": vec![2.0; 200],
+                    "gpu_ms": vec![4.0; 200],
+                })),
+                _ => done(),
+            };
+            match step {
+                Step::Tp { at: to } | Step::Fly { from: to, .. } => {
+                    at = *to;
                     polls = 0;
                 }
-                let _ = request.reply.send(reply.to_string());
-                lines.push(request.line);
+                _ => {}
             }
-            lines
+            answer
         })
     }
 
     #[test]
     #[ignore = "daily"]
     fn the_trip_flies_512_blocks_then_holds_four_blocks_at_its_end() {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let server = trip_server(rx);
+        let (control, game) = trip_game();
         let mut report = Report::new(Kind::Game, App::default());
-        let control = Control(tx);
         let mut steady = Vec::new();
         travel(&control, &mut report, &mut steady).expect("the trip runs");
         drop(control);
-        let lines: Vec<String> = server
+        let steps: Vec<Step> = game
             .join()
             .unwrap()
             .into_iter()
-            .filter(|l| l != "status")
-            .map(|l| l.replace("-0.000", "0.000"))
+            .filter(|s| *s != Step::Status)
             .collect();
-        // Facing +Z is yaw 0, which the formatter may print as -0.
+        let command = |command: &str| Step::Command {
+            command: command.into(),
+        };
+        // Facing +Z is yaw 0.
+        let look = Step::Look {
+            yaw: 0.0,
+            pitch: 30.0,
+        };
+        let (from, to) = ([-960.0, 150.0, -176.0], [-960.0, 150.0, 336.0]);
         let mut expected = vec![
-            "command gamerule advance_time false",
-            "command gamerule advance_weather false",
-            "command weather clear",
-            "time 6000",
-            "tp -960 150 -176",
-            "fly -960 150 -176 -960 150 -176 0.1 30",
-            "look 0.000 30",
-            "fly -960 150 -176 -960 150 336 32 30 raw",
-            "fly -960 150 336 -960 150 336 0.1 30",
-            "look 0.000 30",
+            command("gamerule advance_time false"),
+            command("gamerule advance_weather false"),
+            command("weather clear"),
+            Step::Time { ticks: 6000 },
+            tp(from),
+            fly(from, from, 0.1, 30.0, false),
+            look.clone(),
+            fly(from, to, 32.0, 30.0, true),
+            fly(to, to, 0.1, 30.0, false),
+            look,
         ];
-        expected.extend(["bench 4 raw"; 4]);
-        assert_eq!(lines, expected);
+        expected.extend(std::iter::repeat_n(bench(4.0, true), 4));
+        assert_eq!(steps, expected);
 
         let phases: Vec<_> = report
             .frames
@@ -1102,94 +1231,96 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_refused_command_ends_the_trip_with_the_games_reason() {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let server = thread::spawn(move || {
-            while let Ok(request) = rx.recv() {
-                let reply = if request.line.starts_with("command weather") {
-                    serde_json::json!({ "error": "no such weather" })
-                } else {
-                    serde_json::json!({ "ok": true })
-                };
-                let _ = request.reply.send(reply.to_string());
+        let (control, game) = fake(|step| match step {
+            Step::Command { command } if command.starts_with("weather") => {
+                Err("no such weather".into())
             }
+            _ => done(),
         });
         let mut report = Report::new(Kind::Game, App::default());
-        let control = Control(tx);
         let error = travel(&control, &mut report, &mut Vec::new()).unwrap_err();
         assert!(error.contains("no such weather"), "{error}");
         assert!(report.frames.is_empty());
         drop(control);
-        server.join().unwrap();
+        game.join().unwrap();
     }
 
     #[test]
     fn a_refused_switch_is_the_games_reason() {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let server = thread::spawn(move || {
-            let mut lines = Vec::new();
-            while let Ok(request) = rx.recv() {
-                let reply = match request.line.as_str() {
-                    "gpu-culling on" => serde_json::json!({ "error": "not offered here" }),
-                    _ => serde_json::json!({ "ok": true }),
-                };
-                let _ = request.reply.send(reply.to_string());
-                lines.push(request.line);
-            }
-            lines
+        let (control, game) = fake(|step| match step {
+            Step::GpuCulling {
+                mode: Some(OnOffAuto::On),
+            } => Err("not offered here".into()),
+            _ => done(),
         });
-        let control = Control(tx);
         apply_set(&control, "section-draws", "indirect").unwrap();
         let error = apply_set(&control, "gpu-culling", "on").unwrap_err();
         assert!(error.contains("not offered here"), "{error}");
         drop(control);
         assert_eq!(
-            server.join().unwrap(),
-            ["section-draws indirect", "gpu-culling on"]
+            game.join().unwrap(),
+            [
+                Step::SectionDraws {
+                    mode: Some(SectionDrawMode::Indirect)
+                },
+                gpu_culling(Some(OnOffAuto::On)),
+            ]
         );
     }
 
-    /// A fake game with GPU culling: `on` is its state; `fail_at` makes that `bench` (counted from 1) fail.
-    fn culling_server(
-        rx: mpsc::Receiver<Request>,
-        mut on: bool,
+    /// A fake game with GPU culling: `on` is its state; `fail_at` makes that `bench` (counted
+    /// from 1) fail. It returns the steps and the state it ends in.
+    fn culling_game(
+        on: bool,
         offered: bool,
         fail_at: Option<usize>,
-    ) -> thread::JoinHandle<(Vec<String>, bool)> {
-        thread::spawn(move || {
-            let (mut lines, mut benches) = (Vec::new(), 0);
-            while let Ok(request) = rx.recv() {
-                let reply = match request.line.as_str() {
-                    "gpu-culling on" if !offered => {
-                        serde_json::json!({ "error": "not offered here" })
+    ) -> (Control, thread::JoinHandle<(Vec<Step>, bool)>) {
+        let state = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(on));
+        let kept = std::sync::Arc::clone(&state);
+        let mut benches = 0;
+        let (control, game) = fake(move |step| {
+            use std::sync::atomic::Ordering::SeqCst;
+            let culling = |on: bool| {
+                Ok(Reply::GpuCulling(GpuCulling {
+                    ok: true,
+                    gpu_culling: on,
+                    mode: if on { "on" } else { "off" }.into(),
+                    auto: "watching".into(),
+                }))
+            };
+            match step {
+                Step::GpuCulling {
+                    mode: Some(OnOffAuto::On),
+                } if !offered => Err("not offered here".into()),
+                Step::GpuCulling { mode: Some(mode) } => {
+                    state.store(*mode == OnOffAuto::On, SeqCst);
+                    culling(state.load(SeqCst))
+                }
+                Step::GpuCulling { mode: None } => culling(state.load(SeqCst)),
+                Step::Bench { raw: true, .. } => {
+                    benches += 1;
+                    let gpu = if state.load(SeqCst) { 5.0 } else { 3.0 };
+                    if Some(benches) == fail_at {
+                        Err("the window closed".into())
+                    } else {
+                        frames(json!({
+                            "frame_ms": vec![gpu + 1.0; 200],
+                            "cpu_ms": vec![1.0; 200],
+                            "gpu_ms": vec![gpu; 200],
+                        }))
                     }
-                    "gpu-culling on" | "gpu-culling off" => {
-                        on = request.line.ends_with("on");
-                        serde_json::json!({ "gpu_culling": on })
-                    }
-                    "gpu-culling" => serde_json::json!({ "gpu_culling": on }),
-                    "bench 4 raw" => {
-                        benches += 1;
-                        let gpu = if on { 5.0 } else { 3.0 };
-                        if Some(benches) == fail_at {
-                            serde_json::json!({ "error": "the window closed" })
-                        } else {
-                            serde_json::json!({
-                                "frame_ms": vec![gpu + 1.0; 200],
-                                "cpu_ms": vec![1.0; 200],
-                                "gpu_ms": vec![gpu; 200],
-                            })
-                        }
-                    }
-                    "bench 2" => serde_json::json!({
-                        "gpu_passes": {"World": if on { 1.5 } else { 0.5 }},
-                    }),
-                    _ => serde_json::json!({ "ok": true }),
-                };
-                let _ = request.reply.send(reply.to_string());
-                lines.push(request.line);
+                }
+                Step::Bench { raw: false, .. } => frames(json!({
+                    "gpu_passes": {"World": if state.load(SeqCst) { 1.5 } else { 0.5 }},
+                })),
+                _ => done(),
             }
-            (lines, on)
-        })
+        });
+        let game = thread::spawn(move || {
+            let steps = game.join().unwrap();
+            (steps, kept.load(std::sync::atomic::Ordering::SeqCst))
+        });
+        (control, game)
     }
 
     const GPU_CULLING: &Switch = &SWITCHES[0];
@@ -1216,10 +1347,8 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn the_blocks_run_b_a_a_b_and_each_arm_is_timed_by_pass() {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let server = culling_server(rx, false, true, None);
+        let (control, game) = culling_game(false, true, None);
         let mut report = vulkan_report();
-        let control = Control(tx);
         keeping_switch(&control, GPU_CULLING, || {
             ab_blocks(
                 &control,
@@ -1231,20 +1360,28 @@ mod tests {
         })
         .expect("the blocks run");
         drop(control);
-        let (lines, on) = server.join().unwrap();
-        let arms: String = lines
+        let (steps, on) = game.join().unwrap();
+        let passes_on = Step::GpuPasses {
+            mode: Some(GpuPassMode::On),
+        };
+        let arms: String = steps
             .iter()
-            .take_while(|l| *l != "gpu-passes on")
-            .filter_map(|l| match l.as_str() {
-                "gpu-culling on" => Some('B'),
-                "gpu-culling off" => Some('A'),
+            .take_while(|s| **s != passes_on)
+            .filter_map(|s| match s {
+                Step::GpuCulling {
+                    mode: Some(OnOffAuto::On),
+                } => Some('B'),
+                Step::GpuCulling {
+                    mode: Some(OnOffAuto::Off),
+                } => Some('A'),
                 _ => None,
             })
             .collect();
         assert_eq!(arms, "BAABBAABBAABA");
-        assert_eq!(lines.iter().filter(|l| *l == "time 6000").count(), 6);
+        let time = Step::Time { ticks: 6000 };
+        assert_eq!(steps.iter().filter(|s| **s == time).count(), 6);
         assert!(!on, "the initial value is back");
-        assert_eq!(lines.last().unwrap(), "gpu-culling off");
+        assert_eq!(steps.last().unwrap(), &gpu_culling(Some(OnOffAuto::Off)));
 
         let positions: Vec<_> = report
             .frames
@@ -1270,9 +1407,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_setting_that_was_on_is_on_again_after_the_run() {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let server = culling_server(rx, true, true, None);
-        let control = Control(tx);
+        let (control, game) = culling_game(true, true, None);
         keeping_switch(&control, GPU_CULLING, || {
             ab_blocks(
                 &control,
@@ -1284,16 +1419,14 @@ mod tests {
         })
         .expect("the blocks run");
         drop(control);
-        assert!(server.join().unwrap().1);
+        assert!(game.join().unwrap().1);
     }
 
     #[test]
     #[ignore = "daily"]
     fn the_setting_is_put_back_when_the_run_fails_midway() {
-        let (tx, rx) = mpsc::channel::<Request>();
         // The 3rd block is A: the setting is off when it fails.
-        let server = culling_server(rx, true, true, Some(3));
-        let control = Control(tx);
+        let (control, game) = culling_game(true, true, Some(3));
         let mut report = vulkan_report();
         let error = keeping_switch(&control, GPU_CULLING, || {
             ab_blocks(
@@ -1308,26 +1441,163 @@ mod tests {
         assert!(error.contains("the window closed"), "{error}");
         assert!(report.frames.is_empty() && report.ab.is_none());
         drop(control);
-        let (lines, on) = server.join().unwrap();
+        let (steps, on) = game.join().unwrap();
         assert!(on, "on was the player's setting");
-        assert_eq!(lines.last().unwrap(), "gpu-culling on");
+        assert_eq!(steps.last().unwrap(), &gpu_culling(Some(OnOffAuto::On)));
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_refused_switch_ends_the_run_with_the_games_reason_and_changes_nothing() {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let server = culling_server(rx, false, false, None);
-        let control = Control(tx);
+        let (control, game) = culling_game(false, false, None);
         let error = keeping_switch(&control, GPU_CULLING, || {
             apply_set(&control, "gpu-culling", "on")
         })
         .unwrap_err();
         assert!(error.contains("not offered here"), "{error}");
         drop(control);
-        let (lines, on) = server.join().unwrap();
-        assert_eq!(lines, ["gpu-culling", "gpu-culling on", "gpu-culling"]);
+        let (steps, on) = game.join().unwrap();
+        assert_eq!(
+            steps,
+            [
+                gpu_culling(None),
+                gpu_culling(Some(OnOffAuto::On)),
+                gpu_culling(None)
+            ]
+        );
         assert!(!on);
+    }
+
+    /// A whole `--benchmark ocean` run against a fake game keeps the report's fields: the
+    /// sections, the conditions it fills in, the GPU it names and every metric, with the names
+    /// the reports already uploaded carry (docs/benchmark-report.md).
+    #[test]
+    #[ignore = "daily"]
+    fn the_report_keeps_its_fields() {
+        let dir =
+            std::env::temp_dir().join(format!("sunrise-benchmark-golden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut at, mut polls, mut opened) = ([0.0_f64; 3], 0_u64, false);
+        let (control, game) = fake(move |step| {
+            let answer = match step {
+                Step::Status => {
+                    polls += 1;
+                    let mut s = status(400 + polls.min(3));
+                    s["player"]["position"] = json!(at);
+                    s["screen"] = json!(if opened { "playing" } else { "title" });
+                    s["renderer"] = json!({
+                        "gpu": "Test GPU",
+                        "vendor": "nvidia",
+                        "driver": "1.0",
+                        "backend": "Vulkan",
+                        "device_type": "integrated",
+                        "size": [1280, 720],
+                        "gpu_allocated_bytes": 1u64 << 30,
+                    });
+                    s["display"] =
+                        json!({"width": 1920, "height": 1080, "scale": 1.0, "refresh_hz": 60});
+                    Ok(Reply::Status(Status(s)))
+                }
+                Step::OpenWorld { .. } => {
+                    opened = true;
+                    done()
+                }
+                Step::Fly { raw: true, .. } => frames(json!({
+                    "frames": 200,
+                    "frame_ms": vec![5.0; 200],
+                    "cpu_ms": vec![2.0; 200],
+                    "gpu_ms": vec![4.0; 200],
+                })),
+                Step::Bench { raw: false, .. } => frames(json!({
+                    "frames": 120,
+                    "gpu_passes": {"World": 1.5},
+                })),
+                _ => done(),
+            };
+            if let Step::Tp { at: to } | Step::Fly { from: to, .. } = step {
+                at = *to;
+                polls = 0;
+            }
+            answer
+        });
+        let setup = Setup {
+            scenario: "ocean".into(),
+            started: Instant::now(),
+            app: App::default(),
+            simulation_distance: 12,
+            vsync: false,
+            fps_cap: None,
+            offscreen: true,
+            game_dir: dir.clone(),
+            set: None,
+            profile: false,
+        };
+        let written = run(&control, setup, |_, _| {}).expect("the run writes its report");
+        drop(control);
+        game.join().unwrap();
+        let report: Value =
+            serde_json::from_str(&std::fs::read_to_string(&written).unwrap()).unwrap();
+        let keys = |v: &Value| -> Vec<String> {
+            let mut keys: Vec<String> = v
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, _)| k.clone())
+                .collect();
+            keys.sort();
+            keys
+        };
+        let mut conditions = keys(&report["conditions"]);
+        // The machine's own: on battery or not, and its load, where the OS says.
+        conditions.retain(|c| c != "power" && c != "load_avg_1m");
+        assert_eq!(
+            conditions,
+            [
+                "offscreen",
+                "render_distance",
+                "repeats",
+                "scenario",
+                "seed",
+                "simulation_distance",
+                "vsync",
+                "warmup_s",
+                "window",
+            ]
+        );
+        assert_eq!(
+            keys(&report["hardware"]["gpu"]),
+            ["backend", "driver", "kind", "name", "vendor"]
+        );
+        let mut metrics = keys(&report["metrics"]);
+        // The resident memory is sampled four times a second where the OS reports it.
+        metrics.retain(|m| !m.starts_with("memory.rss_"));
+        assert_eq!(
+            metrics,
+            [
+                "chunks.ocean.generated_count",
+                "chunks.ocean.generated_per_s",
+                "chunks.ocean.load_ms",
+                "chunks.ocean.meshed_count",
+                "fps.ocean.avg_fps",
+                "fps.ocean.low_01pct_fps",
+                "fps.ocean.low_1pct_fps",
+                "game.binary_bytes",
+                "gpu_pass.ocean.world_ms",
+                "memory.gpu_mb",
+                "startup.title_ms",
+                "startup.world_ms",
+            ]
+        );
+        let phases: Vec<&str> = report["frames"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["phase"].as_str())
+            .collect();
+        assert_eq!(phases, ["ocean"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -5,7 +5,6 @@ use super::shader_packs::{TogglePlan, active_pack, dev_pack, plan_shader_toggle}
 use super::{ResizeState, Screen};
 #[cfg(feature = "client")]
 use crate::game::client_side::pack_discovery_client;
-use serde_json::{Value, json};
 use sunrise_client::{
     hdr_calibration::WindowState,
     hud::HudBatch,
@@ -57,11 +56,6 @@ const SKIPPED_FRAME_RATE: i32 = 10;
 pub(in crate::game) const ACCESSIBILITY_HELP_LINK: &str =
     "https://aka.ms/MinecraftJavaAccessibility";
 
-pub(in crate::game) const CONTROL_HELP: &[&str] = &[
-    "options-get [KEY...]           options.txt values by key, with their type, range or choices",
-    "options-set KEY VALUE          set an option (enums by name, keys as key.keyboard.w, lists as JSON), apply and save it",
-];
-
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn save_title_options(&mut self) {
@@ -83,67 +77,53 @@ impl crate::game::ClientGame<'_> {
                 .save(&sunrise_gameplay_common::game::options_path());
         }
     }
-    /// `options-get` and `options-set`; None for other commands.
-    pub(in crate::game::client_side) fn options_control(
+    /// Makes `settings` the player's options as the options screen commits a change
+    /// (`OptionInstance.set`, then `Options.save`): saved, applied, the narrator told of a new
+    /// status, and the language or the packs loaded again when `language` or `packs` says
+    /// they changed, or when the texture atlas settings did. `sunrise-ctl options-set` and a
+    /// mod's `set_*_options` and `set_key_mapping` commit through here.
+    pub(in crate::game) fn commit_option_change(
         &mut self,
-        words: &[&str],
-        line: &str,
-    ) -> Result<Option<Value>> {
-        match words[0] {
-            "options-get" => {
-                let file = self.client.settings.to_file();
-                let wanted: Vec<&str> = if words.len() > 1 {
-                    words[1..].to_vec()
-                } else {
-                    sunrise_client::options_file::keys()
-                };
-                let mut options = serde_json::Map::new();
-                for key in wanted {
-                    let described = file.describe(key).ok_or_else(|| {
-                        format!("unknown option {key}; options-get lists them all")
-                    })?;
-                    options.insert(key.to_owned(), described);
-                }
-                Ok(Some(json!({ "options": options })))
-            }
-            "options-set" => {
-                let key = words.get(1).ok_or("options-set KEY VALUE")?;
-                // The value runs to the end of the line (lists, server names).
-                let value = line
-                    .trim_start()
-                    .strip_prefix("options-set")
-                    .and_then(|rest| rest.trim_start().strip_prefix(key))
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .ok_or("options-set KEY VALUE: missing the value")?;
-                let narrator = self.client.settings.narrator();
-                let reduced = self.client.settings.reduced_debug_info;
-                let before_atlas = self.client.settings.texture_atlas_settings();
-                self.client.settings = self.client.settings.with_option(key, value)?;
-                if self.client.settings.reduced_debug_info != reduced {
-                    self.client.debug_entries.0.invalidate();
-                }
-                // As the options screen applies a change (OptionInstance.set
-                // runs the narrator's onValueUpdate for a new value only).
-                let mut events = vec![Event::Changed];
-                if self.client.settings.narrator() != narrator {
-                    events.push(Event::Narrator);
-                }
-                self.handle_option_events(events)?;
-                match *key {
-                    "lang" => self.load_language(&self.client.settings.language.clone()),
-                    "resourcePacks" | "incompatibleResourcePacks" => self.reload_packs(),
-                    _ if self.client.settings.texture_atlas_settings() != before_atlas => {
-                        self.reload_packs();
-                    }
-                    _ => {}
-                }
-                // Labels change (a language, a value): `ui` reads the redrawn screen.
-                self.client.ui_wait.0.clicked();
-                let now = self.client.settings.to_file().describe(key);
-                Ok(Some(json!({ "ok": true, "key": key, "option": now })))
-            }
-            _ => Ok(None),
+        settings: sunrise_client::settings::Settings,
+        language: bool,
+        packs: bool,
+    ) -> Result<()> {
+        let narrator = self.client.settings.narrator();
+        let reduced = self.client.settings.reduced_debug_info;
+        let before_atlas = self.client.settings.texture_atlas_settings();
+        self.client.settings = settings;
+        if self.client.settings.reduced_debug_info != reduced {
+            self.client.debug_entries.0.invalidate();
+        }
+        // As the options screen applies a change (OptionInstance.set
+        // runs the narrator's onValueUpdate for a new value only).
+        let mut events = vec![Event::Changed];
+        if self.client.settings.narrator() != narrator {
+            events.push(Event::Narrator);
+        }
+        self.handle_option_events(events)?;
+        if language {
+            self.load_language(&self.client.settings.language.clone());
+        } else if packs || self.client.settings.texture_atlas_settings() != before_atlas {
+            self.reload_packs();
+        }
+        Ok(())
+    }
+    /// Opens the options screens at `page` over the world or the title, as `sunrise-ctl
+    /// options PAGE` and a mod's `open_screen` do: Done goes back through the options screen to
+    /// where it was opened from.
+    pub(in crate::game) fn open_options_page(&mut self, page: Page) {
+        if self.client.screen == Screen::Playing && self.client.title.0.is_none() {
+            self.capture(false);
+        }
+        self.open_options(self.client.title.0.is_some());
+        self.client.chat_ui.options.show(page);
+        if sunrise_client::options_ui::OptionsUi::lists_shader_packs(page) {
+            self.client.settings.shader_packs =
+                sunrise_client::shader_pack_list::scan(&Self::shader_packs_dir());
+            // A pack may have been replaced under the same name.
+            self.client.native_shaders.pick_hdr.get_mut().forget();
+            self.open_shader_options();
         }
     }
     /// `shaderpacks/` in the game folder.
@@ -520,8 +500,6 @@ impl crate::game::ClientGame<'_> {
                     self.switch_mods();
                     self.sync_native_switches();
                     self.sync_pregen_option();
-                    self.sync_agent_control();
-                    self.client.chat_ui.options.agent_status = self.agent_status_lines();
                 }
                 Event::SliderDrag => {
                     self.apply_settings();
@@ -532,14 +510,6 @@ impl crate::game::ClientGame<'_> {
                     self.client.audio.0.preview(source, volume);
                 }
                 Event::Volume(..) => {}
-                Event::CopyAgentDetails => {
-                    use sunrise_client::clipboard::Clipboard;
-                    let text = self.agent_details();
-                    self.client.clipboard.0.set(&text);
-                }
-                // The AI Agent page's repro buttons (game/runtime/repro.rs).
-                Event::ToggleRecording => self.toggle_recording_key(),
-                Event::ExportRepro => self.export_repro_key(),
                 // The Music page: the situations' tracks, and playing one now.
                 Event::ListMusicTracks => {
                     self.client.chat_ui.options.music_groups = self.music_groups()

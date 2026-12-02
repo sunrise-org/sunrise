@@ -144,6 +144,7 @@ fn draw_registered_book(
                 focused: false,
                 active: true,
                 highlightable: true,
+                text: None,
             });
         }
     }

@@ -674,12 +674,12 @@ def check_crafting(host, guest, out):
     inv = guest('inventory')
     slot = next(s['slot'] for s in inv['hotbar'] if s and s.get('item') == 'minecraft:oak_log')
     # Sunrise's slot ids (click-slot): the hotbar is 0-8, the grid 100-108, the result 200.
-    guest.raw('click-slot', slot)
-    guest.raw('click-slot', 100)
+    guest.raw('click-slot', slot_for(guest, slot))
+    guest.raw('click-slot', slot_for(guest, 100))
     guest.wait(5)
     result = [s for s in guest('screen').get('slots', []) if s.get('slot') == 200]
     guest.shot(out, 'crafting-grid')
-    guest.raw('click-slot', 200, 'shift')
+    guest.raw('click-slot', slot_for(guest, 200), 'shift')
     guest.wait(5)
     guest.raw('key', 'esc', 'tap')
     guest.wait(5)
@@ -697,13 +697,13 @@ def check_crafting(host, guest, out):
     assert size == 3, f'the crafting table opened a {size}x{size} grid'
     # Two planks one above the other in the 3x3 grid: four sticks.
     slot = next(s['slot'] for s in guest('inventory')['hotbar'] if s and s.get('item') == 'minecraft:oak_planks')
-    guest.raw('click-slot', slot)
-    guest.raw('click-slot', 100, 'right')
-    guest.raw('click-slot', 103, 'right')
-    guest.raw('click-slot', slot)
+    guest.raw('click-slot', slot_for(guest, slot))
+    guest.raw('click-slot', slot_for(guest, 100), 'right')
+    guest.raw('click-slot', slot_for(guest, 103), 'right')
+    guest.raw('click-slot', slot_for(guest, slot))
     guest.wait(5)
     guest.shot(out, 'crafting-table')
-    guest.raw('click-slot', 200, 'shift')
+    guest.raw('click-slot', slot_for(guest, 200), 'shift')
     guest.wait(5)
     guest.raw('key', 'esc', 'tap')
     guest.wait(5)
@@ -2075,7 +2075,7 @@ def open_container(guest, pos, out, label, take=None):
             break
     guest.wait(5)
     if take is not None:
-        guest.raw('click-slot', 300 + take, 'shift')
+        guest.raw('click-slot', slot_for(guest, 300 + take), 'shift')
         guest.wait(5)
     items = container_items(guest)
     guest.shot(out, label)
@@ -2159,7 +2159,7 @@ def check_machines(host, guest, out):
         guest.wait(10)
         size = container_items(guest)[1]
         guest.shot(out, f'machines-{block}')
-        guest.raw('click-slot', hotbar_slot(guest, 'minecraft:cobblestone'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, 'minecraft:cobblestone')), 'shift')
         guest.wait(10)
         guest.raw('key', 'esc', 'tap')
         guest.wait(10)
@@ -2189,7 +2189,7 @@ def check_brewing(host, guest, out):
     # BrewingStandMenu.quickMoveStack: blaze powder to the fuel slot, an ingredient to its slot,
     # a bottle to the bottle slots.
     for item in loads:
-        guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{item}'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{item}')), 'shift')
         guest.wait(5)
     # BrewingStandBlockEntity.serverTick burns the blaze powder into 20 uses; the guest sees them
     # through the menu's data slots.
@@ -2219,10 +2219,39 @@ def open_station(guest, block, out, label):
     return at
 
 
+def slot_for(game, number):
+    """The open menu's slot index (AbstractContainerMenu.slots order, what click-slot takes) for a
+    slot named the old way: 0-35 the player's inventory, 100+ the crafting grid, 200 the result,
+    300+ the container, 500-503 armour, 504 the off hand, 600+ a station's inputs, 650 its
+    result. Each slot of the `screen` reply carries its role (`kind`)."""
+    slots = game('screen').get('slots') or []
+    def nth(kinds, k):
+        found = [s['slot'] for s in slots if s.get('kind') in kinds]
+        return found[k]
+    if number < 100:
+        return nth({f'player:{number}'}, 0)
+    if 500 <= number <= 504:
+        return nth({f'player:{36 + number - 500}'}, 0)
+    if number in (200, 650):
+        return nth({'result'}, 0)
+    if 100 <= number < 200:
+        return nth({'grid'}, number - 100)
+    if 300 <= number < 500:
+        return nth({'storage'}, number - 300)
+    return nth({'input', 'equipment', 'other'}, number - 600)
+
+
 def station_slots(guest):
-    """The open station's stacks: input slots 600 and up, the result at 650."""
+    """The open station's stacks, named the old way: inputs 600 and up, the result at 650."""
     menu = guest.raw('menu')
-    return {s['slot']: (s['stack']['item'], s['stack']['count']) for s in menu['slots'] if s['slot'] >= 600}
+    stacks, inputs = {}, 0
+    for s in menu['slots']:
+        if s.get('kind') == 'result':
+            stacks[650] = (s['stack']['item'], s['stack']['count'])
+        elif s.get('kind') in ('input', 'equipment', 'other'):
+            stacks[600 + inputs] = (s['stack']['item'], s['stack']['count'])
+            inputs += 1
+    return stacks
 
 
 def close_station(guest, at):
@@ -2239,7 +2268,7 @@ def check_loom(host, guest, out):
     at = open_station(guest, 'loom', out, 'loom')
     # LoomMenu.quickMoveStack: a banner to the banner slot, a dye to the dye slot.
     for item in ('white_banner', 'red_dye'):
-        guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{item}'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{item}')), 'shift')
         guest.wait(5)
     loaded = station_slots(guest)
     # LoomScreen's first pattern button (clickMenuButton 0): the server makes the result.
@@ -2247,7 +2276,7 @@ def check_loom(host, guest, out):
     guest.wait(10)
     made = station_slots(guest).get(650)
     guest.shot(out, 'loom-pattern')
-    guest.raw('click-slot', 650, 'shift')
+    guest.raw('click-slot', slot_for(guest, 650), 'shift')
     guest.wait(10)
     left = station_slots(guest)
     close_station(guest, at)
@@ -2292,7 +2321,7 @@ def check_stonecutter(host, guest, out):
     guest('command', command='give @s minecraft:stone 3')
     at = open_station(guest, 'stonecutter', out, 'stonecutter')
     # StonecutterMenu.quickMoveStack: stone has recipes, so it goes to the input.
-    guest.raw('click-slot', hotbar_slot(guest, 'minecraft:stone'), 'shift')
+    guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, 'minecraft:stone')), 'shift')
     guest.wait(10)
     results = guest.raw('menu')['info']['recipe_results']
     index = results.index('minecraft:stone_slab')
@@ -2302,7 +2331,7 @@ def check_stonecutter(host, guest, out):
     picked = (guest.raw('menu')['info']['selected'], station_slots(guest).get(650))
     guest.shot(out, 'stonecutter-recipe')
     # A shift-click on the result cuts while there is stone (doClick repeats quickMoveStack).
-    guest.raw('click-slot', 650, 'shift')
+    guest.raw('click-slot', slot_for(guest, 650), 'shift')
     guest.wait(10)
     left = station_slots(guest)
     close_station(guest, at)
@@ -2337,11 +2366,11 @@ def check_grindstone(host, guest, out):
                              '"minecraft:vanishing_curse":1},minecraft:damage=100]')
     at = open_station(guest, 'grindstone', out, 'grindstone')
     # GrindstoneMenu.quickMoveStack: with both inputs empty, into the first.
-    guest.raw('click-slot', hotbar_slot(guest, 'minecraft:iron_sword'), 'shift')
+    guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, 'minecraft:iron_sword')), 'shift')
     guest.wait(10)
     loaded = station_slots(guest)
     guest.shot(out, 'grindstone-result')
-    guest.raw('click-slot', 650, 'shift')
+    guest.raw('click-slot', slot_for(guest, 650), 'shift')
     # The orbs (sharpness III: 12 to 23 points) fly to the guest.
     guest.wait(60)
     left = station_slots(guest)
@@ -2376,7 +2405,7 @@ def check_anvil_user(guest, listeners, out):
     at = open_station(guest, 'anvil', out, 'anvil')
     # ItemCombinerMenu.quickMoveStack: into the first input that takes it.
     for item in ('iron_sword', 'iron_ingot'):
-        guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{item}'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{item}')), 'shift')
         guest.wait(5)
     # The box shows "Iron Sword": erase it and type the new name.
     for _ in range(len('Iron Sword')):
@@ -2388,7 +2417,7 @@ def check_anvil_user(guest, listeners, out):
     guest.shot(out, 'anvil-rename')
     sounds = ('minecraft:block.anvil.use', 'minecraft:block.anvil.destroy')
     before = {g.name: sum(heard(g, s) for s in sounds) for g in listeners}
-    guest.raw('click-slot', 650, 'shift')
+    guest.raw('click-slot', slot_for(guest, 650), 'shift')
     guest.wait(20)
     sound_counts = {g.name: sum(heard(g, s) for s in sounds) - before[g.name] for g in listeners}
     assert sound_counts == {g.name: 1 for g in listeners}, f'anvil sounds: {sound_counts}'
@@ -2416,12 +2445,12 @@ def check_smithing(host, guest, out):
     at = open_station(guest, 'smithing_table', out, 'smithing')
     # SmithingMenu.canMoveIntoInputSlots: each to the slot whose recipe test takes it.
     for item in ('netherite_upgrade_smithing_template', 'diamond_sword', 'netherite_ingot'):
-        guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{item}'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{item}')), 'shift')
         guest.wait(5)
     guest.wait(5)
     loaded = station_slots(guest)
     guest.shot(out, 'smithing-result')
-    guest.raw('click-slot', 650, 'shift')
+    guest.raw('click-slot', slot_for(guest, 650), 'shift')
     guest.wait(10)
     left = station_slots(guest)
     close_station(guest, at)
@@ -2445,7 +2474,7 @@ def check_enchanting(host, guest, out):
     at = open_station(guest, 'enchanting_table', out, 'enchanting')
     # EnchantmentMenu.quickMoveStack: the sword to the item slot, the lapis to its own.
     for item in ('iron_sword', 'lapis_lazuli'):
-        guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{item}'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{item}')), 'shift')
         guest.wait(5)
     guest.wait(10)
     costs = guest.raw('menu')['info']['costs']
@@ -2483,7 +2512,7 @@ def check_beacon(host, guest, out):
     guest.raw('wait-for', 'screen', 'station', '--timeout', 10)
     guest.wait(10)
     # BeaconMenu.quickMoveStack: the ingot to the payment slot.
-    guest.raw('click-slot', hotbar_slot(guest, 'minecraft:iron_ingot'), 'shift')
+    guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, 'minecraft:iron_ingot')), 'shift')
     guest.wait(10)
     paid = station_slots(guest).get(600)
     # BeaconScreen (54 px wider, 27 to the left): Haste, the first level's second power, then Done,
@@ -2522,9 +2551,9 @@ def check_crafter(host, guest, out):
     guest.wait(10)
     # CrafterScreen.slotClicked: an empty-handed click disables the first slot
     # (ServerboundContainerSlotStateChangedPacket); the planks then skip it.
-    guest.raw('click-slot', 300)
+    guest.raw('click-slot', slot_for(guest, 300))
     guest.wait(5)
-    guest.raw('click-slot', hotbar_slot(guest, 'minecraft:oak_planks'), 'shift')
+    guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, 'minecraft:oak_planks')), 'shift')
     guest.wait(10)
     guest.shot(out, 'crafter')
     guest.raw('key', 'esc', 'tap')
@@ -2594,14 +2623,14 @@ def check_cartography(host, guest, out):
     at = open_station(guest, 'cartography_table', out, 'cartography')
     # CartographyTableMenu.quickMoveStack: a map with an id to the map slot, paper to the other.
     for item in ('filled_map', 'paper'):
-        guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{item}'), 'shift')
+        guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{item}')), 'shift')
         guest.wait(5)
     guest.wait(10)
     loaded = station_slots(guest)
     guest.shot(out, 'cartography-result')
     # The result's onTake uses the map and the paper; MapItem.onCraftedPostProcess gives the zoomed
     # out map a new id on the server.
-    guest.raw('click-slot', 650, 'shift')
+    guest.raw('click-slot', slot_for(guest, 650), 'shift')
     guest.wait(10)
     left = station_slots(guest)
     close_station(guest, at)
@@ -2694,7 +2723,7 @@ def check_clicks(host, guest, out):
     grid = {s['slot']: (s.get('item'), s.get('count')) for s in guest('screen').get('slots', [])
             if s.get('slot') in (100, 102, 200) and s.get('item')}
     guest.shot(out, 'clicks-drag')
-    guest.raw('click-slot', 200, 'shift')
+    guest.raw('click-slot', slot_for(guest, 200), 'shift')
     guest.wait(10)
     guest.raw('key', 'esc', 'tap')
     guest.wait(10)
@@ -6597,7 +6626,7 @@ def check_mounts(host, guest, out):
                 slots = mount_screen(player)
                 assert slots is not None, f"the {label}'s shift + right click on the {kind} opened no inventory"
                 for item, _ in puts:
-                    player.raw('click-slot', hotbar_slot(player, item), 'shift')
+                    player.raw('click-slot', slot_for(player, hotbar_slot(player, item)), 'shift')
                     player.wait(5)
                 slots = mount_screen(player)
                 for item, slot in puts:
@@ -7000,7 +7029,7 @@ def check_worn(host, guest, out):
                 guest.raw('key', 'e', 'tap')
                 guest.raw('wait-for', 'screen', 'inventory')
                 for piece in pieces:
-                    guest.raw('click-slot', hotbar_slot(guest, f'minecraft:{piece}'), 'shift')
+                    guest.raw('click-slot', slot_for(guest, hotbar_slot(guest, f'minecraft:{piece}')), 'shift')
                     guest.wait(2)
                 guest.raw('key', 'esc', 'tap')
                 guest.wait(5)
@@ -7397,7 +7426,7 @@ def run(ctl, out, resources, checks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin-dir', help='prebuilt sunrise-client and sunrise-ctl (default: build with the fast profile)')
+    parser.add_argument('--bin-dir', help='prebuilt sunrise-official and sunrise-ctl (default: build with the fast profile)')
     parser.add_argument('--check', action='append', choices=CHECKS, help='run only these checks (repeatable)')
     parser.add_argument('--out', default=str(ROOT / '.local/lan-e2e'), help='screenshots and game logs go here')
     # The host's world always runs on its server thread; the flag stays for existing callers.
@@ -7406,10 +7435,11 @@ def main():
     if args.bin_dir:
         bins = Path(args.bin_dir).resolve()
     else:
-        subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib',
-                        '--bin', 'sunrise-client', '--bin', 'sunrise-ctl', *lab.extras_game()],
+        subprocess.run(['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl', '-p', 'sunrise-official',
+                        '--bin', 'sunrise-client', '--bin', 'sunrise-ctl', '--bin', 'sunrise-official', *lab.extras_game()],
                        cwd=ROOT, check=True)
         bins = lab.extras_target() / 'fast'
+        lab.stage_builtins(bins)
     resources = lab.RESOURCES.resolve()
     if not (resources / 'sunrise-resources.json').exists():
         sys.exit(f'no prepared resources in {resources}')
@@ -8678,7 +8708,7 @@ def check_cursor(host, guest, out):
             game.wait(10)
             game.raw('open-inventory')
             game.raw('wait-for', 'screen', 'inventory', '--timeout', 10)
-            game.raw('click-slot', 0)
+            game.raw('click-slot', slot_for(game, 0))
             game.wait(5)
             held = (game('inventory').get('carried') or {}).get('count')
             game.raw('key', 'esc', 'tap')
@@ -9237,7 +9267,7 @@ def check_hero_trading(host, guest, out):
                 game.wait(10)
                 assert station_slots(game).get(650) == ('minecraft:emerald', 1), f'{game.name}-{label}: no result'
                 game.shot(out, f'hero-trading-{label}')
-                game.raw('click-slot', 650, 'shift')
+                game.raw('click-slot', slot_for(game, 650), 'shift')
                 game.wait(10)
                 game.raw('key', 'esc', 'tap')
                 game.wait(10)
@@ -9530,7 +9560,7 @@ def check_merchant_reselect(host, guest, out):
                 paid = station_slots(game).get(600)
                 steps.append({'press': press, 'paid': paid})
                 assert paid == ('minecraft:wheat', 20), f'{game.name}-{press}: payment slot {paid}'
-                game.raw('click-slot', 650, 'shift')
+                game.raw('click-slot', slot_for(game, 650), 'shift')
                 game.wait(10)
                 left = station_slots(game).get(600)
                 assert left is None, f'{game.name}-{press}: payment left after the trade: {left}'
@@ -9779,7 +9809,7 @@ def check_cure_discount(host, guest, out):
             game.wait(10)
             assert station_slots(game).get(650) == ('minecraft:emerald', 1), f'{game.name}: no result'
             game.shot(out, f'cure-discount-{game.name}')
-            game.raw('click-slot', 650, 'shift')
+            game.raw('click-slot', slot_for(game, 650), 'shift')
             game.wait(10)
             game.raw('key', 'esc', 'tap')
             game.wait(10)
@@ -10267,11 +10297,11 @@ def check_recipe_reselect(host, guest, out):
                     game.raw('key', 'shift', 'up')
                 game.wait(10)
                 grid = {s['slot']: (s['stack']['item'], s['stack']['count'])
-                        for s in game.raw('menu')['slots'] if 100 <= s['slot'] < 109}
+                        for s in game.raw('menu')['slots'] if s.get('kind') == 'grid'}
                 steps.append({'press': press, 'grid': grid})
                 counts = sorted(c for item, c in grid.values() if item == 'minecraft:string')
                 assert counts == [per_slot] * 4, f'{game.name}-{press}: grid {grid}'
-                game.raw('click-slot', 200, 'shift')
+                game.raw('click-slot', slot_for(game, 200), 'shift')
                 game.wait(10)
             game.shot(out, 'recipe-reselect')
             game.raw('key', 'esc', 'tap')
@@ -10806,7 +10836,7 @@ def check_large_chest(host, guest, out):
                     game.raw('interact', *chest)
                     game.raw('wait-for', 'screen', 'container', '--timeout', 10)
                     game.wait(10)
-                    contents = [s for s in game('screen')['slots'] if 300 <= s['slot'] < 300 + size and s.get('item')]
+                    contents = [s for s in game('screen')['slots'] if s.get('kind') == 'storage' and s.get('item')]
                     inv = game('inventory')
                     stored = sum(s['count'] for s in contents if s['item'] == 'minecraft:diamond')
                     assert stored == len(sources) and not inv['counts'].get('minecraft:diamond') and not inv.get('carried'), \
@@ -13321,13 +13351,13 @@ def check_datapack_recipe(host, guest, out):
             game.raw('wait-for', 'screen', 'inventory', '--timeout', 10)
             game.wait(5)
             slot = next(s['slot'] for s in game('inventory')['hotbar'] if s and s.get('item') == 'minecraft:dirt')
-            game.raw('click-slot', slot)
-            game.raw('click-slot', 100, 'right')
-            game.raw('click-slot', slot)
+            game.raw('click-slot', slot_for(game, slot))
+            game.raw('click-slot', slot_for(game, 100), 'right')
+            game.raw('click-slot', slot_for(game, slot))
             game.wait(10)
             case = {'result': result_of(game)}
             game.shot(out, f'datapack-recipe-{game.name}')
-            game.raw('click-slot', 200)
+            game.raw('click-slot', slot_for(game, 200))
             game.wait(10)
             case['carried'] = held(game)
             case['emptied'] = result_of(game)
@@ -13783,8 +13813,8 @@ def exercise_recipes_smod(game, out, mode, supplied):
 
     # Put an unrelated item in the grid so a refused transfer cannot pass by
     # merely clearing an already empty grid.
-    game.raw('click-slot', hotbar_slot(game, 'minecraft:dirt'))
-    game.raw('click-slot', 100)
+    game.raw('click-slot', slot_for(game, hotbar_slot(game, 'minecraft:dirt')))
+    game.raw('click-slot', slot_for(game, 100))
     game.wait(10)
     before = grid_of(game, 100, 109)
     assert before[100] == ('minecraft:dirt', 1), before
@@ -13822,7 +13852,7 @@ def exercise_recipes_smod(game, out, mode, supplied):
     assert not any(w.get('label') == 'Missing Items' for w in game.raw('ui')['widgets'])
     game.wait(140)
     game.shot(out, f'{mode}-filled')
-    game.raw('click-slot', 200, 'shift')
+    game.raw('click-slot', slot_for(game, 200), 'shift')
     game.wait(10)
     assert not result_of(game)[0], f'{mode}: consumed input left another result'
     back_to_game(game)

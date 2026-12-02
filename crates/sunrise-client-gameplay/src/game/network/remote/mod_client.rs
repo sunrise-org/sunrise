@@ -312,11 +312,6 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
     fn start_attack(&mut self) -> bool {
         self.0.remote_start_attack()
     }
-    fn drained_click(&mut self, button: sunrise_client::interaction_input::Button) {
-        if matches!(button, sunrise_client::interaction_input::Button::Attack) {
-            self.0.agent_attack_click_drained();
-        }
-    }
     fn start_use(&mut self, held: bool) {
         let attempt = if held {
             mod_api::InteractionAttempt::Held
@@ -1073,10 +1068,6 @@ impl crate::game::ClientGame<'_> {
     /// Live client `Abilities` (`LocalPlayer.abilities`) when connected to a server.
     pub fn remote_abilities(&self) -> Option<&sunrise_sim::lan::abilities::PlayerAbilities> {
         self.client.remote.as_ref().map(|r| &r.abilities)
-    }
-    /// The attack clicks queued for the next tick (`KeyMapping.click`, not yet handled).
-    pub(in crate::game) fn remote_attack_clicks_queued(&self) -> u32 {
-        self.pending_mapping_clicks("key.attack")
     }
     /// Received events left for the next frame (`poll_remote`): until they
     /// are handled, the terrain the server sent is not all there.

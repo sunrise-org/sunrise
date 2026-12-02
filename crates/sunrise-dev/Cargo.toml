@@ -1,0 +1,32 @@
+[package]
+name = "sunrise-dev"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Developer tool, never shipped: the official game with its built-in mods, driven by the engine's typed Driver steps read as JSON lines on standard input (sunrise#7300)"
+publish = false
+
+# Build it in the release profile to measure (`cargo build --release -p sunrise-dev`): the perf and
+# diagnostic harnesses in tools/ start it through tools/driver.py.
+[[bin]]
+name = "sunrise-dev"
+path = "src/main.rs"
+test = false
+
+[features]
+# Named by the prepared-root boundary its driver test includes (sunrise-core/src/prepared_test_root.rs).
+test-support = []
+
+[dependencies]
+sunrise-official = { path = "../sunrise-official" }
+sunrise-game = { path = "../sunrise-game", default-features = false, features = ["audio"] }
+sunrise-sim = { path = "../sunrise-sim" }
+serde_json = "1"
+
+[dev-dependencies]
+sunrise-core = { path = "../sunrise-core", features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

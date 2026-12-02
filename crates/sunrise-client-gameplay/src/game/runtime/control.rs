@@ -1,81 +1,16 @@
-//! Commands from the control socket (`sunrise-ctl`), run on the game thread.
+//! The frame-time diagnostics the Driver's `bench`, `fly`, `stats` and `status` read
+//! (game/runtime/driver.rs), and the input helpers the Driver's `key` shares with the window.
 use super::Screen;
 use super::event_loop::EventLoopCtl;
 use serde_json::{Value, json};
-use std::{
-    sync::mpsc::Sender,
-    time::{Duration, Instant},
-};
+use std::time::Instant;
 use sunrise_client::gfx::pack_timing;
 use sunrise_client::held::Source;
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::integrated_link::NO_ANSWER;
 use sunrise_gameplay_common::game::owner_link::{ControlRequest, OwnerRequest};
-use sunrise_items::items::ItemStack;
-use winit::{event::MouseButton, keyboard::KeyCode};
-
-/// The control protocol's version (`docs/api/stability.md`): before 1.0 an
-/// addition makes the next patch and a breaking change the next line.
-pub(in crate::game) const PROTOCOL: &str = "0.1.0";
-
-/// The command groups the game serves, as `help` chains them: what `hello` reports as its features.
-pub(in crate::game) const FEATURES: &[&str] = &[
-    "game", "station", "blocks", "lan", "friends", "render", "sculk", "agent", "ui", "options",
-    "events", "saves",
-];
-
-/// `hello`: the protocol the socket speaks, the game's release and the command groups it serves.
-pub(in crate::game) fn hello() -> Value {
-    json!({
-        "protocol": PROTOCOL,
-        "release": sunrise_core::release::VERSION,
-        "features": FEATURES,
-    })
-}
-
-pub(in crate::game) const HELP: &[&str] = &[
-    "hello                          the control protocol's version, the game's release and the command groups it serves",
-    "status                         game, player, streaming and renderer state",
-    "simulation                     authoritative projectiles in the owner's level",
-    "server-hold on|off             hold simulation and player packets at a control-fixture barrier",
-    "stall MILLISECONDS             stall the window thread (0..5000), leaving transport alive",
-    "key KEY down|up|tap|repeat     press, release or auto-repeat a key (w a s d space shift ctrl e q esc f3 1-9 arrows ...)",
-    "release                        release every key and mouse button",
-    "mouse left|right|middle down|up|click",
-    "look YAW PITCH                 set the view direction in degrees",
-    "turn DYAW DPITCH               rotate the view",
-    "tp X Y Z                       teleport the player",
-    "hotbar 1-9                     select a hotbar slot",
-    "give ITEM [COUNT]              add items to the inventory",
-    "render-distance N              chunks, 2..128",
-    "time TICKS                     set the time of day",
-    "summon KIND [X Y Z] [baby]     spawn a mob (in front of the player without a position)",
-    "mobs [RADIUS]                  list mobs near the player with their AI state",
-    "hurtlog                        the hurts taken and melee attacks made since the last call, per player (host and guests)",
-    "fill X1 Y1 Z1 X2 Y2 Z2 BLOCK   set a box of loaded blocks",
-    "resume                         leave the pause menu",
-    "screenshot PATH                write the next frame as PNG",
-    "screenshot-sequence FRAMES STEP_MS PATH|cancel  a shader pack's first frames on a set clock (SUNRISE_STILL), the last as PNG",
-    "chat TEXT                      send a chat line or /command as if typed",
-    "type TEXT                      type into the open chat box (key enter tap sends)",
-    "chat-log [N]                   the newest N chat messages (default 10)",
-    "options [PAGE]                 open the options (video sound controls keybinds mouse chat accessibility language font packs mods shader-packs extras sunrise agent)",
-    "stats [reset] [raw]            frame-time summary since the last reset (raw: every frame time too)",
-    "profile [client|server] start|stop|status|mark NAME  capture the performance of the window and, in single player, its server thread to reports/ (sunrise-ctl profile --help)",
-    "narration                      the narrator's status and the last messages it was asked to say",
-    "bench SECONDS [raw]            reset stats, wait, then reply with the summary (raw: every frame time too)",
-    "fly X1 Y1 Z1 X2 Y2 Z2 SECONDS [PITCH [raw]]  fly the camera along a line at constant speed, then reply with the frame summary (raw: every frame time too)",
-    "open WORLD [SEED] [creative]   open or create a world from the title screen",
-    "save                           save the world",
-    "save-all                       save the world, rewriting every resident chunk",
-    "connect HOST[:PORT] [NAME]     join a multiplayer server (offline mode) from the title screen",
-    "chat MESSAGE                   send chat or a /command to the server",
-    "disconnect                     leave the server for the server list",
-    "respawn                        respawn after death on a server",
-    "credits [poem] [SCROLL]        roll the credits (with the end poem), or hold them SCROLL pixels in",
-    "quit                           save and exit",
-];
+use sunrise_sim::driver::GpuPassMode;
+use winit::keyboard::KeyCode;
 
 /// A straight camera path at constant speed, for repeatable benchmarks: the
 /// player is placed on it every frame, facing along it.
@@ -89,7 +24,7 @@ pub struct Flight {
     pub(in crate::game) raw: bool,
     pub(in crate::game) upload_queue_work: [usize; 2],
     pub(in crate::game) mesh_uploads: [u64; 2],
-    pub(in crate::game) reply: Sender<String>,
+    pub(in crate::game) reply: super::driver::Responder,
     /// The world's smoothed tick time each frame (the F3 server line): the
     /// server thread's when single player runs on one.
     pub(in crate::game) tick_ms: Vec<f32>,
@@ -173,7 +108,7 @@ impl crate::game::ClientGame<'_> {
                 self.add_raw_series(&mut summary);
                 self.client.frame_stats.add_flight_series(&mut summary);
             }
-            let _ = flight.reply.send(summary.to_string());
+            flight.reply.frames(summary);
         }
     }
     /// The game's settings a render capture records beside the renderer's own state.
@@ -258,6 +193,8 @@ impl crate::game::ClientGame<'_> {
             culler.reset_stats();
         }
     }
+    /// Once a frame: answers a bench that ended, ends the frame's widgets, narrates the
+    /// screen, and runs the profiler's and the Driver's work.
     pub(in crate::game::client_side) fn poll_control(&mut self, event_loop: &dyn EventLoopCtl) {
         if let Some((deadline, reply, raw)) = self.client.pending_bench.0.take() {
             if Instant::now() >= deadline {
@@ -265,107 +202,22 @@ impl crate::game::ClientGame<'_> {
                 if raw {
                     self.add_raw_series(&mut summary);
                 }
-                let _ = reply.send(summary.to_string());
+                reply.frames(summary);
             } else {
                 self.client.pending_bench.0 = Some((deadline, reply, raw));
             }
         }
         sunrise_client::widgets::end_frame(self.client.frames);
         self.narrate_screen();
-        self.poll_repro(event_loop);
         self.poll_profile();
-        self.advance_agent();
-        for request in self.client.ui_wait.0.ready() {
-            self.answer(request, event_loop);
-        }
-        while let Some(request) = self.common.control.as_ref().and_then(|c| c.try_recv()) {
-            // Once per line received, not once per handler: a deferred `ui`
-            // comes back through `ui_wait` and must not be traced twice.
-            self.note_socket_line(&request.line);
-            self.agent_command_seen();
-            self.answer(request, event_loop);
-            if self.client.pending_save.0.is_some() {
-                break;
-            }
-        }
-        // A recording made from the F3 keys or the Settings page has no socket,
-        // and still wants its events.
-        if self.common.control.is_some() || self.client.repro.0.recording_active() {
-            self.watch_events();
-        }
-        if self.client.screen == Screen::Options
-            && self.client.chat_ui.options.page() == sunrise_client::options_ui::Page::Agent
-        {
-            self.client.chat_ui.options.set_agent_status(
-                self.agent_status_lines(),
-                self.client.repro.0.recording_active(),
-            );
-        }
+        self.poll_driver(event_loop);
     }
 
-    pub(in crate::game) fn answer(
-        &mut self,
-        request: sunrise_sim::control::Request,
-        event_loop: &dyn EventLoopCtl,
-    ) {
-        let reply = match self.control_command(&request.line, &request.reply, event_loop) {
-            Ok(Some(value)) => value,
-            // Deferred: the command keeps its own reply channel.
-            Ok(None) => return,
-            Err(e) => json!({ "error": e.to_string() }),
-        };
-        let _ = request.reply.send(reply.to_string());
-    }
-
-    /// Text typed at the open screen's text box by the control socket's
-    /// `type`: its `\b` is a backspace sentinel for the boxes that have always
-    /// taken one, not the characters `\` and `b`. `Err` when no text box of
-    /// the screen takes it.
-    pub fn type_into_screen(&mut self, text: &str) -> Result<()> {
-        if text == "\\b" {
-            let instance = self.client.screen_state.0.screen_instance;
-            if self.mounted_widget_key_pressed(
-                KeyCode::Backspace,
-                false,
-                crate::game::client_side::key_codes::glfw_modifiers(self.client.modifiers),
-            ) {
-                return Ok(());
-            }
-            if self.client.screen_state.0.screen_instance != instance
-                || self.client.screen_state.0.widgets.has_focus()
-            {
-                return Err("no focused editor accepted Backspace".into());
-            }
-            if self.dialog_open() && self.dialog_type(text) {
-                return Ok(());
-            }
-            if self.prompt_open() {
-                return Err("no focused editor accepted Backspace".into());
-            }
-            match self.client.screen {
-                Screen::WorldOptions => {
-                    self.world_options_text(None);
-                    return Ok(());
-                }
-                Screen::Inventory | Screen::Creative if self.mod_browser_typing() => {
-                    self.mod_browser_text(None, true);
-                    return Ok(());
-                }
-                Screen::Social => {
-                    self.social_backspace();
-                    return Ok(());
-                }
-                _ => return Err("no focused editor accepted Backspace".into()),
-            }
-        }
-        self.type_chars_into_screen(text)
-    }
-
-    /// Characters the open screen's focused text box takes: the control
-    /// socket's `type` and a key press's surviving characters (`charTyped`).
+    /// Characters the open screen's focused text box takes: a key press's surviving
+    /// characters (`charTyped`).
     /// Nothing here is a key — the caller drops control characters. `Err` when
     /// no text box of the screen takes them.
-    pub(in crate::game) fn type_chars_into_screen(&mut self, text: &str) -> Result<()> {
+    pub fn type_chars_into_screen(&mut self, text: &str) -> Result<()> {
         if self.client.screen_state.0.widgets.has_focus() {
             return Err("focused mounted widget declined character input".into());
         }
@@ -454,1014 +306,6 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
 
-    pub fn control_command(
-        &mut self,
-        line: &str,
-        reply: &Sender<String>,
-        event_loop: &dyn EventLoopCtl,
-    ) -> Result<Option<Value>> {
-        // A tap's or an up's release must run even when a dialog, the sign
-        // editor or a screen consumes the key, there is no world, or a
-        // command handler returns an error: a lost release keeps Shift down.
-        let released = released_modifier(line);
-        let result = self.control_command_inner(line, reply, event_loop);
-        self.settle_title_mode();
-        // After handling, as the window's: the mods' mappings and `input_key` hear the key.
-        if let Some((key, action)) = socket_key(line) {
-            self.socket_key_input(key, action);
-        }
-        if let Some(key) = released {
-            self.press_modifier_key(key, false);
-        }
-        result
-    }
-
-    /// A recorded control line fed back by a replay: not new input, so the
-    /// trace does not see it, and its reply has no one waiting.
-    pub fn replay_line(&mut self, line: &str, event_loop: &dyn EventLoopCtl) {
-        let (reply, _) = std::sync::mpsc::channel();
-        if let Err(e) = self.control_command(line, &reply, event_loop) {
-            log::warn!("Sunrise: replay: {line}: {e}");
-        }
-    }
-
-    pub(in crate::game::client_side) fn control_command_inner(
-        &mut self,
-        line: &str,
-        reply: &Sender<String>,
-        event_loop: &dyn EventLoopCtl,
-    ) -> Result<Option<Value>> {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        self.screenshot_sequence_gate(words.first().copied())?;
-        if words.first() == Some(&"screenshot-sequence") {
-            return self.screenshot_sequence_command(line, reply);
-        }
-        if self.client.pending_save.0.is_some() && words.first() != Some(&"quit") {
-            return Err("a world save is in progress".into());
-        }
-        let arg = |i: usize| {
-            words
-                .get(i)
-                .copied()
-                .ok_or_else(|| format!("missing argument {i} for {}", words[0]))
-        };
-        let ok = || Ok(Some(json!({ "ok": true })));
-        if let Some(value) = self.block_command(&words)? {
-            return Ok(Some(value));
-        }
-        match self.ui_command(&words, line, reply, event_loop)? {
-            super::agent::Handled::Reply(value) => return Ok(Some(value)),
-            super::agent::Handled::Deferred => return Ok(None),
-            super::agent::Handled::No => {}
-        }
-        if let Some(value) = self.events_command(&words, reply)? {
-            return Ok(value);
-        }
-        if let Some(value) = self.client.input_trace.0.command(&words)? {
-            return Ok(Some(value));
-        }
-        if let Some(value) = self.repro_command(&words, line, reply)? {
-            return Ok(value);
-        }
-        if words[0] == "profile" {
-            return self.profile_command(&words[1..], reply);
-        }
-        if words[0] == "trace" {
-            return self.trace_command(&words[1..], reply);
-        }
-        if let Some(value) = self.saves_control(&words, line, reply)? {
-            return Ok(value);
-        }
-        if let Some(value) = self.options_control(&words, line)? {
-            return Ok(Some(value));
-        }
-        if let Some(value) = self.lan_op_control(&words)? {
-            return Ok(Some(value));
-        }
-        if let Some(value) = self.lan_control(&words)? {
-            return Ok(Some(value));
-        }
-        if let Some(value) = self.friends_control(&words)? {
-            return Ok(Some(value));
-        }
-        match self.agent_command(&words, line, reply, event_loop)? {
-            super::agent::Handled::Reply(value) => return Ok(Some(value)),
-            super::agent::Handled::Deferred => return Ok(None),
-            super::agent::Handled::No => {}
-        }
-        match words[0] {
-            "help" => Ok(Some(json!({ "commands": HELP
-                .iter()
-                .chain(super::station_control::HELP)
-                .chain(super::blockctl::HELP)
-                .chain(sunrise_gameplay_common::game::lan_common::HELP)
-                .chain(super::friends::HELP)
-                .chain(super::render_control::HELP)
-                .chain(sunrise_gameplay_common::game::sculk_control_common::HELP)
-                .chain(super::agent::HELP)
-                .chain(super::ui_control::HELP)
-                .chain(super::options::CONTROL_HELP)
-                .chain(super::events::HELP)
-                .chain(super::saves_control::HELP)
-                .chain(super::input_trace::HELP)
-                .chain(super::repro::HELP)
-                .collect::<Vec<_>>() }))),
-            "setblock" | "fill" | "particle" | "signedit" => self.render_command(&words),
-            "section-draws" => {
-                let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                match words.get(1).copied() {
-                    None => {}
-                    Some("flat") => r.set_flat_draws(true)?,
-                    Some("indirect") => r.set_flat_draws(false)?,
-                    Some(other) => return Err(format!("unknown section draw mode {other}").into()),
-                }
-                Ok(Some(json!({ "ok": true, "flat": r.flat_draws() })))
-            }
-            "section-layout" => {
-                let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                let compact = match words.get(1).copied() {
-                    Some("compact") => r.set_packed_layout(true),
-                    Some("wide") => r.set_packed_layout(false),
-                    _ => return Err("section-layout compact|wide".into()),
-                };
-                Ok(Some(json!({ "ok": true, "compact": compact })))
-            }
-            "section-cull" => {
-                let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                match words.get(1).copied() {
-                    None => {}
-                    Some("on") => r.set_section_cull(true)?,
-                    Some("off") => r.set_section_cull(false)?,
-                    Some(other) => return Err(format!("unknown section cull mode {other}").into()),
-                }
-                Ok(Some(json!({ "ok": true, "cull": r.section_cull() })))
-            }
-            "gpu-passes" => {
-                (self.client.gpu_passes, self.client.gpu_pass_detail) = gpu_pass_switches(
-                    words.get(1).copied(),
-                    (self.client.gpu_passes, self.client.gpu_pass_detail),
-                )?;
-                let support = self
-                    .client
-                    .renderer
-                    .0
-                    .as_ref()
-                    .and_then(|r| r.pass_detail_support());
-                Ok(Some(gpu_passes_reply(
-                    self.client.gpu_passes,
-                    self.client.gpu_pass_detail,
-                    support,
-                )))
-            }
-            "render-capture" => match words.get(1).copied() {
-                None => {
-                    let r = self.client.renderer.0.as_ref().ok_or("no renderer")?;
-                    Ok(Some(
-                        json!({ "ok": true, "keeping": r.keeps_capture_copies() }),
-                    ))
-                }
-                Some("on") => {
-                    let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                    if !r.keeps_capture_copies() {
-                        r.keep_capture_copies(true);
-                        // The copies start empty: mesh every section again.
-                        self.all_sections_changed();
-                    }
-                    Ok(Some(json!({ "ok": true, "keeping": true })))
-                }
-                Some("off") => {
-                    let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                    r.keep_capture_copies(false);
-                    Ok(Some(json!({ "ok": true, "keeping": false })))
-                }
-                Some(_) => {
-                    if self.client.pending_render_capture.0.is_some() {
-                        return Err("a render capture is already pending".into());
-                    }
-                    // The rest of the line: a path may hold spaces.
-                    let dir = line
-                        .trim_start()
-                        .strip_prefix("render-capture")
-                        .unwrap_or("");
-                    let settings = self.render_capture_settings();
-                    let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                    if !r.keeps_capture_copies() {
-                        return Err("no mesh copies kept: run render-capture on (or start with \
-                            SUNRISE_RENDER_CAPTURE=1) and let the terrain settle first"
-                            .into());
-                    }
-                    r.capture = Some(sunrise_client::gfx::capture::Request {
-                        dir: dir.trim().into(),
-                        settings,
-                    });
-                    self.client.pending_render_capture.0 = Some(reply.clone());
-                    Ok(None)
-                }
-            },
-            "section-sides" => {
-                let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                match words.get(1).copied() {
-                    None => {}
-                    Some("on") => r.set_section_sides(true),
-                    Some("off") => r.set_section_sides(false),
-                    Some(other) => return Err(format!("unknown section sides mode {other}").into()),
-                }
-                Ok(Some(json!({ "ok": true, "sides": r.section_sides() })))
-            }
-            "parallel-tick" => {
-                use sunrise_client::graphics::ParallelTickMode as Mode;
-                match words.get(1).copied() {
-                    None => {}
-                    Some(mode @ ("off" | "auto" | "on")) => {
-                        // The setting, as its switch sets it; not saved here (as `gpu-culling`).
-                        self.client.settings.sunrise.parallel_tick = match mode {
-                            "on" => Mode::On,
-                            "auto" => Mode::Auto,
-                            _ => Mode::Off,
-                        };
-                        sunrise_sim::parallel::set_setting(
-                            self.client.settings.sunrise.parallel_tick,
-                        );
-                    }
-                    Some(other) => return Err(format!("unknown parallel tick mode {other}").into()),
-                }
-                let (setting, on, auto) = sunrise_sim::parallel::status();
-                Ok(Some(
-                    json!({ "ok": true, "setting": setting, "on": on, "auto": auto }),
-                ))
-            }
-            "gpu-culling" => {
-                let r = self.client.renderer.0.as_mut().ok_or("no renderer")?;
-                match words.get(1).copied() {
-                    None => {}
-                    Some(mode @ ("on" | "off" | "auto")) => {
-                        // Refused, with the reason, where it isn't offered.
-                        if let Some(why) = r.gpu_culling_offer().reason() {
-                            return Err(why.into());
-                        }
-                        // Auto starts from off and decides from the frames that follow.
-                        self.client.gpu_culling_auto.reset();
-                        r.set_gpu_culling(mode == "on")?;
-                        // Settings changes and new renderers keep this unsaved choice.
-                        self.client.settings.sunrise.gpu_culling = match mode {
-                            "on" => sunrise_client::graphics::GpuCullingMode::On,
-                            "auto" => sunrise_client::graphics::GpuCullingMode::Auto,
-                            _ => sunrise_client::graphics::GpuCullingMode::Off,
-                        };
-                    }
-                    Some(other) => return Err(format!("unknown GPU culling mode {other}").into()),
-                }
-                Ok(Some(json!({
-                    "ok": true,
-                    "gpu_culling": r.gpu_culling(),
-                    "mode": self.client.settings.sunrise.gpu_culling.name(),
-                    "auto": self.client.gpu_culling_auto.state(),
-                })))
-            }
-            "sculk" => {
-                let server = self
-                    .client
-                    .integrated
-                    .as_ref()
-                    .ok_or("sculk requires a single-player world")?;
-                let words = words.iter().map(|w| (*w).to_owned()).collect();
-                let value = server
-                    .ask(|reply| OwnerRequest::Control(ControlRequest::Sculk { words, reply }))
-                    .ok_or(NO_ANSWER)??;
-                Ok(Some(value))
-            }
-            "hello" => Ok(Some(hello())),
-            "status" => Ok(Some(self.control_status())),
-            "memory" => Ok(Some(self.memory_value())),
-            "stall" => {
-                let millis: u64 = arg(1)?.parse()?;
-                if millis > 5000 {
-                    return Err("stall is limited to 5000 milliseconds".into());
-                }
-                std::thread::sleep(Duration::from_millis(millis));
-                ok()
-            }
-            "simulation" => {
-                self.require_world()?;
-                // `simulation blocks X1 Y1 Z1 X2 Y2 Z2`: the server's own blocks in a box. `blocks` reads this
-                // window's copy, which the server's changes reach in the next tick's broadcast.
-                if words.get(1) == Some(&"blocks") {
-                    let mut c = [0i32; 6];
-                    for (i, v) in c.iter_mut().enumerate() {
-                        *v = arg(i + 2)?.parse()?;
-                    }
-                    let lo = [0, 1, 2].map(|i| c[i].min(c[i + 3]));
-                    let hi = [0, 1, 2].map(|i| c[i].max(c[i + 3]));
-                    let volume: i64 = (0..3).map(|i| i64::from(hi[i] - lo[i] + 1)).product();
-                    if volume > 32768 {
-                        return Err(format!("{volume} blocks; at most 32768 per request").into());
-                    }
-                    return Ok(Some(if let Some(server) = &self.client.integrated {
-                        server
-                            .ask(|reply| {
-                                OwnerRequest::Control(ControlRequest::Blocks { lo, hi, reply })
-                            })
-                            .ok_or(NO_ANSWER)?
-                    } else {
-                        self.common.blocks_json(lo, hi)
-                    }));
-                }
-                let value = if let Some(server) = &self.client.integrated {
-                    server
-                        .ask(|reply| OwnerRequest::Control(ControlRequest::Simulation(reply)))
-                        .ok_or(NO_ANSWER)?
-                } else {
-                    json!({ "game_time": self.world.game_time, "projectiles": self.client_projectiles_status() })
-                };
-                Ok(Some(value))
-            }
-            "server-hold" => {
-                self.require_world()?;
-                let held = match arg(1)? {
-                    "on" => true,
-                    "off" => false,
-                    _ => return Err("server-hold on|off".into()),
-                };
-                if let Some(server) = &self.client.integrated {
-                    server
-                        .ask(|done| {
-                            OwnerRequest::Control(ControlRequest::HoldServer { held, done })
-                        })
-                        .ok_or(NO_ANSWER)?;
-                } else if self.client.remote.is_some() {
-                    return Err("server-hold requires the world's host".into());
-                } else {
-                    self.client.agent.hold_server = held;
-                }
-                ok()
-            }
-            // Deliver a real window focus event so focus loss/gain reaches every listener.
-            "window-focus" => {
-                let focused = match arg(1)? {
-                    "true" => true,
-                    "false" => false,
-                    _ => return Err("window-focus true|false".into()),
-                };
-                let id = self
-                    .client
-                    .window
-                    .0
-                    .as_ref()
-                    .map_or_else(winit::window::WindowId::dummy, |w| w.id());
-                self.handle_window_event(
-                    event_loop,
-                    id,
-                    winit::event::WindowEvent::Focused(focused),
-                    super::input_trace::InputOrigin::Agent,
-                );
-                ok()
-            }
-            "key" => {
-                let key = key_code(arg(1)?).ok_or_else(|| format!("unknown key {}", words[1]))?;
-                let action = arg(2)?;
-                if !matches!(action, "down" | "up" | "tap" | "repeat") {
-                    return Err(format!(
-                        "key action must be down, up, tap or repeat, not {action}"
-                    )
-                    .into());
-                }
-                if self.observed_screen_view().is_none()
-                    && !self.title_input_active()
-                    && !self.dialog_open()
-                    && !self.prompt_open()
-                {
-                    self.require_world()?;
-                }
-                super::narrator::narrate_key(&mut self.client.narration, key, action != "up");
-                // KeyboardHandler.keyPress: the debug keys see the physical key first.
-                let physical = key;
-                let repeat = action == "repeat";
-                let menu_active = self.context_menu_key_active();
-                let menu_modal = menu_active
-                    && (self.context_menu_open()
-                        || ((action == "up" || repeat)
-                            && self.context_menu_owns_key(Source::Agent, physical)));
-                {
-                    use sunrise_client::debug_keys::KeyAction;
-                    if action == "up" {
-                        self.press_modifier_key(key, false);
-                        if !menu_active
-                            || !self
-                                .client
-                                .screen_state
-                                .0
-                                .context_menu_input
-                                .holds_other_source(Source::Agent, key)
-                        {
-                            self.client.physical_keys.remove(&key);
-                        }
-                        if menu_modal {
-                            self.debug_key_release_cleanup(key);
-                        } else {
-                            self.debug_key(key, KeyAction::Release);
-                        }
-                    } else {
-                        self.press_modifier_key(key, true);
-                        self.client.physical_keys.insert(key);
-                        if !menu_modal && self.debug_key(key, KeyAction::Press) {
-                            if action == "tap" {
-                                self.press_modifier_key(key, false);
-                                if !self
-                                    .client
-                                    .screen_state
-                                    .0
-                                    .context_menu_input
-                                    .holds_other_source(Source::Agent, key)
-                                {
-                                    self.client.physical_keys.remove(&key);
-                                }
-                                self.debug_key(key, KeyAction::Release);
-                            }
-                            return ok();
-                        }
-                    }
-                }
-                if action != "up" {
-                    if self.screenshot_shortcut(physical, repeat) {
-                        if action == "tap" {
-                            self.finish_control_tap_release(physical);
-                        }
-                        return ok();
-                    }
-                    let name = arg(1)?;
-                    let letter = name.chars().next().filter(|_| name.len() == 1);
-                    let shortcut = self.edit_shortcut_for_letter(letter);
-                    if !self.dispatch_screen_key(
-                        event_loop,
-                        physical,
-                        true,
-                        repeat,
-                        shortcut,
-                        Source::Agent,
-                    )? && !self.key_press_canceled(physical, true, repeat)
-                    {
-                        self.native_panel_key_event(physical, true, repeat);
-                        self.mapped_key_event_from(physical, true, repeat, Source::Agent)?;
-                    }
-                }
-                if action == "up" || action == "tap" {
-                    if action == "tap" {
-                        self.settle_title_mode();
-                        self.finish_control_tap_release(physical);
-                    }
-                    if !self.dispatch_screen_key(
-                        event_loop,
-                        physical,
-                        false,
-                        false,
-                        None,
-                        Source::Agent,
-                    )? && !self.key_press_canceled(physical, false, false)
-                    {
-                        self.native_panel_key_event(physical, false, false);
-                        self.mapped_key_event_from(physical, false, false, Source::Agent)?;
-                        self.release_control_keyboard_standin(physical);
-                    }
-                }
-                ok()
-            }
-            "release" => {
-                self.clear_device_keys();
-                self.client.physical_keys.clear();
-                self.client.screen_state.0.context_menu_input.clear_agent();
-                self.client.mod_keys.set_all_up();
-                self.client.modifiers = winit::keyboard::ModifiersState::empty();
-                let options = self.toggle_options();
-                self.client
-                    .vanilla_mappings
-                    .set_keys_up_on_focus_loss(options);
-                self.set_mapping_held("key.attack", false);
-                self.set_mapping_held("key.use", false);
-                ok()
-            }
-            "mouse" => {
-                let button = match arg(1)? {
-                    "left" => MouseButton::Left,
-                    "right" => MouseButton::Right,
-                    "middle" => MouseButton::Middle,
-                    other => return Err(format!("unknown mouse button {other}").into()),
-                };
-                self.require_world()?;
-                if self.client.screen != Screen::Playing {
-                    return Err(format!(
-                        "mouse needs the playing screen, not {}",
-                        self.screen_name()
-                    )
-                    .into());
-                }
-                let action = arg(2)?;
-                let input = sunrise_client::keybinds::mouse_name(button);
-                let glfw_btn = crate::game::client_side::key_codes::glfw_button(button);
-                let glfw_mods =
-                    crate::game::client_side::key_codes::glfw_modifiers(self.client.modifiers);
-                let mut dispatch_mouse = |pressed: bool| -> Result<()> {
-                    let mut canceled = false;
-                    self.native_mouse_button_pre(glfw_btn, pressed, glfw_mods, &mut canceled);
-                    if !pressed {
-                        self.mod_mappings_button(button, false);
-                    }
-                    if canceled {
-                        return Ok(());
-                    }
-                    if pressed {
-                        self.mod_mappings_button(button, true);
-                    }
-                    self.mapped_mouse_event_from(button, &input, pressed, Source::Agent)?;
-                    self.native_mouse_button_post(glfw_btn, pressed, glfw_mods);
-                    Ok(())
-                };
-                match action {
-                    "down" => dispatch_mouse(true)?,
-                    "up" => dispatch_mouse(false)?,
-                    "click" => {
-                        dispatch_mouse(true)?;
-                        dispatch_mouse(false)?;
-                    }
-                    other => {
-                        return Err(
-                            format!("mouse action must be down, up or click, not {other}").into(),
-                        );
-                    }
-                }
-                ok()
-            }
-            "look" => {
-                self.common.yaw = arg(1)?.parse()?;
-                self.common.pitch = arg(2)?.parse::<f32>()?.clamp(-90.0, 90.0);
-                ok()
-            }
-            "turn" => {
-                let yaw = arg(1)?.parse::<f32>()?;
-                let pitch = arg(2)?.parse::<f32>()?;
-                // Degrees, as `Entity.turn` degrees.
-                self.apply_player_turn(f64::from(yaw / 0.15), f64::from(pitch / 0.15));
-                ok()
-            }
-            "tp" => {
-                let to = Vec3::new(arg(1)?.parse()?, arg(2)?.parse()?, arg(3)?.parse()?);
-                let player = self.common.player.as_mut().ok_or("no player yet")?;
-                player.position = to;
-                player.velocity = Vec3::new(0.0, 0.0, 0.0);
-                player.fall_distance = 0.0;
-                self.common.previous_position = to;
-                ok()
-            }
-            "hotbar" => {
-                let slot: usize = arg(1)?.parse()?;
-                if !(1..=9).contains(&slot) {
-                    return Err("hotbar slot must be 1..9".into());
-                }
-                self.common.selected = slot - 1;
-                ok()
-            }
-            "give" => {
-                self.require_world()?;
-                let name = arg(1)?;
-                let item = if name.contains(':') {
-                    name.to_owned()
-                } else {
-                    format!("minecraft:{name}")
-                };
-                let info = self
-                    .common
-                    .res
-                    .items()
-                    .get(&item)
-                    .ok_or_else(|| format!("unknown item {item}"))?;
-                let count: u32 = words.get(2).map_or(Ok(1), |c| c.parse())?;
-                // Single player's inventory is its server thread's player's.
-                if let Some(server) = &self.client.integrated {
-                    let command = format!("give @s {item} {count}");
-                    server
-                        .ask(|reply| {
-                            OwnerRequest::Control(ControlRequest::ConsoleCommand { command, reply })
-                        })
-                        .ok_or(NO_ANSWER)?;
-                    return Ok(Some(json!({ "ok": true, "given": count })));
-                }
-                let max = info.max_stack;
-                let mut given = 0;
-                // Stop once the inventory is full.
-                while given < count {
-                    let n = (count - given).min(max);
-                    let rest = self
-                        .add_stack_to_inventory(ItemStack {
-                            item: item.as_str().into(),
-                            count: n,
-                            damage: 0,
-                            extra: None,
-                        })
-                        .map_or(0, |r| r.count);
-                    given += n - rest;
-                    if rest > 0 {
-                        break;
-                    }
-                }
-                Ok(Some(json!({ "ok": true, "given": given })))
-            }
-            "render-distance" => {
-                let n: i32 = arg(1)?.parse()?;
-                let max = sunrise_level::sim_settings::MAX_RENDER_DISTANCE;
-                if !(2..=max).contains(&n) {
-                    return Err(format!("render distance must be 2..{max}").into());
-                }
-                self.client.settings.set_render_distance(n);
-                self.apply_settings();
-                ok()
-            }
-            "time" => {
-                let time: i64 = arg(1)?.parse()?;
-                self.common.world.day_time = time;
-                // Single player's clock is its server thread's.
-                if let Some(server) = &self.client.integrated {
-                    server
-                        .ask(|done| {
-                            OwnerRequest::Control(ControlRequest::SetDayTime { time, done })
-                        })
-                        .ok_or(NO_ANSWER)?;
-                }
-                ok()
-            }
-            "summon" => {
-                self.require_world()?;
-                let baby = words.contains(&"baby");
-                let nums: Vec<f64> = words[2..].iter().filter_map(|w| w.parse().ok()).collect();
-                let at = (nums.len() >= 3).then(|| [nums[0], nums[1], nums[2]]);
-                let kind = arg(1)?.to_owned();
-                // Single player on its server thread: spawn in the owner's level
-                // so the mob enters the server tick loop and is tracked to clients.
-                if let Some(server) = &self.client.integrated {
-                    let at = match at {
-                        Some(a) => a,
-                        None => self.common.default_summon_position()?,
-                    };
-                    let id = server
-                        .ask(|reply| {
-                            OwnerRequest::Control(ControlRequest::Summon {
-                                kind,
-                                at,
-                                baby,
-                                reply,
-                            })
-                        })
-                        .ok_or(NO_ANSWER)??;
-                    return Ok(Some(json!({ "ok": true, "id": id })));
-                }
-                Err("summon requires an integrated server".into())
-            }
-            "mobs" => {
-                self.require_world()?;
-                let radius: f64 = words.get(1).map_or(Ok(64.0), |r| r.parse())?;
-                if let Some(server) = &self.client.integrated {
-                    let center = self
-                        .common
-                        .player
-                        .as_ref()
-                        .map_or(Vec3::ZERO, |p| p.position);
-                    let value = server
-                        .ask(|reply| {
-                            OwnerRequest::Control(ControlRequest::MobsAt {
-                                radius,
-                                center,
-                                reply,
-                            })
-                        })
-                        .ok_or(NO_ANSWER)?;
-                    return Ok(Some(value));
-                }
-                Ok(Some(self.common.control_mobs(radius)))
-            }
-            "hurtlog" => {
-                self.require_world()?;
-                if let Some(server) = &self.client.integrated {
-                    let value = server
-                        .ask(|reply| OwnerRequest::Control(ControlRequest::HurtLog(reply)))
-                        .ok_or(NO_ANSWER)?;
-                    return Ok(Some(value));
-                }
-                Ok(Some(self.client_control_hurt_log()))
-            }
-            "resume" => {
-                if self.client.screen == Screen::Paused {
-                    self.set_screen(Screen::Playing);
-                }
-                ok()
-            }
-            "screenshot" => {
-                let renderer = self.client.renderer.0.as_mut().ok_or("no renderer yet")?;
-                if self.client.pending_screenshot.0.is_some() {
-                    return Err("a screenshot is already pending".into());
-                }
-                arg(1)?;
-                // The rest of the line: a path may hold spaces.
-                let path = line.trim_start().strip_prefix("screenshot").unwrap_or("");
-                renderer.screenshot = Some(sunrise_client::gfx::ScreenshotRequest {
-                    path: path.trim().into(),
-                    size: None,
-                    scaled: false,
-                    background: false,
-                });
-                self.client.pending_screenshot.0 = Some(reply.clone());
-                Ok(None)
-            }
-            "chat" => {
-                let text = line.trim_start().strip_prefix("chat").unwrap_or("").trim();
-                if self.client.remote.is_some() {
-                    // As typed into the chat screen: history, then the client chat event.
-                    self.handle_chat_input(text);
-                    return Ok(Some(json!({
-                        "ok": true,
-                        "chat": self
-                            .remote_chat(5)
-                            .unwrap_or_else(|| self.client.chat_ui.chat.recent_lines(5)),
-                    })));
-                }
-                // Client commands (NeoForge `ClientCommandHandler`) run on title and options
-                // screens too, before any world opens.
-                if let Some(command) = text.strip_prefix('/')
-                    && self.run_client_native_command(command).is_some()
-                {
-                    return Ok(Some(json!({
-                        "ok": true,
-                        "chat": self.client.chat_ui.chat.recent_lines(5),
-                    })));
-                }
-                self.require_world()?;
-                // As if typed: a client mod's command runs before the line
-                // reaches the server, and the Chat option's restrictions and
-                // the recent list apply to a connected server too.
-                self.handle_chat_input(text);
-                Ok(Some(
-                    json!({ "ok": true, "chat": self.client.chat_ui.chat.recent_lines(5) }),
-                ))
-            }
-            "type" => {
-                let text = line
-                    .trim_start()
-                    .strip_prefix("type")
-                    .unwrap_or("")
-                    .strip_prefix(' ')
-                    .unwrap_or("");
-                if self.observed_screen_view().is_none()
-                    && !self.dialog_open()
-                    && !self.title_input_active()
-                {
-                    self.require_world()?;
-                }
-                self.client.narration.keyboard_action();
-                if self.context_menu_open() {
-                    return ok();
-                }
-                if text == "\\b" {
-                    if self.preset_editor_title().is_some() {
-                        self.dispatch_screen_key(
-                            event_loop,
-                            KeyCode::Backspace,
-                            true,
-                            false,
-                            None,
-                            Source::Agent,
-                        )?;
-                    } else {
-                        self.type_into_screen(text)?;
-                    }
-                    return ok();
-                }
-                let mut typed = Ok(());
-                if self.observed_screen_view().is_some() {
-                    self.screen_chars_dispatch(text, |game, c| {
-                        if game.preset_editor_title().is_some() {
-                            return game.preset_editor_type_text(c);
-                        }
-                        if typed.is_err() {
-                            return false;
-                        }
-                        match game.type_into_screen(c) {
-                            Ok(()) => true,
-                            Err(e) => {
-                                typed = Err(e);
-                                false
-                            }
-                        }
-                    });
-                } else {
-                    self.screen_text_each(text, |game, c| {
-                        if typed.is_ok() {
-                            typed = game.type_into_screen(c);
-                        }
-                    });
-                }
-                typed?;
-                ok()
-            }
-            "options" => {
-                use sunrise_client::options_ui::Page;
-                let page = match words.get(1).copied().unwrap_or("main") {
-                    "main" => Page::Main,
-                    "video" => Page::Video,
-                    "sound" => Page::Sound,
-                    "controls" => Page::Controls,
-                    "keybinds" => Page::KeyBinds,
-                    "mouse" => Page::Mouse,
-                    "chat" => Page::Chat,
-                    "accessibility" => Page::Accessibility,
-                    "language" => Page::Language,
-                    "font" => Page::Font,
-                    "packs" => Page::Packs,
-                    "mods" => Page::Mods,
-                    "shader-packs" => Page::ShaderPacks,
-                    "extras" => Page::Extras,
-                    "credits" => Page::Credits,
-                    "sunrise" => Page::Sunrise,
-                    "agent" => Page::Agent,
-                    other => return Err(format!("unknown options page {other}").into()),
-                };
-                if self.client.screen == Screen::Playing && self.client.title.0.is_none() {
-                    self.capture(false);
-                }
-                self.open_options(self.client.title.0.is_some());
-                self.client.chat_ui.options.show(page);
-                if sunrise_client::options_ui::OptionsUi::lists_shader_packs(page) {
-                    self.client.settings.shader_packs =
-                        sunrise_client::shader_pack_list::scan(&Self::shader_packs_dir());
-                    // A pack may have been replaced under the same name.
-                    self.client.native_shaders.pick_hdr.get_mut().forget();
-                    self.open_shader_options();
-                }
-                ok()
-            }
-            "chat-log" => {
-                let n = words.get(1).map_or(Ok(10), |n| n.parse())?;
-                let lines = self
-                    .remote_chat(n)
-                    .unwrap_or_else(|| self.client.chat_ui.chat.recent_lines(n));
-                Ok(Some(json!({ "chat": lines })))
-            }
-            "narration" => {
-                // NarratorStatus's options.txt names: off, all, chat, system.
-                let status = sunrise_narrator::status().key().rsplit('.').next();
-                Ok(Some(json!({
-                    "status": status,
-                    "active": sunrise_narrator::is_active(),
-                    "recent": sunrise_narrator::recent(),
-                })))
-            }
-            "stats" => {
-                let mut summary = self.summary_with_passes();
-                if words[1..].contains(&"raw") {
-                    self.add_raw_series(&mut summary);
-                }
-                if words[1..].contains(&"reset") {
-                    self.reset_frame_stats();
-                }
-                Ok(Some(summary))
-            }
-            "bench" => {
-                let seconds: f64 = arg(1)?.parse()?;
-                // `Duration::from_secs_f64` panics on a negative, NaN or huge number.
-                if !(seconds.is_finite() && (0.0..=86_400.0).contains(&seconds)) {
-                    return Err("bench takes 0 to 86400 seconds".into());
-                }
-                if self.client.pending_bench.0.is_some() {
-                    return Err("a benchmark is already running".into());
-                }
-                self.reset_frame_stats();
-                self.client.pending_bench.0 = Some((
-                    Instant::now() + Duration::from_secs_f64(seconds),
-                    reply.clone(),
-                    words[2..].contains(&"raw"),
-                ));
-                Ok(None)
-            }
-            "fly" => {
-                self.require_world()?;
-                if self.client.flight.0.is_some() || self.client.pending_bench.0.is_some() {
-                    return Err("a benchmark is already running".into());
-                }
-                let n = |i: usize| -> Result<f64> { Ok(arg(i)?.parse()?) };
-                let pitch = words.get(8).map_or(Ok(10.0), |p| p.parse::<f32>())?;
-                let raw = words.get(9) == Some(&"raw");
-                if raw {
-                    self.common
-                        .world
-                        .block_entities
-                        .take_column_unload_entries();
-                }
-                self.reset_frame_stats();
-                self.client.flight.0 = Some(Flight {
-                    from: Vec3::new(n(1)?, n(2)?, n(3)?),
-                    to: Vec3::new(n(4)?, n(5)?, n(6)?),
-                    pitch,
-                    started: Instant::now(),
-                    seconds: n(7)?.max(0.1),
-                    raw,
-                    upload_queue_work: [0; 2],
-                    mesh_uploads: [0; 2],
-                    reply: reply.clone(),
-                    tick_ms: Vec::new(),
-                });
-                Ok(None)
-            }
-            "open" => {
-                if self.client.title.0.is_none() {
-                    return Err("a world is already open".into());
-                }
-                let folder = arg(1)?;
-                let seed = words.get(2).map(|s| s.parse::<i64>()).transpose()?;
-                let creative = words.get(3) == Some(&"creative");
-                self.open_world(folder, Some(folder), seed, creative, None)?;
-                ok()
-            }
-            "connect" => {
-                if self.client.title.0.is_none() {
-                    return Err("leave the current world first".into());
-                }
-                let name = words
-                    .get(2)
-                    .map_or_else(|| self.common.options.player_name(), |n| (*n).to_owned());
-                self.connect_server(arg(1)?, &name)?;
-                ok()
-            }
-            "credits" => {
-                let poem = words.get(1) == Some(&"poem");
-                let hold = words
-                    .get(1 + usize::from(poem))
-                    .map(|s| s.parse::<f32>())
-                    .transpose()?;
-                if self.client.screen != Screen::Win {
-                    let finish = if self.client.screen == Screen::Options {
-                        super::win::Finish::Options
-                    } else {
-                        super::win::Finish::Closed
-                    };
-                    self.open_win_screen(poem, finish);
-                }
-                if let Some(scroll) = hold {
-                    self.hold_win_screen(scroll);
-                }
-                ok()
-            }
-            "respawn" => {
-                if self.client.remote.is_none() || self.client.screen != Screen::Dead {
-                    return Err("respawn needs the death screen on a server".into());
-                }
-                self.remote_respawn();
-                ok()
-            }
-            "disconnect" => {
-                if self.client.remote.is_none() {
-                    return Err("not connected to a server".into());
-                }
-                self.leave_server(None)?;
-                ok()
-            }
-            "save" | "save-all" => {
-                self.require_world()?;
-                // `save-all` is like `save-all flush`: it also rewrites chunks
-                // that were not modified (the save round-trip harness compares
-                // them with vanilla's files).
-                let all = words[0] == "save-all";
-                // Single player's world is its server thread's.
-                if let Some(server) = &self.client.integrated {
-                    server
-                        .ask(|reply| OwnerRequest::Control(ControlRequest::Save { all, reply }))
-                        .ok_or(NO_ANSWER)??;
-                } else {
-                    return Err("save requires a single-player world".into());
-                }
-                ok()
-            }
-            "dragon-hurt" => {
-                // Test hook: damage the dragon's head as the player would.
-                let amount: f32 = arg(1)?.parse()?;
-                let server = self
-                    .client
-                    .integrated
-                    .as_ref()
-                    .ok_or("dragon-hurt requires a single-player world")?;
-                server
-                    .ask(|reply| {
-                        OwnerRequest::Control(ControlRequest::DragonHurt { amount, reply })
-                    })
-                    .ok_or(NO_ANSWER)??;
-                ok()
-            }
-            "quit" => {
-                self.begin_closing_save(true)?;
-                ok()
-            }
-            other => match self.station_command(&words)? {
-                Some(value) => Ok(Some(value)),
-                None => Err(format!("unknown command {other}; try help").into()),
-            },
-        }
-    }
-
     pub(in crate::game::client_side) fn require_world(&self) -> Result<()> {
         if self.client.title.0.is_some() {
             return Err("no world open; use: open WORLD [SEED] [creative]".into());
@@ -1471,7 +315,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Release modifier, physical-key and debug-key state for the up half of a socket `key … tap`.
     #[inline(always)]
-    fn finish_control_tap_release(&mut self, physical: KeyCode) {
+    pub(in crate::game) fn finish_control_tap_release(&mut self, physical: KeyCode) {
         self.press_modifier_key(physical, false);
         let tap_menu = self.context_menu_key_active();
         if !tap_menu
@@ -1548,49 +392,14 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    /// The hurts and melee attacks the local player logged since the last call
-    /// (`PlayerMotion::hurt_log`, `attack_log`), taken out.
-    pub(in crate::game) fn client_control_hurt_log(&mut self) -> Value {
-        fn drain(
-            name: &str,
-            hurt_log: &mut Vec<sunrise_sim::health::HurtRecord>,
-            attack_log: &mut Vec<sunrise_sim::health::AttackRecord>,
-        ) -> Value {
-            let hurts: Vec<Value> = hurt_log
-                .drain(..)
-                .map(|r| {
-                    json!({
-                        "t": r.game_time, "source": r.source, "amount": r.amount,
-                        "blocked": r.blocked, "taken": r.taken, "hurt": r.hurt,
-                        "armor": r.armor, "toughness": r.toughness, "health": r.health,
-                        "fire_ticks": r.fire_ticks, "knockback": r.knockback,
-                    })
-                })
-                .collect();
-            let attacks: Vec<Value> = attack_log
-                .drain(..)
-                .map(|r| {
-                    json!({
-                        "t": r.game_time, "target": r.target, "id": r.id, "killed": r.killed, "amount": r.amount,
-                        "scale": r.scale, "crit": r.crit, "landed": r.landed, "dealt": r.dealt,
-                    })
-                })
-                .collect();
-            json!({ "name": name, "hurts": hurts, "attacks": attacks })
-        }
-        let mut players = Vec::new();
-        if let Some(p) = self.common.player.as_mut() {
-            players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
-        }
-        json!({ "ok": true, "players": players })
-    }
-
     pub(in crate::game::client_side) fn control_status(&self) -> Value {
         let player = self.common.player.as_ref().map(|p| {
             json!({
                 "position": [p.position.x, p.position.y, p.position.z],
                 "velocity": [p.velocity.x, p.velocity.y, p.velocity.z],
                 "on_ground": p.ground.on_ground,
+                // Abilities.flying, which the harnesses toggle and check before a flight.
+                "flying": p.flying,
                 "health": p.health.health(),
                 // The maximum the HUD's hearts last read (its cached value).
                 "max_health": p
@@ -1784,13 +593,6 @@ impl crate::game::ClientGame<'_> {
         status["border"] = json!({ "center": self.border.center(), "size": self.border.size() });
         // The scoreboard sidebar the HUD shows.
         status["sidebar"] = self.sidebar_status();
-        // Who caused the input, and whether a repro recording runs.
-        let mut input = self.client.input_trace.0.summary();
-        self.client
-            .repro
-            .0
-            .fill_summary(&mut input, self.client.input_trace.0.events());
-        status["input"] = input;
         status
     }
 }
@@ -1810,118 +612,16 @@ pub(in crate::game) fn vendor_name(id: u32) -> String {
     }
 }
 
-/// The key a `key <name> tap|up` command releases, whatever its handler does.
-/// A `key KEY down|up|tap|repeat` line's key and action.
-pub(in crate::game) fn socket_key(line: &str) -> Option<(KeyCode, &str)> {
-    let mut words = line.split_whitespace();
-    match (words.next(), words.next(), words.next()) {
-        (Some("key"), Some(key), Some(action @ ("down" | "up" | "tap" | "repeat"))) => {
-            Some((key_code(key)?, action))
-        }
-        _ => None,
-    }
-}
-
-pub(in crate::game) fn released_modifier(line: &str) -> Option<KeyCode> {
-    let mut words = line.split_whitespace();
-    match (words.next(), words.next(), words.next()) {
-        (Some("key"), Some(key), Some("tap" | "up")) => key_code(key),
-        _ => None,
-    }
-}
-
-pub(in crate::game) fn key_code(name: &str) -> Option<KeyCode> {
-    let name = name.to_ascii_lowercase();
-    // The game's own names (`key.keyboard.w`), which a recording writes.
-    if let Some(code) = sunrise_client::keybinds::key_code(&name) {
-        return Some(code);
-    }
-    let letters = [
-        KeyCode::KeyA,
-        KeyCode::KeyB,
-        KeyCode::KeyC,
-        KeyCode::KeyD,
-        KeyCode::KeyE,
-        KeyCode::KeyF,
-        KeyCode::KeyG,
-        KeyCode::KeyH,
-        KeyCode::KeyI,
-        KeyCode::KeyJ,
-        KeyCode::KeyK,
-        KeyCode::KeyL,
-        KeyCode::KeyM,
-        KeyCode::KeyN,
-        KeyCode::KeyO,
-        KeyCode::KeyP,
-        KeyCode::KeyQ,
-        KeyCode::KeyR,
-        KeyCode::KeyS,
-        KeyCode::KeyT,
-        KeyCode::KeyU,
-        KeyCode::KeyV,
-        KeyCode::KeyW,
-        KeyCode::KeyX,
-        KeyCode::KeyY,
-        KeyCode::KeyZ,
-    ];
-    let digits = [
-        KeyCode::Digit0,
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-    ];
-    if let [c] = name.as_bytes() {
-        return match c {
-            b'a'..=b'z' => Some(letters[usize::from(c - b'a')]),
-            b'0'..=b'9' => Some(digits[usize::from(c - b'0')]),
-            _ => None,
-        };
-    }
-    Some(match name.as_str() {
-        "space" => KeyCode::Space,
-        "shift" | "lshift" => KeyCode::ShiftLeft,
-        "ctrl" | "control" | "lctrl" => KeyCode::ControlLeft,
-        // The edit modifier on macOS (Cmd+A selects all there).
-        "super" | "cmd" | "meta" => KeyCode::SuperLeft,
-        "esc" | "escape" => KeyCode::Escape,
-        "tab" => KeyCode::Tab,
-        "enter" | "return" => KeyCode::Enter,
-        "f1" => KeyCode::F1,
-        "f2" => KeyCode::F2,
-        "f3" => KeyCode::F3,
-        "f4" => KeyCode::F4,
-        "f5" => KeyCode::F5,
-        "f6" => KeyCode::F6,
-        "f11" => KeyCode::F11,
-        "slash" | "/" => KeyCode::Slash,
-        "backspace" => KeyCode::Backspace,
-        "pageup" => KeyCode::PageUp,
-        "pagedown" => KeyCode::PageDown,
-        "left" => KeyCode::ArrowLeft,
-        "right" => KeyCode::ArrowRight,
-        "up" => KeyCode::ArrowUp,
-        "down" => KeyCode::ArrowDown,
-        _ => return None,
-    })
-}
-
-/// The (times, detail) switches `gpu-passes [on|off|detail]` leaves, given the current ones.
+/// The (times, detail) switches a `gpu-passes` mode leaves, given the current ones.
 pub(in crate::game) fn gpu_pass_switches(
-    word: Option<&str>,
+    mode: Option<GpuPassMode>,
     now: (bool, bool),
-) -> Result<(bool, bool)> {
-    match word {
-        None => Ok(now),
-        Some("on") => Ok((true, false)),
-        Some("detail") => Ok((true, true)),
-        Some("off") => Ok((false, false)),
-        Some(other) => Err(format!("unknown gpu pass mode {other}").into()),
+) -> (bool, bool) {
+    match mode {
+        None => now,
+        Some(GpuPassMode::On) => (true, false),
+        Some(GpuPassMode::Detail) => (true, true),
+        Some(GpuPassMode::Off) => (false, false),
     }
 }
 
@@ -1949,10 +649,6 @@ pub(in crate::game::client_side) fn title_owns_text(screen: &Screen, title_up: b
     title_up && *screen == Screen::Playing
 }
 
-use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
-
-use sunrise_gameplay_common::game::memory_common::MemoryCommonGameExt1 as _;
-
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 
 #[cfg(test)]
@@ -1968,25 +664,6 @@ pub(in crate::game) mod tests {
     }
 
     #[test]
-    fn hello_names_the_protocol_the_release_and_the_command_groups() {
-        let reply = hello();
-        assert_eq!(reply["release"], sunrise_core::release::VERSION);
-        let protocol = reply["protocol"].as_str().unwrap();
-        let parts: Vec<_> = protocol.split('.').collect();
-        assert!(
-            parts.len() == 3 && parts.iter().all(|p| p.parse::<u32>().is_ok()),
-            "{protocol}"
-        );
-        let features = reply["features"].as_array().unwrap();
-        assert!(!features.is_empty());
-        let mut names: Vec<_> = features.iter().filter_map(Value::as_str).collect();
-        assert_eq!(names.len(), features.len());
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), features.len(), "a group is named twice");
-    }
-
-    #[test]
     fn gpu_passes_detail_replies_detail_and_on_turns_it_off_again() {
         let support = pack_timing::DetailSupport {
             parts: pack_timing::PartsMode::SeparatePasses,
@@ -1994,14 +671,14 @@ pub(in crate::game) mod tests {
             counters: true,
             fragment_unit: Some(pack_timing::FragmentUnit::Quad),
         };
-        let (passes, detail) = gpu_pass_switches(Some("detail"), (false, false)).unwrap();
+        let (passes, detail) = gpu_pass_switches(Some(GpuPassMode::Detail), (false, false));
         let reply = gpu_passes_reply(passes, detail, Some(support));
         assert_eq!(reply["detail"], true);
         assert_eq!(reply["gpu_passes"], true);
         assert_eq!(reply["parts_mode"], "separate_passes");
         assert_eq!(reply["counters"], true);
         assert_eq!(reply["fragment_unit"], "quad");
-        let (passes, detail) = gpu_pass_switches(Some("on"), (passes, detail)).unwrap();
+        let (passes, detail) = gpu_pass_switches(Some(GpuPassMode::On), (passes, detail));
         let reply = gpu_passes_reply(passes, detail, None);
         assert_eq!(
             (reply["gpu_passes"].as_bool(), reply["detail"].as_bool()),
@@ -2012,27 +689,10 @@ pub(in crate::game) mod tests {
             (true, Some(false))
         );
         assert_eq!(
-            gpu_pass_switches(Some("off"), (true, true)).unwrap(),
+            gpu_pass_switches(Some(GpuPassMode::Off), (true, true)),
             (false, false)
         );
-        assert_eq!(gpu_pass_switches(None, (true, true)).unwrap(), (true, true));
-        assert!(gpu_pass_switches(Some("nope"), (false, false)).is_err());
-    }
-
-    #[test]
-    fn taps_and_ups_always_release_their_key() {
-        for line in ["key shift tap", "key shift up", "key  Shift  up"] {
-            assert_eq!(released_modifier(line), Some(KeyCode::ShiftLeft), "{line}");
-        }
-        for line in [
-            "key shift down",
-            "key shift repeat",
-            "key shift",
-            "keys shift up",
-            "key nope up",
-        ] {
-            assert_eq!(released_modifier(line), None, "{line}");
-        }
+        assert_eq!(gpu_pass_switches(None, (true, true)), (true, true));
     }
 
     #[test]

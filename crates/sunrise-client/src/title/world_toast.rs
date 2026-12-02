@@ -11,6 +11,10 @@ pub(super) enum WorldToast {
     AccessFailure(String),
 }
 impl WorldToast {
+    pub(super) fn system_toast(&self) -> crate::toasts::SystemToast {
+        let (title, message) = self.text();
+        crate::toasts::SystemToast::new(title, Some(message))
+    }
     pub(super) fn text(&self) -> (Text, Text) {
         match self {
             Self::Created { folder, bytes } => (

@@ -14,7 +14,10 @@ pub trait PlayerMenusBackend {
     /// stale players and players held out by another active turn. Client screen visibility
     /// does not change the menu's backing indices.
     /// Reads for the acting player use their current inventory, equipment, cursor and ender
-    /// contents. On a client, refuses stale players and unsupported menu layouts.
+    /// contents. On a client, answers for every menu the server opens
+    /// (`AbstractContainerMenu`: each vanilla `MenuType`, a mount's inventory and a mod's menu)
+    /// and refuses stale players. A lectern's menu (`LecternMenu`) has its one book slot,
+    /// which reads as unavailable there: the client keeps the book's pages, not its stack.
     fn player_container_menu(&self, player: PlayerRef) -> Option<MenuRef>;
     /// Side: server.
     /// The player's container counter (`ServerPlayer.containerCounter`): the window id the

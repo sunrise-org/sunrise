@@ -57,7 +57,7 @@ type WindowId = i32;
 struct ActiveEventLoop;
 struct Window;
 impl Window { fn id(&self) -> i32 { 7 } }
-mod input_trace {
+mod input_origin {
     #[derive(Clone, Copy)]
     pub enum InputOrigin { User, Agent, Game }
 }
@@ -106,7 +106,7 @@ impl ClientGame {
     // `game/interface/pointer_capture.rs`: a mod screen's deferred pointer grab; no mod screen here.
     fn apply_pointer_grab_request(&mut self) {}
     fn handle_window_event(&mut self, _: &ActiveEventLoop, _: WindowId, mut event: WindowEvent,
-                           _: input_trace::InputOrigin) {
+                           _: input_origin::InputOrigin) {
         self.calls.push("handle"); self.client.modifiers = 0;
         if let WindowEvent::KeyboardInput { event, .. } = &mut event { event.physical_key = PhysicalKey::Code(99); event.text = ""; }
         if self.early { return; }

@@ -115,7 +115,7 @@ def checks(out, name, counts):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin-dir', help='prebuilt sunrise-client and sunrise-ctl (default: build them)')
+    parser.add_argument('--bin-dir', help='prebuilt sunrise-official and sunrise-ctl (default: build them)')
     parser.add_argument('--resources', default=str(lab.RESOURCES), help='the prepared resources the game reads')
     parser.add_argument('-j', '--jobs', type=int, help='cargo build jobs')
     args = parser.parse_args()

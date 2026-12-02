@@ -60,6 +60,59 @@ pub trait ClientOptionsClientHost {
     /// A snapshot of the current audio preferences.
     fn audio_options(&self) -> ClientAudioOptions;
     /// Side: client.
+    /// Sets the input preferences to `options`, as the Controls and Mouse Settings screens do:
+    /// each field that differs from [`Self::input_options`] goes through its option
+    /// (`OptionInstance.set`), `options.txt` is saved (`Options.save`) and the change applies at
+    /// once. Fields equal to the current snapshot are left alone, so read, change one field and
+    /// pass the snapshot back. A value the option refuses (a sensitivity outside 0 to 1) becomes
+    /// that option's default, as `OptionInstance.set` does. `smooth_camera` is not an
+    /// `options.txt` option (`Options.smoothCamera`): it changes for this run and is not saved.
+    /// Does nothing on a host without a client. Writes one file: call it on a change, not
+    /// every tick.
+    fn set_input_options(&mut self, options: ClientInputOptions);
+    /// Side: client.
+    /// Sets the graphics preferences to `options`, as the Video Settings screen does, saving and
+    /// applying as [`Self::set_input_options`] does (refused values become the default, equal
+    /// fields are left alone). `vsync`, `view_bobbing` and `clouds` write the player's option:
+    /// while a mod's [`Self::set_session_vsync`], [`Self::set_session_view_bobbing`] or
+    /// [`Self::set_session_clouds`] value is set, that value stays in effect and the getter keeps
+    /// reading it. A changed `fullscreen` switches the
+    /// window as the Fullscreen option does.
+    fn set_graphics_options(&mut self, options: ClientGraphicsOptions);
+    /// Side: client.
+    /// Sets the GUI, accessibility, language, skin and online preferences to `options`, as the
+    /// options screens that hold them do (Video Settings, Accessibility, Language, Skin
+    /// Customization, Online), saving and applying as [`Self::set_input_options`] does. A changed
+    /// `language` is loaded, as the Language screen's Done does. `gui_scale` is the option
+    /// (0 = automatic): read [`Self::gui_scale`] after it for the scale the window applies.
+    fn set_gui_options(&mut self, options: ClientGuiOptions);
+    /// Side: client.
+    /// Sets the chat preferences to `options`, as the Chat Settings screen does, saving and
+    /// applying as [`Self::set_input_options`] does; the chat shows what a changed visibility
+    /// allows at once (`LocalPlayer.refreshChatAbilities`).
+    fn set_chat_options(&mut self, options: ClientChatOptions);
+    /// Side: client.
+    /// Sets the audio preferences to `options`, as the Music & Sounds screen does, saving and
+    /// applying as [`Self::set_input_options`] does: the volumes change what plays at once, and a
+    /// changed `sound_device` opens that device as the Device button does.
+    fn set_audio_options(&mut self, options: ClientAudioOptions);
+    /// Side: client.
+    /// Binds the vanilla mapping `name` (`key.jump`) to the key or mouse button `key`
+    /// (`key.keyboard.j`, `key.mouse.left`, `key.keyboard.unknown` for none), as Key Binds does
+    /// (`Options.setKey`): the new key counts from the next input and `options.txt` is saved.
+    /// Returns [`MappingError::Unknown`] for a name that is not a vanilla mapping,
+    /// [`MappingError::UnknownBinding`] for a key name Controls doesn't know and
+    /// [`MappingError::Unavailable`] on a host without a client; a refusal changes nothing. A
+    /// mod's own mappings are rebound with [`ModKeyMappingRef::set_binding`].
+    fn set_key_mapping(&mut self, name: &str, key: &str) -> Result<(), MappingError>;
+    /// Side: client.
+    /// Opens one of vanilla's options screens or the credits, as its button on the options
+    /// screen does, over the world or over the title screen. Its Done goes back to the options screen, and the options screen's Done to where it was
+    /// opened from, as when the player walked there. A screen hook that cancels the opening
+    /// leaves it unopened. Does nothing on a host without a client.
+    #[game_method(open_vanilla_screen)]
+    fn open_screen(&mut self, screen: VanillaScreen);
+    /// Side: client.
     /// Whether a shader pack is currently loaded and active (Iris's
     /// `IrisApi.isShaderPackInUse()`). `false` on a server, when no renderer
     /// exists, or while no shader pack is running.

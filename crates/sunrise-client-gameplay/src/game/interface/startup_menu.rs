@@ -774,13 +774,9 @@ impl Loading {
                 // Mods' settings pages and config screens open only in a running game.
                 Event::NativeSettings(_) | Event::NativeSetting(..) | Event::ModConfigScreen(_) => {
                 }
-                // The startup menu runs before the game opens a control socket,
-                // and before its sound engine (no clicks, no volume previews,
-                // and no music tracks to list or play).
+                // The startup menu runs before the game's sound engine (no clicks, no
+                // volume previews, and no music tracks to list or play).
                 Event::ButtonClick
-                | Event::CopyAgentDetails
-                | Event::ToggleRecording
-                | Event::ExportRepro
                 | Event::ListMusicTracks
                 | Event::PlayMusicTrack(..)
                 | Event::Volume(..) => {}

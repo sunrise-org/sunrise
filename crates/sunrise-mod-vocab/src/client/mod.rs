@@ -38,6 +38,7 @@ pub mod hud_mode;
 pub(crate) mod indirect_draw;
 pub(crate) mod key_mapping;
 pub(crate) mod keyframe_animation;
+pub(crate) mod lan_publish;
 pub(crate) mod menu_screen;
 pub(crate) mod mod_key_refusal;
 // hidden: module of an API-owned render value; mods use the re-export
@@ -70,6 +71,7 @@ pub(crate) mod posed_parts;
 pub(crate) mod recipe_page;
 pub(crate) mod render_pipeline;
 pub(crate) mod render_state_data;
+pub(crate) mod saves;
 pub(crate) mod scene;
 pub(crate) mod screen_slot_refusal;
 pub(crate) mod screenshot;

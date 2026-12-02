@@ -227,12 +227,6 @@ impl WinScreen {
     pub fn scroll(&self) -> f32 {
         self.scroll
     }
-    /// Stay `scroll` pixels in (until a key changes the speed), for
-    /// screenshots.
-    pub fn hold(&mut self, scroll: f32) {
-        self.scroll = scroll;
-        self.scroll_speed = 0.0;
-    }
     /// The poem's End portal or scrolling credits background and vignette.
     pub fn draw_background(
         &self,

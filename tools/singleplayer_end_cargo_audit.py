@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check #1518: mobs and dropped items go through an End gateway.
 
-Build sunrise-client and sunrise-ctl with the fast profile first, then run:
+Build sunrise-official and sunrise-ctl with the fast profile first, then run:
   python3 tools/singleplayer_end_cargo_audit.py --case gateway
 Runs singleplayer on its server thread: a cow and a seven-diamond stack stand in a gateway in the End, and both are
 expected to leave it and land at the gateway's exit, the stack with its seven
@@ -58,7 +58,7 @@ def run(bin_dir, resources):
         home = Path(env['SUNRISE_HOME'])
         socket = work / 'game.sock'
         cli = Cli(bin_dir / 'sunrise-ctl', socket, home, env)
-        args = [str(bin_dir / 'sunrise-client'), '--resources', str(resources),
+        args = [str(bin_dir / 'sunrise-official'), '--resources', str(resources),
                 '--world', 'cargo', '--creative', '--seed', '4242', '--offscreen',
                 '--render-distance', '4', '--control', '--control-socket', str(socket)]
         with (work / 'game.log').open('w') as log:

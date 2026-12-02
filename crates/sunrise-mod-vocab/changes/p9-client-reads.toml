@@ -1,0 +1,16 @@
+ids = [
+  "method:prelude::NetworkClientHost::chat_lines",
+  "method:prelude::ClientViewClientHost::level_ready",
+  "method:prelude::ScreensClientHost::open_dialog",
+  "method:prelude::ScreensClientHost::chat_input",
+  "type:ChatInputView",
+  "type:ChatSuggestionsView",
+  "type:DialogAfterAction",
+  "type:DialogBody",
+  "type:DialogInput",
+  "type:DialogInputValue",
+  "type:DialogKind",
+  "type:DialogView",
+]
+why = "Client reads an agent or test mod answers with (#7300, P9): the chat's whole messages including the client's own lines (ChatComponent.allMessages), whether the world has finished loading (LevelLoadStatusManager.levelReady), the open server dialog with its live input values (DialogScreen) and the chat box with its shown suggestions (ChatScreen.input, CommandSuggestions)."
+migrate = "Additive: nothing to change."

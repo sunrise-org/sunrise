@@ -77,7 +77,7 @@ class Session:
         self.game_dir = self.root / 'game'
         self.game_dir.mkdir()
         self.bins, self.out, self.name = bins, out, name
-        self.binary = bins / 'sunrise-client'
+        self.binary = bins / 'sunrise-official'
         self.socket = self.root / 'ctl.sock'
         self.env = lab.game_env({k: v for k, v in os.environ.items()
                                  if k not in ('SUNRISE_HOME', 'SUNRISE_LAUNCHER_HOME',
@@ -394,7 +394,7 @@ SCENARIOS = {'pack': pack_scenario, 'mod': mod_scenario, 'replace': replace_scen
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--bin-dir', help='a build with sunrise-client, sunrise-ctl and '
+    parser.add_argument('--bin-dir', help='a build with sunrise-client, sunrise-official, sunrise-ctl and '
                                           'sunrise-mod-dimension-game (default: build them, fast profile)')
     parser.add_argument('--scenario', choices=list(SCENARIOS), action='append')
     parser.add_argument('--out', default=str(ROOT / '.local/mod-dimensions-e2e'), help='logs go here')
@@ -404,9 +404,10 @@ def main():
     if args.bin_dir:
         bins = Path(args.bin_dir).resolve()
     else:
-        subprocess.run(['cargo', 'build', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib',
-                        '-p', 'sunrise-mod-dimension-game', '--bin', 'sunrise-client', '--bin', 'sunrise-ctl',
+        subprocess.run(['cargo', 'build', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl', '-p', 'sunrise-official',
+                        '-p', 'sunrise-mod-dimension-game', '--bin', 'sunrise-client', '--bin', 'sunrise-ctl', '--bin', 'sunrise-official',
                         '--bin', 'sunrise-mod-dimension-game'], cwd=ROOT, check=True)
+        lab.stage_builtins()
         bins = Path(lab.cargo_target()).resolve() / 'fast'
     failures = []
     for name in args.scenario or SCENARIOS:

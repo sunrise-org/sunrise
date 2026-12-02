@@ -1369,17 +1369,6 @@ impl crate::game::ClientGame<'_> {
             ),
         );
     }
-    pub(in crate::game::client_side) fn recipe_book_flags(&self) -> Option<(bool, bool)> {
-        if self.native_screen_shown() {
-            return self.mod_book_flags();
-        }
-        let book = self.active_book()?;
-        Some((self.book_open(book), self.book_filtering(book)))
-    }
-    /// How many displays the client's book holds.
-    pub(in crate::game::client_side) fn recipe_book_known(&self) -> usize {
-        self.client.recipe_ui.0.client.displays().len()
-    }
     /// `RecipeBookComponent.isVisible`, `RecipeBookPage.hoveredButton`, and
     /// `RecipeButton.getCollection` / `getCurrentRecipe` for the typed client mod API.
     /// `None` when the open screen has no vanilla recipe book.
@@ -2494,6 +2483,36 @@ impl crate::game::ClientGame<'_> {
             };
             let native_tag =
                 native_action.and_then(|a| InventoryNativeAction::RecipeBook(a).encode());
+            // The craftable filter is a `CycleButton` showing only its value; the search box
+            // reports its text.
+            let kind = match (&widget.message, widget.bucket) {
+                (screen::BookWidgetMessage::OptionValue(_), _) => {
+                    mod_api::client::widgets::WidgetKind::Cycle
+                }
+                (_, sunrise_client::widgets::WidgetBucket::Field) => {
+                    mod_api::client::widgets::WidgetKind::EditBox
+                }
+                (_, sunrise_client::widgets::WidgetBucket::Slider) => {
+                    mod_api::client::widgets::WidgetKind::Slider
+                }
+                (_, sunrise_client::widgets::WidgetBucket::Checkbox) => {
+                    mod_api::client::widgets::WidgetKind::Checkbox
+                }
+                (_, sunrise_client::widgets::WidgetBucket::Button) => {
+                    mod_api::client::widgets::WidgetKind::Button
+                }
+            };
+            let value = || {
+                if let screen::BookWidgetMessage::OptionValue(key) = &widget.message {
+                    return Some(sunrise_client::widgets::EngineWidgetValue::Choice(
+                        sunrise_game_data::text::Text::translate(key, &[]),
+                    ));
+                }
+                widget
+                    .text
+                    .clone()
+                    .map(sunrise_client::widgets::EngineWidgetValue::Text)
+            };
             let resolve = || {
                 sunrise_client::widgets::resolve_engine_widget(
                     sunrise_client::widgets::EngineWidgetInput {
@@ -2509,8 +2528,10 @@ impl crate::game::ClientGame<'_> {
                 )
             };
             let resolved = match native_tag {
-                Some(tag) => sunrise_client::widgets::with_native_action(tag, resolve),
-                None => resolve(),
+                Some(tag) => sunrise_client::widgets::with_native_action(tag, || {
+                    sunrise_client::widgets::with_widget_state(kind, value, resolve)
+                }),
+                None => sunrise_client::widgets::with_widget_state(kind, value, resolve),
             };
             match resolved {
                 sunrise_client::widgets::ResolvedEngineWidget::Skip => {

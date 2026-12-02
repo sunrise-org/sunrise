@@ -16,24 +16,6 @@ impl crate::game::ClientGame<'_> {
         let me = self.client.remote.as_ref().map(|r| r.entity_id);
         let own = me == Some(p.id);
         if own {
-            // For `events`: this client has no combat tracker of its own here.
-            let cause = self.client.remote.as_ref().and_then(|r| {
-                r.registries
-                    .name("minecraft:damage_type", p.source_type)
-                    .map(str::to_owned)
-            });
-            let by = p
-                .cause
-                .and_then(|id| u32::try_from(id).ok())
-                .and_then(|id| {
-                    self.common
-                        .mob_index
-                        .get(&self.common.entities.mobs, id)
-                        .map(|m| m.kind.id.to_string())
-                });
-            self.common
-                .events
-                .note_hit(cause.unwrap_or_else(|| "unknown".into()), by);
             if let Some(pl) = self.common.player.as_mut() {
                 pl.health.animate_hurt();
                 let sound = self.remote_hurt_sound(p.source_type);
@@ -52,6 +34,35 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.remote_dragon_hurt(p.id);
         }
+        // A client mod hears the hit once the client applied it.
+        if mod_api::__private::listened(mod_api::HookId::ClientDamageEvent) {
+            self.notify_client_damage_event(&p);
+        }
+    }
+    /// `client_damage_event` for `p`, as `ClientPacketListener.handleDamageEvent` hands it to
+    /// `LivingEntity.handleDamageEvent`: only for a tracked living entity, with the damage type
+    /// its registry lookup finds and the kinds of the source's entities this client tracks.
+    fn notify_client_damage_event(&self, p: &play::DamageEvent) {
+        let Some(entity) = u32::try_from(p.id)
+            .ok()
+            .and_then(|id| self.entity(id))
+            .filter(|&entity| self.living(entity).is_some())
+        else {
+            return;
+        };
+        let Some(damage_type) = self
+            .client
+            .remote
+            .as_ref()
+            .and_then(|r| r.registries.name("minecraft:damage_type", p.source_type))
+        else {
+            return;
+        };
+        let kind = |id: Option<i32>| {
+            let entity = self.entity(u32::try_from(id?).ok()?)?;
+            self.native_kind_for_physical_read(entity, self.native_client_entity_target(entity))
+        };
+        self.native_client_damage_event(entity, damage_type, kind(p.cause), kind(p.direct));
     }
     /// `C::EntityEvent`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game::client_side) fn apply_entity_event_packet(
@@ -874,3 +885,6 @@ mod inherited_data_tests {
         assert!(!mob.is_on_fire_with_synced(false));
     }
 }
+use sunrise_gameplay_common::game::native_entity_refs_common::{
+    NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt3 as _,
+};

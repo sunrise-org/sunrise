@@ -87,7 +87,7 @@ SEED = '7'
 # Rust reads the pinned toolchain, the mixins patch and the mod vocabulary's layering state from there (BUILT_FROM_TOOLS).
 NO_BINARY = ('tools/', 'tests/', '.github/')
 BUILT_FROM_TOOLS = ('tools/ci/rust-version', 'tools/mixins/', 'tools/layering/')
-BUILD = ['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '--bins']
+BUILD = ['cargo', 'build', '--locked', '--profile', 'fast', '-p', 'sunrise-game', '-p', 'sunrise-client-lib', '-p', 'sunrise-ctl', '-p', 'sunrise-official', '--bins']
 # 🤖 Agent: Where the overworld scenes are built, high above seed 7's spawn, so terrain below hardly shows.
 X, Y, Z = 8, 160, 8
 # 🤖 Agent: The entities' corner, out of every other viewpoint's sight.
@@ -134,6 +134,9 @@ def build(cwd, target, jobs):
     command = BUILD + ['--target-dir', folder] + (['-j', str(jobs)] if jobs else [])
     started = time.monotonic()
     subprocess.run(command, cwd=cwd, check=True)
+    # The official game starts only with its built-in mods' packages beside it (lab.stage_builtins).
+    subprocess.run(['cargo', 'run', '--locked', '-q', '-p', 'xtask', '--', 'stage-builtins', 'client', str(target / 'fast')],
+                   cwd=cwd, check=True, stdout=subprocess.DEVNULL)
     print(f'built {cwd} in {time.monotonic() - started:.0f} s', flush=True)
     return target / 'fast'
 
@@ -248,7 +251,7 @@ class Game:
 
     def __init__(self, bin_dir, folder, env, args):
         self.ctl_path = bin_dir / f'sunrise-ctl{EXE}'
-        self.client = bin_dir / f'sunrise-client{EXE}'
+        self.client = bin_dir / f'sunrise-official{EXE}'
         self.folder = folder
         self.env = env
         # 🤖 Agent: Sockets need short paths.
@@ -1013,7 +1016,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--base', help='the revision to compare with (default: BASE_SHA, else the merge-base with origin/main)')
     parser.add_argument('--build-base', action='store_true', help='build the base even where it could reuse the change\'s binaries')
-    parser.add_argument('--bin-dir', help='the change\'s prebuilt sunrise-client and sunrise-ctl (default: build them)')
+    parser.add_argument('--bin-dir', help='the change\'s prebuilt sunrise-official and sunrise-ctl (default: build them)')
     parser.add_argument('--base-bin-dir', help='the base\'s prebuilt binaries (default: build them, or reuse the change\'s)')
     parser.add_argument('--sessions', default=','.join(SESSIONS), help=f'which of {", ".join(SESSIONS)}')
     parser.add_argument('--resources', default=str(lab.RESOURCES), help='the prepared resources both builds read')

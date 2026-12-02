@@ -897,19 +897,30 @@ impl ClientGame<'_> {
             },
             Some(other) => return Err(format!("unknown book button {other}").into()),
         }
-        Ok(match &self.client.book {
-            Some(BookScreen::View {
+        Ok(match self.open_book_view() {
+            Some(book) => serde_json::json!({
+                "page": book.page,
+                "pages": book.pages,
+                "lectern": book.lectern.map(|pos| [pos.x, pos.y, pos.z]),
+            }),
+            None => serde_json::json!({ "closed": true }),
+        })
+    }
+    /// `ScreensClientHost::open_book`: the open book screen's page, page count and lectern.
+    pub(in crate::game) fn open_book_view(&self) -> Option<mod_api::BookView> {
+        let (page, pages, lectern) = match self.client.book.as_ref()? {
+            BookScreen::View {
                 pages,
                 page,
                 lectern,
-            }) => serde_json::json!({
-                "page": page, "pages": pages.len(), "lectern": lectern.map(|k| [k.0, k.1, k.2]),
-            }),
-            Some(BookScreen::Edit { pages, page, .. }) => {
-                serde_json::json!({ "page": page, "pages": pages.len(), "lectern": null })
-            }
-            None => serde_json::json!({ "closed": true }),
-        })
+            } => (*page, pages.len(), *lectern),
+            BookScreen::Edit { pages, page, .. } => (*page, pages.len(), None),
+        };
+        Some(mod_api::BookView::new(
+            u32::try_from(page).unwrap_or(u32::MAX),
+            u32::try_from(pages).unwrap_or(u32::MAX),
+            lectern.map(|(x, y, z)| mod_api::BlockPos::new(x, y, z)),
+        ))
     }
     /// A server's `minecraft:lectern` menu: LecternScreen, its book and
     /// page to come (`remote_lectern_book`, `remote_lectern_page`).
@@ -1359,16 +1370,22 @@ impl ClientGame<'_> {
                 let title_rect = [((w - 114.0) / 2.0).floor() - 3.0, 50.0, 114.0, 20.0];
                 let title_label = Text::translate("book.sign.titlebox", &[]);
                 let title_resolved = widgets::with_native_action(8, || {
-                    widgets::resolve_engine_widget(widgets::EngineWidgetInput {
-                        bucket: widgets::WidgetBucket::Field,
-                        rect: title_rect,
-                        label: Some(&title_label),
-                        explicit_key: Some("book.sign.titlebox"),
-                        active: true,
-                        hovered: false,
-                        focused: title_edit.focused,
-                        tab_order_group: 0,
-                    })
+                    widgets::with_widget_state(
+                        mod_api::client::widgets::WidgetKind::EditBox,
+                        || Some(widgets::EngineWidgetValue::Text(title_edit.value.clone())),
+                        || {
+                            widgets::resolve_engine_widget(widgets::EngineWidgetInput {
+                                bucket: widgets::WidgetBucket::Field,
+                                rect: title_rect,
+                                label: Some(&title_label),
+                                explicit_key: Some("book.sign.titlebox"),
+                                active: true,
+                                hovered: false,
+                                focused: title_edit.focused,
+                                tab_order_group: 0,
+                            })
+                        },
+                    )
                 });
                 if !matches!(title_resolved, widgets::ResolvedEngineWidget::Skip) {
                     let (draw_rect, active, alpha, tab_order_group, tooltip_hint, msg_plain) =
@@ -1504,16 +1521,22 @@ impl ClientGame<'_> {
                 // page buttons.
                 let page_rect = [((w - 114.0) / 2.0).floor() - 8.0, 28.0, 122.0, 134.0];
                 let page_resolved = widgets::with_native_action(9, || {
-                    widgets::resolve_engine_widget(widgets::EngineWidgetInput {
-                        bucket: widgets::WidgetBucket::Field,
-                        rect: page_rect,
-                        label: None,
-                        explicit_key: Some("book.page"),
-                        active: true,
-                        hovered: false,
-                        focused: page_edit.focused,
-                        tab_order_group: 0,
-                    })
+                    widgets::with_widget_state(
+                        mod_api::client::widgets::WidgetKind::EditBox,
+                        || Some(widgets::EngineWidgetValue::Text(page_edit.value.clone())),
+                        || {
+                            widgets::resolve_engine_widget(widgets::EngineWidgetInput {
+                                bucket: widgets::WidgetBucket::Field,
+                                rect: page_rect,
+                                label: None,
+                                explicit_key: Some("book.page"),
+                                active: true,
+                                hovered: false,
+                                focused: page_edit.focused,
+                                tab_order_group: 0,
+                            })
+                        },
+                    )
                 });
                 let page_draw = match page_resolved {
                     widgets::ResolvedEngineWidget::Skip => None,

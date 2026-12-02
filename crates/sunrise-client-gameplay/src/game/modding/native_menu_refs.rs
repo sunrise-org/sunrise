@@ -7,6 +7,9 @@ use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play::{ContainerClose, Serverbound};
 use sunrise_sim::menu::Input;
 
+/// `MenuType.LECTERN`: the client shows its book as a book screen, keeping the pages.
+const LECTERN_MENU: &str = "minecraft:lectern";
+
 impl ClientGame<'_> {
     /// Submit clicks on the local player's live menu through normal prediction
     /// and `ContainerClick`. Slots use the same menu order as `slot`; `None`
@@ -242,6 +245,120 @@ impl ClientGame<'_> {
         Ok(Some(&merchant.session.offers))
     }
 
+    /// `ContainerData.get(index)` of the open menu, from the state
+    /// `apply_container_set_data_packet` decoded the server's values into.
+    pub(in crate::game) fn menu_data_slot(&self, menu: MenuRef, index: usize) -> Option<i32> {
+        use sunrise_gameplay_common::game::stations_common::Kind;
+        use sunrise_level::containers::BlockEntity;
+        let name = self.native_client_menu_name(menu)?;
+        let index_of =
+            |selected: Option<usize>| selected.map_or(Some(-1), |i| i32::try_from(i).ok());
+        if let Some(kind) =
+            sunrise_gameplay_common::game::remote::inventory::remote_station_kind(name)
+        {
+            let s = self.common.station.as_ref().filter(|s| s.kind == kind)?;
+            let registries = || self.client.remote.as_ref().map(|r| &r.registries);
+            return match (kind, index) {
+                (Kind::Stonecutter, 0) => index_of(s.selected),
+                (Kind::Loom, 0) => index_of(self.client.station_loom.selected),
+                (Kind::Anvil, 0) => Some(s.anvil.cost),
+                (Kind::Enchanting, 0..3) => Some(s.offers.costs[index]),
+                (Kind::Enchanting, 3) => Some(self.common.level.xp_seed),
+                (Kind::Enchanting, 4..7) => match &s.offers.clues[index - 4] {
+                    Some((name, _)) => registries()?.id("minecraft:enchantment", name),
+                    None => Some(-1),
+                },
+                (Kind::Enchanting, 7..10) => Some(
+                    s.offers.clues[index - 7]
+                        .as_ref()
+                        .map_or(-1, |(_, level)| *level as i32),
+                ),
+                (Kind::Beacon, 0) => Some(self.beacon_levels()),
+                // BeaconMenu.encodeEffect: the network id plus one, 0 for none.
+                (Kind::Beacon, 1 | 2) => match s.beacon[index - 1] {
+                    Some(effect) => self
+                        .remote_effect_network_id(super::beacon::EFFECTS[effect].0)
+                        .map(|id| id + 1),
+                    None => Some(0),
+                },
+                // Past the menu's data slots, or a menu with none.
+                (
+                    Kind::Stonecutter
+                    | Kind::Loom
+                    | Kind::Anvil
+                    | Kind::Enchanting
+                    | Kind::Beacon
+                    | Kind::Grindstone
+                    | Kind::Smithing
+                    | Kind::Cartography
+                    | Kind::Merchant,
+                    _,
+                ) => None,
+            };
+        }
+        if name == LECTERN_MENU {
+            return match (&self.client.book, index) {
+                (
+                    Some(super::books::BookScreen::View {
+                        lectern: Some(_),
+                        page,
+                        ..
+                    }),
+                    0,
+                ) => i32::try_from(*page).ok(),
+                _ => None,
+            };
+        }
+        match (name, self.common.container_kind()?) {
+            (
+                "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker",
+                BlockEntity::Furnace(f),
+            ) => [
+                f.lit_remaining,
+                f.lit_total,
+                f.cooking_timer,
+                f.cooking_total,
+            ]
+            .get(index)
+            .copied(),
+            ("minecraft:brewing_stand", BlockEntity::Brewing(b)) => {
+                [b.brew_time, b.fuel].get(index).copied()
+            }
+            ("minecraft:crafter_3x3", BlockEntity::Crafter(c)) => match index {
+                0..9 => Some(i32::from(c.disabled[index])),
+                9 => Some(c.triggered),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `StonecutterMenu.getVisibleRecipes`' results, as the station's recipe list indexes
+    /// the client's stonecutting table.
+    pub(in crate::game) fn menu_stonecutter_recipes(
+        &self,
+        menu: MenuRef,
+    ) -> Option<Vec<ItemStack>> {
+        use sunrise_gameplay_common::game::stations_common::Kind;
+        use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
+        if self.native_client_menu_name(menu) != Some("minecraft:stonecutter") {
+            return None;
+        }
+        let s = self
+            .common
+            .station
+            .as_ref()
+            .filter(|s| s.kind == Kind::Stonecutter)?;
+        let recipes = &self.station_recipes().stonecutting;
+        Some(
+            s.stone
+                .recipes
+                .iter()
+                .filter_map(|&i| recipes.get(i).map(|r| r.result.clone()))
+                .collect(),
+        )
+    }
+
     pub(in crate::game) fn native_client_menu_name(&self, menu: MenuRef) -> Option<&str> {
         let remote = self
             .client
@@ -274,7 +391,7 @@ impl ClientGame<'_> {
             .menu
             .as_ref()
             .map_or((0, "inventory"), |entry| (entry.0, entry.1.as_str()));
-        if self.native_screen_menu_type(window, name).is_none() {
+        if self.native_screen_menu_type(window, name).is_none() && name != LECTERN_MENU {
             sunrise_gameplay_common::game::inventory_screen_slot_with_type(name, 0, || None)?;
         }
         Some(mod_api::__private::game::menu_ref(
@@ -313,6 +430,10 @@ impl ClientGame<'_> {
         let name = self.native_client_menu_name(menu)?;
         if let Some(kind) = self.native_screen_menu_type(menu.fields().window, name) {
             return Some(kind.slot_count());
+        }
+        if name == LECTERN_MENU {
+            // LecternMenu: its book slot alone, no player inventory.
+            return Some(1);
         }
         let count = (0..)
             .map_while(|slot| {

@@ -867,11 +867,9 @@ pub(crate) fn run_with(
         options,
         vanilla_root,
         settings,
-        started,
         None,
         dedicated_services(),
         profile_resolver,
-        benchmark_retention::keep_benchmark,
         ticket_activation,
     )
 }

@@ -100,14 +100,14 @@ impl ServerGame<'_> {
         let outer_exec = std::mem::take(&mut self.server.exec.0);
         let outer_results = self.server.cmds.0.results.take();
         let outer_chat = self.server.chat_capture.take();
-        let success = self.as_console_in_spawn_level(|g| {
+        let (success, outcome) = self.as_console_in_spawn_level(|g| {
             let source = Source {
                 silent,
                 native_output: Some(sink),
                 ..g.server_source()
             };
             g.server.command_source = Some(source);
-            g.run_command(line)
+            g.recording_command_outcome(|g| g.run_command(line))
         });
         self.server.chat_capture = outer_chat;
         self.server.exec.0 = outer_exec;
@@ -116,7 +116,7 @@ impl ServerGame<'_> {
         let feedback = plain_lines
             .map(|lines| std::mem::take(&mut *lines.lock().unwrap()))
             .unwrap_or_default();
-        CommandResult::new(success, feedback)
+        CommandResult::new(success, feedback, outcome.map(|(_, result)| result))
     }
 
     pub(in crate::game) fn native_console_source(&self) -> bool {

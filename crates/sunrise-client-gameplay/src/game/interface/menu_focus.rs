@@ -487,7 +487,7 @@ impl crate::game::ClientGame<'_> {
             event_loop,
             id,
             event,
-            super::input_trace::InputOrigin::Game,
+            super::input_origin::InputOrigin::Game,
             retained_sample,
         );
         self.client.menu_focus.synthetic = was;
@@ -608,7 +608,7 @@ impl crate::game::ClientGame<'_> {
                     device_id: DeviceId::dummy(),
                     position,
                 },
-                super::input_trace::InputOrigin::Game,
+                super::input_origin::InputOrigin::Game,
                 None,
             );
         } else {
@@ -654,7 +654,7 @@ impl crate::game::ClientGame<'_> {
                     state,
                     button,
                 },
-                super::input_trace::InputOrigin::Game,
+                super::input_origin::InputOrigin::Game,
                 None,
             );
         } else if self.common.options.headless {
@@ -666,7 +666,7 @@ impl crate::game::ClientGame<'_> {
                     state,
                     button,
                 },
-                super::input_trace::InputOrigin::Game,
+                super::input_origin::InputOrigin::Game,
                 None,
             );
         }
@@ -710,7 +710,7 @@ impl crate::game::ClientGame<'_> {
                     delta: MouseScrollDelta::LineDelta(dx, dy),
                     phase: TouchPhase::Moved,
                 },
-                super::input_trace::InputOrigin::Game,
+                super::input_origin::InputOrigin::Game,
                 None,
             );
         } else if self.common.options.headless {
@@ -722,7 +722,7 @@ impl crate::game::ClientGame<'_> {
                     delta: MouseScrollDelta::LineDelta(dx, dy),
                     phase: TouchPhase::Moved,
                 },
-                super::input_trace::InputOrigin::Game,
+                super::input_origin::InputOrigin::Game,
                 None,
             );
         }

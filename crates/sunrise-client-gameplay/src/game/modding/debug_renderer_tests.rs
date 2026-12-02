@@ -240,11 +240,12 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .debug_entries
             .0
             .set_status(REDUCED_ALLOWED, Status::AlwaysOn);
-        game.options_control(
-            &["options-set", "reducedDebugInfo", "true"],
-            "options-set reducedDebugInfo true",
-        )
-        .unwrap();
+        let settings = game
+            .client
+            .settings
+            .with_option("reducedDebugInfo", "true")
+            .unwrap();
+        game.commit_option_change(settings, false, false).unwrap();
         assert_eq!(
             frame(game, fixture, false, &mut draw),
             (
@@ -258,11 +259,12 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .0
             .set_status(REDUCED_ALLOWED, Status::Never);
         push(fixture, &[SHOWN, OTHER, UNDECLARED]);
-        game.options_control(
-            &["options-set", "reducedDebugInfo", "false"],
-            "options-set reducedDebugInfo false",
-        )
-        .unwrap();
+        let settings = game
+            .client
+            .settings
+            .with_option("reducedDebugInfo", "false")
+            .unwrap();
+        game.commit_option_change(settings, false, false).unwrap();
         assert_eq!(frame(game, fixture, false, &mut draw), shown(8.0));
         assert_eq!(refreshes(fixture), 1);
 

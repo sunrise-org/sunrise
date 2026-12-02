@@ -392,17 +392,22 @@ fn entry_address(
     }
 }
 
-/// The Server Resource Packs button's label: `CommonComponents.optionNameValue`.
-fn pack_setting_label(packs: Option<bool>) -> String {
+/// The Server Resource Packs button's value, without its caption.
+fn pack_setting_value(packs: Option<bool>) -> String {
     let (key, fallback) = match packs {
         Some(true) => ("manageServer.resourcePack.enabled", "Enabled"),
         Some(false) => ("manageServer.resourcePack.disabled", "Disabled"),
         None => ("manageServer.resourcePack.prompt", "Prompt"),
     };
+    crate::lang::get_or(key, fallback)
+}
+
+/// The Server Resource Packs button's label: `CommonComponents.optionNameValue`.
+fn pack_setting_label(packs: Option<bool>) -> String {
     let name = crate::lang::get_or("manageServer.resourcePack", "Server Resource Packs");
     crate::lang::get_or("options.generic_value", "%s: %s")
         .replacen("%s", &name, 1)
-        .replacen("%s", &crate::lang::get_or(key, fallback), 1)
+        .replacen("%s", &pack_setting_value(packs), 1)
 }
 
 /// JoinMultiplayerScreen's `HeaderAndFooterLayout(33, 60)`.
@@ -904,6 +909,18 @@ impl Screen {
                 ]),
             ),
         }
+    }
+    /// The current value's message of button `id` when it is a `CycleButton` (Server Resource
+    /// Packs on the edit screen).
+    pub fn cycle_value(&self, id: u8) -> Option<String> {
+        match self {
+            Self::Edit { packs, .. } if id == 60 => Some(pack_setting_value(*packs)),
+            _ => None,
+        }
+    }
+    /// Whether button `id` is a `CycleButton`.
+    pub fn is_cycle(&self, id: u8) -> bool {
+        matches!(self, Self::Edit { .. }) && id == 60
     }
     /// What button `id` narrates: Server Resource Packs is a CycleButton,
     /// the others say their label.

@@ -133,7 +133,11 @@ fn main() {
     sunrise_mod_host::main_with(
         vec![ModEntry::new("dimprobe", Box::<DimProbe>::default())],
         BUILT,
-        &[],
+        // The agent-control built-in, so tools/mod_dimensions_e2e.py drives it with sunrise-ctl.
+        &[sunrise_mod_host::BuiltInMod {
+            manifest_toml: sunrise_agent::MANIFEST_TOML,
+            hooks: sunrise_agent::mod_hooks,
+        }],
         startup,
     );
 }

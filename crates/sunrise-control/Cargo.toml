@@ -1,0 +1,14 @@
+[package]
+name = "sunrise-control"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The local control endpoint: Unix socket, or localhost TCP with a token, carrying one text line in and one JSON line out"
+
+[dependencies]
+getrandom = "0.3"
+serde_json = "1"
+
+[lints]
+workspace = true

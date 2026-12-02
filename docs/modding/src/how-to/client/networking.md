@@ -2,6 +2,8 @@
 
 Call `host.disconnect(reason)` through `ClientHost` to leave the joined server or world at the end of the frame, outside hooks. Pass `Some(Text)` to show a disconnect reason or `None` for the normal leave flow. The disconnect screen renders the reason in the player's language, like other translatable text: a translatable component shows its translated text and a plain-text reason is unchanged. The call returns `Result<(), DisconnectError>`: `Unavailable` means no world is joined, it is closing, or a save is pending, and `Text` reports an invalid reason (a malformed or too-deep component is refused by that name and nothing changes). A pending request belongs to its current world epoch and cannot leave a later world. Server code continues to use the separate player disconnect operation.
 
+Call `host.publish_world(settings)` to open the player's own world to the local network, as the world options screen's LAN switch does. It returns the port; `PublishSettings` holds the default game mode, guest command access and the port (`None` picks a free one). A world stays open until it closes: there is no unpublish. `host.published_port()` reads the port while the world is published, however it was opened.
+
 ## Moving work to the client thread
 
 In `client_setup`, get the `ClientExecutor` and clone it into a network handler or another

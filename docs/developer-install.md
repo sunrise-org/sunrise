@@ -9,7 +9,7 @@ from your own Minecraft installation before installing. The game program, the `-
 (`cargo build -p sunrise-client` builds only the library):
 
 ```sh
-cargo build -p sunrise-game -p sunrise-client-lib --bins -p sunrise-prepare -p sunrise-server -p sunrise-port-pack
+cargo build -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins -p sunrise-prepare -p sunrise-server -p sunrise-port-pack
 sunrise-launcher developer-install CHECKOUT --program CHECKOUT/target/debug/sunrise-client --trust-unsigned
 ```
 

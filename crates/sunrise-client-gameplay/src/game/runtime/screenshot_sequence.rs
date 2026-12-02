@@ -53,23 +53,15 @@ fn sequence_pack(kind: Option<&str>, picked: &str, running: Option<(i32, u64)>) 
     })
 }
 
-/// `FRAMES STEP_MS PATH`; the path is the rest of the line and may hold spaces.
-fn parse(args: &str) -> Result<(u32, f64, PathBuf)> {
-    let usage = "screenshot-sequence FRAMES STEP_MS PATH, or screenshot-sequence cancel";
-    let (frames, rest) = args.trim().split_once(char::is_whitespace).ok_or(usage)?;
-    let (step_ms, path) = rest
-        .trim_start()
-        .split_once(char::is_whitespace)
-        .ok_or(usage)?;
-    let frames: u32 = frames.parse().map_err(|_| usage)?;
-    let step_ms: f64 = step_ms.parse().map_err(|_| usage)?;
+/// 1 to `MAX_FRAMES` frames, more than 0 ms apart.
+fn bounds(frames: u32, step_ms: f64) -> Result<()> {
     if !(1..=MAX_FRAMES).contains(&frames) {
         return Err(format!("FRAMES must be 1 to {MAX_FRAMES}").into());
     }
     if !step_ms.is_finite() || step_ms <= 0.0 {
         return Err("STEP_MS must be a number of milliseconds more than 0".into());
     }
-    Ok((frames, step_ms, path.trim().into()))
+    Ok(())
 }
 
 impl crate::game::ClientGame<'_> {
@@ -156,22 +148,15 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    /// `screenshot-sequence ...`; `None` while the reply waits for the PNG.
-    pub(in crate::game::client_side) fn screenshot_sequence_command(
+    /// Starts a sequence of `frames` frames `step_ms` apart; `reply` gets the written PNG.
+    pub(in crate::game::client_side) fn start_screenshot_sequence(
         &mut self,
-        line: &str,
+        frames: u32,
+        step_ms: f64,
+        path: PathBuf,
         reply: &Sender<String>,
-    ) -> Result<Option<Value>> {
-        let args = line
-            .trim_start()
-            .strip_prefix("screenshot-sequence")
-            .unwrap_or("");
-        if args.trim() == "cancel" {
-            let running = self.client.screenshot_sequence.0.is_some();
-            self.end_screenshot_sequence(Err("cancelled".into()));
-            return Ok(Some(json!({ "ok": true, "cancelled": running })));
-        }
-        let (frames, step_ms, path) = parse(args)?;
+    ) -> Result<()> {
+        bounds(frames, step_ms)?;
         if self.client.screenshot_sequence.0.is_some() {
             return Err("a screenshot sequence is already running".into());
         }
@@ -201,7 +186,7 @@ impl crate::game::ClientGame<'_> {
             camera: None,
             pack: sequence_pack(kind, &picked, running),
         });
-        Ok(None)
+        Ok(())
     }
 
     /// While a sequence runs, the control commands that would change what it draws are
@@ -349,7 +334,7 @@ impl crate::game::ClientGame<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Screen, parse};
+    use super::Screen;
     use crate::game::{
         native_entity_refs::tests::with_client_game,
         native_hooks::particle_count_tests::frame_scene,
@@ -358,13 +343,10 @@ mod tests {
         CameraPositionEvent, ClientHost, ComputeCameraAnglesEvent, Hooks, ModEntry,
         RenderViewTransformEvent,
     };
-    use std::{
-        path::PathBuf,
-        sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-            mpsc,
-        },
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
     };
     use sunrise_gameplay_common::game::test_fixtures::run_fresh_cases_with_env;
 
@@ -429,14 +411,8 @@ mod tests {
                 let (reply, result) = mpsc::channel();
                 let scratch = tempfile::tempdir().unwrap();
                 let target = scratch.path().join("final.png");
-                assert!(
-                    game.screenshot_sequence_command(
-                        &format!("screenshot-sequence 2 16 {}", target.display()),
-                        &reply,
-                    )
-                    .unwrap()
-                    .is_none()
-                );
+                game.start_screenshot_sequence(2, 16.0, target.clone(), &reply)
+                    .unwrap();
                 assert_eq!(angles.load(Ordering::Relaxed), 0);
                 assert_eq!(positions.load(Ordering::Relaxed), 0);
 
@@ -495,25 +471,21 @@ mod tests {
     }
 
     #[test]
-    fn the_path_is_the_rest_of_the_line_and_the_counts_are_bounded() {
-        assert_eq!(
-            parse(" 64  50 /tmp/a b.png ").unwrap(),
-            (64, 50.0, PathBuf::from("/tmp/a b.png"))
-        );
-        assert_eq!(parse("10000 1 x.png").unwrap().0, 10_000);
-        assert_eq!(parse("64 16.666667 x.png").unwrap().1, 16.666667);
-        for bad in [
-            "0 50 x.png",
-            "10001 50 x.png",
-            "4 0 x.png",
-            "4 -1 x.png",
-            "4 0.0 x.png",
-            "4 NaN x.png",
-            "4 inf x.png",
-            "4 50",
-            "x 50 a",
+    fn the_counts_are_bounded() {
+        assert!(super::bounds(10_000, 1.0).is_ok());
+        assert!(super::bounds(64, 16.666667).is_ok());
+        for (frames, step_ms) in [
+            (0, 50.0),
+            (10_001, 50.0),
+            (4, 0.0),
+            (4, -1.0),
+            (4, f64::NAN),
+            (4, f64::INFINITY),
         ] {
-            assert!(parse(bad).is_err(), "{bad}");
+            assert!(
+                super::bounds(frames, step_ms).is_err(),
+                "{frames} {step_ms}"
+            );
         }
     }
 

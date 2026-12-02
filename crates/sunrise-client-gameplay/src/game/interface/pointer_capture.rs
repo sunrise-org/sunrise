@@ -87,7 +87,7 @@ impl crate::game::ClientGame<'_> {
             .client
             .focus_lost
             .is_some_and(|t| t.elapsed() > Duration::from_millis(500))
-            && self.common.control.is_none()
+            && !self.driven()
             && self.client.screen == Screen::Playing
             && self.common.player.is_some()
             && !self.common.options.no_pause
@@ -296,10 +296,6 @@ impl crate::game::ClientGame<'_> {
     /// The device's motion with the pointer grabbed (`MouseHandler.onMove`, applied once per
     /// frame): a grabbing mod screen's `screen_pointer_motion`, otherwise the camera's.
     pub(in crate::game) fn grabbed_pointer_motion(&mut self, [x, y]: [f64; 2]) {
-        self.note_input(
-            input_trace::InputOrigin::User,
-            input_trace::TraceKind::Motion { x, y },
-        );
         if self.mod_screen_grabs_pointer() {
             self.screen_pointer_motion([x, y]);
         } else {
@@ -458,7 +454,7 @@ impl crate::game::ClientGame<'_> {
                 event_loop,
                 id,
                 WindowEvent::Focused(focused),
-                input_trace::InputOrigin::User,
+                input_origin::InputOrigin::User,
             );
         }
         if let Some(modifiers) = self.client.unclaimed_modifiers.take() {
@@ -466,7 +462,7 @@ impl crate::game::ClientGame<'_> {
                 event_loop,
                 id,
                 WindowEvent::ModifiersChanged(modifiers),
-                input_trace::InputOrigin::User,
+                input_origin::InputOrigin::User,
             );
         }
     }
@@ -488,7 +484,7 @@ impl crate::game::ClientGame<'_> {
                 event_loop,
                 id,
                 WindowEvent::Focused(focused),
-                input_trace::InputOrigin::User,
+                input_origin::InputOrigin::User,
             );
         }
         // Outside a run, a window whose grab is the system's holds it exactly while the game

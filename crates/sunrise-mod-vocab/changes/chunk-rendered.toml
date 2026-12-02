@@ -1,0 +1,3 @@
+ids = ["method:prelude::ClientViewClientHost::chunk_rendered"]
+why = "Lets a client mod wait for a chunk's terrain to be drawn: true once every non-air section of the loaded chunk has compiled geometry (LevelRenderer.isSectionCompiled, the state behind F3's rendered-section count) (#7300 P6)."
+migrate = "Additive: nothing to change."

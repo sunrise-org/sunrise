@@ -24,6 +24,14 @@ pub trait ClientInputClientHost {
     /// [`MappingError::Unavailable`].
     fn vanilla_key_mapping(&self, name: &str) -> Result<VanillaKeyMappingRef, MappingError>;
     /// Side: client.
+    /// Every key mapping this client has registered, in `Options.keyMappings` order: vanilla's
+    /// in its own order, then the mods' in the order they registered (NeoForge appends them),
+    /// each with its name, category and a resolved handle
+    /// ([`KeyMappingId::Vanilla`] or [`KeyMappingId::Mod`]) that the mapping reads and writes
+    /// take. Empty without a client key mapping backend in this host or phase. Call it when the
+    /// list is wanted, not per frame. Cost: one row per mapping, with its strings copied.
+    fn key_mappings(&self) -> Vec<KeyMappingInfo>;
+    /// Side: client.
     /// Milliseconds on the game's own clock (`Util.getMillis`), counting from the game's start:
     /// what a text field's cursor blinks by and what tells a double click from two clicks.
     /// Only differences between two readings mean anything.
@@ -124,6 +132,12 @@ pub trait ClientInputClientHost {
         pressed: bool,
         modifiers: ClientModifiers,
     ) -> bool;
+    /// Side: client.
+    /// Delivers a window focus change as the window system does (GLFW's window focus callback,
+    /// `Minecraft.setWindowActive`): what the game does when its window loses or regains focus
+    /// follows, as for a real change. The window's own focus does not change. Returns `false`
+    /// outside a client host.
+    fn inject_window_focus(&mut self, focused: bool) -> bool;
     /// Side: client.
     /// Injects a mouse-wheel scroll (`MouseHandler.onScroll`) delivered at GUI pixel `(x, y)`
     /// with line deltas `(dx, dy)` without disturbing the resting cursor position. Returns

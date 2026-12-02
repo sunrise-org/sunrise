@@ -1724,26 +1724,6 @@ impl crate::game::ClientGame<'_> {
             image.height as f32,
         ]
     }
-    /// Text into a text box a character at a time (`Screen.charTyped`): each
-    /// printable one snapshots the current receiving screen, is offered to
-    /// `native_screen_char_typed_pre`, and `take` gets it unless cancelled,
-    /// before the next is offered. A control character goes straight to `take`.
-    pub(crate) fn screen_text_each(&mut self, text: &str, mut take: impl FnMut(&mut Self, &str)) {
-        let mut encoded = [0; 4];
-        for c in text.chars() {
-            if c.is_control() {
-                take(self, c.encode_utf8(&mut encoded));
-                continue;
-            }
-            let receiver = self.observed_input_screen();
-            let initial_instance = self.client.screen_state.0.screen_instance;
-            if !self.screen_char_canceled_on(receiver.as_ref(), c)
-                && self.client.screen_state.0.screen_instance == initial_instance
-            {
-                take(self, c.encode_utf8(&mut encoded));
-            }
-        }
-    }
     /// The open screen as an input hook sees it (`ScreenView`), or None
     /// when `screen_hooks_open` says no screen is. `screen.mouse` is the
     /// pointer the hook's event is at, so a hook takes no position, and

@@ -1,0 +1,2 @@
+# The benchmark on the typed Driver (#7300) keeps the fields uploaded reports carry.
+sunrise-sim benchmark::tests::the_report_keeps_its_fields lib daily child-process

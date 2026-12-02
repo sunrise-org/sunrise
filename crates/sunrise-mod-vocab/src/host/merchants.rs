@@ -1,12 +1,13 @@
 //! Host method declarations; access defaults and game forwarders are generated.
 #![allow(unused_variables)]
 use crate::*;
-/// The server host's methods of the `merchants` area, implemented by the game and reached through [`ServerHost`].
+/// The host's methods both sides share of the `merchants` area, implemented by the game and reached through [`Host`].
 #[sunrise_mod_api_macros::host_area]
-pub trait MerchantsServerHost {
-    /// Side: server.
+pub trait MerchantsHost {
+    /// Side: both.
     /// Narrows an entity to a villager or wandering trader, or None for
-    /// another kind, a stale handle, or a client.
+    /// another kind or a stale handle. On a client, one the server tracks to
+    /// this window; only its `VillagerData` reads answer there.
     fn merchant(&self, entity: EntityRef) -> Option<MerchantRef>;
 }
 /// The handles' reads of the `merchants` area, implemented by the game and reached through [`Backend`].
@@ -23,15 +24,17 @@ pub trait MerchantsBackend {
     /// `Merchant.getTradingPlayer`: the player whose trading screen is open on
     /// it. None when nobody trades, or the screen is the host window's.
     fn merchant_trading_player(&self, merchant: MerchantRef) -> Option<PlayerRef>;
-    /// Side: server.
+    /// Side: both.
     /// `VillagerData.profession`, a registry id (`minecraft:farmer`; none is
-    /// `minecraft:none`). None for a wandering trader.
+    /// `minecraft:none`). None for a wandering trader. On a client, what the
+    /// server synced (`Villager.DATA_VILLAGER_DATA`).
     fn merchant_profession(&self, merchant: MerchantRef) -> Option<String>;
-    /// Side: server.
-    /// `VillagerData.level`, at least 1.
+    /// Side: both.
+    /// `VillagerData.level`, at least 1. On a client, what the server synced.
     fn merchant_level(&self, merchant: MerchantRef) -> Option<i32>;
-    /// Side: server.
-    /// `VillagerData.type`, a registry id (`minecraft:plains`).
+    /// Side: both.
+    /// `VillagerData.type`, a registry id (`minecraft:plains`). On a client,
+    /// what the server synced.
     fn merchant_villager_type(&self, merchant: MerchantRef) -> Option<String>;
     /// Side: server.
     /// `Villager.getVillagerXp`.

@@ -17,7 +17,7 @@ ends on the wall (`getHitEntitiesAlong`'s block result), so the mace misses
 the pig; with nothing behind it the spear's pick misses and the plain pick
 finds the pig. A stick given an `attack_range` does not attack that pig,
 inside its minimum (`startAttack`).
-Requires prepared resources and built sunrise-client/sunrise-ctl binaries.
+Requires prepared resources and built sunrise-official/sunrise-ctl binaries.
 """
 import argparse
 import json
@@ -61,7 +61,7 @@ CASES = [
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--game', type=Path, default=ROOT / f'target/fast/sunrise-client{EXE}')
+    parser.add_argument('--game', type=Path, default=ROOT / f'target/fast/sunrise-official{EXE}')
     parser.add_argument('--ctl', type=Path, default=ROOT / f'target/fast/sunrise-ctl{EXE}')
     parser.add_argument('--resources', type=Path, default=ROOT / '.local/sunrise-client/26.3')
     parser.add_argument('--output', type=Path)

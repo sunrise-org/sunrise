@@ -75,7 +75,7 @@ The report is the [benchmark report format](benchmark-report.md): startup to the
 
 ## Reproduce it
 
-You need Sunrise built (`cargo build --release -p sunrise-game -p sunrise-client-lib --bins`) and its resources prepared from your own copy of 26.3 (which also provides `.local/minecraft/26.3`, the vanilla client the driver starts), Java 25 with `javac`, and Python 3.11 or newer.
+You need Sunrise built (`cargo build --release -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins`) and its resources prepared from your own copy of 26.3 (which also provides `.local/minecraft/26.3`, the vanilla client the driver starts), Java 25 with `javac`, and Python 3.11 or newer.
 
 ```sh
 python3 tools/perf_bench.py --game sunrise --label sunrise-mine

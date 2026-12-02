@@ -1,0 +1,9 @@
+ids = [
+  "type:client::widgets::ScreenChild.kind",
+  "type:client::widgets::ScreenChild.selected",
+  "type:client::widgets::ScreenChild.value",
+  "type:client::widgets::WidgetKind",
+  "type:client::widgets::WidgetValue",
+]
+why = "ScreenChild reports what kind of control each listed child is (Button, Checkbox, CycleButton, AbstractSliderButton, EditBox, TabButton, AbstractSelectionList), the value it shows (EditBox.getValue, AbstractSliderButton.value, CycleButton.getValue's message, Checkbox.selected) and whether it has focus (ContainerEventHandler.getFocused), so client mods read a screen's state through the typed API (#7300 P3)."
+migrate = "Additive: nothing to change."

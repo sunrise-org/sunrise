@@ -3,9 +3,9 @@
 //! of mobs, players and armor stands, throwing a stack, and whether a mob
 //! is tamed. Reads return `None`, writes false, for a stale handle or on a
 //! client; the exception is the reads marked side `both` (`living`, `with_equipment`,
-//! `with_hand_item`, `health`, `max_health`, `attribute_value`, `attribute_base`,
-//! `visit_attributes` and `visit_attribute_modifiers`), which on a client answer for the
-//! local player from the client's own copy; and `effect`/`visit_effects`. Visitor reads
+//! `with_hand_item`, `health`, `max_health`, `hurt_time`, `death_time`, `attribute_value`,
+//! `attribute_base`, `visit_attributes` and `visit_attribute_modifiers`), which on a client
+//! answer from the client's own copy, as each read's rustdoc says; and `effect`/`visit_effects`. Visitor reads
 //! refuse with a typed error rather than returning `None`.
 use super::commands::{Target, items::Owner};
 use super::living_attributes::AttributeWrite;
@@ -296,6 +296,86 @@ impl ServerGame<'_> {
     /// Server arm for living handle resolution.
     pub(in crate::game) fn server_living_read_target(&self, living: LivingRef) -> Option<Target> {
         self.native_living_target(living)
+    }
+
+    /// `LivingEntity.hurtTime` on a server: the hurt clock a hit restarts at 10, of the
+    /// player in place, a guest's loaded body, a mob, an armor stand or the dragon.
+    pub(in crate::game) fn living_hurt_time(&self, living: LivingRef) -> Option<i32> {
+        match self.native_living_target(living)? {
+            Target::Player => Some(self.common.player.as_ref()?.health.hurt.hurt_time),
+            Target::Guest(conn) => Some(
+                self.command_guest(conn)?
+                    .motion
+                    .as_ref()?
+                    .health
+                    .hurt
+                    .hurt_time,
+            ),
+            Target::Mob(id) => Some(
+                self.common
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id && !m.removed)?
+                    .hurt_time,
+            ),
+            Target::Stand(id) => Some(
+                self.common
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id)?
+                    .hurt_time,
+            ),
+            Target::Dragon(id) => Some(
+                self.common
+                    .entities
+                    .dragon
+                    .as_ref()
+                    .filter(|d| d.id == id)?
+                    .hurt_time,
+            ),
+            // `native_living_target` names living bodies only.
+            _ => None,
+        }
+    }
+
+    /// `LivingEntity.deathTime` on a server: a guest's from its record (the acting one's
+    /// while it is the player in place), a mob's, an armor stand's or the dragon's.
+    pub(in crate::game) fn living_death_time(&self, living: LivingRef) -> Option<i32> {
+        match self.native_living_target(living)? {
+            Target::Player => {
+                let conn = self.server.lan_acting?;
+                i32::try_from(self.server.lan.as_ref()?.hub.guest(conn)?.death_time).ok()
+            }
+            Target::Guest(conn) => i32::try_from(self.command_guest(conn)?.death_time).ok(),
+            Target::Mob(id) => Some(
+                self.common
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id && !m.removed)?
+                    .death_time,
+            ),
+            Target::Stand(id) => Some(i32::from(
+                self.common
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id)?
+                    .death_time,
+            )),
+            Target::Dragon(id) => Some(
+                self.common
+                    .entities
+                    .dragon
+                    .as_ref()
+                    .filter(|d| d.id == id)?
+                    .death_time,
+            ),
+            // `native_living_target` names living bodies only.
+            _ => None,
+        }
     }
 
     /// Server arm for whether a remembered hurt target is still alive (`native_surface`).
@@ -1587,3 +1667,48 @@ use sunrise_gameplay_common::game::native_living_body::NativeLivingBodyGameExt6 
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 
 use sunrise_gameplay_common::game::resident_state::ResidentStateGameExt1 as _;
+
+#[cfg(test)]
+mod living_timer_tests {
+    use crate::game::creatures::last_hurt_mob_tests::{PIG, PLAYER, add_mob, arrow, living, shoot};
+    use crate::game::native_entity_refs::tests::{bind_local_player, run_fresh_cases, with_game};
+    use sunrise_gameplay_common::game::Dim;
+
+    /// `LivingEntity.hurtTime` and `deathTime` on a server: the player's arrow restarts the
+    /// pig's hurt clock at 10 and the pig lives on; the player in place, unhurt, reads 0, and
+    /// outside a connection's turn it keeps no death clock.
+    #[test]
+    #[ignore = "daily"]
+    fn a_hit_restarts_the_servers_hurt_time() {
+        if run_fresh_cases(
+            "game::server_side::native_living_refs::living_timer_tests::a_hit_restarts_the_servers_hurt_time",
+            "SUNRISE_LIVING_TIMER_CASE",
+            &["arrow"],
+        ) {
+            return;
+        }
+        with_game(|game| {
+            game.enter_level(Dim::Overworld).unwrap();
+            game.options.dedicated = Some(Vec::new());
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            game.world.game_time = 6000;
+            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
+            ));
+            bind_local_player(game, PLAYER, 123);
+            add_mob(game, PIG, "minecraft:pig", 4.0);
+            let pig = living(game, PIG);
+            let player = living(game, PLAYER);
+            assert_eq!(pig.hurt_time(game), Some(0));
+            shoot(game, sunrise_sim::mobs::Who::Player, arrow());
+            assert_eq!(pig.hurt_time(game), Some(10));
+            assert_eq!(pig.death_time(game), Some(0));
+            assert_eq!(player.hurt_time(game), Some(0));
+            assert_eq!(player.death_time(game), None);
+        });
+    }
+}

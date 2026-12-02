@@ -383,3 +383,13 @@ this client that `collector` took `amount` of `collected`, an item, orb, arrow o
 tracks. It runs before the client shrinks or removes `collected`, so the host still reads it.
 `collector` is the local player's entity for its own pickups, another player or a mob for theirs,
 and None when the client doesn't track the collector.
+
+On a client, `host.item_entity(entity)`, `host.experience_orb(entity)` and `host.merchant(entity)`
+narrow the entities the server tracks to this window; `item.with_stack(host, ..)`, `orb.value(host)`
+and a villager's `profession`, `level` and `villager_type` read what the server synced.
+
+The same goes for hits: a client hears the server's damage events through `client_damage_event`
+(vanilla's `LivingEntity.handleDamageEvent`), with the hurt entity, the damage type id and the kinds
+of the causing and direct entities. `host.living(entity)` resolves every living entity the client
+tracks, so `living.health(host)`, `baby`, `hurt_time` and `death_time` read a nearby mob's synced
+state; each read's rustdoc says which ones a client keeps for its own player alone.

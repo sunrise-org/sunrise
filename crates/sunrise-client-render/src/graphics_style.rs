@@ -154,23 +154,28 @@ pub fn checkbox(
 ) {
     let top = y + ((ROW - 17.0) / 2.0).floor();
     let orig_rect = [right - 17.0, top, 17.0, 17.0];
-    let (rect, lit, live, alpha) =
-        match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-            bucket: crate::widgets::WidgetBucket::Checkbox,
-            rect: orig_rect,
-            label: None,
-            explicit_key: None,
-            active: live,
-            hovered: lit,
-            focused: false,
-            tab_order_group: 0,
-        }) {
-            crate::widgets::ResolvedEngineWidget::Skip => return,
-            crate::widgets::ResolvedEngineWidget::Unchanged => (orig_rect, lit, live, 1.0),
-            crate::widgets::ResolvedEngineWidget::Draw(props) => {
-                (props.rect, props.hovered, props.active, props.alpha)
-            }
-        };
+    let (rect, lit, live, alpha) = match crate::widgets::with_widget_state(
+        mod_api::client::widgets::WidgetKind::Checkbox,
+        || Some(crate::widgets::EngineWidgetValue::Checked(on)),
+        || {
+            crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                bucket: crate::widgets::WidgetBucket::Checkbox,
+                rect: orig_rect,
+                label: None,
+                explicit_key: None,
+                active: live,
+                hovered: lit,
+                focused: false,
+                tab_order_group: 0,
+            })
+        },
+    ) {
+        crate::widgets::ResolvedEngineWidget::Skip => return,
+        crate::widgets::ResolvedEngineWidget::Unchanged => (orig_rect, lit, live, 1.0),
+        crate::widgets::ResolvedEngineWidget::Draw(props) => {
+            (props.rect, props.hovered, props.active, props.alpha)
+        }
+    };
     let sprite = match (on, lit && live) {
         (true, true) => "widget/checkbox_selected_highlighted",
         (true, false) => "widget/checkbox_selected",
@@ -328,16 +333,26 @@ pub fn slider(
     state: SliderState,
 ) {
     let (rect, message, hover, live, alpha, label_text_color) =
-        match crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
-            bucket: crate::widgets::WidgetBucket::Slider,
-            rect,
-            label: Some(value),
-            explicit_key: None,
-            active: state.live,
-            hovered: state.hover,
-            focused: state.focused,
-            tab_order_group: 0,
-        }) {
+        match crate::widgets::with_widget_state(
+            mod_api::client::widgets::WidgetKind::Slider,
+            || {
+                Some(crate::widgets::EngineWidgetValue::Number(f64::from(
+                    position,
+                )))
+            },
+            || {
+                crate::widgets::resolve_engine_widget(crate::widgets::EngineWidgetInput {
+                    bucket: crate::widgets::WidgetBucket::Slider,
+                    rect,
+                    label: Some(value),
+                    explicit_key: None,
+                    active: state.live,
+                    hovered: state.hover,
+                    focused: state.focused,
+                    tab_order_group: 0,
+                })
+            },
+        ) {
             crate::widgets::ResolvedEngineWidget::Skip => return,
             crate::widgets::ResolvedEngineWidget::Unchanged => {
                 (rect, None, state.hover, state.live, 1.0, None)

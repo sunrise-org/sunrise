@@ -23,7 +23,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use sunrise_client::hud::HudBatch;
-use sunrise_client_gameplay::input_trace::InputOrigin;
+use sunrise_client_gameplay::input_origin::InputOrigin;
 use sunrise_gameplay_common::game::Screen;
 use winit::dpi::PhysicalSize;
 use winit::event::{
@@ -2036,11 +2036,9 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             assert_eq!(take_log(&log), ["drag_pre:options", "drag_post:options"]);
             send_mouse_button(game, win_id, MouseButton::Left, false);
 
-            // The socket sentinel reports a declined edit, not successful typing. Enter
-            // is still a key (Post reports it), never a click on the selected custom child.
+            // Enter is a key (Post reports it), never a click on the selected custom child.
             game.set_screen(Screen::Stats);
             take_log(&log);
-            assert!(game.type_into_screen("\\b").is_err());
             send_key_control(game, "key enter down");
             assert_eq!(
                 take_log(&log),
@@ -5410,6 +5408,205 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
                 !revealed.remove(overlay_btn_id),
                 "old overlay ID must not remove a revealed screen widget"
             );
+        });
+    });
+}
+
+/// `ScreenChild::kind`, `value` and `selected` mirror the live widgets: mounted children take
+/// their kind from how they were added and the focused one is selected; the options screen's
+/// own cycle button and slider report their current value, and a changed setting shows on the
+/// next drawn frame.
+#[test]
+#[ignore = "daily"]
+fn screen_children_report_kind_value_and_focus() {
+    if run_fresh_cases(
+        "cut_layout::game::client_side::native_hooks_client::base::screen_widgets_tests::screen_children_report_kind_value_and_focus",
+        "SUNRISE_WIDGETS_KIND_VALUE_CHILD",
+        &["window"],
+    ) {
+        return;
+    }
+    use mod_api::client::widgets::{WidgetKind, WidgetValue};
+
+    struct Custom;
+    impl ScreenWidget for Custom {
+        fn bounds(&self) -> [f32; 4] {
+            [10.0, 100.0, 40.0, 20.0]
+        }
+    }
+    struct KindMod;
+    #[mod_api::__subscriptions]
+    impl Hooks for KindMod {
+        fn screen_init_post(&self, _: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+            if event.screen.id != "paused" {
+                return;
+            }
+            event.widgets.add_button(Button::new(
+                [10.0, 40.0, 80.0, 20.0],
+                ApiText::literal("Mounted"),
+                |_, _| {},
+            ));
+            let field = event
+                .widgets
+                .add_text_field(TextField::new([10.0, 70.0, 120.0, 20.0], 32).value("Steve"));
+            assert!(event.widgets.set_initial_focus(field));
+            event.widgets.add_widget(Box::new(Custom));
+        }
+    }
+
+    let mods = vec![ModEntry::new("kind_probe", Box::new(KindMod))].into();
+    with_mods(mods, || {
+        with_client_game(|game| {
+            let (_el, _win) = attach_offscreen_window(game);
+            game.client.pause_menu = true;
+            game.set_screen(Screen::Paused);
+            game.observe_screen();
+            let _ = game.hud_layers([640, 480]);
+            sunrise_client::widgets::end_frame(70_000);
+            {
+                let children = game.screen_widgets().unwrap().children().to_vec();
+                let resume_label = ApiText::translate("menu.returnToGame", vec![]);
+                let resume = children
+                    .iter()
+                    .find(|c| c.message.as_ref() == Some(&resume_label))
+                    .expect("the pause screen lists Back to Game");
+                assert_eq!(
+                    (resume.kind, resume.value.clone(), resume.selected),
+                    (WidgetKind::Button, None, false)
+                );
+                let mounted = children
+                    .iter()
+                    .find(|c| c.message.as_ref() == Some(&ApiText::literal("Mounted")))
+                    .expect("the mounted button is listed");
+                assert_eq!(
+                    (mounted.kind, mounted.value.clone(), mounted.selected),
+                    (WidgetKind::Button, None, false)
+                );
+                let field = children
+                    .iter()
+                    .find(|c| c.rect == [10.0, 70.0, 120.0, 20.0])
+                    .expect("the mounted text field is listed");
+                assert_eq!(
+                    (field.kind, field.value.clone(), field.selected),
+                    (
+                        WidgetKind::EditBox,
+                        Some(WidgetValue::Text("Steve".to_owned())),
+                        true
+                    )
+                );
+                let custom = children
+                    .iter()
+                    .find(|c| c.rect == [10.0, 100.0, 40.0, 20.0])
+                    .expect("the custom widget is listed");
+                assert_eq!(
+                    (custom.kind, custom.value.clone(), custom.selected),
+                    (WidgetKind::Other, None, false)
+                );
+            }
+
+            // Chat settings: Chat (a CycleButton) and Chat Text Opacity (a slider).
+            game.client.settings.chat_visibility = 0;
+            game.client.settings.chat_opacity = 0.25;
+            game.open_options_at(false, sunrise_client::options_ui::Page::Chat);
+            game.observe_screen();
+            let shown = ApiText::literal(sunrise_client::lang::get("options.chat.visibility.full"));
+            let commands =
+                ApiText::literal(sunrise_client::lang::get("options.chat.visibility.system"));
+            assert_ne!(shown, commands);
+            let first = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                         kind: WidgetKind| {
+                game.screen_widgets()
+                    .unwrap()
+                    .children()
+                    .iter()
+                    .find(|c| c.kind == kind)
+                    .cloned()
+                    .unwrap_or_else(|| panic!("the chat settings list a {kind:?}"))
+            };
+            let chat = first(game, WidgetKind::Cycle);
+            assert_eq!(chat.value, Some(WidgetValue::Choice(shown)));
+            assert!(!chat.selected);
+            let opacity = first(game, WidgetKind::Slider);
+            assert_eq!(opacity.value, Some(WidgetValue::Number(0.25)));
+
+            // The next drawn frame shows the changed setting under the same id.
+            game.client.settings.chat_visibility = 1;
+            let _ = game.hud_layers([640, 480]);
+            sunrise_client::widgets::end_frame(70_001);
+            let chat_after = first(game, WidgetKind::Cycle);
+            assert_eq!(chat_after.id, chat.id);
+            assert_eq!(chat_after.value, Some(WidgetValue::Choice(commands)));
+
+            // A dialog's inputs: a text box, a boolean (Checkbox), a single option (CycleButton)
+            // and a number range (slider), each at its initial value.
+            use sunrise_core::nbt::{Compound, Tag};
+            fn compound<const N: usize>(fields: [(&str, Tag); N]) -> Tag {
+                let mut out = Compound::new();
+                for (key, value) in fields {
+                    out.insert(key.into(), value);
+                }
+                Tag::Compound(out)
+            }
+            let s = |value: &str| Tag::String(value.into());
+            game.set_screen(Screen::Playing);
+            game.show_dialog(&compound([
+                ("type", s("minecraft:multi_action")),
+                ("title", s("Register")),
+                ("actions", Tag::List(vec![compound([("label", s("Go"))])])),
+                (
+                    "inputs",
+                    Tag::List(vec![
+                        compound([
+                            ("type", s("minecraft:text")),
+                            ("key", s("name")),
+                            ("label", s("Name")),
+                            ("initial", s("abc")),
+                        ]),
+                        compound([
+                            ("type", s("minecraft:boolean")),
+                            ("key", s("agree")),
+                            ("label", s("Agree")),
+                            ("initial", Tag::Byte(1)),
+                        ]),
+                        compound([
+                            ("type", s("minecraft:single_option")),
+                            ("key", s("pick")),
+                            ("label", s("Pick")),
+                            (
+                                "options",
+                                Tag::List(vec![
+                                    s("a"),
+                                    compound([("id", s("b")), ("initial", Tag::Byte(1))]),
+                                ]),
+                            ),
+                        ]),
+                        compound([
+                            ("type", s("minecraft:number_range")),
+                            ("key", s("count")),
+                            ("label", s("Count")),
+                            ("start", Tag::Float(0f32.to_bits())),
+                            ("end", Tag::Float(10f32.to_bits())),
+                            ("initial", Tag::Float(4f32.to_bits())),
+                            ("step", Tag::Float(1f32.to_bits())),
+                        ]),
+                    ]),
+                ),
+            ]));
+            game.observe_screen();
+            let name = first(game, WidgetKind::EditBox);
+            assert_eq!(name.value, Some(WidgetValue::Text("abc".to_owned())));
+            let agree = first(game, WidgetKind::Checkbox);
+            assert_eq!(agree.value, Some(WidgetValue::Checked(true)));
+            let pick = first(game, WidgetKind::Cycle);
+            assert_eq!(pick.value, Some(WidgetValue::Choice(ApiText::literal("b"))));
+            let count = first(game, WidgetKind::Slider);
+            let Some(WidgetValue::Number(position)) = count.value else {
+                panic!(
+                    "the number range reports its position, got {:?}",
+                    count.value
+                );
+            };
+            assert!((position - 0.4).abs() < 1e-6, "position {position}");
         });
     });
 }

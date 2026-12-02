@@ -495,7 +495,8 @@ impl FromStr for Action {
 }
 
 /// The switches of `profile start`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct StartOptions {
     /// Unset runs until `stop`, or the longest window.
     pub seconds: Option<u32>,
@@ -548,7 +549,8 @@ pub struct Join {
     pub trigger: Trigger,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Request {
     Start(StartOptions),
     /// With the path of a benchmark report to embed in the capture.
@@ -563,11 +565,46 @@ pub enum Request {
     Share(PathBuf),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Parsed {
+    #[serde(default)]
     pub side: Option<ProfileSide>,
     pub request: Request,
 }
+
+impl Parsed {
+    /// The limits [`parse`] holds the words to, for a request built without them (the Driver's
+    /// `profile` step): the same refusals, with the same reasons.
+    pub fn check(&self) -> Result<(), String> {
+        match &self.request {
+            Request::Start(options) => {
+                if let Some(seconds) = options.seconds {
+                    in_range("--seconds", seconds, SECONDS_RANGE)?;
+                }
+                if let Some(hz) = options.hz {
+                    in_range("--hz", hz, HZ_RANGE)?;
+                }
+                if let Some(ms) = options.over_ms {
+                    over_ms(ms)?;
+                }
+                if options.file.is_some() {
+                    return Err(
+                        "a profile writes into the reports folder; trace takes a FILE".into(),
+                    );
+                }
+                Ok(())
+            }
+            Request::Mark(name) => mark_name(name),
+            Request::Open(file) | Request::Share(file) if file.as_os_str().is_empty() => {
+                Err(format!("a FILE is needed; usage: {USAGE}"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// `--seconds`'s bounds.
+const SECONDS_RANGE: RangeInclusive<u32> = 1..=600;
 
 const USAGE: &str = "profile [client|server] start [--seconds S] [--hz N] [--over MS] [--threads main|all] [--wall] [--gpu[=detail]] [--no-samples] [--timeline] | stop [--bench REPORT] | status | mark NAME | open FILE | share FILE";
 
@@ -611,16 +648,13 @@ pub fn parse(words: &[&str]) -> Result<Parsed, String> {
         };
         match word {
             "--side" => side = Some(value()?.parse()?),
-            "--seconds" => options.seconds = Some(number(word, value()?, 1..=600)?),
+            "--seconds" => options.seconds = Some(number(word, value()?, SECONDS_RANGE)?),
             "--hz" => options.hz = Some(number(word, value()?, HZ_RANGE)?),
             "--over" => {
                 let ms: f32 = value()?
                     .parse()
                     .map_err(|_| "--over must be a number of milliseconds".to_owned())?;
-                if !ms.is_finite() || ms <= 0.0 {
-                    return Err("--over must be more than 0".into());
-                }
-                options.over_ms = Some(ms);
+                options.over_ms = Some(over_ms(ms)?);
             }
             "--threads" => options.threads = value()?.parse()?,
             "--wall" => options.wall = true,
@@ -666,6 +700,14 @@ fn mark(mut side: Option<ProfileSide>, mut words: &[&str]) -> Result<Parsed, Str
         words = rest;
     }
     let name = words.join(" ");
+    mark_name(&name)?;
+    Ok(Parsed {
+        side,
+        request: Request::Mark(name),
+    })
+}
+
+fn mark_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
         return Err("mark needs a NAME".into());
     }
@@ -674,21 +716,35 @@ fn mark(mut side: Option<ProfileSide>, mut words: &[&str]) -> Result<Parsed, Str
             "a mark name is at most {MARK_NAME_MAX} characters without control characters"
         ));
     }
-    Ok(Parsed {
-        side,
-        request: Request::Mark(name),
-    })
+    Ok(())
+}
+
+fn over_ms(ms: f32) -> Result<f32, String> {
+    if !ms.is_finite() || ms <= 0.0 {
+        return Err("--over must be more than 0".into());
+    }
+    Ok(ms)
 }
 
 fn number(flag: &str, text: &str, range: RangeInclusive<u32>) -> Result<u32, String> {
-    match text.parse::<u32>() {
-        Ok(n) if range.contains(&n) => Ok(n),
-        _ => Err(format!(
-            "{flag} must be a whole number from {} to {}",
-            range.start(),
-            range.end()
-        )),
+    let n = text.parse::<u32>().map_err(|_| range_error(flag, &range))?;
+    in_range(flag, n, range)
+}
+
+fn in_range(flag: &str, n: u32, range: RangeInclusive<u32>) -> Result<u32, String> {
+    if range.contains(&n) {
+        Ok(n)
+    } else {
+        Err(range_error(flag, &range))
     }
+}
+
+fn range_error(flag: &str, range: &RangeInclusive<u32>) -> String {
+    format!(
+        "{flag} must be a whole number from {} to {}",
+        range.start(),
+        range.end()
+    )
 }
 
 /// The reply to `profile start`.

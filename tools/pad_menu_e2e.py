@@ -71,7 +71,7 @@ Cases:
 - osk_sign_done: on a sign Done (Menu) closes the sign with what was typed, as its Done button.
 - osk_chat_suggestions: over chat with the keyboard open, RT fills in the selected command suggestion (Tab) and the
   right stick picks another first (Up and Down), without closing the keyboard.
-Needs built fast binaries (`cargo build --profile fast -p sunrise-game -p sunrise-client-lib --bins`)
+Needs built fast binaries (`cargo build --profile fast -p sunrise-game -p sunrise-client-lib -p sunrise-ctl -p sunrise-official --bins`)
 and prepared resources in .local/sunrise-client/26.3. A case that can't run in this window (sunrise_bumpers where every
 page fits) prints `skip` with the reason and counts as skipped. Exit status 0 when no case fails and at least one ran,
 1 when one fails, 2 when every case was skipped.
@@ -1183,7 +1183,7 @@ def crosshair_station_rows(args, name):
         time.sleep(SETTLE)
         hotbar = game.ctl('inventory')['hotbar']
         slot = next(i for i, s in enumerate(hotbar) if s and 'deepslate' in s.get('item', ''))
-        game.ctl('click-slot', slot, 'shift')
+        game.ctl('click-slot', slot_for(game, slot), 'shift')
         time.sleep(SETTLE)
         recipes = game.ctl('menu')['info']['recipes']
         check(len(recipes) > 12, f'cobbled deepslate has {len(recipes)} recipes: nothing to scroll')
@@ -2904,14 +2904,30 @@ def craft_full(game, check):
 
 
 @world_case
+def slot_for(game, number):
+    """The open menu's slot index (AbstractContainerMenu.slots order, what click-slot takes) for a
+    slot named the old way: 0-35 the player's inventory, 100+ the crafting grid, 200 the result,
+    300+ the container. Each slot of the `screen` reply carries its role (`kind`)."""
+    slots = game.ctl('screen').get('slots') or []
+    def nth(kinds, k):
+        return [s['slot'] for s in slots if s.get('kind') in kinds][k]
+    if number < 100:
+        return nth({f'player:{number}'}, 0)
+    if number == 200:
+        return nth({'result'}, 0)
+    if number < 200:
+        return nth({'grid'}, number - 100)
+    return nth({'storage'}, number - 300)
+
+
 def craft_grid(game, check):
     at = open_book(game, 'minecraft:oak_planks')
     game.ctl('command', 'clear @s')
     game.ctl('command', 'give @s oak_log 2')
     game.ctl('command', 'give @s dirt 1')
     time.sleep(1)
-    game.ctl('click-slot', 1)
-    game.ctl('click-slot', 100)
+    game.ctl('click-slot', slot_for(game, 1))
+    game.ctl('click-slot', slot_for(game, 100))
     time.sleep(SETTLE)
     check(sum(grid(game).values()) == 1, f'the dirt is not in the grid: {grid(game)}')
     crosshair_walk(game, *at)
@@ -2928,7 +2944,7 @@ def craft_carrying(game, check):
     game.ctl('command', 'give @s oak_log 2')
     game.ctl('command', 'give @s dirt 1')
     time.sleep(1)
-    game.ctl('click-slot', 1)
+    game.ctl('click-slot', slot_for(game, 1))
     time.sleep(SETTLE)
     check(game.ctl('inventory')['carried'], 'nothing in the hand')
     crosshair_walk(game, *at)

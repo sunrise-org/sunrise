@@ -8,8 +8,11 @@ members = [
     "crates/sunrise-mod-host",
     "crates/sunrise-game",
     "crates/sunrise-official",
+    # Developer tool: the official game driven by typed Driver steps on its standard input.
+    "crates/sunrise-dev",
     "extras/mods/*",
     "extras/libraries/*",
+    "extras/mods/agent/ctl",
     "crates/sunrise-heartbeat",
 
     "crates/sunrise-core",
@@ -25,6 +28,7 @@ members = [
     "crates/sunrise-hdr",
     "crates/sunrise-world",
     "crates/sunrise-sim",
+    "crates/sunrise-control",
     "crates/sunrise-level",
     "crates/sunrise-entity-data",
     "crates/sunrise-client",

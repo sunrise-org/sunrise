@@ -37,6 +37,8 @@ include!("shared.rs");
 
 pub(in crate::game) mod section_visibility;
 
+pub(in crate::game) mod screenshot_taken;
+
 pub(in crate::game) mod screenshot;
 
 #[path = "cut_merged_screen_transparent_background.rs"]
@@ -115,6 +117,7 @@ pub(in crate::game) mod model_baking_completed;
 
 pub(in crate::game) mod left_click_empty;
 
+pub(in crate::game) mod debug_key_pressed;
 pub(in crate::game) mod key_mapping_pre;
 
 pub(in crate::game) mod item_tooltip;
@@ -243,6 +246,10 @@ pub mod anvil_update_client;
 pub mod camera_position;
 #[cfg(feature = "client")]
 pub mod client_break_progress;
+#[cfg(feature = "client")]
+pub mod client_damage_event;
+#[cfg(all(test, feature = "client"))]
+mod client_damage_event_tests;
 #[cfg(feature = "client")]
 pub mod client_particle_add;
 #[cfg(feature = "client")]

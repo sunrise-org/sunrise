@@ -155,6 +155,14 @@ class LegacyBaseline(unittest.TestCase):
         self.assertEqual(check.legacy_problems([moved], base, {"crates/game/tests/lane.rs": moved["path"]}), [])
         self.assertEqual(len(check.legacy_problems([moved], base, {})), 1)
 
+    def test_a_file_renamed_into_another_package_keeps_its_debt(self):
+        base = [record("lane::old", seed="legacy")]
+        moved = dict(record("lane::old", seed="legacy"), path="crates/tool/src/lane.rs", package="tool", target="bin")
+        renames = {"crates/game/tests/lane.rs": moved["path"]}
+        self.assertEqual(check.legacy_problems([moved], base, renames), [])
+        added = dict(moved, name="lane::new")
+        self.assertEqual(len(check.legacy_problems([moved, added], base, renames)), 1)
+
     def test_deleted_debt_and_boundary_records_are_not_counted(self):
         self.assertEqual(check.legacy_problems([record("lane::routed")], [record("lane::gone", seed="legacy")], {}), [])
 

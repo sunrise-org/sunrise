@@ -74,7 +74,7 @@ mod tests {
                         state: winit::event::ElementState::Pressed,
                         button: winit::event::MouseButton::Left,
                     },
-                    sunrise_client_gameplay::input_trace::InputOrigin::User,
+                    sunrise_client_gameplay::input_origin::InputOrigin::User,
                 );
                 let got = reads.0.lock().unwrap().clone();
                 assert_eq!(

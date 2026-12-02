@@ -148,6 +148,23 @@ fn game_mode(creative: bool, hardcore: bool) -> &'static str {
     }
 }
 
+/// The current value's message of `CycleButton` `id` (the part [`buttons`] puts after the
+/// caption), or `None` for a button that is not one.
+pub(super) fn cycle_value(id: u8, creative: bool, o: &WorldOptions) -> Option<String> {
+    Some(match id {
+        20 => tr(game_mode(creative, o.hardcore)),
+        23 => tr(&format!(
+            "options.difficulty.{}",
+            DIFFICULTIES[o.difficulty()]
+        )),
+        24 => on_off(o.commands(creative)),
+        25 => o.preset_label(),
+        27 => on_off(o.structures),
+        28 => on_off(o.bonus_chest()),
+        _ => return None,
+    })
+}
+
 /// The open tab's buttons and the footer's.
 pub(super) fn buttons(
     w: f32,

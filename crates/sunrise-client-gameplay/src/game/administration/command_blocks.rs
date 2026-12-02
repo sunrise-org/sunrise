@@ -235,16 +235,32 @@ impl crate::game::ClientGame<'_> {
                 Button::Done => 5,
                 Button::Cancel => 6,
             };
+            let label = s.label(b);
+            let cycle = CommandBlockScreen::is_cycle(b);
             sunrise_client::widgets::with_native_action(btn_tag, || {
-                ui::button_as(
-                    batch,
-                    atlas,
-                    [x, y, bw, 20.0],
-                    &s.label(b),
-                    true,
-                    hover,
-                    None,
-                    |rect| s.narration(b, rect, &super::screen_info::tr),
+                sunrise_client::widgets::with_widget_state(
+                    if cycle {
+                        mod_api::client::widgets::WidgetKind::Cycle
+                    } else {
+                        mod_api::client::widgets::WidgetKind::Button
+                    },
+                    || {
+                        cycle.then(|| {
+                            sunrise_client::widgets::EngineWidgetValue::Choice(label.clone())
+                        })
+                    },
+                    || {
+                        ui::button_as(
+                            batch,
+                            atlas,
+                            [x, y, bw, 20.0],
+                            &label,
+                            true,
+                            hover,
+                            None,
+                            |rect| s.narration(b, rect, &super::screen_info::tr),
+                        )
+                    },
                 );
             });
         }

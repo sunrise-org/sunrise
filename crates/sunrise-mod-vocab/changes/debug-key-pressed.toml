@@ -1,0 +1,6 @@
+ids = [
+  "hook:debug_key_pressed",
+  "type:DebugKeyPressedEvent",
+]
+why = "A client mod can add its own debug-key combinations (F3 with a key no debug mapping is bound to) and mark them used, so the debug overlay stays as it is when F3 is released, as the game's own combinations do. The built-in agent mod's recording shortcuts (F3+R, F3+E) use it (#7300)."
+migrate = "Additive: nothing to change."

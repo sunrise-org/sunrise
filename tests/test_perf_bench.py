@@ -267,46 +267,35 @@ class PortabilityTests(unittest.TestCase):
             env={**os.environ, "PYTHONUTF8": "1"}, cwd=root)
         self.assertIn("Windows", out.stdout)
 
-    def test_control_over_the_tcp_endpoint(self):
-        # The game's TCP transport (Windows, or an endpoint path ending in .json): the file names a port and
-        # a token, and the first line must be `auth TOKEN`.
-        import socket
+    def test_steps_go_to_the_dev_binary_and_replies_come_back_by_id(self):
+        # tools/driver.py against a stand-in for sunrise-dev: a step per line on its standard input, a reply
+        # line carrying the step's id on its standard output, among other lines the game prints.
+        import sys
         import tempfile
-        import threading
         from pathlib import Path
-        from tools.perf_bench import Control, control_path
-        self.assertIn(control_path().suffix, (".sock", ".json"))
-        server = socket.create_server(("127.0.0.1", 0))
-        lines = []
-
-        def serve():
-            for _ in range(2):
-                conn, _ = server.accept()
-                with conn, conn.makefile("rwb") as f:
-                    auth = f.readline().decode().strip()
-                    lines.append(auth)
-                    if auth != "auth secret":
-                        f.write(b'{"error":"bad or missing token"}\n')
-                        f.flush()
-                        continue
-                    f.write(b'{"ok":true}\n')
-                    f.flush()
-                    lines.append(f.readline().decode().strip())
-                    f.write(b'{"screen":"title"}\n')
-                    f.flush()
-
-        thread = threading.Thread(target=serve, daemon=True)
-        thread.start()
-        with tempfile.TemporaryDirectory() as tmp, server:
-            path = Path(tmp) / "control.json"
-            port = server.getsockname()[1]
-            path.write_text(json.dumps({"transport": "tcp", "port": port, "token": "secret"}))
-            self.assertEqual(Control(path)("status", timeout=10), {"screen": "title"})
-            path.write_text(json.dumps({"transport": "tcp", "port": port, "token": "wrong"}))
-            with self.assertRaises(OSError):
-                Control(path)("status", timeout=10)
-            thread.join(10)
-        self.assertEqual(lines, ["auth secret", "status", "auth wrong"])
+        from tools import driver
+        fake = (
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            "    step = json.loads(line)\n"
+            "    print('Sunrise: a log line', flush=True)\n"
+            "    if step['step'] == 'tp':\n"
+            "        print(json.dumps({'error': 'no player yet', 'id': step['id']}), flush=True)\n"
+            "    else:\n"
+            "        print(json.dumps({'id': step['id'], 'reply': step}), flush=True)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "game.log"
+            with log_path.open("w") as log:
+                game = driver.DevGame(sys.executable, ["-c", fake], log=log)
+                self.assertEqual(game("status"), {"id": 1, "step": "status"})
+                self.assertEqual(game.fly([1, 2, 3], [4, 5, 6], 12, 30, raw=True),
+                                 {"id": 2, "step": "fly", "from": [1, 2, 3], "to": [4, 5, 6], "seconds": 12,
+                                  "pitch": 30, "raw": True})
+                with self.assertRaisesRegex(driver.StepError, "tp: no player yet"):
+                    game("tp", at=[0, 64, 0])
+                game.stop()
+            self.assertIn("Sunrise: a log line", log_path.read_text())
 
     def test_a_release_build_reports_its_own_version(self):
         import tempfile
@@ -501,8 +490,8 @@ class CompareTests(unittest.TestCase):
         replies = {"command time query gametime": {"ok": True, "chat": [], "success": True, "result": 48210},
                    "command tick query": {"chat": ["Percentiles: P50: 2.9ms P95: 4.2ms P99: 6.0ms. Sample: 100"]}}
 
-        def control(verb):
-            return replies[verb]
+        def control(step, command):
+            return replies[f"{step} {command}"]
 
         self.assertEqual(game_time(control), 48210)
         with self.assertRaisesRegex(RuntimeError, "needs a longer --seconds"):
@@ -524,9 +513,9 @@ class CompareTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no game time"):
                 parse_game_time(reply)
         with self.assertRaisesRegex(RuntimeError, "no game time"):
-            game_time(lambda verb: {"chat": ["The time is 48210"]})
+            game_time(lambda step, command: {"chat": ["The time is 48210"]})
         with self.assertRaisesRegex(RuntimeError, "no percentiles"):
-            server_ticks(lambda verb: {"chat": ["Unknown command"]}, 240)
+            server_ticks(lambda step, command: {"chat": ["Unknown command"]}, 240)
 
     def test_ungated_tick_figures_are_listed_for_the_summary(self):
         from tools.perf_bench import ungated_ticks

@@ -5,7 +5,7 @@ What `sunrise-client` promises a launcher that starts it, Launch API 0.1.1. The 
 
 ## Options
 
-Any other option is refused with exit code 2, so ask `--launch-api` before passing one a build may not know.
+Any other option, with the argument after it, is not read by the game: it goes to mods as their program arguments, as vanilla's parser leaves the options it does not know. Ask `--launch-api` before passing one a build may not know.
 
 | Option | What it does |
 | --- | --- |
@@ -65,7 +65,7 @@ Prints one JSON object on stdout and exits 0. `sunrise` is the build's version; 
     2,
     101
   ],
-  "launch_api": "0.1.1",
+  "launch_api": "0.1.2",
   "minecraft": "26.3",
   "options": [
     {
@@ -133,7 +133,7 @@ Prints one JSON object on stdout and exits 0. `sunrise` is the build's version; 
 | --- | --- |
 | 0 | The player quit, or `--help` or `--launch-api` printed. |
 | 1 | The game stopped on an error. A crash report was saved. |
-| 2 | The command line was refused: an unknown option, a missing or bad value. No crash report. |
+| 2 | The command line was refused: a missing or bad value. No crash report. |
 | 101 | The game panicked. A crash report was saved. |
 
 When a crash report is saved, the last line on stderr is `Sunrise: crash report saved to` followed by the report's path.
