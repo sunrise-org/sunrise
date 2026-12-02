@@ -32,11 +32,11 @@ fn memory(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     mob: &mut Mob,
 ) -> Option<Vec<[i32; 3]>> {
-    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+    let at = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
         lp: &*lp,
-    }
-    .mob_world_base(&[]);
+    };
+    let mut world = at.mob_world_base(&[]);
     world.mob_griefing = false;
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();

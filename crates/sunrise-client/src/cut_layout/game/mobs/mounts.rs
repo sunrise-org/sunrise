@@ -131,8 +131,8 @@ pub(crate) mod tests {
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             lp.lv.streaming.forced.insert((0, 0));
-            Some(Box::new(game))
-        })
+        });
+        Some(Box::new(game))
     }
     /// `AbstractChestedHorse.equipChest`: a tamed donkey or mule given a chest
     /// plays its chest sound at volume 1.0 (`AbstractChestedHorse`

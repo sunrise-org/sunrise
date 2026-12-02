@@ -111,14 +111,9 @@ pub(crate) fn with_player(
                 },
             )
             .unwrap();
-            {
-                let (common, server) =
-                    sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut *game);
-                server
-                    .lv
-                    .streaming
-                    .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
-            }
+            lp.lv
+                .streaming
+                .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
             let mut guest = online_guest(1);
             guest.loaded = true;
             guest.load_timeout = 0;
@@ -421,14 +416,9 @@ fn vanilla_travel_operations_apply_large_and_non_finite_edits_independently() {
             with_player(false, |game, rx| {
                 game.with_turn(|game, lp| {
                     for cx in 1..=5 {
-                        let (common, server) =
-                            sunrise_gameplay_common::game::SideGame::common_and_state_mut(
-                                &mut *game,
-                            );
-                        server
-                            .lv
+                        lp.lv
                             .streaming
-                            .insert_remote(&mut common.lv.world, Chunk::empty(cx, 0));
+                            .insert_remote(&mut lp.common.lv.world, Chunk::empty(cx, 0));
                     }
                     game.guest_server_tick(lp, 1, true);
                     let expected = Vec3::new(

@@ -52,7 +52,7 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
             game.level.seed = 116;
             lp.common.lv.world.random.set_seed(116);
             game.server.rand_sequences = Default::default();
-            game.with_level(|b, level, ticks| {
+            game.with_level(lp, |b, level, ticks| {
                 level.items = items;
                 assert!(b.destroy_block(level, ticks, BlockPos::new(4, 200, 4), true));
             });

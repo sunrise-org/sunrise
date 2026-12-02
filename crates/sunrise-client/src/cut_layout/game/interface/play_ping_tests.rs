@@ -124,8 +124,7 @@ pub(crate) fn fixture(
     [mpsc::Receiver<Out>; 2],
 ) {
     let mut server_fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = server_fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let receivers = server_fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.lan_host(
             lp,
@@ -183,8 +182,9 @@ pub(crate) fn fixture(
             rx
         });
         game.server.lan.as_mut().unwrap().hub.ticks = 123;
-        (server_fixture, receivers)
-    })
+        receivers
+    });
+    (server_fixture, receivers)
 }
 
 #[test]

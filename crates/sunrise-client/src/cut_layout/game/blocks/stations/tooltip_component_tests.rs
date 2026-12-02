@@ -1770,7 +1770,7 @@ fn panic_containment_rolls_back_partial_paint_and_disables_only_failing_factory(
 
     with_mod_factories(mods, |game| {
         game.with_here(|game, lp| {
-            let assert_aborts = |mut component: PreparedTooltipItem| {
+            let mut assert_aborts = |mut component: PreparedTooltipItem| {
                 let mut batch = HudBatch::scratch([320, 240]);
                 assert_eq!(
                     game.draw_prepared_tooltip(
@@ -2351,7 +2351,7 @@ fn panicking_tooltip_payload_drop_contained_across_prepare_cancel_and_removal() 
         game.with_here(|game, lp| {
             let _ = mod_api::__private::take_hook_panics();
             let stick = ItemStack::new("minecraft:stick", 1);
-            let hover = |stack: &ItemStack| {
+            let mut hover = |stack: &ItemStack| {
                 let lines = vec![(sunrise_game_data::text::Text::literal("Item"), u32::MAX)];
                 game.gather_tooltip_components(lp, stack, lines, 10, (320.0, 240.0))
             };

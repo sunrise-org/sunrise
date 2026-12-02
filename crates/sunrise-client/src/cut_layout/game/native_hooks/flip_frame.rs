@@ -63,7 +63,7 @@ mod tests {
                     let saves = tempfile::tempdir().unwrap();
                     let title = game.new_title(saves.path().to_path_buf());
                     *game.test_title_mut() = Some(title);
-                    game.render_with(|_, frame| {
+                    game.render_with(lp, |_, frame| {
                         assert!(frame.title);
                         Ok(false)
                     })

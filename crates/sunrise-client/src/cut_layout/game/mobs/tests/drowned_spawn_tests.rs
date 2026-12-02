@@ -9,8 +9,7 @@ fn game(
     resources: &mut Option<std::sync::Arc<Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         // The fixture does not start streaming: make every forced column resident.
@@ -31,8 +30,8 @@ fn game(
         ] {
             assert!(game.run_command(lp, command), "{command}");
         }
-        fixture
-    })
+    });
+    fixture
 }
 
 #[test]

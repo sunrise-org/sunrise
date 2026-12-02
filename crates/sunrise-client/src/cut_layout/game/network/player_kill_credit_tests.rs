@@ -103,8 +103,9 @@ fn game<'a>(
             VICTIM,
             [22.5, 100.0, 9.5],
         ));
-        fixture
-    })
+    });
+    drop(game);
+    fixture
 }
 
 /// A connected, placed guest at `at`, whose client has loaded the world
@@ -729,7 +730,7 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
     match std::env::var(FRESH).unwrap().as_str() {
         "local" => hit(game, lp, HOST, PLAYER_NAME),
         "nested" => game
-            .as_guest(lp, KILLER_CONN, |g, lp| hit(g, KILLER_ID, KILLER))
+            .as_guest(lp, KILLER_CONN, |g, lp| hit(g, lp, KILLER_ID, KILLER))
             .unwrap(),
         case => panic!("unexpected fresh case {case}"),
     }

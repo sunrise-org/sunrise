@@ -36,12 +36,9 @@ pub(crate) mod tests {
                     || {
                         with_game(|game| { game.with_turn(|game, lp2| {
                             game.options.dedicated = Some(Vec::new());
-                            let (common, server) =
-                                sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-                            server
-                                .lv
+                            lp2.lv
                                 .streaming
-                                .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                                .insert_remote(&mut lp2.common.lv.world, Chunk::empty(0, 0));
                             let registry = game.pack.assets.registry;
                             let farmland = registry.default_state("minecraft:farmland").unwrap();
                             let [x, y, z] = FIELD;
@@ -105,7 +102,7 @@ pub(crate) mod tests {
                             guest.fall_distance = 0.125;
                             let (player_uuid, level, session_lock) =
                                 sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game, lp2);
-                            let side = game_side!(lp.common; 
+                            let side = game_side!(lp2.common;
                                 game.common,
                                 (player_uuid, level, session_lock),
                                 game.common.level.enabled_features.as_arc(),

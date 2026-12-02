@@ -22,6 +22,8 @@ const PLAYER: &str = "IntegratedPair";
 pub(super) struct IntegratedPair<'test, 'server, 'client> {
     pub client: &'test mut ClientGame<'client>,
     server: &'test mut ServerGame<'server>,
+    pub client_turn: &'test mut sunrise_client_gameplay::game::ClientTurn,
+    pub server_turn: &'test mut sunrise_gameplay::game::server_side::ServerTurn,
 }
 
 pub(super) fn with_integrated_pair(test: impl FnOnce(&mut IntegratedPair<'_, '_, '_>)) {
@@ -78,7 +80,12 @@ pub(super) fn with_integrated_pair_at(
                     client.connect_local(lp, pipe, PLAYER).unwrap();
                     client.client.integrated = Some(integrated);
 
-                    let mut pair = IntegratedPair { client, server };
+                    let mut pair = IntegratedPair {
+                        client,
+                        server,
+                        client_turn: lp,
+                        server_turn: lp2,
+                    };
                     let deadline = Instant::now() + TIMEOUT;
                     while !pair
                         .client
@@ -86,7 +93,7 @@ pub(super) fn with_integrated_pair_at(
                         .remote
                         .as_ref()
                         .is_some_and(|remote| remote.logged_in)
-                        || pair.client.pl.player.is_none()
+                        || pair.client_turn.common.pl.player.is_none()
                     {
                         assert!(
                             Instant::now() < deadline,
@@ -111,6 +118,7 @@ impl IntegratedPair<'_, '_, '_> {
         let tasks = self.client_sender();
         run(
             self.server,
+            self.server_turn,
             &mut |_| panic!("owner callback requires a client handoff"),
             move |server, _| f(server),
             tasks,
@@ -124,11 +132,12 @@ impl IntegratedPair<'_, '_, '_> {
     ) -> T {
         let tasks = self.client_sender();
         let client = &mut *self.client;
+        let client_turn = &mut *self.client_turn;
         let mut handoff = |server: &mut ServerGame<'_>| {
-            observe_published_packets(client, server);
+            observe_published_packets(client, client_turn, server);
             observe(client);
         };
-        run(self.server, &mut handoff, f, tasks)
+        run(self.server, self.server_turn, &mut handoff, f, tasks)
     }
 
     fn client_sender(
@@ -144,12 +153,16 @@ impl IntegratedPair<'_, '_, '_> {
     }
 
     pub fn tick_server(&mut self, paused: bool) {
-        run_test_owner_tasks(self.server, &mut |_| panic!("unexpected client handoff"));
-        self.server.tick_server(paused).unwrap();
+        run_test_owner_tasks(
+            self.server,
+            self.server_turn,
+            &mut |_| panic!("unexpected client handoff"),
+        );
+        self.server.tick_server(self.server_turn, paused).unwrap();
     }
 
     pub fn pump_client(&mut self) {
-        self.client.poll_remote().unwrap();
+        self.client.poll_remote(self.client_turn).unwrap();
     }
 }
 
@@ -319,6 +332,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 let riding = Riding::default();
                 let sync_once = |server: &mut ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                  client: &mut ClientGame<'_>,
+                                 lp2: &mut sunrise_client_gameplay::game::ClientTurn,
                                  level: &mut Entities,
                                  tracker: &mut Tracker|
                  -> Vec<Clientbound> {
@@ -374,7 +388,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 let sword_ref = mod_api::EntityRef::new(epoch, sword_id);
 
                 // 1. Cold baseline: neither stick nor netherite sword sends bit 0 or burns.
-                let paired = sync_once(server, lp, client, &mut level, &mut tracker);
+                let paired = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&paired, stick_id), None);
                 assert_eq!(shared_flags(&paired, sword_id), None);
                 assert_eq!(lp2.common.lv.entities.dropped.len(), 2);
@@ -393,13 +407,13 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 server.tick_items(lp);
                 assert!(lp.common.lv.entities.dropped[0].fire_ticks > 0);
                 assert!(!lp.common.lv.entities.dropped[0].synced_fire);
-                let contact_tick = sync_once(server, lp, client, &mut level, &mut tracker);
+                let contact_tick = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&contact_tick, stick_id), None);
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
 
                 server.tick_items(lp);
                 assert!(lp.common.lv.entities.dropped[0].synced_fire);
-                let ignited = sync_once(server, lp, client, &mut level, &mut tracker);
+                let ignited = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&ignited, stick_id), Some(0x01));
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(true));
                 assert_eq!(client.entity_is_on_fire(lp2, sword_ref), Some(false));
@@ -421,7 +435,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 lp.common.lv.world.set(4, 64, 4, air).unwrap();
                 lp.common.lv.entities.dropped[0].fire_ticks = 0;
                 server.tick_items(lp);
-                let extinguished = sync_once(server, lp, client, &mut level, &mut tracker);
+                let extinguished = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&extinguished, stick_id), Some(0x00));
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
                 stick_verts.clear();
@@ -445,7 +459,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 );
                 server.tick_items(lp);
                 assert!(!lp.common.lv.entities.dropped[0].synced_fire);
-                let narrow_zero = sync_once(server, lp, client, &mut level, &mut tracker);
+                let narrow_zero = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&narrow_zero, stick_id), None);
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
 
@@ -461,7 +475,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                     ]),
                 );
                 server.tick_items(lp);
-                let narrow_glowing = sync_once(server, lp, client, &mut level, &mut tracker);
+                let narrow_glowing = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&narrow_glowing, sword_id), Some(0x01));
                 assert!(
                     !client
@@ -479,7 +493,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                     Tag::compound([("Glowing", Tag::Byte(1)), ("HasVisualFire", Tag::Byte(1))]),
                 );
                 server.tick_items(lp);
-                let visual_fire = sync_once(server, lp, client, &mut level, &mut tracker);
+                let visual_fire = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&visual_fire, sword_id), Some(0x41));
                 assert!(
                     client

@@ -342,11 +342,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                         let later = test_snapshot(&ItemStack::new("minecraft:iron_ingot", 3));
                         let peer_stack = test_snapshot(&ItemStack::new("minecraft:stick", 4));
                         for commit in [false, true] {
-                            let mut access = ItemEntityTickAccess {
-                                game: &mut *game,
-                                subject,
-                                index: 0,
-                            };
+                            let mut access = ItemEntityTickAccess::new(lp, &mut *game, subject, 0);
                             let mut scope = mod_api::ItemEntityServerScope::new(
                                 &mut access,
                                 "minecraft:iron_ingot",
@@ -434,11 +430,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                         let subject = game
                             .item_entity(lp, game.entity(lp, subject).unwrap())
                             .unwrap();
-                        let mut access = ItemEntityTickAccess {
-                            game,
-                            subject,
-                            index: 1,
-                        };
+                        let mut access = ItemEntityTickAccess::new(lp, game, subject, 1);
                         let mut scope = mod_api::ItemEntityServerScope::new(
                             &mut access,
                             "minecraft:iron_ingot",
@@ -447,7 +439,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
 
                         // Sweep the preceding row discarded through the Host, shifting both live items.
                         assert!(ahead.discard(scope.host()));
-                        access.game.native_removals_flush();
+                        access.at.g.native_removals_flush(access.at.lp);
                         let mut scope = mod_api::ItemEntityServerScope::new(
                             &mut access,
                             "minecraft:iron_ingot",
@@ -458,11 +450,11 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                         );
                         assert!(subject.entity().discard(scope.host()));
                         assert!(scope.with_view(|_| ()).is_none());
-                        assert_eq!(access.game.lv.entities.dropped[0].pickup_delay, 7);
+                        assert_eq!(access.at.lp.common.lv.entities.dropped[0].pickup_delay, 7);
                         assert_eq!(
                             (
-                                access.game.lv.entities.dropped[1].core.id,
-                                access.game.lv.entities.dropped[1].pickup_delay
+                                access.at.lp.common.lv.entities.dropped[1].core.id,
+                                access.at.lp.common.lv.entities.dropped[1].pickup_delay
                             ),
                             (behind, 20)
                         );

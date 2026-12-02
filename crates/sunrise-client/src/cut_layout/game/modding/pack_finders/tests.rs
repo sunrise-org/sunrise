@@ -684,17 +684,18 @@ fn a_mods_pack_is_on_the_screen_and_applies_through_client_reload() {
             game.with_here(|game, lp| {
                 ran = true;
                 game.mods = fixture.sources();
+                let listeners = game.register_client_reload_listeners(
+                    lp,
+                    &game
+                        .capture_candidate_settings(&game.options.resources)
+                        .unwrap(),
+                );
                 let staged = sunrise_client_gameplay::game::client_side::packs::stage_pack(
                     &game.vanilla_root(),
                     &[],
                     &[],
                     &game.mods,
-                    game.register_client_reload_listeners(
-                        lp,
-                        &game
-                            .capture_candidate_settings(&game.options.resources)
-                            .unwrap(),
-                    ),
+                    listeners,
                     &[],
                     &game.pack.assets,
                     &game.res,

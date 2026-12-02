@@ -80,10 +80,10 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
             // Each intrinsic family must refuse both full and single-level snapshots.
             macro_rules! refuses {
                 ($($field:ident).+) => {{
-                    let pass = game.$($field).+.lift();
-                    assert!(game.save_game().is_err(), stringify!($($field).+));
-                    assert!(game.save_level(true).is_err());
-                    game.$($field).+.restore(pass, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                    let pass = lp.common.$($field).+.lift();
+                    assert!(game.save_game(lp).is_err(), stringify!($($field).+));
+                    assert!(game.save_level(lp, true).is_err());
+                    lp.common.$($field).+.restore(pass, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
                 }};
             }
             refuses!(lv.entities.mobs);

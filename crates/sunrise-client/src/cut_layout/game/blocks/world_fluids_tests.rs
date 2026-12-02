@@ -172,7 +172,7 @@ fn an_aborted_placement_over_a_skull_leaves_it_and_drops_nothing() {
             let items = lp.common.lv.entities.dropped.len();
             dispense_fixture::start_recording();
             let water = key("minecraft:water");
-            let _ = game.storage_transaction(|game, tx| {
+            let _ = game.storage_transaction(lp, |game, lp, tx| {
                 assert_eq!(
                     game.level_place_fluid(level, AT, water, None, true, tx),
                     Ok(true)
@@ -262,7 +262,7 @@ fn the_call_time_answer_stands_when_the_block_changes_before_the_commit() {
             dispense_fixture::start_recording();
             let water = key("minecraft:water");
             let placed = game
-                .storage_transaction(|game, tx| {
+                .storage_transaction(lp, |game, lp, tx| {
                     let placed = game
                         .level_place_fluid(level, AT, water, None, false, tx)
                         .map_err(|_| ())?;
@@ -346,7 +346,7 @@ fn a_drop_listener_sees_the_old_block_and_an_abort_undoes_the_loot_it_unpacked()
                     },
                 );
                 let water = key("minecraft:water");
-                let _ = game.storage_transaction(|game, tx| {
+                let _ = game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
                         game.level_place_fluid(level, AT, water, None, false, tx),
                         Ok(true)
@@ -397,7 +397,7 @@ fn a_cancelled_drop_keeps_the_replacement() {
                 lp.common.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
                 let items = lp.common.lv.entities.dropped.len();
                 let water = key("minecraft:water");
-                game.storage_transaction(|game, tx| {
+                game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
                         game.level_place_fluid(level, AT, water, None, false, tx),
                         Ok(true)
@@ -428,7 +428,7 @@ fn a_later_write_that_puts_the_block_back_keeps_its_block_entity_at_the_commit()
                 .block_entities
                 .insert(pos, BlockEntity::Skull(Default::default()));
             let water = key("minecraft:water");
-            game.storage_transaction(|game, tx| {
+            game.storage_transaction(lp, |game, lp, tx| {
                 assert_eq!(
                     game.level_place_fluid(level, AT, water, None, false, tx),
                     Ok(true)
@@ -872,7 +872,7 @@ fn validated_fluid_utility_keeps_a_refusing_parts_writes_in_its_outer_transactio
         game.with_turn(|game, lp| {
             let dandelion = state(game, "minecraft:dandelion");
             let lava = key("minecraft:lava");
-            let _ = game.storage_transaction(|game, tx| {
+            let _ = game.storage_transaction(lp, |game, lp, tx| {
                 calls.refuse_place.store(true, Relaxed);
                 assert_eq!(
                     game.level_place_fluid(level, AT, lava, None, true, tx),
@@ -955,7 +955,7 @@ fn a_declining_liquid_parts_writes_stay_for_the_next_part_and_commit() {
                     .world
                     .set(AT[0], AT[1], AT[2], dandelion)
                     .unwrap();
-                game.storage_transaction(|game, tx| {
+                game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
                         game.level_place_fluid(level, AT, key("minecraft:water"), None, true, tx),
                         Ok(true)
@@ -1035,7 +1035,7 @@ fn liquid_hosts_read_the_same_comparator_signal_without_unpacking_loot() {
                 .world
                 .set(AT[0], AT[1], AT[2], dandelion)
                 .unwrap();
-            let _ = game.storage_transaction(|game, tx| {
+            let _ = game.storage_transaction(lp, |game, lp, tx| {
                 assert_eq!(
                     game.level_place_fluid(level, AT, key("minecraft:water"), None, true, tx),
                     Ok(true)
@@ -1233,7 +1233,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
             let ice_id = game.res.behaviours().block(ice);
             let water_tick = TickTypeId(FluidKind::Water.tick_id());
             let water = key("minecraft:water");
-            let queued = |game: &Game<'_>, place: [i32; 3]| -> Vec<ScheduledTick> {
+            let queued = |lp: &sunrise_gameplay::game::server_side::ServerTurn, game: &Game<'_>, place: [i32; 3]| -> Vec<ScheduledTick> {
                 lp.common
                     .lv
                     .block_ticks
@@ -1244,7 +1244,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                     .collect()
             };
             // The positions the block ticks due at `time` run at, in run order.
-            let run_order = |game: &mut Game<'_>, time: i64| -> Vec<BlockPos> {
+            let run_order = |lp: &mut sunrise_gameplay::game::server_side::ServerTurn, time: i64| -> Vec<BlockPos> {
                 let mut order = Vec::new();
                 lp.common
                     .lv
@@ -1279,7 +1279,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 Ok(true),
                 "a repeat is kept as the one tick"
             );
-            let [tick] = queued(game, AT)[..] else {
+            let [tick] = queued(lp, game, AT)[..] else {
                 panic!("one tick at {AT:?}");
             };
             assert_eq!(
@@ -1336,7 +1336,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 ),
                 Ok(true)
             );
-            assert_eq!(queued(game, high).len(), 1);
+            assert_eq!(queued(lp, game, high).len(), 1);
             let stale = LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
             assert_eq!(
                 stale.schedule_block_tick(
@@ -1432,7 +1432,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 ),
                 Ok(true)
             );
-            let [tick] = queued(game, journaled)[..] else {
+            let [tick] = queued(lp, game, journaled)[..] else {
                 panic!("one tick at {journaled:?}");
             };
             assert_eq!(
@@ -1456,7 +1456,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                     Ok(true)
                 );
             }
-            assert_eq!(run_order(game, start + 1), [at(high), at(low)]);
+            assert_eq!(run_order(lp, start + 1), [at(high), at(low)]);
             game.storage_scope(lp, |game, lp, _| {
                 for (place, priority) in pair {
                     assert_eq!(
@@ -1472,7 +1472,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 }
                 ((), true)
             });
-            assert_eq!(run_order(game, start + 1), [at(high), at(low)]);
+            assert_eq!(run_order(lp, start + 1), [at(high), at(low)]);
         });
     });
 }

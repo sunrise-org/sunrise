@@ -107,7 +107,7 @@ impl mod_api::Hooks for DeclareRelay {
     }
 }
 
-fn admission_queries(level: &GameLevel<'_, '_>, z: f64) -> String {
+fn admission_queries(lp: &sunrise_gameplay::game::server_side::ServerTurn, level: &GameLevel<'_, '_>, z: f64) -> String {
     // Beyond the root zombie's box, but inside a shulker's box. Count all
     // shulkers in the two-attempt area (not the distant resident control).
     let pig = level.game.res.mob_types().get("minecraft:pig").unwrap();
@@ -124,7 +124,7 @@ fn admission_queries(level: &GameLevel<'_, '_>, z: f64) -> String {
         Vec3::new(11.0, 66.0, z + 1.0),
     );
     let clear = level.no_collision(probe);
-    assert_eq!(PassLevel::new(level).no_collision(probe), clear);
+    assert_eq!(PassLevel::new(lp, level).no_collision(probe), clear);
     format!(
         "{clear}:{}:{}",
         level.unobstructed(probe),
@@ -169,11 +169,11 @@ fn spawner_batch(
         game.motion,
         Vec3::new(4.5, 64.0, z),
     )));
-    let level = sunrise_gameplay::game::server_side::ServerAtRef {
+    let view = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
         lp: &*lp,
-    }
-    .natural_level();
+    };
+    let level = view.natural_level();
     let mut random = Attempts {
         doubles: [0.0, 0.0, 0.0, 0.0, dx, 0.0, 0.0, 0.0].into_iter(),
         heights: 0,
@@ -199,7 +199,7 @@ fn spawner_batch(
         assert_eq!(random.heights, 2);
         return (planned.len().to_string(), random.yaws.to_string());
     }
-    let preview = admission_queries(&level, z);
+    let preview = admission_queries(lp, &level, z);
     let created = level.spawned.take();
     let rides = level.rides.take();
     drop(level);
@@ -252,6 +252,7 @@ fn spawner_batch(
         }
     }
     let actual = admission_queries(
+        lp,
         &sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
@@ -370,11 +371,11 @@ fn spawn_entity_obstruction() {
                                 mob.removed = true;
                             }
                         }
-                        let level = sunrise_gameplay::game::server_side::ServerAtRef {
+                        let view = sunrise_gameplay::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,
-                        }
-                        .natural_level();
+                        };
+                        let level = view.natural_level();
                         if matches!(installation, "pending" | "pending-riders") {
                             let (Tag::Compound(mut entity), _) = parse_snbt(data).unwrap() else {
                                 panic!("{name}: expected a compound");

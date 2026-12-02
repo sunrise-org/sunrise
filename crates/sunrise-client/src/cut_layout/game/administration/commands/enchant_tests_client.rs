@@ -132,8 +132,8 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
             assert_eq!(player.selected, selected);
             assert_eq!(riptide(player.inventory[selected].as_ref()), 0);
             if console {
-                let (ok, result) = game.recording_command_outcome(|game| {
-                    game.as_console(|game| game.run_command(&command))
+                let (ok, result) = game.recording_command_outcome(lp2, |game, lp2| {
+                    game.as_console(lp2, |game, lp2| game.run_command(lp2, &command))
                 });
                 assert!(ok, "{command}: server source");
                 assert_eq!(result, Some((true, 1)));

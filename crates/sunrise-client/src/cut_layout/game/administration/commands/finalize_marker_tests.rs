@@ -63,11 +63,7 @@ fn with_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 }
 
 /// The zombie standing at `x` in the loaded chunk.
-fn zombie<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
-    x: f64,
-) -> &'a Mob {
+fn zombie<'a>(lp: &'a sunrise_gameplay::game::server_side::ServerTurn, x: f64) -> &'a Mob {
     lp.common
         .lv
         .entities
@@ -114,7 +110,7 @@ fn a_summoned_mob_ignores_a_typed_finalize_marker() {
                 "the summon was refused"
             );
             assert!(
-                !finalized(zombie(game, lp, 4.5)),
+                !finalized(zombie(lp,4.5)),
                 "a typed sunrise:finalize ran Mob.finalizeSpawn on a summoned mob"
             );
             let passenger = lp
@@ -157,7 +153,7 @@ fn a_summoned_mob_ignores_a_typed_finalize_marker() {
             lp.common.lv.world.queue_entity_nbt((0, 0), vec![queued]);
             game.spawn_loaded_entities(lp);
             assert!(
-                finalized(zombie(game, lp, 8.5)),
+                finalized(zombie(lp,8.5)),
                 "a loaded structure mob lost its deferred Mob.finalizeSpawn"
             );
         });
@@ -207,7 +203,7 @@ fn a_data_merged_finalize_marker_is_not_honoured() {
             lp.common.lv.world.queue_entity_nbt((0, 0), written);
             game.spawn_loaded_entities(lp);
             assert!(
-                !finalized(zombie(game, lp, 4.5)),
+                !finalized(zombie(lp,4.5)),
                 "a data-merged sunrise:finalize ran Mob.finalizeSpawn on the next load"
             );
         });

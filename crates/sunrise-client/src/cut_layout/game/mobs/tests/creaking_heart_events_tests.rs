@@ -15,8 +15,7 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(4.5, 200.0, 4.5),
@@ -48,18 +47,22 @@ fn game<'a>(
         ] {
             assert!(game.run_command(lp, command), "{command}");
         }
-        fixture
-    })
+    });
+    fixture
 }
 
 /// The game events posted while `f` runs, as `(event, position, source)`.
 fn posted(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    f: impl FnOnce(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ),
 ) -> Vec<(&'static str, [f64; 3], Option<Who>)> {
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|e| *e.borrow_mut() = Some(Vec::new()));
-    f(game);
+    f(game, lp);
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|e| e.borrow_mut().take().unwrap_or_default())
 }
@@ -177,7 +180,7 @@ fn each_resin_clump_posts_block_place() {
             Some("awake".into()),
             "night left the heart awake"
         );
-        let events = posted(game, |g| g.creaking_hurt([0, 202, 0], id, true));
+        let events = posted(game, lp, |g, lp| g.creaking_hurt(lp, [0, 202, 0], id, true));
         let clumps: Vec<_> = events
             .iter()
             .filter(|(event, ..)| *event == "minecraft:block_place")
@@ -239,8 +242,8 @@ fn shearing_a_copper_golem_posts_shear_at_the_golem() {
         };
         lp.common.pl.inventory[lp.common.pl.selected] =
             Some(sunrise_client::items::ItemStack::new("minecraft:shears", 1));
-        let events = posted(game, |g| {
-            assert!(g.interact_copper_golem(index, "minecraft:shears"));
+        let events = posted(game, lp, |g, lp| {
+            assert!(g.interact_copper_golem(lp, index, "minecraft:shears"));
         });
         let shears: Vec<_> = events
             .iter()

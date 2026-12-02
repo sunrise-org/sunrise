@@ -124,15 +124,12 @@ fn with_mob_world(
         .iter()
         .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
         .collect();
-    let mut w = sunrise_gameplay::game::server_side::ServerAtRef {
+    let at = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
         lp: &*lp,
-    }
-    .mob_world_base(&snapshot);
-    w.goal_host = Some(&sunrise_gameplay::game::server_side::ServerAtRef {
-        g: &*game,
-        lp: &*lp,
-    });
+    };
+    let mut w = at.mob_world_base(&snapshot);
+    w.goal_host = Some(&at);
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
     drive(&mut mobs[0], &w, &mut level);
@@ -281,7 +278,7 @@ fn the_duration_ends_it_and_can_still_use_keeps_it() {
             // A fixed window of 3: `end = 0 + 3`, stopped at the first tick
             // past it.
             let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
-            with_mob_world(game, |mob, w, level| {
+            with_mob_world(game, lp, |mob, w, level| {
                 assert!(probe.try_start(mob, w, level.random(), 0));
                 probe.tick_or_stop(mob, w, 1);
                 probe.tick_or_stop(mob, w, 2);
@@ -316,7 +313,7 @@ fn without_can_still_use_it_lives_one_brain_tick() {
             // `still_for(0)`: `can_still_use` answers false the first time, as
             // a behavior that does not override it does.
             let mut probe = wrapped(60, 60, Box::new(Probe::still_for(0)));
-            with_mob_world(game, |mob, w, level| {
+            with_mob_world(game, lp, |mob, w, level| {
                 assert!(probe.try_start(mob, w, level.random(), 0));
                 probe.tick_or_stop(mob, w, 0);
             });
@@ -340,7 +337,7 @@ fn a_panic_is_contained_and_the_behavior_is_done() {
             let mut panicking = Probe::still_for(10);
             panicking.panic_in_start = true;
             let mut probe = wrapped(3, 3, Box::new(panicking));
-            with_mob_world(game, |mob, w, level| {
+            with_mob_world(game, lp, |mob, w, level| {
                 // The start itself panics; the runner contains it, so the call
                 // returns (as a failed start) instead of unwinding.
                 assert!(!probe.try_start(mob, w, level.random(), 0));
@@ -401,10 +398,13 @@ impl Behavior for WalkWriter {
 fn with_game_states(
     phase: fn(
         &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> ((u64, Option<f64>), (u64, Option<f64>)),
 ) -> ((u64, Option<f64>), (u64, Option<f64>)) {
     let mut states = None;
-    with_game(|game| states = Some(phase(game)));
+    with_game(|game| {
+        game.with_turn(|game, lp| states = Some(phase(game, lp)));
+    });
     states.unwrap()
 }
 
@@ -450,15 +450,12 @@ fn with_villager_tick(
         .iter()
         .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
         .collect();
-    let mut w = sunrise_gameplay::game::server_side::ServerAtRef {
+    let at = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
         lp: &*lp,
-    }
-    .mob_world_base(&snapshot);
-    w.goal_host = Some(&sunrise_gameplay::game::server_side::ServerAtRef {
-        g: &*game,
-        lp: &*lp,
-    });
+    };
+    let mut w = at.mob_world_base(&snapshot);
+    w.goal_host = Some(&at);
     let mut events = Vec::new();
     let index = mobs.iter().position(|m| m.core.id == id).unwrap();
     f(&mut mobs[index], &w, level, &mut events);
@@ -1282,7 +1279,7 @@ fn a_panicking_behavior_leaves_the_rest_of_the_tick_working() {
             );
             // The villager's own goal selector still ticks (the goal tests'
             // Counter part is not installed here; the selector itself answers).
-            with_villager_tick(game, 8, 101, 3000, &mut level, |m, w, level, events| {
+            with_villager_tick(game, lp, 8, 101, 3000, &mut level, |m, w, level, events| {
                 let mut cx = mobs::goals::Cx { w, level, events };
                 let mut selector = std::mem::take(&mut m.ai.goals);
                 selector.tick(m, &mut cx);

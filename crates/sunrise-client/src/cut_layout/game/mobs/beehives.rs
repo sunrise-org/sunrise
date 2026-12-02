@@ -112,7 +112,7 @@ pub(crate) mod stay_tests {
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Beehive(Box::new(hive)));
-                let inside = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp
+                let inside = |lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
                     .common
                     .lv
                     .world
@@ -125,14 +125,14 @@ pub(crate) mod stay_tests {
                 lp.common.lv.world.day_time = 13_000;
                 game.tick_beehive(lp, key);
                 assert_eq!(
-                    (inside(game), lp.common.lv.entities.mobs.len()),
+                    (inside(lp), lp.common.lv.entities.mobs.len()),
                     (3, 0),
                     "night"
                 );
                 lp.common.lv.world.day_time = 1_000;
                 game.tick_beehive(lp, key);
                 assert_eq!(
-                    (inside(game), lp.common.lv.entities.mobs.len()),
+                    (inside(lp), lp.common.lv.entities.mobs.len()),
                     (0, 3),
                     "day"
                 );

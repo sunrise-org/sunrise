@@ -274,8 +274,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn random_teleport_drops_to_the_ground_and_honours_the_avoid_tag() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, balance| {
-                game.with_turn(|game, lp2| {
+            |game, lp2, balance| {
                 floor_and_zombies(game, lp2);
                 let zombie = game.living(lp2, game.entity(lp2, 12).unwrap()).unwrap();
                 let at =
@@ -296,8 +295,8 @@ pub(crate) mod tests {
                 crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
                 game,
                 lp2, balance,
-                |game| {
-                    assert!(zombie.random_teleport(game, [4.5, 70.0, 4.5], None));
+                |game, lp| {
+                    assert!(zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, [4.5, 70.0, 4.5], None));
                 },
             );
                 assert_eq!(at(game, lp2), Vec3::new(4.5, 64.0, 4.5));
@@ -330,7 +329,6 @@ pub(crate) mod tests {
                 assert!(zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 }, [-3.5, 66.0, -3.5], None));
                 assert_eq!(at(game, lp2), Vec3::new(-3.5, 64.0, -3.5));
                 assert!(!zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 }, [f64::NAN, 66.0, 0.5], None));
-            });
             },
         );
     }

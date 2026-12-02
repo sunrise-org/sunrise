@@ -213,10 +213,10 @@ fn loot_kill_as_a_guest_is_killed_by_that_player() {
         let (host, _) = loot(game, lp, &insert);
         assert!(sponge(&host), "{host:?}");
         // A pig: no player kill.
-        let (pig, _) = loot(game, &format!("execute as {PIG} run {insert}"));
+        let (pig, _) = loot(game, lp, &format!("execute as {PIG} run {insert}"));
         assert!(!sponge(&pig), "{pig:?}");
         // As the guest: the guest is the killer, and the issuer is told.
-        let (guest, said) = loot(game, &format!("execute as {GUEST} run {insert}"));
+        let (guest, said) = loot(game, lp, &format!("execute as {GUEST} run {insert}"));
         assert!(sponge(&guest), "killed by the guest: {guest:?}");
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].starts_with("Dropped "), "{said:?}");
@@ -276,7 +276,7 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
             .update_connection(2, |guest| guest.inventory[0] = None)
             .unwrap();
         lp.common.pl.inventory[lp.common.pl.selected] = Some(looting.clone());
-        let as_guest = loot_stacks(first, &format!("execute as {GUEST} run {insert}"));
+        let as_guest = loot_stacks(first, lp, &format!("execute as {GUEST} run {insert}"));
         assert!(
             as_guest.iter().any(|s| s.0 == "minecraft:wet_sponge"),
             "{as_guest:?}"
@@ -284,8 +284,10 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
         // The host's own kill with an empty hand, from the same sequence state.
         let mut other_resources = None;
         let mut other = game(&mut other_resources);
-        other.common.pl.inventory[other.common.pl.selected] = None;
-        let as_host = loot_stacks(&mut other, lp, &insert);
+        let as_host = other.with_turn(|other, lp| {
+            lp.common.pl.inventory[lp.common.pl.selected] = None;
+            loot_stacks(other, lp, &insert)
+        });
         assert_eq!(
             as_guest, as_host,
             "the guest's empty hand, and no extra draw"

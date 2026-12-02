@@ -56,7 +56,7 @@ fn frame_adoption(glow_first: bool) {
         )));
         lp.common.pl.creative = false;
         let empty = ItemStack::new("minecraft:map", 1);
-        *game.held_mut(&lp.common) = Some(empty.clone());
+        *game.held_mut(&mut lp.common) = Some(empty.clone());
         assert!(game.use_empty_map(lp, &empty));
         let stack = game.held(&lp.common).unwrap().clone();
         assert_eq!(map_id(&stack), Some(0));

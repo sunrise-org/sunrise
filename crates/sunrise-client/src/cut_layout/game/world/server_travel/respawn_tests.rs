@@ -342,7 +342,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
             let slot = game
                 .as_guest(lp, 2, |g, lp| {
                     let slot = g.held_slot(&lp.common);
-                    *g.stack_in_mut(&lp.common, slot) =
+                    *g.stack_in_mut(&mut lp.common, slot) =
                         Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
                     assert!(g.start_using_item(lp));
                     g.add_cooldown(lp, Arc::from("minecraft:ender_pearl"), 1);
@@ -605,7 +605,7 @@ fn with_anchor_death(
             let mut resources = None;
             let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
             let mut game = fixture.game_mut();
-            game.with_turn(|game, lp| {
+            let other = game.with_turn(|game, lp| {
                 light_spawn_chunks(game, lp);
                 *lp.common.lv.world.random = LegacyRandom::new(12345);
                 if matches!(rules, AnchorRules::SetInCompletion) {
@@ -648,6 +648,7 @@ fn with_anchor_death(
                 game.guest_respawn(lp, 2);
                 assert!(!game.on_server_trip(2));
                 assert!(game.server.lan.as_ref().unwrap().hub.guests[0].placed);
+                other
             });
             test(&*game, &rx, &other);
         });
@@ -690,7 +691,7 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
             light_spawn_chunks(game, lp);
             let charged = charge_anchor(game, lp);
             game.build_registries();
-            assert!(game.as_console(|g| g.run_command("spawnpoint Guest2 10 100 10")));
+            assert!(game.as_console(lp, |g, lp| g.run_command(lp, "spawnpoint Guest2 10 100 10")));
             let expected = (Dim::Nether.id().to_owned(), ANCHOR, 0.0, 0.0, true);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             assert_eq!(hub.guests[0].respawn_elsewhere.as_ref(), Some(&expected));

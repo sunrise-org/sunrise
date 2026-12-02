@@ -148,7 +148,9 @@ fn a_new_player_sends_input_and_sprint_like_26_3() {
         || {
             let witness = sent_input_witness();
             mod_platform::testing::with_mods(Vec::new().into(), || {
-                with_client_game(|game| new_player_input_and_sprint(game, &witness));
+                with_client_game(|game| {
+                    game.with_here(|game, lp| new_player_input_and_sprint(game, lp, &witness))
+                });
             })
         },
     );

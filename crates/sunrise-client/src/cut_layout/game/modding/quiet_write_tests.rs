@@ -112,7 +112,7 @@ pub(super) fn with_crate(test: impl FnOnce(&mut ServerGame<'_>, BlockEntityRef))
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.with_turn(|game, lp| {
+        let handle = game.with_turn(|game, lp| {
             lp.common.lv.world = World::new(game.res.facts().air, 1);
             lp.common
                 .lv
@@ -144,7 +144,7 @@ pub(super) fn with_crate(test: impl FnOnce(&mut ServerGame<'_>, BlockEntityRef))
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             game.options.dedicated = Some(Vec::new());
             let level = game.level(lp, "minecraft:overworld").unwrap();
-            let handle = game.block_entity(lp, level, POS).unwrap();
+            game.block_entity(lp, level, POS).unwrap()
         });
         test(&mut game, handle);
     });
@@ -168,9 +168,9 @@ fn a_quiet_write_marks_the_chunk_and_waits_for_sync() {
 fn quiet_case() {
     with_crate(|game, handle| {
         game.with_turn(|game, lp| {
-            let fuel = |game: &ServerGame<'_>| {
+            let fuel = |game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                 handle
-                    .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
                     .unwrap()
                     .get(&"fuel".into())
                     .cloned()
@@ -183,7 +183,7 @@ fn quiet_case() {
                 ),
                 Ok(true)
             );
-            assert_eq!(fuel(game), Some(mod_api::Tag::Int(9)));
+            assert_eq!(fuel(game, lp), Some(mod_api::Tag::Int(9)));
             assert!(
                 lp.common.lv.world.modified.contains(&(0, 0)),
                 "the chunk is unsaved"
@@ -217,7 +217,7 @@ fn quiet_case() {
                 ),
                 Ok(true)
             );
-            assert_eq!(fuel(game), Some(mod_api::Tag::Int(1)));
+            assert_eq!(fuel(game, lp), Some(mod_api::Tag::Int(1)));
             assert!(
                 !lp.common
                     .lv

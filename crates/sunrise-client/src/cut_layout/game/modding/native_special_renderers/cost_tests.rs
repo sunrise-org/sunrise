@@ -124,23 +124,25 @@ fn built_in_scenes_cost_nothing_more_without_a_listener_isolated() {
     fn scene(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) -> (Vec<u8>, usize) {
         let stacks: Vec<ItemStack> = SCENE.iter().map(|id| ItemStack::new(id, 1)).collect();
         give_every_quad_a_sprite(game);
-        let mut out = Vec::new();
-        // Warm the game's caches, then compare steady frames and allocation counts.
-        frame(game, &stacks, &mut out);
-        let first = bytemuck::cast_slice::<Vertex, u8>(&out).to_vec();
-        assert!(!first.is_empty(), "the scene drew nothing");
-        let mut counts = Vec::new();
-        for _ in 1..10 {
-            let (started, drawn) = frame(game, &stacks, &mut out);
-            assert_eq!(started, 0, "the frame's start allocated");
-            assert_eq!(bytemuck::cast_slice::<Vertex, u8>(&out), first);
-            counts.push(drawn);
-        }
-        assert!(
-            counts.windows(2).all(|w| w[0] == w[1]),
-            "a frame allocated more than the one before: {counts:?}"
-        );
-        (first, counts[0])
+        game.with_here(|game, lp| {
+            let mut out = Vec::new();
+            // Warm the game's caches, then compare steady frames and allocation counts.
+            frame(game, lp, &stacks, &mut out);
+            let first = bytemuck::cast_slice::<Vertex, u8>(&out).to_vec();
+            assert!(!first.is_empty(), "the scene drew nothing");
+            let mut counts = Vec::new();
+            for _ in 1..10 {
+                let (started, drawn) = frame(game, lp, &stacks, &mut out);
+                assert_eq!(started, 0, "the frame's start allocated");
+                assert_eq!(bytemuck::cast_slice::<Vertex, u8>(&out), first);
+                counts.push(drawn);
+            }
+            assert!(
+                counts.windows(2).all(|w| w[0] == w[1]),
+                "a frame allocated more than the one before: {counts:?}"
+            );
+            (first, counts[0])
+        })
     }
     let mut unregistered = None;
     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {

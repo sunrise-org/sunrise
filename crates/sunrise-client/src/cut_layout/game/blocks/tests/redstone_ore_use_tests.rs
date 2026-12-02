@@ -125,7 +125,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                              lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                              hit: Hit,
                              held: Option<ItemStack>| {
-                                *game.held_mut(&lp.common) = held;
+                                *game.held_mut(&mut lp.common) = held;
                                 game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
                                 let consumed = game.use_hand(lp, Some(&hit)).unwrap();
                                 let fell_through = matches!(

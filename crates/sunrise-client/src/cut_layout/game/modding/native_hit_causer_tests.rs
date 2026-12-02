@@ -128,6 +128,7 @@ fn assert_caused(
 fn with_probe(
     test: impl FnOnce(
         &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
         &Mutex<Vec<Seen>>,
         &AttachmentKey<i32>,
     ),
@@ -152,7 +153,7 @@ fn with_probe(
                 )));
                 bind_local_player(game, lp, 7, 7);
                 game.set_game_mode(lp, GameMode::Survival);
-                test(game, &seen, &mark);
+                test(game, lp, &seen, &mark);
             });
         })
     });
@@ -161,6 +162,7 @@ fn with_probe(
 fn with_guest_probe(
     test: impl FnOnce(
         &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
         &Mutex<Vec<Seen>>,
         &AttachmentKey<i32>,
     ),
@@ -188,7 +190,7 @@ fn with_guest_probe(
                     guest.load_timeout = 0;
                 })
                 .unwrap();
-            test(game, &seen, &mark)
+            game.with_turn(|game, lp| test(game, lp, &seen, &mark));
         })
     });
 }
@@ -604,17 +606,17 @@ fn a_hit_listener_reads_the_causer_at_each_damage_site() {
         "guest" => with_guest_probe(guest),
         "guest_player" => with_guest_probe(guest_player),
         "guest_post" => with_guest_probe(guest_post),
-        _ => with_probe(|game, seen, mark| match case.as_str() {
-            "projectile" => projectile(game, seen),
-            "explosion" => explosion(game, seen),
-            "thorns" => thorns(game, seen, mark),
-            "sting" => sting(game, seen),
-            "firework" => firework(game, seen),
-            "fangs" => fangs(game, seen),
-            "skull" => skull(game, seen),
-            "trident" => trident(game, seen, mark),
-            "wind" => wind(game, seen),
-            "self" => self_caused(game, seen),
+        _ => with_probe(|game, lp, seen, mark| match case.as_str() {
+            "projectile" => projectile(game, lp, seen),
+            "explosion" => explosion(game, lp, seen),
+            "thorns" => thorns(game, lp, seen, mark),
+            "sting" => sting(game, lp, seen),
+            "firework" => firework(game, lp, seen),
+            "fangs" => fangs(game, lp, seen),
+            "skull" => skull(game, lp, seen),
+            "trident" => trident(game, lp, seen, mark),
+            "wind" => wind(game, lp, seen),
+            "self" => self_caused(game, lp, seen),
             other => panic!("unknown case {other}"),
         }),
     }

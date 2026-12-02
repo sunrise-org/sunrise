@@ -159,8 +159,7 @@ fn guest_beside_a_donkey<'a>(
     Guest,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let guest = fixture.game_mut().with_turn(|game, lp| {
         let kind = game
             .res
             .mob_types()
@@ -193,8 +192,9 @@ fn guest_beside_a_donkey<'a>(
         guest.placed = true;
         guest.loaded = true;
         guest.position = [box_face(&*game, lp) + gap, 64.0, 8.5];
-        (fixture, guest)
-    })
+        guest
+    });
+    (fixture, guest)
 }
 
 /// The east face of the donkey's box at `(8.5, 64, 8.5)`.
@@ -212,8 +212,8 @@ fn box_face(
 #[ignore = "daily"]
 fn a_guests_mount_menu_holds_to_its_own_entity_interaction_range_plus_four() {
     let mut resources = None;
-    let (fixture, mut guest) = guest_beside_a_donkey(&mut resources, 6.5);
-    let mut game = fixture.game();
+    let (mut fixture, mut guest) = guest_beside_a_donkey(&mut resources, 6.5);
+    let mut game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(
             game.lan_mount_valid(lp, &guest, DONKEY),

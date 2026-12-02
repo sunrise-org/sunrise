@@ -14,28 +14,30 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common
-            .lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common
-            .lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        lp.common.pl.selected = 0;
-        game.set_mode_id(lp, 0);
-        fixture
-    })
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            lp.common.pl.selected = 0;
+            game.set_mode_id(lp, 0);
+        });
+    }
+    fixture
 }
 
 /// `Pig.thunderHit`: the pig becomes a zombified piglin that keeps its name,

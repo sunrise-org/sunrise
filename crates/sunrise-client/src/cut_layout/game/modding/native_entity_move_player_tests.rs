@@ -181,6 +181,7 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
+        game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         let stone = game
@@ -196,19 +197,21 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
                 chunk.set(x, 99, z, stone);
             }
         }
-        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.lv
+        lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        lp.common
+            .lv
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        assert!(game.run_command("tick freeze"));
-        assert!(game.run_command("summon minecraft:oak_boat 0.5 100 0.5"));
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "tick freeze"));
+        assert!(game.run_command(lp, "summon minecraft:oak_boat 0.5 100 0.5"));
         let (boat, start) = (
-            game.lv.entities.boats[0].core.id,
-            game.lv.entities.boats[0].core.position,
+            lp.common.lv.entities.boats[0].core.id,
+            lp.common.lv.entities.boats[0].core.position,
         );
         game.lan_host(
+            lp,
             sunrise_gameplay::game::lan::LanSettings {
                 port: 0,
                 guest_commands: false,
@@ -264,7 +267,7 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
         (guest.vehicle, guest.vehicle_order) = (Some(boat), 1);
         guest.vehicle_good = Some([start.x, start.y, start.z]);
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        game.sync_tick_chunks();
+        game.sync_tick_chunks(lp);
         game.server.ticked_entities_through = game.server.next_entity;
         // The driver's client sends the boat two blocks east; the listener
         // cancels every move.
@@ -279,10 +282,10 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
                 None,
             ));
         });
-        game.tick_lan_packets();
+        game.tick_lan_packets(lp);
         // The cancelled move left the boat where it was.
         assert_eq!(
-            game.lv.entities.boats[0].core.position, start,
+            lp.common.lv.entities.boats[0].core.position, start,
             "the cancelled packet did not move the boat"
         );
         // The hook heard the move with the player cause.
@@ -321,6 +324,7 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             put_back,
             "the refused vehicle move sent the guest a correction"
         );
+        });
     });
 }
 

@@ -280,24 +280,24 @@ pub(crate) mod tests {
                     let acting_before = lp.common.pl.inventory.clone();
                     assert!(!has_body(game));
                     assert_eq!(
-                        game.storage_transaction(|game, _| {
-                            let child = game.storage_transaction(|game, tx| {
-                                hand.edit(game, tx, |stack| {
+                        game.storage_transaction(lp, |game, lp, _| {
+                            let child = game.storage_transaction(lp, |game, lp, tx| {
+                                hand.edit(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, tx, |stack| {
                                     stack.copy_component_from(&source, "minecraft:custom_name");
                                 })
                                 .unwrap();
                                 assert_eq!(inventory(game), expected);
-                                assert_eq!(game.pl.inventory, acting_before);
+                                assert_eq!(lp.common.pl.inventory, acting_before);
                                 assert!(!has_body(game));
                                 Err::<(), ()>(())
                             });
                             assert_eq!(child, Err(()));
                             assert_eq!(
-                                hand.with_stack(game, |stack| stack.project()).flatten(),
+                                hand.with_stack(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, |stack| stack.project()).flatten(),
                                 Some(original_stack)
                             );
                             assert_eq!(inventory(game), before);
-                            assert_eq!(game.pl.inventory, acting_before);
+                            assert_eq!(lp.common.pl.inventory, acting_before);
                             assert!(!has_body(game));
                             Ok::<(), ()>(())
                         }),
@@ -722,9 +722,13 @@ pub(crate) mod tests {
                 }
                 for place in [&hand, &menu.cursor()] {
                     let mut edited = false;
-                    let mismatch = game.storage_transaction(|game, outer| {
-                        game.storage_transaction(|game, _| {
-                            place.edit(game, outer, |_| edited = true)
+                    let mismatch = game.storage_transaction(lp, |game, lp, outer| {
+                        game.storage_transaction(lp, |game, lp, _| {
+                            place.edit(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                outer,
+                                |_| edited = true,
+                            )
                         })
                     });
                     assert!(!edited);
@@ -1778,7 +1782,7 @@ pub(crate) mod tests {
                     "minecraft:protection",
                     2,
                 );
-                let armor = |host: &dyn mod_api::ServerHost| {
+                let armor = |host: &dyn mod_api::Host| {
                     living.attribute_value(host, "minecraft:armor").unwrap()
                 };
                 let before =
@@ -1919,7 +1923,7 @@ pub(crate) mod tests {
                 let before = place
                     .resource(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                     .unwrap();
-                let armor = |host: &dyn ServerHost| {
+                let armor = |host: &dyn mod_api::Host| {
                     living.attribute_value(host, "minecraft:armor").unwrap()
                 };
                 let worn_armor =
@@ -2004,7 +2008,7 @@ pub(crate) mod tests {
                 let attribute = "minecraft:gravity";
                 let modifier = "test:bonus";
                 let gravity =
-                    |host: &dyn ServerHost| living.attribute_value(host, attribute).unwrap();
+                    |host: &dyn mod_api::Host| living.attribute_value(host, attribute).unwrap();
                 assert!(living.set_attribute_base(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     attribute,
@@ -3189,8 +3193,8 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 // Catch the refusal and commit the caller's transaction anyway.
                 assert_eq!(
-                    game.storage_transaction(|game, tx| Ok::<_, ()>(
-                        place.on_crafted_by(game, tx, 3)
+                    game.storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(
+                        place.on_crafted_by(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, tx, 3)
                     )),
                     Ok(Err(CraftedByError::Unavailable))
                 );
@@ -5011,7 +5015,7 @@ pub(crate) mod tests {
                 // On the real `Game` journal, a nested `scratch_stack` inside a longer-lived outer
                 // transaction (whether it commits or aborts) leaves zero live scratch slots and zero
                 // `scratch_kept` entries on the outer frame while that outer frame is still open.
-                let outer_journal = game.storage_transaction(|game, outer_tx| {
+                let outer_journal = game.storage_transaction(lp, |game, lp, outer_tx| {
                     let (escaped, published) = game
                         .scratch_stack(bucket.clone(), |host, tx, place| {
                             host.transaction(|host, inner_tx| {

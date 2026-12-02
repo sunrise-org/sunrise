@@ -62,7 +62,7 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.with_here(|game, lp| {
+    let server = game.with_here(|game, lp| {
         let server =
             sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
                 game, lp,
@@ -88,8 +88,9 @@ fn game<'a>(
                 lp.common.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        (game, server)
-    })
+        server
+    });
+    (game, server)
 }
 
 /// `/effect give @e[type=minecraft:pig,limit=1] minecraft:invisibility 100 0`

@@ -111,7 +111,7 @@ fn a_blast_from_damage_breaks_the_stand_though_the_command_fails() {
             lp,
             r#",equipment:{head:{id:"minecraft:diamond_helmet",count:1}}"#,
         );
-        let (ok, said) = say(game, &format!("damage {STAND} 1 minecraft:explosion"));
+        let (ok, said) = say(game, lp, &format!("damage {STAND} 1 minecraft:explosion"));
         assert!(!ok, "hurtServer returns false: {said}");
         assert!(said.contains("invulnerable"), "{said}");
         assert!(
@@ -139,14 +139,14 @@ fn fire_from_damage_lights_or_burns_the_stand_though_the_command_fails() {
     game.with_turn(|game, lp| {
         summon(game, lp, "");
         assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
-        let (_, fire) = say(game, &format!("data get entity {STAND} Fire"));
+        let (_, fire) = say(game, lp, &format!("data get entity {STAND}Fire"));
         assert!(
             fire.ends_with(": 100s"),
             "in_fire lights it for 5 s: {fire}"
         );
         // Burning, on_fire takes 4 health.
         assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:on_fire")));
-        let (_, health) = say(game, &format!("data get entity {STAND} Health"));
+        let (_, health) = say(game, lp, &format!("data get entity {STAND}Health"));
         assert!(health.ends_with(": 16.0f"), "{health}");
     });
 }
@@ -161,12 +161,12 @@ fn igniting_a_frozen_stand_clears_its_freeze_while_burning_keeps_it() {
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
         summon(game, lp, ",TicksFrozen:140");
-        let (_, frozen) = say(game, &format!("data get entity {STAND} TicksFrozen"));
+        let (_, frozen) = say(game, lp, &format!("data get entity {STAND}TicksFrozen"));
         assert!(frozen.ends_with(": 140"), "{frozen}");
         assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
-        let (_, fire) = say(game, &format!("data get entity {STAND} Fire"));
+        let (_, fire) = say(game, lp, &format!("data get entity {STAND}Fire"));
         assert!(fire.ends_with(": 100s"), "{fire}");
-        let (ok, frozen_after) = say(game, &format!("data get entity {STAND} TicksFrozen"));
+        let (ok, frozen_after) = say(game, lp, &format!("data get entity {STAND}TicksFrozen"));
         assert!(!ok, "{frozen_after}");
 
         // When already burning, in_fire calls causeDamage(0.15) instead of igniteForSeconds.
@@ -175,7 +175,7 @@ fn igniting_a_frozen_stand_clears_its_freeze_while_burning_keeps_it() {
             &format!("data merge entity {STAND} {{TicksFrozen:140}}")
         ));
         assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
-        let (ok, still_frozen) = say(game, &format!("data get entity {STAND} TicksFrozen"));
+        let (ok, still_frozen) = say(game, lp, &format!("data get entity {STAND}TicksFrozen"));
         assert!(ok && still_frozen.ends_with(": 140"), "{still_frozen}");
     });
 }
@@ -188,29 +188,35 @@ fn damage_immunity_on_worn_boots_refuses_campfire_but_not_in_fire_or_wrong_slot(
     );
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.with_turn(|game, lp| {summon(
-        game,
-        lp, r#",equipment:{feet:{id:"minecraft:diamond_boots",count:1,components:{"minecraft:enchantments":{"minecraft:frost_walker":1}}}}"#,
-    );
-    // campfire is in both #ignites_armor_stands and #burn_from_stepping.
-    assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:campfire")));
-    let (_, fire) = say(game, &format!("data get entity {STAND} Fire"));
-    assert!(fire.ends_with(": 0s"), "{fire}");
-    // in_fire is not in #burn_from_stepping, so it still ignites the stand.
-    assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
-    let (_, fire) = say(game, &format!("data get entity {STAND} Fire"));
-    assert!(fire.ends_with(": 100s"), "{fire}");
+    game.with_turn(|game, lp| {
+        summon(
+            game,
+            lp,
+            r#",equipment:{feet:{id:"minecraft:diamond_boots",count:1,components:{"minecraft:enchantments":{"minecraft:frost_walker":1}}}}"#,
+        );
+        // campfire is in both #ignites_armor_stands and #burn_from_stepping.
+        assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:campfire")));
+        let (_, fire) = say(game, lp, &format!("data get entity {STAND} Fire"));
+        assert!(fire.ends_with(": 0s"), "{fire}");
+        // in_fire is not in #burn_from_stepping, so it still ignites the stand.
+        assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
+        let (_, fire) = say(game, lp, &format!("data get entity {STAND} Fire"));
+        assert!(fire.ends_with(": 100s"), "{fire}");
+    });
 
     // Frost Walker on a helmet (head) is not in an active slot for the enchantment.
     let mut helmet_resources = None;
     let mut helmeted = self::game(&mut helmet_resources);
-    summon(
-        &mut helmeted,
-        lp, r#",equipment:{head:{id:"minecraft:diamond_helmet",count:1,components:{"minecraft:enchantments":{"minecraft:frost_walker":1}}}}"#,
-    );
-    assert!(!helmeted.run_command(lp, &format!("damage {STAND} 1 minecraft:campfire")));
-    let (_, fire) = say(&mut helmeted, &format!("data get entity {STAND} Fire"));
-    assert!(fire.ends_with(": 100s"), "{fire}");});
+    helmeted.with_turn(|helmeted, lp| {
+        summon(
+            helmeted,
+            lp,
+            r#",equipment:{head:{id:"minecraft:diamond_helmet",count:1,components:{"minecraft:enchantments":{"minecraft:frost_walker":1}}}}"#,
+        );
+        assert!(!helmeted.run_command(lp, &format!("damage {STAND} 1 minecraft:campfire")));
+        let (_, fire) = say(helmeted, lp, &format!("data get entity {STAND} Fire"));
+        assert!(fire.ends_with(": 100s"), "{fire}");
+    });
 }
 
 fn capture() {
@@ -332,6 +338,7 @@ fn control_invulnerable_and_marker_stands_refuse_the_blast() {
         game.with_turn(|game, lp| {
             summon(
                 game,
+                lp,
                 &format!(r#",{flag},equipment:{{head:{{id:"minecraft:diamond_helmet",count:1}}}}"#),
             );
             assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:explosion")));
@@ -341,7 +348,7 @@ fn control_invulnerable_and_marker_stands_refuse_the_blast() {
             );
             assert_eq!(items(game, lp), "Test failed", "{flag}");
             assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
-            let (_, fire) = say(game, &format!("data get entity {STAND} Fire"));
+            let (_, fire) = say(game, lp, &format!("data get entity {STAND}Fire"));
             assert!(fire.ends_with(": 0s"), "{flag}: {fire}");
         });
     }
@@ -363,7 +370,7 @@ fn control_repeated_burning_breaks_the_stand_once() {
         );
         // Burning, in_fire takes 0.15 instead of lighting it again.
         assert!(!game.run_command(lp, &format!("damage {STAND} 1 minecraft:in_fire")));
-        let (_, health) = say(game, &format!("data get entity {STAND} Health"));
+        let (_, health) = say(game, lp, &format!("data get entity {STAND}Health"));
         assert!(
             health.ends_with(&format!(": {}f", 20.0f32 - 0.15)),
             "{health}"
@@ -411,6 +418,7 @@ fn a_player_attack_from_damage_wobbles_then_breaks_the_stand() {
         // First hit: hurtServer sets lastHit and returns true; the stand stays.
         let (ok, said) = say(
             game,
+            lp,
             &format!("damage {STAND} 1 minecraft:player_attack by @e[type=pig,limit=1]"),
         );
         assert!(ok, "hurtServer returns true: {said}");
@@ -528,11 +536,12 @@ fn control_a_source_in_neither_tag_still_fails_without_a_hurt() {
 /// The game events (name, source) posted while `f` runs.
 fn events(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &mut sunrise_gameplay::game::server_side::ServerTurn),
 ) -> Vec<(&'static str, Option<Who>)> {
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|e| *e.borrow_mut() = Some(Vec::new()));
-    f(game);
+    f(game, lp);
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|e| {
         e.borrow_mut()
             .take()
@@ -558,12 +567,12 @@ fn a_hit_from_damage_posts_entity_damage_then_entity_die_for_its_causing_entity(
         let by_pig = format!("damage {STAND} 1 minecraft:player_attack by @e[type=pig,limit=1]");
         // hurtServer: the first hit gameEvent(ENTITY_DAMAGE, pig); the second,
         // within five ticks, brokenByPlayer then kill: gameEvent(ENTITY_DIE, pig).
-        let first = events(game, |g| assert!(g.run_command(&by_pig)));
+        let first = events(game, lp, |g, lp| assert!(g.run_command(lp, &by_pig)));
         assert!(matches!(
             &first[..],
             [("minecraft:entity_damage", Some(Who::Mob(_)))]
         ));
-        let second = events(game, |g| assert!(g.run_command(&by_pig)));
+        let second = events(game, lp, |g, lp| assert!(g.run_command(lp, &by_pig)));
         assert!(matches!(
             &second[..],
             [("minecraft:entity_die", Some(Who::Mob(_)))]
@@ -579,15 +588,15 @@ fn an_always_killing_source_posts_only_entity_die_for_a_stand_without_a_cause() 
     );
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
-    summon(&mut game, "");
-    // No causing entity: kill attributes the event to the stand itself, which
-    // the listeners see as no source. always_kills skips the wobble.
-    let posted = events(&mut game, |g| {
-        g.with_turn(|g, lp| {
+    game.with_turn(|game, lp| {
+        summon(game, lp, "");
+        // No causing entity: kill attributes the event to the stand itself, which
+        // the listeners see as no source. always_kills skips the wobble.
+        let posted = events(game, lp, |g, lp| {
             assert!(g.run_command(lp, &format!("damage {STAND} 1 minecraft:arrow")));
         });
+        assert!(matches!(&posted[..], [("minecraft:entity_die", None)]));
     });
-    assert!(matches!(&posted[..], [("minecraft:entity_die", None)]));
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

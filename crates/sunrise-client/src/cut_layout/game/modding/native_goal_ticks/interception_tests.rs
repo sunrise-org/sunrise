@@ -76,11 +76,11 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                 let seen = [target.seen(None, game.items())];
                 let epoch = game.native_lifecycle.epoch().unwrap();
                 let replacement = LivingRef::new(EntityRef::new(epoch, target.core.id));
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&seen);
+                };
+                let world = at.mob_world_base(&seen);
                 assert!(world.mob_hooks.is_some());
                 assert!(world.goal_host.is_some());
 

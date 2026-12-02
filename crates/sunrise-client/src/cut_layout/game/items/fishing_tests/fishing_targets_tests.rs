@@ -129,8 +129,8 @@ pub(crate) fn setup_game<'a>(
         )));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 7, 7);
         game.server.next_entity = game.server.next_entity.max(100);
-        fixture
-    })
+    });
+    fixture
 }
 
 pub(crate) fn clear_entities(

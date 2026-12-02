@@ -17,8 +17,7 @@ fn game_with_guest<'a>(
     mpsc::Receiver<Out>,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let rx = fixture.game_mut().with_turn(|game, lp| {
         lp.common
             .lv
             .world
@@ -75,8 +74,9 @@ fn game_with_guest<'a>(
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        (fixture, rx)
-    })
+        rx
+    });
+    (fixture, rx)
 }
 
 #[test]

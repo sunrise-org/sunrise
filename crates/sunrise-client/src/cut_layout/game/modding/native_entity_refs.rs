@@ -260,7 +260,7 @@ pub(crate) mod tests {
             let uuid = (7u128 << 96) | 3;
             // Harness commands use the console boundary; setting dedicated
             // options alone does not grant the command parser operator rights.
-            assert!(game.as_console(|game| game.run_command(
+            assert!(game.as_console(lp, |game, lp| game.run_command(lp,
                 "execute in minecraft:the_nether run summon cow 8.5 70 8.5 {UUID:[I;7,0,0,3],NoAI:1b}"
             )));
             let original = lp.common.lv.dim;
@@ -327,7 +327,7 @@ pub(crate) mod tests {
                 let pos = BlockPos::new(5, 64, 5);
                 lp.common.lv.world.set(5, 64, 5, glass).unwrap();
                 lp.common.lv.world.set(6, 64, 5, source).unwrap();
-                let signal = game.with_level(|b, level, ticks| {
+                let signal = game.with_level(lp, |b, level, ticks| {
                     b.best_neighbor_signal(level, ticks, BlockPos::new(pos.x - 1, pos.y, pos.z))
                 });
                 assert_eq!(signal, 15);
@@ -364,7 +364,7 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(5, 64, 5, glass).unwrap();
                 lp.common.lv.world.set(6, 64, 5, lever).unwrap();
                 lp.common.lv.world.set(9, 64, 5, stone).unwrap();
-                game.with_level(|_, level, ticks| {
+                game.with_level(lp, |_, level, ticks| {
                     let view = level.view(ticks);
                     // The glass has a powered lever on its east side; the stone nothing.
                     assert_eq!(view.has_neighbor_signal([5, 64, 5]), Some(true));
@@ -413,7 +413,7 @@ pub(crate) mod tests {
                                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                 soil: &str| {
                     lp.common.lv.world.set(5, 64, 5, state(soil)).unwrap();
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                         b.can_survive(level, ticks, BlockPos::new(5, 65, 5), dandelion)
                     })
                 };
@@ -1343,7 +1343,7 @@ pub(crate) mod tests {
                         .set(6, 64, 5, lamp_state("false"))
                         .unwrap();
                     lp.common.lv.world.set(7, 64, 5, power).unwrap();
-                    let lit = game.with_level(|b, level, ticks| {
+                    let lit = game.with_level(lp, |b, level, ticks| {
                         // Flags 82: how a piston pushes a block out (`PistonBaseBlock.moveBlocks`).
                         use sunrise_world::level::flags;
                         let flags = flags::UPDATE_MOVE_BY_PISTON
@@ -1475,7 +1475,7 @@ pub(crate) mod tests {
                             world: &lp2.common.lv.world,
                             registry,
                             context: &context,
-                            side: &game_side!(lp.common; game),
+                            side: &game_side!(lp2.common; game),
                             coefficient: &|id| {
                                 game.res
                                     .facts()
@@ -1526,7 +1526,7 @@ pub(crate) mod tests {
                 let neighbour = BlockPos::new(6, 64, 5);
                 lp.common.lv.world.set(5, 63, 5, stone).unwrap();
                 lp.common.lv.world.set(6, 64, 5, glass).unwrap();
-                let connected = game.with_level(|b, level, ticks| {
+                let connected = game.with_level(lp, |b, level, ticks| {
                     b.update_shape(level, ticks, wire, pos, Direction::East, neighbour, glass)
                 });
                 assert_eq!(
@@ -1569,7 +1569,7 @@ pub(crate) mod tests {
                             block,
                             beside| {
                     lp.common.lv.world.set(6, 64, 5, beside).unwrap();
-                    let shaped = game.with_level(|b, level, ticks| {
+                    let shaped = game.with_level(lp, |b, level, ticks| {
                         b.update_shape(level, ticks, block, pos, Direction::East, neighbour, beside)
                     });
                     registry.state(shaped).unwrap().properties["east"].clone()
@@ -2165,21 +2165,15 @@ pub(crate) mod tests {
                         Some(12)
                     );
                     let living = game.living(lp, entity).unwrap();
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp,
+                    };
                     assert_eq!(
                         living
-                            .with_equipment(
-                                &sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                },
-                                EquipmentSlot::MainHand,
-                                |stack| stack.item().id(
-                                    &sunrise_gameplay::game::server_side::ServerAtRef {
-                                        g: game,
-                                        lp: &*lp
-                                    }
-                                )
-                            )
+                            .with_equipment(&at, EquipmentSlot::MainHand, |stack| {
+                                stack.item().id(&at)
+                            })
                             .unwrap(),
                         Some("minecraft:stone")
                     );
@@ -2290,21 +2284,15 @@ pub(crate) mod tests {
                         Some("minecraft:player")
                     );
                     let living = game.living(lp, other).unwrap();
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp,
+                    };
                     assert_eq!(
                         living
-                            .with_equipment(
-                                &sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                },
-                                EquipmentSlot::MainHand,
-                                |stack| stack.item().id(
-                                    &sunrise_gameplay::game::server_side::ServerAtRef {
-                                        g: game,
-                                        lp: &*lp
-                                    }
-                                )
-                            )
+                            .with_equipment(&at, EquipmentSlot::MainHand, |stack| {
+                                stack.item().id(&at)
+                            })
                             .unwrap(),
                         Some("minecraft:stone")
                     );
@@ -3020,7 +3008,7 @@ pub(crate) mod tests {
                             ])),
                         );
                         let slot = game.held_slot(&lp.common);
-                        *game.stack_in_mut(&lp.common, slot) = Some(book.clone());
+                        *game.stack_in_mut(&mut lp.common, slot) = Some(book.clone());
                         assert!(game.use_knowledge_book(lp, &book));
                         assert!(game.stack_in(&lp.common, slot).is_none());
                         assert_eq!(game.level.recipe_book.knows("minecraft:stick"), learns);
@@ -3636,7 +3624,7 @@ pub(crate) mod tests {
                             ]
                         };
                         let views = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                            let level = game.with_level(|_, level, _| {
+                            let level = game.with_level(lp, |_, level, _| {
                                 read(mod_api::LevelHost::block_states(&*level))
                             });
                             let side = game_side!(lp.common; game);
@@ -4464,9 +4452,10 @@ pub(crate) mod tests {
                                 Ok(true)
                             );
                             let _ = sensor_vibration(game, lp);
-                            let ok: Result<(), ()> = game.storage_transaction(|game, _| {
+                            let ok: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
                                 assert_eq!(
                                     game.level_destroy_block(
+                                        lp,
                                         level,
                                         [0, 64, 0],
                                         true,
@@ -4476,7 +4465,7 @@ pub(crate) mod tests {
                                     ),
                                     Some(Vec::new())
                                 );
-                                assert!(game.lv.entities.dropped.is_empty());
+                                assert!(lp.common.lv.entities.dropped.is_empty());
                                 Ok(())
                             });
                             assert!(ok.is_ok());
@@ -5305,8 +5294,10 @@ pub(crate) mod tests {
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             {
-                let host: &dyn mod_api::ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                let host: &dyn mod_api::ServerHost = &sunrise_gameplay::game::server_side::ServerAt {
+                    g: &mut *game,
+                    lp: &mut *lp,
+                };
                 assert_eq!(
                     host.levels()
                         .visit_levels(&mut |_| panic!("level before world open")),
@@ -5332,8 +5323,10 @@ pub(crate) mod tests {
                 .unwrap();
             lp.common.lv.world.set(0, 64, 0, stone).unwrap();
             let nether = game.level(lp, "minecraft:the_nether").unwrap();
-            let host: &dyn mod_api::ServerHost =
-                &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+            let host: &dyn mod_api::ServerHost = &sunrise_gameplay::game::server_side::ServerAt {
+                g: &mut *game,
+                lp: &mut *lp,
+            };
             let levels = host.levels();
             let mut visited = Vec::new();
             assert_eq!(

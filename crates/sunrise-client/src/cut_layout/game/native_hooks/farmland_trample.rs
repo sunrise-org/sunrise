@@ -289,12 +289,9 @@ pub(crate) mod tests {
                     } else {
                         game.options.dedicated = Some(Vec::new());
                     }
-                    let (common, server) =
-                        sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-                    server
-                        .lv
+                    lp.lv
                         .streaming
-                        .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
                     let reg = game.pack.assets.registry;
                     let [farmland, dirt, wheat, air] = [
                         "minecraft:farmland",
@@ -800,12 +797,9 @@ pub(crate) mod tests {
                                 Ok(None)
                             );
 
-                            let (common, server) =
-                                sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-                            server
-                                .lv
+                            lp.lv
                                 .streaming
-                                .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                                .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
                             let reg = game.pack.assets.registry;
                             let [farmland, dirt, stone, wheat] = [
                                 "minecraft:farmland",

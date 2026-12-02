@@ -12,6 +12,10 @@ fn id(text: &str) -> Identifier {
     Identifier::parse(text).unwrap()
 }
 
+fn server_players(game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<mod_api::PlayerRef> {
+    mod_api::Players::server_players(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
+}
+
 fn listen(game: &mut ServerGame<'_>, conn: u32) -> Receiver<Out> {
     let (tx, rx) = std::sync::mpsc::channel();
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
@@ -61,7 +65,7 @@ fn is_dirty(game: &ServerGame<'_>, conn: u32) -> bool {
 #[ignore = "daily"]
 fn post_effects_crud_preserves_order_and_syncs_only_target_guest() {
     with_guests(|game| {
-        let players = game.players().server_players();
+        let players = game.with_turn(|game, lp| server_players(game, lp));
         let (a, b) = (players[0], players[1]);
         let (to_a, to_b) = (listen(game, 12), listen(game, 13));
 
@@ -138,13 +142,13 @@ fn post_effects_crud_preserves_order_and_syncs_only_target_guest() {
 fn post_effects_reach_acting_and_displaced_players_and_refuse_stale_or_client() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let players = game.players().server_players();
+            let players = server_players(game, lp);
             let (a, b) = (players[0], players[1]);
             let effect_a = id("example:acting");
             let effect_b = id("example:displaced");
 
             game.as_guest(lp, 12, |game, lp| {
-                assert_eq!(game.players().acting_player(), Some(a));
+                assert_eq!(mod_api::Players::acting_player(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }), Some(a));
                 assert!(a.add_post_effect(game, &effect_a).unwrap());
                 assert!(b.add_post_effect(game, &effect_b).unwrap());
                 assert_eq!(a.post_effects(game).unwrap(), vec![effect_a.clone()]);

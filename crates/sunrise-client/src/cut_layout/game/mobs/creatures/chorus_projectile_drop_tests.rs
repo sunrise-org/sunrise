@@ -244,16 +244,16 @@ fn breaker_context_is_target_only_and_does_not_escape_its_level_call() {
             let state = lp.common.lv.world.block(4, 200, 4);
             // Actual loaded states and callback/evaluator; this is an isolation
             // unit, beside the registered projectile collision regressions.
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 assert!(level.drop_breaker_at.is_none());
                 level.drop_breaker_at = Some(target);
                 level.drop_resources_now(neighbor, state);
                 level.drop_resources_now(target, state);
             });
             dropped(game, lp, "minecraft:chorus_flower");
-            game.with_level(|_, level, _| assert!(level.drop_breaker_at.is_none()));
+            game.with_level(lp, |_, level, _| assert!(level.drop_breaker_at.is_none()));
             for fail in [false, true] {
-                let outcome: std::result::Result<(), ()> = game.with_level(|_, level, _| {
+                let outcome: std::result::Result<(), ()> = game.with_level(lp, |_, level, _| {
                     level.drop_breaker_at = Some(target);
                     if fail {
                         return Err(());
@@ -261,14 +261,14 @@ fn breaker_context_is_target_only_and_does_not_escape_its_level_call() {
                     Ok(())
                 });
                 assert_eq!(outcome.is_err(), fail);
-                game.with_level(|_, level, _| assert!(level.drop_breaker_at.is_none()));
+                game.with_level(lp, |_, level, _| assert!(level.drop_breaker_at.is_none()));
             }
             // The same position on a later no-entity destruction cannot reuse
             // the former callback's presence. Nor can its neighbor.
             game.destroy_block_dropping(lp, [4, 200, 4]).unwrap();
             game.destroy_block_dropping(lp, [8, 200, 4]).unwrap();
             dropped(game, lp, "minecraft:chorus_flower");
-            let kept = game.with_level(|b, level, ticks| {
+            let kept = game.with_level(lp, |b, level, ticks| {
                 assert!(level.drop_breaker_at.is_none());
                 level.drop_tool = Some(((12, 200, 4), None));
                 level.drop_into = Some(Vec::new());

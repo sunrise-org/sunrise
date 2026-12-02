@@ -185,17 +185,18 @@ fn panicking_client_reload_registration_discards_its_listener_and_edges() {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 let old = game.client.client_pack.render.generation;
+                let listeners = game.register_client_reload_listeners(
+                    lp,
+                    &game
+                        .capture_candidate_settings(&game.options.resources)
+                        .unwrap(),
+                );
                 let staged = stage_pack(
                     &game.vanilla_root(),
                     &[],
                     &[],
                     &game.mods,
-                    game.register_client_reload_listeners(
-                        lp,
-                        &game
-                            .capture_candidate_settings(&game.options.resources)
-                            .unwrap(),
-                    ),
+                    listeners,
                     &[],
                     &game.pack.assets,
                     &game.res,
@@ -672,7 +673,7 @@ fn initial_load_stages_and_applies_client_reload_listeners() {
                             *trace.lock().unwrap(),
                             ["prepare before", "bake model", "prepare after"]
                         );
-                        continue;
+                        return;
                     }
                     assert!(result.unwrap());
                     assert_eq!(game.client.client_pack.render.generation, candidate);
@@ -1231,17 +1232,18 @@ fn refused_client_context_keeps_pack_and_listeners() {
 
     with_uncached_client_game(|game| {
         game.with_here(|game, lp| {
+            let listeners = game.register_client_reload_listeners(
+                lp,
+                &game
+                    .capture_candidate_settings(&game.options.resources)
+                    .unwrap(),
+            );
             let mut staged = stage_pack(
                 &game.vanilla_root(),
                 &[],
                 &[],
                 &game.mods,
-                game.register_client_reload_listeners(
-                    lp,
-                    &game
-                        .capture_candidate_settings(&game.options.resources)
-                        .unwrap(),
-                ),
+                listeners,
                 &[],
                 &game.pack.assets,
                 &game.res,
@@ -1523,7 +1525,7 @@ fn client_startup_finishes_configs_before_the_first_runtime_callback() {
                         .unwrap();
                         // The event loop dispatches this before any per-tick work,
                         // even on the title screen, without a world or renderer.
-                        started.native_client_tick_pre();
+                        started.with_here(|started, lp| started.native_client_tick_pre(lp));
                         assert_eq!(
                             started.client.chat_ui.options.resource_error.as_deref(),
                             pack_error

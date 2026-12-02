@@ -45,13 +45,12 @@ pub(crate) fn read_borrowed_target(
                     .find(|mob| mob.core.id == other)
                     .unwrap(),
             );
-            let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
-            world.goal_host =
-                Some(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
+            };
+            let mut world = at.mob_world_base(&[]);
+            world.goal_host = Some(&at);
             world.live_mobs = Some(&live);
             world.player = Some(view);
             world.player_identity = Some(identity);
@@ -108,13 +107,12 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 sunrise_sim::mobs::finalize::Op::AddMultipliedTotal,
             );
             let live = OneMob(&other);
-            let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&snapshot);
-            world.goal_host =
-                Some(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
+            };
+            let mut world = at.mob_world_base(&snapshot);
+            world.goal_host = Some(&at);
             world.live_mobs = Some(&live);
             let epoch = game.native_lifecycle.epoch().unwrap();
             let entity = EntityRef::new(epoch, other.core.id);
@@ -255,13 +253,12 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
             carried.extra.mount = Some(13);
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             lp.common.lv.entities.mobs.push(carried);
-            let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
-            world.goal_host =
-                Some(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
+            };
+            let mut world = at.mob_world_base(&[]);
+            world.goal_host = Some(&at);
             world.live_mobs = Some(&live);
             // Deliberately select only one guest: the other remains a real live
             // player and must resolve through the underlying game host.
@@ -318,13 +315,12 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
 
             // A temporarily hidden player still owns its seat and the link back to the root.
             game.server.held_out.push(player.entity().id());
-            let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
-            world.goal_host =
-                Some(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
+            };
+            let mut world = at.mob_world_base(&[]);
+            world.goal_host = Some(&at);
             world.live_mobs = Some(&live);
             let context = GoalCx {
                 m: &mut actor,
@@ -725,13 +721,12 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
             let mut actor = Mob::new(9001, kind, Vec3::ZERO, 0.0);
             actor.body_yaw = 815.25;
             let own = EntityRef::new(entity.epoch(), actor.core.id);
-            let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&snapshot);
-            world.goal_host =
-                Some(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
+            };
+            let mut world = at.mob_world_base(&snapshot);
+            world.goal_host = Some(&at);
             world.live_mobs = Some(&live);
             let context = GoalCx {
                 m: &mut actor,
@@ -857,15 +852,12 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
             let index = loan.iter().position(|mob| mob.core.id == 72).unwrap();
             let reads = loan
                 .with_one_and_rest(index, |actor, _, _| {
-                    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&[]);
-                    world.goal_host = Some(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp,
-                    });
+                    };
+                    let mut world = at.mob_world_base(&[]);
+                    world.goal_host = Some(&at);
                     let context = GoalCx {
                         m: actor,
                         w: &world,

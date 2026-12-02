@@ -7,16 +7,16 @@ pub(crate) mod nested_spawn_tests {
     #[test]
     #[ignore = "daily"]
     fn lifted_mob_callback_keeps_nested_spawns_until_the_next_pass() {
-        taken_pass_tests::in_both_dimensions(|game, balance| {
+        taken_pass_tests::in_both_dimensions(|game, lp, balance| {
             let kind = game.res.mob_types().get("minecraft:panda").unwrap().clone();
-            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 99,
                 kind,
                 sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
                 0.0,
             ));
-            taken_pass_tests::assert_mob_spawn_survives(game, balance, |game| {
-                game.panda_sneezed(99);
+            taken_pass_tests::assert_mob_spawn_survives(game, lp, balance, |game, lp| {
+                game.panda_sneezed(lp, 99);
             });
         });
     }

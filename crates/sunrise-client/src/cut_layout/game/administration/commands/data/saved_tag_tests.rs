@@ -9,7 +9,9 @@ pub(crate) use crate::game::server_side::commands_server::data::saved_tag_tests:
 #[test]
 #[ignore = "daily"]
 fn tag_commands_and_explicit_empty_loads_save_without_empty_tags() {
-    with_command_game("tags", tag_commands_and_explicit_empty);
+    with_command_game("tags", |game| {
+        game.with_turn(|game, lp| tag_commands_and_explicit_empty(game, lp))
+    });
 }
 pub(crate) fn tag_commands_and_explicit_empty(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,

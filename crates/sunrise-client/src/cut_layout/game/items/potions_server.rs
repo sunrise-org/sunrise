@@ -108,10 +108,10 @@ pub(crate) mod tests {
                 let second = lp.common.lv.entities.breath_clouds[1].id;
                 let next = game.server.next_entity;
                 crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-                    |game| {
-                        assert!(game.lv.entities.breath_clouds.is_empty());
+                    |game, lp| {
+                        assert!(lp.common.lv.entities.breath_clouds.is_empty());
                         for _ in 0..2 {
-                            game.spawn_creeper_cloud([0.0, 80.0, 0.0], Vec::new());
+                            game.spawn_creeper_cloud(lp, [0.0, 80.0, 0.0], Vec::new());
                         }
                     },
                     || {
@@ -214,18 +214,19 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn lifecycle_cloud_commands_and_parked_owners() {
         crate::game::server_side::entity_server::taken_pass_tests::LifecycleFixture {
-            seed: |game, entries| {
-                game.lv.entities.breath_clouds.clear();
+            seed: |game, lp, entries| {
+                lp.common.lv.entities.breath_clouds.clear();
                 for &(id, at) in entries {
-                    game.spawn_creeper_cloud(at, Vec::new());
-                    let i = game.lv.entities.breath_clouds.len() - 1;
-                    let mut cloud = game.lv.entities.breath_clouds.remove(i);
+                    game.spawn_creeper_cloud(lp, at, Vec::new());
+                    let i = lp.common.lv.entities.breath_clouds.len() - 1;
+                    let mut cloud = lp.common.lv.entities.breath_clouds.remove(i);
                     cloud.id = id;
-                    game.lv.entities.breath_clouds.push(cloud);
+                    lp.common.lv.entities.breath_clouds.push(cloud);
                 }
             },
-            ids: |game| {
-                game.lv
+            ids: |_, lp| {
+                lp.common
+                    .lv
                     .entities
                     .breath_clouds
                     .iter()
@@ -1219,7 +1220,7 @@ pub(crate) mod mob_absorption_max_tests {
                             lp.common.lv.entities.mobs[i].absorption
                         ));
                     }
-                    let got = max_absorption(game, &format!("h203_{name}"));
+                    let got = max_absorption(game, lp, &format!("h203_{name}"));
                     if got != max {
                         failures.push(format!(
                             "{phase} {name}: max_absorption {got}, expected {max}"
@@ -2005,7 +2006,8 @@ pub(crate) mod arrow_contents {
             st.last_state = Some(stone);
             arrow.stuck = true;
             let rain = |_| false;
-            let scene = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.arrow_scene(&rain);
+            let at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+            let scene = at.arrow_scene(&rain);
             sunrise_sim::entities::arrows::tick(&mut arrow, &scene, &[]);
             let st = arrow.arrow.as_ref().unwrap();
             let item599 = st

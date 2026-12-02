@@ -20,7 +20,7 @@ fn signal(
     pos: Pos,
 ) -> i32 {
     let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
-    game.with_level(|_, level, _| {
+    game.with_level(lp, |_, level, _| {
         level.block_entity_analog_signal(BlockPos::new(pos.0, pos.1, pos.2), state, Direction::West)
     })
 }
@@ -110,17 +110,17 @@ fn a_hopper_inserted_item_updates_the_comparator_beside_the_pot() {
             .unwrap_or(0)
     };
     // `ComparatorBlock.tick` on the read side of the comparator.
-    let tick = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-        game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+    let tick = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+        game.with_level(lp, |b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
     };
-    tick(game);
+    tick(game, lp);
     assert_eq!(output(&*game, lp), 14, "63 items: lerpDiscrete(63/64, 0, 15)");
     for _ in 0..8 {
         lp.common.lv.world.game_time += 1;
         game.tick_hopper(lp, hopper);
     }
     assert_eq!(saved_count(&*game, lp, pot), 64, "the hopper filled the pot");
-    tick(game);
+    tick(game, lp);
     assert_eq!(output(&*game, lp), 15, "the comparator re-read the saved pot");});
 }
 

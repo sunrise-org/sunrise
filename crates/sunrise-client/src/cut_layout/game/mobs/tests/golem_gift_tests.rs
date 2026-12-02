@@ -16,8 +16,7 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {game.build_registries();
+    fixture.game_mut().with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     lp.common.lv
         .world
@@ -38,7 +37,8 @@ fn game<'a>(
     ] {
         assert!(game.run_command(lp, command), "{command}");
     }
-    fixture})
+    });
+    fixture
 }
 
 fn id(

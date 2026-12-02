@@ -96,7 +96,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let (pipe, server) = Pipe::pair();
-        game.with_here(|game, lp| {
+        let server = game.with_here(|game, lp| {
             game.connect_local(lp, pipe, "Steve").unwrap();
             game.handle_packet(
                 lp,
@@ -134,8 +134,9 @@ pub(crate) mod tests {
             );
             game.client.remote.as_mut().unwrap().registries = Arc::new(registries);
             EPOCHS.with(|epochs| *epochs.borrow_mut() = Default::default());
-            (game, server)
-        })
+            server
+        });
+        (game, server)
     }
 
     thread_local! {

@@ -41,14 +41,11 @@ fn riptide_ground_release_keeps_launch_velocity() {
                             let mut stack = ItemStack::new("minecraft:trident", 1);
                             stack.enchant("minecraft:riptide", 3);
                             for (grounded, roof) in [(true, false), (false, false), (true, true)] {
-                                arena(server, lp, roof, |g, c| {
-                                    g.server
-                                        .lv
-                                        .streaming
-                                        .insert_remote(&mut g.common.lv.world, c);
+                                arena(server, lp, roof, |_, slp, c| {
+                                    slp.lv.streaming.insert_remote(&mut slp.common.lv.world, c);
                                 });
-                                arena(client, lp2, roof, |g, c| {
-                                    g.client.streaming.insert_remote(&mut g.common.lv.world, c);
+                                arena(client, lp2, roof, |g, clp, c| {
+                                    g.client.streaming.insert_remote(&mut clp.common.lv.world, c);
                                 });
                                 let start = if grounded {
                                     START
@@ -60,7 +57,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 body.ground.on_ground = grounded;
                                 lp2.common.pl.player = Some(Box::new(body));
                                 client.bind_local_player_residency(lp2);
-                                *client.held_mut(&lp2.common) = Some(stack.clone());
+                                *client.held_mut(&mut lp2.common) = Some(stack.clone());
                                 assert!(
                                     client.use_trident(lp2, &stack),
                                     "the client must see water or rain"
@@ -91,7 +88,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     .unwrap();
 
                                 client.release_remote_use(lp2);
-                                let packets = client_tick_to_server(client, &mut peer, server);
+                                let packets = client_tick_to_server(server, lp, client, lp2, &mut peer);
                                 assert!(
                                     packets
                                         .iter()
@@ -131,7 +128,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     let input =
                                         client.tick_remote_own_player(lp2).unwrap().unwrap();
                                     client.remote_send_state(lp2, input);
-                                    let packets = client_tick_to_server(client, &mut peer, server);
+                                    let packets = client_tick_to_server(server, lp, client, lp2, &mut peer);
                                     assert!(packets.iter().any(|p| matches!(
                                         p,
                                         S::MovePlayerPos(_) | S::MovePlayerPosRot(_)
@@ -172,7 +169,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                             let teleports = server_to_client(&rx, client, lp2);
                             assert_eq!(teleports.len(), 1);
                             assert_eq!(teleports[0].position, [4.5, 64.0, 11.5]);
-                            client_tick_to_server(client, &mut peer, server);
+                            client_tick_to_server(server, lp, client, lp2, &mut peer);
                             assert!(server_to_client(&rx, client, lp2).is_empty());
 
                             server

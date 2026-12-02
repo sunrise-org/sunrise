@@ -19,25 +19,27 @@ pub(crate) fn standing_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
     let feet = Vec3::new(8.5, 70.0, 8.5);
-    game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            feet,
-        )));
-        lp.common
-            .lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common.load_ticking_neighbourhood(0, 0);
-        game.update_chunk_tickets(lp);
-        assert!(game.entity_ticking_area(lp)(8, 8));
-        game.server.ticked_entities_through = u32::MAX;
-        game.start_audio_capture();
-        fixture
-    })
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                feet,
+            )));
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common.load_ticking_neighbourhood(0, 0);
+            game.update_chunk_tickets(lp);
+            assert!(game.entity_ticking_area(lp)(8, 8));
+            game.server.ticked_entities_through = u32::MAX;
+            game.start_audio_capture();
+        });
+    }
+    fixture
 }
 
 #[cfg(feature = "client")]
@@ -204,7 +206,9 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
                 })
                 .unwrap();
                 let level = lp.common.lv.world.random.state();
-                assert!(game.as_console(|game| game.run_command("give guest12 minecraft:stone 2")));
+                assert!(game.as_console(lp, |game, lp| {
+                    game.run_command(lp, "give guest12 minecraft:stone 2")
+                }));
                 let sounds: Vec<_> = packets(&rx)
                     .into_iter()
                     .filter_map(|p| match p {

@@ -649,8 +649,8 @@ pub(crate) mod tests {
             guest.placed = true;
             guest.loaded = true;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            fixture
-        })
+        });
+        fixture
     }
     /// `EquipmentDispenseItemBehavior`: a server's player, the integrated
     /// owner or a guest, takes the piece (a server has no player of its own).

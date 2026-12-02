@@ -69,8 +69,7 @@ fn packets_ask_client_level_before_playback_not_ui() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_sound_playback_client(|pair| {
-            let game = &mut *pair.client;
-            game.with_here(|game, lp| {
+            pair.client.with_here(|game, lp| {
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                     game.motion,
                     Vec3::new(3.0, 64.0, 4.0),
@@ -175,11 +174,11 @@ fn packets_ask_client_level_before_playback_not_ui() {
                     log.played.last().unwrap().identifier,
                     "minecraft:ui.button.click"
                 );
-                assert!(
-                    pair.call(|server| server.server.bound_sounds.is_empty()),
-                    "client playback is never broadcast"
-                );
             });
+            assert!(
+                pair.call(|server| server.server.bound_sounds.is_empty()),
+                "client playback is never broadcast"
+            );
         });
     });
 }

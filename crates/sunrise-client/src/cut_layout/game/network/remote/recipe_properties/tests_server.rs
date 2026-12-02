@@ -160,21 +160,22 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
 
             let mut press = |client: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn,
                              server: &mut sunrise_gameplay::game::ServerGame<'_>,
-                             button| {
-                assert!(client.menu_session(|menu, env, _| Some(menu.button(env, button))));
+                             slp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                             button: i32| {
+                assert!(client.menu_session(lp, |menu: &mut sunrise_sim::menu::Menu, env: &sunrise_sim::menu::Env, _| Some(menu.button(env, button))));
                 assert!(client.remote_button_click(lp, button));
                 let (id, payload) = peer.recv().unwrap();
                 let packet = S::decode(id, &payload).unwrap();
                 assert!(
                     matches!(&packet, S::ContainerButtonClick(p) if p.container == window && p.button == button)
                 );
-                server.lan_guest_packet(lp, 12, packet);
+                server.lan_guest_packet(slp, 12, packet);
                 deliver(client, lp, false);
             };
-            press(client, server, 1); // The packet's item matches, but the actual component does not.
+            press(client, lp2, server, lp, 1); // The packet's item matches, but the actual component does not.
             assert!(lp2.common.pl.station.as_ref().unwrap().result.is_none());
             assert_eq!(lp2.common.pl.station.as_ref().unwrap().selected, None);
-            press(client, server, 2); // The ineligible row must not shift this one's number.
+            press(client, lp2, server, lp, 2); // The ineligible row must not shift this one's number.
             assert_eq!(lp2.common.pl.station.as_ref().unwrap().selected, Some(2));
             assert_eq!(
                 lp2.common.pl
@@ -212,7 +213,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 });
             server.lan_guest_packet(lp, 12, click(0, 0));
             deliver(client, lp2, false);
-            press(client, server, 2);
+            press(client, lp2, server, lp, 2);
             // Other servers can replace UpdateRecipes before the screen closes. Supply a single
             // different row without changing the input; the cached old indices cannot survive.
             let replaced = UpdateRecipes {

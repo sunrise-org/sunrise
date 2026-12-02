@@ -70,9 +70,10 @@ impl Hooks for RemoveLaterBoat {
 
 fn boats_over_glass<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::CommonTurn,
     boats: &[(u32, i32)],
 ) {
-    game.lv
+    lp.lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -83,7 +84,7 @@ fn boats_over_glass<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
         .default_state("minecraft:glass")
         .unwrap();
     for &(id, x) in boats {
-        game.lv.world.set(x, 63, 4, glass).unwrap();
+        lp.lv.world.set(x, 63, 4, glass).unwrap();
         let mut boat = Boat::new(
             id,
             "oak".into(),
@@ -91,7 +92,7 @@ fn boats_over_glass<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
             0.0,
         );
         boat.core.velocity.y = -1.0;
-        game.lv.entities.boats.push(boat);
+        lp.lv.entities.boats.push(boat);
     }
 }
 
@@ -112,7 +113,7 @@ fn a_bounce_listener_can_remove_a_later_lid_target() {
                 sunrise_gameplay_common::game::native_hooks::install_block_contact_hooks();
                 with_game(|game| {
                     game.with_turn(|game, lp| {
-                        boats_over_glass(game, &[(71, 4), (72, 7), (73, 10)]);
+                        boats_over_glass(game, &mut lp.common, &[(71, 4), (72, 7), (73, 10)]);
                         lp.common
                             .lv
                             .entities
@@ -182,7 +183,7 @@ fn a_downward_shulker_box_lid_bounces_only_the_locally_driven_boat() {
                         game.init_remote_for_replay(lp).unwrap();
                         game.client.remote.as_mut().unwrap().first_passenger = true;
                         lp.common.pl.riding = Some(71);
-                        boats_over_glass(game, &[(71, 4), (72, 7)]);
+                        boats_over_glass(game, &mut lp.common, &[(71, 4), (72, 7)]);
                         lp.common
                             .lv
                             .entities
@@ -234,7 +235,7 @@ fn a_shulker_box_lid_stops_a_driven_boat_at_another_boat() {
                     game.init_remote_for_replay(lp).unwrap();
                     game.client.remote.as_mut().unwrap().first_passenger = true;
                     lp.common.pl.riding = Some(71);
-                    boats_over_glass(game, &[(71, 4), (72, 6)]);
+                    boats_over_glass(game, &mut lp.common, &[(71, 4), (72, 6)]);
                     lp.common
                         .lv
                         .entities
@@ -297,7 +298,7 @@ fn an_observing_boat_keeps_the_lid_push_through_its_last_lerp_step() {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                     game.init_remote_for_replay(lp).unwrap();
-                    boats_over_glass(game, &[(71, 4)]);
+                    boats_over_glass(game, &mut lp.common, &[(71, 4)]);
                     lp.common
                         .lv
                         .entities

@@ -912,42 +912,58 @@ fn nested_dispense_settles_in_the_command_source_level() {
                 }
             });
 
-            let dispense = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.storage_transaction(|game, _| {
-                    let nether = game.level(Dim::Nether.id()).unwrap();
-                    let stick = ItemStack::new("minecraft:stick", 1);
-                    let stack = test_snapshot(&ItemStack::new("minecraft:bucket", 2));
-                    for rest in [&stick, &ItemStack::new("minecraft:dirt", 1)] {
+            let dispense =
+                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                    game.storage_transaction(lp, |game, lp, _| {
+                        let nether = game.level(lp, Dim::Nether.id()).unwrap();
+                        let stick = ItemStack::new("minecraft:stick", 1);
+                        let stack = test_snapshot(&ItemStack::new("minecraft:bucket", 2));
+                        for rest in [&stick, &ItemStack::new("minecraft:dirt", 1)] {
+                            let left = nether
+                                .dispense_with_remainder(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp,
+                                    },
+                                    DISPENSER,
+                                    Direction::East,
+                                    stack.clone(),
+                                    test_snapshot(rest),
+                                )
+                                .unwrap();
+                            assert_eq!(left.unwrap().count(), 1);
+                        }
                         let left = nether
-                            .dispense_with_remainder(
-                                game,
+                            .dispense_default(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                                 DISPENSER,
                                 Direction::East,
-                                stack.clone(),
-                                test_snapshot(rest),
+                                stack,
                             )
                             .unwrap();
                         assert_eq!(left.unwrap().count(), 1);
-                    }
-                    let left = nether
-                        .dispense_default(game, DISPENSER, Direction::East, stack)
-                        .unwrap();
-                    assert_eq!(left.unwrap().count(), 1);
-                    assert_eq!(
-                        game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
-                        Some(stick)
-                    );
-                    assert!(game.lv.entities.dropped.is_empty());
-                    Ok::<_, ()>(())
-                })
-                .unwrap();
-            };
+                        assert_eq!(
+                            lp.common
+                                .lv
+                                .world
+                                .block_entities
+                                .get(&SLOT_POS)
+                                .unwrap()
+                                .slots()[0],
+                            Some(stick)
+                        );
+                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        Ok::<_, ()>(())
+                    })
+                    .unwrap();
+                };
 
             // A child remains tentative while a transaction in the dispenser's own level is open.
             dispense_fixture::start_recording();
             game.with_source(lp, source.clone(), |game, lp| {
                 let outcome = game.storage_transaction(lp, |game, lp, _| {
-                    dispense(game);
+                    dispense(game, lp);
                     assert!(notices.lock().unwrap().is_empty());
                     assert!(lp.common.lv.entities.dropped.is_empty());
                     Err::<(), _>(())
@@ -970,16 +986,17 @@ fn nested_dispense_settles_in_the_command_source_level() {
             // No open source-level transaction: its child settles even though the command's
             // outer level is still tentative. A same-position write there rolls back on its own.
             dispense_fixture::start_recording();
-            let outcome = game.storage_transaction(|game, _| {
-                game.journal_block_entity_slot(SLOT_POS, 0);
-                game.lv
+            let outcome = game.storage_transaction(lp, |game, lp, _| {
+                game.journal_block_entity_slot(lp, SLOT_POS, 0);
+                lp.common
+                    .lv
                     .world
                     .block_entities
                     .get_mut(&SLOT_POS)
                     .unwrap()
                     .slots_mut()[0] = None;
-                game.after_commit(After::Changed(SLOT_POS));
-                game.with_source(source.clone(), dispense);
+                game.after_commit(lp, After::Changed(SLOT_POS));
+                game.with_source(lp, source.clone(), dispense);
                 assert_eq!(*notices.lock().unwrap(), [DimensionKey::NETHER]);
                 Err::<(), _>(())
             });
@@ -1129,9 +1146,9 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                 game.with_source(lp, nether.clone(), |game, lp| {
                     for commit in [false, true] {
                         dispense_fixture::start_recording();
-                        let outcome = game.storage_transaction(|game, _| {
-                            game.with_source(overworld.clone(), |game| {
-                                let source = game.storage_transaction(|game, _| {
+                        let outcome = game.storage_transaction(lp, |game, lp, _| {
+                            game.with_source(lp, overworld.clone(), |game, lp| {
+                                let source = game.storage_transaction(lp, |game, lp, _| {
                                     let (left, _) = dispense_part(game, lp, input);
                                     let expected = test_snapshot(&ItemStack::new(output, 1));
                                     assert_eq!(left, Some(expected));
@@ -1146,7 +1163,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                                 });
                                 assert_eq!(source, commit.then_some(()).ok_or(()));
                             });
-                            assert_eq!(game.lv.dim, Dim::Nether);
+                            assert_eq!(lp.common.lv.dim, Dim::Nether);
                             assert_eq!(notices.fluids.lock().unwrap().len(), usize::from(commit));
                             Err::<(), _>(())
                         });
@@ -1235,8 +1252,8 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
             let mut nether = overworld.clone();
             nether.dimension = Dim::Nether;
             game.with_source(lp, nether, |game, lp| {
-                game.storage_transaction(|game, _| {
-                    game.with_source(overworld.clone(), |game| {
+                game.storage_transaction(lp, |game, lp, _| {
+                    game.with_source(lp, overworld.clone(), |game, lp| {
                         let (left, _) = dispense_part(game, lp, "minecraft:bucket");
                         assert_eq!(
                             left,
@@ -1646,15 +1663,16 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
             }
             set_front(game, lp, "minecraft:water");
             dispense_fixture::start_recording();
-            let aborted_slot = game.storage_transaction(|game, _| {
+            let aborted_slot = game.storage_transaction(lp, |game, lp, _| {
                 let mut answer = None;
-                let dim = game.lv.dim.id();
+                let dim = lp.common.lv.dim.id();
                 let stack = ItemStack::new("minecraft:bucket", 3);
-                game.native_dispense_item(dim, DISPENSER, Direction::East, &stack, &mut answer);
+                game.native_dispense_item(lp, dim, DISPENSER, Direction::East, &stack, &mut answer);
                 assert!(answer.is_some());
                 // Tentatively visible inside the enclosing transaction.
                 assert_eq!(front(game, lp), state(game, "minecraft:air"));
-                let tentative: Vec<_> = game
+                let tentative: Vec<_> = lp
+                    .common
                     .lv
                     .world
                     .block_entities

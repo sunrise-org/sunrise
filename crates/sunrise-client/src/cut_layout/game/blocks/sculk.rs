@@ -50,55 +50,62 @@ pub(crate) mod shriek_capture_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        assert!(game.run_command("setblock 4 200 4 sculk_shrieker[waterlogged=false] strict"));
-        assert!(game.run_command("setblock 7 200 4 sculk_shrieker[waterlogged=true] strict"));
-        assert_eq!(
-            game.state_property(game.lv.world.block(4, 200, 4), "waterlogged"),
-            Some("false")
-        );
-        assert_eq!(
-            game.state_property(game.lv.world.block(7, 200, 4), "waterlogged"),
-            Some("true")
-        );
-        let clock = game.lv.world.game_time;
-        let mut world_random = game.lv.world.random.clone();
+        let (clock, mut world_random, dry_state, wet_state) = game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            assert!(game.run_command(lp, "setblock 4 200 4 sculk_shrieker[waterlogged=false] strict"));
+            assert!(game.run_command(lp, "setblock 7 200 4 sculk_shrieker[waterlogged=true] strict"));
+            assert_eq!(
+                game.state_property(lp.common.lv.world.block(4, 200, 4), "waterlogged"),
+                Some("false")
+            );
+            assert_eq!(
+                game.state_property(lp.common.lv.world.block(7, 200, 4), "waterlogged"),
+                Some("true")
+            );
+            let clock = lp.common.lv.world.game_time;
+            let world_random = lp.common.lv.world.random.clone();
+            let dry_state = lp.common.lv.world.block(4, 200, 4);
+            let wet_state = lp.common.lv.world.block(7, 200, 4);
+            (clock, world_random, dry_state, wet_state)
+        });
         let effect = "minecraft:block.sculk_shrieker.shriek";
         let before = "minecraft:block.note_block.pling";
         let after = "minecraft:block.amethyst_block.chime";
-        let dry_state = game.lv.world.block(4, 200, 4);
-        let wet_state = game.lv.world.block(7, 200, 4);
         // Server role: does not play 3007 locally or record it into pending_sounds.
         game.start_audio_capture();
-        game.server_play_sound_on(4, before, [1.5, 200.0, 4.5], 1.0, 1.0);
-        game.lv.level_events.push(LevelEvent::LevelEvent {
-            source: None,
-            id: 3007,
-            pos: BlockPos::new(4, 200, 4),
-            data: 0,
+        game.with_turn(|game, lp| {
+            game.server_play_sound_on(4, before, [1.5, 200.0, 4.5], 1.0, 1.0);
+            lp.common.lv.level_events.push(LevelEvent::LevelEvent {
+                source: None,
+                id: 3007,
+                pos: BlockPos::new(4, 200, 4),
+                data: 0,
+            });
+            lp.common.lv.level_events.push(LevelEvent::LevelEvent {
+                source: None,
+                id: 3007,
+                pos: BlockPos::new(7, 200, 4),
+                data: 0,
+            });
+            game.server_process_level_events(lp).unwrap();
+            game.server_play_sound_on(4, after, [2.5, 200.0, 4.5], 0.5, 1.25);
+            assert_eq!(lp.common.lv.world.game_time, clock);
+            assert_eq!(
+                lp.common.lv.world.random.next_long(),
+                world_random.next_long(),
+                "level random continuation"
+            );
         });
-        game.lv.level_events.push(LevelEvent::LevelEvent {
-            source: None,
-            id: 3007,
-            pos: BlockPos::new(7, 200, 4),
-            data: 0,
-        });
-        game.server_process_level_events().unwrap();
-        game.server_play_sound_on(4, after, [2.5, 200.0, 4.5], 0.5, 1.25);
-        assert_eq!(game.lv.world.game_time, clock);
-        assert_eq!(
-            game.lv.world.random.next_long(),
-            world_random.next_long(),
-            "level random continuation"
-        );
         let shared = &game.server.pending_sounds;
         assert_eq!(
             shared.iter().map(|s| s.event.as_str()).collect::<Vec<_>>(),

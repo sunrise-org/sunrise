@@ -133,7 +133,7 @@ fn join(
     );
     guest.placed = true;
     game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-    let players = game.players().server_players();
+    let players = game.native_server_players();
     *players
         .iter()
         .find(|player| player.entity().id() == conn)
@@ -193,7 +193,7 @@ fn the_startup_hooks_read_the_whole_launch_profile_before_the_hub() {
                 game.native_server_starting(lp, false);
                 open_hub(game, lp, ExecutionRole::IntegratedServer);
                 assert_eq!(
-                    read(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    read(&sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }),
                     Some(launched()),
                     "the same snapshot once the hub is up"
                 );
@@ -227,7 +227,7 @@ fn the_integrated_owner_is_the_launch_profile_matched_by_name() {
             hub.ops.insert(OWNER, 0);
             hub.singleplayer_owner = Some(OWNER);
             assert_eq!(
-                read(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                read(&sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }),
                 Some(launched()),
                 "before the owner joins"
             );
@@ -256,7 +256,7 @@ fn the_integrated_owner_is_the_launch_profile_matched_by_name() {
 
             leave(game, 13);
             assert_eq!(
-                read(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                read(&sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }),
                 Some(launched()),
                 "after the owner leaves"
             );
@@ -299,7 +299,7 @@ fn the_integrated_owner_is_the_launch_profile_matched_by_name() {
                 "the owner's UUID, another name"
             );
             assert_eq!(
-                read(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                read(&sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }),
                 Some(launched()),
                 "the profile keeps the owner's UUID"
             );
@@ -321,7 +321,7 @@ fn a_dedicated_server_has_no_singleplayer_owner() {
             let op = join(game, 12, OWNER, "Owner");
             game.server.lan.as_mut().unwrap().hub.ops.insert(OWNER, 4);
             assert_eq!(
-                read(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                read(&sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }),
                 None
             );
             assert!(

@@ -343,14 +343,14 @@ pub(crate) fn tick_breeding(
     let mut test_level = sunrise_sim::health::TestLevel::new(321);
     let mut experience = None;
     {
+        let at = sunrise_gameplay::game::server_side::ServerAtRef {
+            g: &*game,
+            lp: &*lp,
+        };
         let world = MobWorld {
             others: &others,
             mob_drops,
-            ..sunrise_gameplay::game::server_side::ServerAtRef {
-                g: &*game,
-                lp: &*lp,
-            }
-            .mob_world_base(&[])
+            ..at.mob_world_base(&[])
         };
         assert!(!world.asks_baby_spawn);
         for _ in 0..200 {

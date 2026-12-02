@@ -98,8 +98,8 @@ fn bound_boat_server_case(tick: impl Fn(&mut sunrise_gameplay::game::ServerGame<
                 .boats
                 .update(0, |boat| boat.hurt_time = 6);
             let holder = {
-                let host: &dyn mod_api::ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                let at = game.at(lp);
+                let host: &dyn mod_api::ServerHost = &at;
                 host.entity(71).unwrap()
             };
             let index = Arc::new(Mutex::new(AttachmentIndex::default()));

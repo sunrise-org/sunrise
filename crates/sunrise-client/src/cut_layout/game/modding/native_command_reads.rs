@@ -104,12 +104,11 @@ pub(crate) mod tests {
                 let check =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                        let profile = player
-                            .profile(&sunrise_gameplay::game::server_side::ServerAtRef {
-                                g: game,
-                                lp: &*lp,
-                            })
-                            .unwrap();
+                        let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp,
+                        };
+                        let profile = player.profile(&at).unwrap();
                         assert_eq!(profile.uuid, 12);
                         assert_eq!(profile.name, "guest12");
                         let mut properties = profile.properties();
@@ -132,14 +131,11 @@ pub(crate) mod tests {
                 })
                 .unwrap();
 
-                let offline = game
-                    .player(lp, 13)
-                    .unwrap()
-                    .profile(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp,
-                    })
-                    .unwrap();
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp,
+                };
+                let offline = game.player(lp, 13).unwrap().profile(&at).unwrap();
                 assert_eq!((offline.uuid, offline.name), (13, "guest13"));
                 assert!(offline.properties().next().is_none());
 

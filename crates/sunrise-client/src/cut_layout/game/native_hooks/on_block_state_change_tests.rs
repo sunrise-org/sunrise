@@ -130,7 +130,7 @@ fn a_part_hears_a_state_change_after_the_neighbours_shapes_settled() {
                         .map(|name| registry.default_state(name).unwrap());
                 lp.common.lv.world.set(1, 64, 0, fence).unwrap();
                 let at = BlockPos::new(2, 64, 0);
-                assert!(game.with_level(|b, level, ticks| {
+                assert!(game.with_level(lp, |b, level, ticks| {
                     b.set_block(level, ticks, at, stone, flags::UPDATE_ALL)
                 }));
                 // `block_changed` saw the stone beside an unconnected fence (then the fence's own
@@ -146,7 +146,7 @@ fn a_part_hears_a_state_change_after_the_neighbours_shapes_settled() {
                 changed.lock().unwrap().clear();
                 overwritten.lock().unwrap().clear();
                 let skip_shapes = flags::UPDATE_CLIENTS | flags::UPDATE_KNOWN_SHAPE;
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     assert!(b.set_block(level, ticks, at, air, skip_shapes));
                     assert!(!b.set_block(level, ticks, at, air, skip_shapes));
                 });
@@ -244,7 +244,7 @@ fn a_client_hears_each_block_the_server_sends_and_each_write_of_a_piston_replay(
                     })
                     .unwrap();
                 let gold = registry.default_state("minecraft:gold_block").unwrap();
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     level.set_raw(BlockPos::new(2, 64, 9), piston);
                     level.set_raw(BlockPos::new(3, 64, 9), gold);
                     b.client_block_event(

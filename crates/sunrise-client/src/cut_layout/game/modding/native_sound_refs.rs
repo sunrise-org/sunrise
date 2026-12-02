@@ -289,10 +289,11 @@ pub(crate) mod tests {
             use sunrise_core::position::BlockPos;
             use sunrise_items::items::ConsumeSound;
             let ids = [sound, "minecraft:test.inline"];
-            game.storage_transaction(|game, _| {
+            game.storage_transaction(lp, |game, lp, _| {
                 for id in ids {
                     assert!(
                         game.queue_consume_sound(
+                            lp,
                             &ConsumeSound::Direct {
                                 id: id.into(),
                                 range: Some(0.75),
@@ -303,7 +304,7 @@ pub(crate) mod tests {
                         .is_some()
                     );
                 }
-                game.flush_native_sounds();
+                game.flush_native_sounds(lp);
                 assert!(packets(&rx_near).is_empty());
                 Ok::<_, ()>(())
             })

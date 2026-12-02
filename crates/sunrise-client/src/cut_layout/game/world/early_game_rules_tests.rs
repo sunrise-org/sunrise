@@ -127,9 +127,9 @@ fn early_server_game_rules_saved_and_creation_values() {
                             game.native_server_about_to_start(lp, dedicated);
                             game.finish_open_world(lp, prepared).unwrap();
                             game.native_server_starting(lp, dedicated);
-                            assert_rules(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            assert_rules(&sunrise_gameplay::game::server_side::ServerAt {
                                 g: game,
-                                lp: &*lp,
+                                lp: &mut *lp,
                             });
                             let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                             assert_eq!(
@@ -161,9 +161,9 @@ fn early_server_game_rules_saved_and_creation_values() {
                                     visit
                                 )),
                                 collect_rules(|visit| {
-                                    (&sunrise_gameplay::game::server_side::ServerAtRef {
+                                    (&sunrise_gameplay::game::server_side::ServerAt {
                                         g: game,
-                                        lp: &*lp,
+                                        lp: &mut *lp,
                                     } as &dyn ServerHost)
                                         .visit_game_rules(visit)
                                 })

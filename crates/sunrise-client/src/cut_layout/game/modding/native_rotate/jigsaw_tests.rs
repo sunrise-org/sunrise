@@ -387,7 +387,7 @@ fn assert_connector_reads(
 
 fn publish(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.options.dedicated = Some(Vec::new());
-    game.resolve_parts().unwrap();
+    game.with_turn(|game, lp| game.resolve_parts(lp)).unwrap();
     let load = LoadContext::new(
         DataLoadOrigin::ServerDataLoad,
         Arc::new(LoadInputs::new(

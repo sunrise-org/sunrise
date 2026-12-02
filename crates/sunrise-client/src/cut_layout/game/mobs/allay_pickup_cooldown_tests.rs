@@ -210,7 +210,9 @@ fn the_saved_pickup_cooldown_follows_the_model() {
     assert!(game.run_command(
         lp, "summon allay 7.5 101 8.5 {NoAI:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;24726,0,0,2],Brain:{memories:{\"minecraft:item_pickup_cooldown_ticks\":{value:30}}}}"
     ));
-    let at = |game: &mut sunrise_gameplay::game::ServerGame<'_>, tail: u32| match game
+    let at = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+              lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+              tail: u32| match game
         .target_with_uuid(lp, [24726, 0, 0, tail as i32])
     {
         Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => lp.common.lv
@@ -222,7 +224,7 @@ fn the_saved_pickup_cooldown_follows_the_model() {
         other => panic!("{other:?}"),
     };
     // No raw memory, no cooldown: no key.
-    let plain = at(game, 3);
+    let plain = at(game, lp, 3);
     assert_eq!(saved(game, lp, plain), None, "no raw memory");
     // A loaded memory the model has ended: no key (the raw copy is not echoed).
     let supplied = index(game, lp);
@@ -246,7 +248,7 @@ fn the_saved_pickup_cooldown_follows_the_model() {
         "load after save"
     );
     // NoAI: no Brain tick, the value stays.
-    let frozen = at(game, 2);
+    let frozen = at(game, lp, 2);
     step(game, lp, 5);
     assert_eq!(
         saved(game, lp, frozen),

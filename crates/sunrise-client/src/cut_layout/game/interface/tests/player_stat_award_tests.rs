@@ -24,7 +24,7 @@ fn a_ground_jump_awards_the_jump_statistic() {
             sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(
                 &*game, lp2,
             );
-        let side = game_side!(lp.common; 
+        let side = game_side!(lp2.common; 
             game.common,
             meta,
             sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(

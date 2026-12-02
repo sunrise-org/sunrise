@@ -39,7 +39,7 @@ fn a_cancelled_update_leaves_the_lamp_unlit() {
                     lp.common.lv.world.set(x, 64, 0, power).unwrap();
                     lp.common.lv.world.set(x + 1, 64, 0, lamp).unwrap();
                 }
-                game.with_level(|behaviours, level, ticks| {
+                game.with_level(lp, |behaviours, level, ticks| {
                     let block = behaviours.block(power);
                     for x in [0, 5] {
                         behaviours.update_neighbors_at(

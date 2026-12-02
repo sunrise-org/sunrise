@@ -4,7 +4,7 @@ use mod_api::{
 };
 use std::sync::{Arc, Mutex};
 use sunrise_client_gameplay::game::{
-    ClientGame, client_side::native_client_session::tests::logged_client,
+    ClientGame, ClientTurn, client_side::native_client_session::tests::logged_client,
 };
 use sunrise_client_render::particles::ParticleLevel;
 use sunrise_gameplay_common::game::side_ops::events::EventsSideGameExt as _;
@@ -31,9 +31,9 @@ impl Hooks for Register {
 }
 
 /// The particles spawned since the last clear, once the particle tick admits them.
-fn admitted(game: &mut ClientGame<'_>) -> usize {
+fn admitted(game: &mut ClientGame<'_>, lp: &ClientTurn) -> usize {
     game.client.particles.0.tick(&ParticleLevel {
-        world: &game.common.lv.world,
+        world: &lp.common.lv.world,
         facts: game.common.res.facts(),
         collision: game.common.collision,
         player: None,
@@ -91,7 +91,7 @@ fn a_cancelling_part_silences_level_event_2001_and_keeps_the_debris() {
                         &[]
                     };
                     assert_eq!(*asked.lock().unwrap(), expected);
-                    assert_eq!(admitted(game) > 0, state != air);
+                    assert_eq!(admitted(game, lp) > 0, state != air);
                 }
             })
         })

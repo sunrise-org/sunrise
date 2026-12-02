@@ -231,7 +231,7 @@ pub(crate) mod client_screen_tests {
                     "a written book's close sends nothing"
                 );
 
-                *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:writable_book", 1));
+                *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:writable_book", 1));
                 let stack = game.held(&lp.common).unwrap().clone();
                 assert!(game.remote_use_book(lp, &stack), "the editor opened");
                 game.book_input(lp, None, Some("unsaved"));
@@ -307,7 +307,7 @@ pub(crate) mod client_screen_tests {
                     let book = sunrise_items::item_data::parse_stack(&case.input_snbt)
                         .unwrap()
                         .unwrap();
-                    *game.held_mut(&lp.common) = Some(book.clone());
+                    *game.held_mut(&mut lp.common) = Some(book.clone());
                     assert!(
                         game.remote_use_book(lp, &book),
                         "the editor opened ({})",

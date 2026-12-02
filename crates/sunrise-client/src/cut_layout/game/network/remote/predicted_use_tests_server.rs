@@ -58,6 +58,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             &mut sunrise_client_gameplay::game::client_side::remote_client::RemoteUseWorld(
                                 game,
                                 mod_api::InteractionAttempt::Press,
+                                lp,
                             ),
                             path >= 3,
                         );

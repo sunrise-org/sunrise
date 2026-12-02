@@ -55,6 +55,18 @@ pub(crate) mod item_resource_property_tests {
                     let stack = engine(&item, 1);
                     let definitions = &game.items().enchantments;
                     let props = definitions.props(&stack.item);
+                    let glint = props.and_then(|value| value.glint);
+                    let rarity = sunrise_sim::stations::rarity(
+                        &stack,
+                        props.map_or("common", |value| value.rarity.as_str())
+                    )
+                    .to_owned();
+                    let repairable_by_definition = sunrise_sim::stations::is_valid_repair_item(
+                        definitions,
+                        game.items(),
+                        &stack,
+                        &engine(&material, 1)
+                    );
                     assert_eq!(
                         game.use_duration(lp, &stack),
                         expected["use_duration"].as_i64().unwrap() as i32
@@ -67,17 +79,14 @@ pub(crate) mod item_resource_property_tests {
                         })
                     );
                     assert_eq!(
-                        stack.has_foil(props.and_then(|value| value.glint)),
+                        stack.has_foil(glint),
                         item.foil(&mut sunrise_gameplay::game::server_side::ServerAt {
                             g: game,
                             lp
                         })
                     );
                     assert_eq!(
-                        sunrise_sim::stations::rarity(
-                            &stack,
-                            props.map_or("common", |value| value.rarity.as_str())
-                        ),
+                        rarity,
                         item.rarity(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -85,12 +94,7 @@ pub(crate) mod item_resource_property_tests {
                         .as_str()
                     );
                     assert_eq!(
-                        sunrise_sim::stations::is_valid_repair_item(
-                            definitions,
-                            game.items(),
-                            &stack,
-                            &engine(&material, 1)
-                        ),
+                        repairable_by_definition,
                         item.repairable(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             &material

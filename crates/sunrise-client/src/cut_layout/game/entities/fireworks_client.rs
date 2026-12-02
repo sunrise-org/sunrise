@@ -126,7 +126,7 @@ pub(crate) mod tests {
                     let (common, client) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                     let level = ParticleLevel {
-                        world: &common.lv.world,
+                        world: &lp.common.lv.world,
                         facts: common.res.facts(),
                         collision: common.collision,
                         player: None,

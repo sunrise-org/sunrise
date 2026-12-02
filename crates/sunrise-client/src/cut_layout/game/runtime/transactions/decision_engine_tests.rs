@@ -20,7 +20,10 @@ use {
     sunrise_gameplay_common::game::transactions::decision::run,
 };
 
-fn fixture(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (Target, Identity) {
+fn fixture(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> (Target, Identity) {
     let mut menu = Box::new(EngineMenu::new(Kind::Inventory));
     menu.carried = Some(ItemStack::new("minecraft:stone", 3));
     *game
@@ -33,7 +36,7 @@ fn fixture(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (Target, Identi
         .or_default()
         .crafting
         .inventory = Some(menu);
-    let actor = game.player(12).unwrap().entity();
+    let actor = game.player(lp, 12).unwrap().entity();
     (
         Target::admit(game, 12).unwrap(),
         Identity {
@@ -74,11 +77,11 @@ fn actual_menu_frozen_click_and_outer_abort_use_the_game_journal() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let (target, identity) = fixture(game);
+            let (target, identity) = fixture(game, lp);
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |_| Reply::Allow),
+                    run(lp, &mut host, &target, placement, |_, _| Reply::Allow),
                     Ok(Outcome::Applied)
                 );
                 let (_, menu) = target.read(host.game).unwrap();
@@ -104,12 +107,12 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let (target, identity) = fixture(game);
+            let (target, identity) = fixture(game, lp);
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host| {
-                        host.game.storage_scope(|game, _| {
+                    run(lp, &mut host, &target, placement, |host, lp| {
+                        host.game.storage_scope(lp, |game, _, _| {
                             target
                                 .edit(game, |menu| {
                                     menu.carried = Some(ItemStack::new("minecraft:dirt", 3));
@@ -124,7 +127,7 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
                 );
                 initial(target, host.game);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |_| Reply::Allow),
+                    run(lp, &mut host, &target, placement, |_, _| Reply::Allow),
                     Ok(Outcome::Applied)
                 );
                 ((), false)
@@ -146,18 +149,18 @@ fn actual_owner_replacement_is_stale_and_same_owner_reentry_is_busy() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let (target, identity) = fixture(game);
+            let (target, identity) = fixture(game, lp);
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host| {
+                    run(lp, &mut host, &target, placement, |host, _| {
                         assert_eq!(
                             run(
                                 lp,
                                 host,
                                 &target,
                                 |_, _| panic!("busy planner"),
-                                |_| panic!("busy dispatch")
+                                |_, _| panic!("busy dispatch")
                             ),
                             Err(Admission::Busy)
                         );
@@ -209,12 +212,12 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let (target, identity) = fixture(game);
+            let (target, identity) = fixture(game, lp);
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host| {
-                        host.game.storage_scope(|game, _| {
+                    run(lp, &mut host, &target, placement, |host, lp| {
+                        host.game.storage_scope(lp, |game, _, _| {
                             target
                                 .edit(game, |menu| {
                                     menu.carried = Some(ItemStack::new("minecraft:dirt", 2))
@@ -228,7 +231,7 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
                 );
                 initial(target, host.game);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |_| Reply::Allow),
+                    run(lp, &mut host, &target, placement, |_, _| Reply::Allow),
                     Ok(Outcome::Applied)
                 );
                 ((), false)

@@ -213,11 +213,11 @@ mod tests {
                 selector.clear();
                 selector.add(0, StopProbe);
                 {
-                    let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&snapshot);
+                    };
+                    let world = at.mob_world_base(&snapshot);
                     let mut cx = Cx {
                         w: &world,
                         level: &mut level,
@@ -283,11 +283,11 @@ mod tests {
                 selector.clear();
                 selector.add(0, HoldGroundAttack::new(8.0));
                 {
-                    let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&snapshot);
+                    };
+                    let world = at.mob_world_base(&snapshot);
                     let mut cx = Cx {
                         w: &world,
                         level: &mut level,
@@ -337,11 +337,11 @@ mod tests {
                 selector.clear();
                 selector.add(0, FollowFlockLeader::new(0));
                 {
-                    let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&snapshot);
+                    };
+                    let world = at.mob_world_base(&snapshot);
                     let mut context = Cx {
                         w: &world,
                         level: &mut level,
@@ -383,9 +383,9 @@ mod tests {
     #[ignore = "daily"]
     fn goals_read_add_remove_and_refuse_what_the_mob_does_not_hold() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, balance| {
-                game.with_turn(|game, lp| {
-                game.lv
+            |game, lp, balance| {
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -397,7 +397,7 @@ mod tests {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.lv.world.set(x, 64, z, stone).unwrap();
+                        lp.common.lv.world.set(x, 64, z, stone).unwrap();
                     }
                 }
                 let zombie = mob_in_game(game, lp, "minecraft:zombie", 99);
@@ -406,12 +406,17 @@ mod tests {
                 // The species set reads in the canonical ids.
                 assert!(has(game, lp, zombie, "melee_attack"));
                 assert!(has(game, lp, zombie, "look_at_player"));
-                let targets = zombie.target_goals(game).unwrap();
+                let targets = zombie
+                    .target_goals(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    })
+                    .unwrap();
                 assert!(targets.iter().any(|e| e.id == "nearest_target"));
                 assert!(targets.iter().any(|e| e.id == "hurt_by_target"));
                 // Add: a Panic the zombie did not have.
                 assert!(zombie.add_goal(
-                    game,
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     4,
                     &GoalSpec::Panic {
                         speed: 1.4,
@@ -420,14 +425,17 @@ mod tests {
                 ));
                 assert!(
                     zombie
-                        .goals(game)
+                        .goals(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        })
                         .unwrap()
                         .iter()
                         .any(|e| { e.priority == 4 && e.id == "panic" && !e.running })
                 );
                 // The target selector takes a species filter.
                 assert!(zombie.add_target_goal(
-                    game,
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     3,
                     &GoalSpec::NearestTarget {
                         prey: MobFilter::Species(vec!["minecraft:skeleton".into()]),
@@ -439,7 +447,7 @@ mod tests {
                 // Refusals: non-finite speed, a mob with no PathfinderMob goals,
                 // a goal only an animal holds, an unknown species id.
                 assert!(!zombie.add_goal(
-                    game,
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     4,
                     &GoalSpec::Panic {
                         speed: f64::NAN,
@@ -447,7 +455,7 @@ mod tests {
                     }
                 ));
                 assert!(slime.add_goal(
-                    game,
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     4,
                     &GoalSpec::Panic {
                         speed: 1.0,
@@ -455,18 +463,30 @@ mod tests {
                     }
                 ));
                 assert!(slime.add_goal(
-                    game,
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     4,
                     &GoalSpec::MeleeAttack {
                         speed: 1.0,
                         follow_unseen: false,
                     }
                 ));
-                assert!(slime.add_goal(game, 4, &GoalSpec::Float));
-                assert!(!zombie.add_goal(game, 4, &GoalSpec::Breed { speed: 1.0 }));
-                assert!(cow.add_goal(game, 4, &GoalSpec::Breed { speed: 1.0 }));
+                assert!(slime.add_goal(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    4,
+                    &GoalSpec::Float
+                ));
+                assert!(!zombie.add_goal(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    4,
+                    &GoalSpec::Breed { speed: 1.0 }
+                ));
+                assert!(cow.add_goal(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    4,
+                    &GoalSpec::Breed { speed: 1.0 }
+                ));
                 assert!(!zombie.add_target_goal(
-                    game,
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     3,
                     &GoalSpec::NearestTarget {
                         prey: MobFilter::Species(vec!["minecraft:unknown".into()]),
@@ -479,25 +499,61 @@ mod tests {
                 crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
                 game,
                 lp, balance,
-                |game| {
-                    assert_eq!(zombie.remove_goal(game, "melee_attack"), Some(1));
+                |game, lp| {
+                    assert_eq!(zombie.remove_goal(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, "melee_attack"), Some(1));
                 },
             );
                 assert!(!has(game, lp, zombie, "melee_attack"));
-                assert_eq!(zombie.remove_goal(game, "melee_attack"), Some(0));
-                assert_eq!(zombie.remove_target_goal(game, "hurt_by_target"), Some(1));
+                assert_eq!(
+                    zombie.remove_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "melee_attack"
+                    ),
+                    Some(0)
+                );
+                assert_eq!(
+                    zombie.remove_target_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "hurt_by_target"
+                    ),
+                    Some(1)
+                );
                 // A stale handle and a mob whose copy is held out.
                 let stale = MobRef::new(EntityRef::new(WorldEpoch::new(999), 99));
-                assert!(!stale.add_goal(game, 1, &GoalSpec::Float));
-                assert!(stale.goals(game).is_none());
-                let taken = game.lv.entities.mobs.lift();
-                assert!(zombie.goals(game).is_none());
-                assert_eq!(zombie.remove_goal(game, "panic"), None);
-                game.lv
+                assert!(!stale.add_goal(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    1,
+                    &GoalSpec::Float
+                ));
+                assert!(
+                    stale
+                        .goals(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+                let taken = lp.common.lv.entities.mobs.lift();
+                assert!(
+                    zombie
+                        .goals(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+                assert_eq!(
+                    zombie.remove_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "panic"
+                    ),
+                    None
+                );
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            });
             },
         );
     }

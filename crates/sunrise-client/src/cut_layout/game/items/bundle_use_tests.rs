@@ -35,7 +35,7 @@ fn bundle_completes_on_tick_200() {
     mod_platform::testing::with_mods(mods, || {
         with_game("minecraft:bundle", |game| {
             game.with_turn(|game, lp| {
-                game.held_mut(&lp.common)
+                game.held_mut(&mut lp.common)
                     .as_mut()
                     .unwrap()
                     .data_mut()

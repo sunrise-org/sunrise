@@ -135,7 +135,7 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                 game.server
                     .last_hurt_by_player
                     .insert(victim.core.id, PlayerCredit(127));
-                game.as_guest(lp, 5, |g, lp| g.mob_die(&victim)).unwrap();
+                game.as_guest(lp, 5, |g, lp| g.mob_die(lp, &victim)).unwrap();
                 assert_eq!(*seen.lock().unwrap(), [looted(2), looted(2)]);
 
                 // Another mob's blow: no player, so its rare drops read no

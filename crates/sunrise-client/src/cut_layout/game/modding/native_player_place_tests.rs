@@ -678,7 +678,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         Ok(true)
                     );
                     place(game, lp)?;
-                    assert!(game.transaction_matches(Some(outer)));
+                    assert!(mod_api::ServerHost::transaction_matches(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Some(outer)));
                     assert_eq!(level.block_state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, OUTER), Some(stone));
                     assert_eq!(*later_read.lock().unwrap(), Some(air));
                     assert_eq!(level.block_state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, AT), Some(foot));
@@ -741,7 +741,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     if case == "bed-listener-panic" {
                         assert_eq!(level.block_state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, OUTER), Some(stone));
                         assert_eq!(level.block_state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, WRITE), Some(air));
-                        assert!(game.transaction_matches(None));
+                        assert!(mod_api::ServerHost::transaction_matches(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, None));
                     }
                 }
                 "chest-transfer" => {

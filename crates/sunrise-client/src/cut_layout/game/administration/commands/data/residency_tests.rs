@@ -6,8 +6,8 @@ use sunrise_mod_runtime::attachments::{AttachmentLifetime, Attachments, index::A
 use sunrise_sim::join_seq::JoinSeq;
 
 fn identity<'a>(
-    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    _game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
     target: Target,
 ) -> (&'a mut JoinSeq, &'a mut AttachmentLifetime) {
     macro_rules! fields {

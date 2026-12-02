@@ -1060,7 +1060,7 @@ fn catching_a_delegated_fault_aborts_the_journal_even_if_the_callback_returns_ok
                         );
                         assert_eq!(closed.load(Ordering::Relaxed), attempt + 1);
                         assert!(game.transactions.is_empty());
-                        assert!((&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp } as &dyn ServerHost).objective("staged").is_none());
+                        assert!(sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp }.objective("staged").is_none());
                         assert!(take_hook_panics().is_empty());
                     }
                 })

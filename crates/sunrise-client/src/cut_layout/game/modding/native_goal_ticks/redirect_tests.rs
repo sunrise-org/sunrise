@@ -87,13 +87,12 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                     .unwrap()
                     .mob_players
                     .insert(other.core.id, 12);
-                let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
-                world.goal_host =
-                    Some(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
+                };
+                let mut world = at.mob_world_base(&[]);
+                world.goal_host = Some(&at);
                 world.player_selection = Some(&selection);
 
                 let before = world.route_player_event(MobEvent::AttackPlayer(1.0, [0.0; 3], None));

@@ -190,12 +190,24 @@ fn a_committed_mod_tank_survives_a_world_save_close_and_reopen() {
                 )
                 .unwrap();
             assert_eq!(
-                game.storage_transaction(|host, tx| Ok::<_, ()>((
+                game.storage_transaction(lp, |host, lp, tx| Ok::<_, ()>((
                     tanks
-                        .insert_at(host, tx, 0, &fluid(BRINE, 1), 1500)
+                        .insert_at(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            0,
+                            &fluid(BRINE, 1),
+                            1500
+                        )
                         .unwrap(),
                     tanks
-                        .insert_at(host, tx, 1, &fluid("minecraft:lava", 1), 1000)
+                        .insert_at(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            1,
+                            &fluid("minecraft:lava", 1),
+                            1000
+                        )
                         .unwrap(),
                 ))),
                 Ok((1500, 1000))

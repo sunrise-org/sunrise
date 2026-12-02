@@ -136,11 +136,11 @@ fn saved_painting_membership_follows_transactions_and_chunk_unload() {
             let key = ("test".into(), "mana".into());
             let other = ("test".into(), "other".into());
             let original = index.lock().unwrap().snapshot(&key);
-            let aborted: Result<(), AttachmentError> = game.storage_transaction(|host, _| {
-                VALUE.set(host, holder, 11)?;
-                let inner: Result<(), AttachmentError> = host.storage_transaction(|host, _| {
-                    VALUE.remove(host, holder)?;
-                    OTHER.set(host, holder, 23)?;
+            let aborted: Result<(), AttachmentError> = game.storage_transaction(lp, |host, lp, _| {
+                VALUE.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder, 11)?;
+                let inner: Result<(), AttachmentError> = host.storage_transaction(lp, |host, lp, _| {
+                    VALUE.remove(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder)?;
+                    OTHER.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder, 23)?;
                     assert!(index.lock().unwrap().snapshot(&key).is_empty());
                     assert_eq!(index.lock().unwrap().snapshot(&other).len(), 1);
                     Err(AttachmentError::MissingHolder)

@@ -52,7 +52,7 @@ mod tests {
 
                 let level = game.native_current_level(lp).unwrap();
                 let host: &dyn ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let dragon_uuid = EntityUuid(0x0000_0013_0000_0017_0000_001d_0000_001f);
                 let part_uuid = EntityUuid(part_uuid);
                 assert_eq!(level.entity_by_uuid(host, dragon_uuid), Some(dragon));

@@ -53,6 +53,7 @@ fn data_edits_reach_the_same_live_interaction() {
             assert_eq!(
                 run(
                     game,
+                    lp,
                     &format!("data merge entity {EDITED} {{width:2.5f,height:1.25f,response:1b}}")
                 ),
                 (true, modified.clone())
@@ -70,6 +71,7 @@ fn data_edits_reach_the_same_live_interaction() {
             assert_eq!(
                 run(
                     game,
+                    lp,
                     &format!(
                         "data merge entity {EDITED} {{attack:{{player:[I;1,2,3,4],timestamp:5L}}}}"
                     )
@@ -86,7 +88,7 @@ fn data_edits_reach_the_same_live_interaction() {
                 tag.get("attack"),
                 Some(&parse_snbt("{player:[I;1,2,3,4],timestamp:5L}").unwrap().0)
             );
-            assert!(run(game, &format!("data remove entity {EDITED} width")).0);
+            assert!(run(game, lp, &format!("data remove entity {EDITED} width")).0);
             let tag = game
                 .command_target_nbt(
                     lp,

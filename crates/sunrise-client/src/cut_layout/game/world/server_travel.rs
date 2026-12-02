@@ -64,7 +64,7 @@ pub(crate) mod tests {
                     )]));
                 });
                 let tag = game
-                    .as_guest(lp, 12, |g, lp| g.player_nbt())
+                    .as_guest(lp, 12, |g, lp| g.player_nbt(lp))
                     .unwrap()
                     .unwrap();
                 assert_eq!(
@@ -654,7 +654,7 @@ pub(crate) mod transfer_lifetime_tests {
                     };
                     macro_rules! slot {
                         ($list:ident) => {
-                            game.lv.entities.$list.update(0, |entity| {
+                            lp.common.lv.entities.$list.update(0, |entity| {
                                 if let Some(old) = &old {
                                     *entity.attachment_lifetime() =
                                         AttachmentLifetime::new(old.clone());
@@ -691,7 +691,7 @@ pub(crate) mod transfer_lifetime_tests {
                                     .iter()
                                     .any(|e| e.core.id == id || e.join_seq() == old_join)
                             );
-                            let arrived = game
+                            let arrived = lp.common
                                 .lv
                                 .entities
                                 .$list
@@ -701,7 +701,7 @@ pub(crate) mod transfer_lifetime_tests {
                             assert!(arrived.join_seq().is_joined());
                             assert_ne!(arrived.join_seq(), old_join);
                             assert!(
-                                !game
+                                !lp.common
                                     .lv
                                     .entities
                                     .$list
@@ -879,7 +879,7 @@ pub(crate) mod credits_respawn_tests {
         let scratch = tempfile::tempdir().unwrap();
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
         let mut game = fixture.game_mut();
-        game.with_turn(|game, lp| {
+        let rx = game.with_turn(|game, lp| {
             game.server.world_root = scratch.path().to_owned();
             // The world spawn a player without a point of its own comes back to.
             game.level.world_spawn = Some([0, 100, 0]);
@@ -915,8 +915,9 @@ pub(crate) mod credits_respawn_tests {
             let (mut guest, rx) = placed_guest(2, Dim::Overworld, [0.5, 100.0, 0.5]);
             guest.respawn_elsewhere = Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false));
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            (scratch, fixture, rx)
-        })
+            rx
+        });
+        (scratch, fixture, rx)
     }
     /// A player whose own point is a charged Nether anchor and who has seen the
     /// credits comes back at that anchor, in the Nether, and the anchor keeps

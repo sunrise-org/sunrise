@@ -539,7 +539,7 @@ pub(crate) mod part_front_tests {
                     .default_state("minecraft:chest")
                     .unwrap();
                 let flags = BlockUpdateFlags::NEIGHBORS;
-                let chest_items = |game: &sunrise_gameplay::game::ServerGame<'_>, z| match lp
+                let chest_items = |lp: &sunrise_gameplay::game::server_side::ServerTurn, z| match lp
                     .common
                     .lv
                     .world
@@ -575,7 +575,7 @@ pub(crate) mod part_front_tests {
                         _ => panic!("no dropper"),
                     };
                     assert_eq!(
-                        (left, chest_items(game, z)),
+                        (left, chest_items(&*lp, z)),
                         if taken { (1, 1) } else { (2, 0) },
                         "{part}"
                     );
@@ -604,7 +604,7 @@ pub(crate) mod part_front_tests {
                         .unwrap();
                     let spawned = lp.common.lv.entities.dropped.len() - items;
                     assert_eq!(
-                        (chest_items(game, z), spawned),
+                        (chest_items(&*lp, z), spawned),
                         if taken { (4, 0) } else { (0, 1) },
                         "{part}"
                     );
@@ -1295,6 +1295,7 @@ pub(crate) mod can_take_tests {
                     TakeAsk {
                         game: &*game,
                         attempt: &mut TakeAttempt::default(),
+                        lp: &*lp,
                     },
                 ),
                 "a full hopper takes no book"
@@ -1315,6 +1316,7 @@ pub(crate) mod can_take_tests {
                     TakeAsk {
                         game: &*game,
                         attempt: &mut TakeAttempt::default(),
+                        lp: &*lp,
                     },
                 ),
                 "an empty hopper takes the book"

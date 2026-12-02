@@ -41,7 +41,7 @@ pub(crate) mod tests {
             let mut crossbow = ItemStack::new(CROSSBOW, 1);
             crossbow.data_mut().charged = vec![ItemStack::new(ARROW, 1)];
             game.with_turn(|game, lp| {
-                *game.held_mut(&lp.common) = Some(crossbow.clone());
+                *game.held_mut(&mut lp.common) = Some(crossbow.clone());
                 game.shoot_crossbow(lp);
                 assert_eq!(game.held(&lp.common), Some(&crossbow));
                 assert!(lp.common.lv.entities.projectiles.is_empty());
@@ -69,7 +69,7 @@ pub(crate) mod tests {
                     crossbow.enchant(id, 1);
                 }
                 crossbow.data_mut().charged = vec![ItemStack::new(ARROW, 1); shots];
-                *game.held_mut(&lp.common) = Some(crossbow);
+                *game.held_mut(&mut lp.common) = Some(crossbow);
                 let before = lp.common.lv.entities.projectiles.len();
                 game.shoot_crossbow(lp);
                 lp.common.lv.entities.projectiles[before..]

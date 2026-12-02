@@ -234,7 +234,7 @@ fn a_custom_durable_stick_wears_while_mining() {
         assert_eq!(game.held(&lp.common).unwrap().damage, 3);
         // Even an already-max-damaged stack survives a zero effective loss:
         // ItemStack.hurtAndBreak returns before applyDamage in that case.
-        game.held_mut(&lp.common).as_mut().unwrap().damage = 20;
+        game.held_mut(&mut lp.common).as_mut().unwrap().damage = 20;
         game.damage_held(lp, 0);
         assert_eq!(game.held(&lp.common).unwrap().damage, 20);
         assert!(
@@ -246,7 +246,7 @@ fn a_custom_durable_stick_wears_while_mining() {
         );
         let pos = [6, 63, 4];
         lp.common.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
-        game.held_mut(&lp.common).as_mut().unwrap().damage = 18;
+        game.held_mut(&mut lp.common).as_mut().unwrap().damage = 18;
         game.break_block(lp, pos).unwrap();
         assert!(
             game.held(&lp.common).is_none(),

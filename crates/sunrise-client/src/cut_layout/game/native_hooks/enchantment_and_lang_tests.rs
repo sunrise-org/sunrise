@@ -133,7 +133,7 @@ fn a_server_host_reads_enchantment_definitions() {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
                     let host: &dyn mod_api::ServerHost =
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                        &sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     let sharpness = host
                         .enchantments()
                         .into_iter()

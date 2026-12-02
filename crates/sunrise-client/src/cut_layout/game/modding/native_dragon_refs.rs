@@ -573,58 +573,60 @@ mod tests {
         )
     }
 
-    fn place_parts(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
+    fn place_parts(lp: &mut sunrise_gameplay_common::game::CommonTurn) {
         for i in 0..8 {
             let [x, y, z] = part_fixture(i).0;
-            game.lv.entities.dragon.as_mut().unwrap().parts[i].0 = Vec3::new(x, y, z);
+            lp.lv.entities.dragon.as_mut().unwrap().parts[i].0 = Vec3::new(x, y, z);
         }
     }
 
     fn assert_parts_are_the_dragons_own<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
         game: &G,
+        lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
         dragon: EntityRef,
     ) {
-        let parts =
-            collect_entity_visit(|visit| dragon.visit_parts(game.as_host(), visit)).unwrap();
+        let at = game.at_ref(lp);
+        let host = sunrise_gameplay_common::game::SideAtRef::as_host(&at);
+        let parts = collect_entity_visit(|visit| dragon.visit_parts(host, visit)).unwrap();
         let ids: Vec<u32> = parts.iter().map(|part| part.id()).collect();
         assert_eq!(ids, (dragon.id() + 1..=dragon.id() + 8).collect::<Vec<_>>());
-        assert_eq!(game.entity_is_multipart(dragon), Some(true));
+        assert_eq!(game.entity_is_multipart(lp, dragon), Some(true));
         for (i, part) in parts.iter().enumerate() {
             let ([x, y, z], [width, height]) = part_fixture(i);
             // The handle `entity` gives is the one `parts` listed.
-            assert_eq!(game.entity(part.id()), Some(*part));
+            assert_eq!(game.entity(lp, part.id()), Some(*part));
             assert_ne!(*part, dragon);
-            assert_eq!(game.entity_position(*part), Some([x, y, z]));
+            assert_eq!(game.entity_position(lp, *part), Some([x, y, z]));
             assert_eq!(
-                game.entity_bounding_box(*part),
+                game.entity_bounding_box(lp, *part),
                 Some([
                     [x - width / 2.0, y, z - width / 2.0],
                     [x + width / 2.0, y + height, z + width / 2.0]
                 ])
             );
             assert_eq!(
-                game.entity_kind(*part)
-                    .and_then(|kind| kind.id(game.as_host()))
+                game.entity_kind(lp, *part)
+                    .and_then(|kind| kind.id(host))
                     .as_deref(),
                 Some("minecraft:ender_dragon")
             );
-            assert_eq!(game.entity_rotation(*part), Some([0.0, 0.0]));
-            assert_eq!(game.entity_delta_movement(*part), Some([0.0; 3]));
-            assert_eq!(game.entity_level(*part), game.entity_level(dragon));
-            assert_eq!(game.entity_is_multipart(*part), Some(false));
+            assert_eq!(game.entity_rotation(lp, *part), Some([0.0, 0.0]));
+            assert_eq!(game.entity_delta_movement(lp, *part), Some([0.0; 3]));
+            assert_eq!(game.entity_level(lp, *part), game.entity_level(lp, dragon));
+            assert_eq!(game.entity_is_multipart(lp, *part), Some(false));
             assert_eq!(
-                collect_entity_visit(|visit| part.visit_parts(game.as_host(), visit)),
+                collect_entity_visit(|visit| part.visit_parts(host, visit)),
                 Ok(Vec::new())
             );
             // Its rotation is none, so what is up for it is up.
-            assert!(game.entity_up_vector(*part).unwrap()[1] > 0.999_999);
+            assert!(game.entity_up_vector(lp, *part).unwrap()[1] > 0.999_999);
             // No living entity, mob or dragon behind it.
-            assert!(game.living(*part).is_none());
-            assert!(game.mob(*part).is_none());
+            assert!(game.living(lp, *part).is_none());
+            assert!(game.mob(lp, *part).is_none());
         }
         // The parent keeps its own place and has no box.
-        assert_eq!(game.entity_position(dragon), Some([0.0; 3]));
-        assert_eq!(game.entity_bounding_box(dragon), None);
+        assert_eq!(game.entity_position(lp, dragon), Some([0.0; 3]));
+        assert_eq!(game.entity_bounding_box(lp, dragon), None);
     }
 
     #[test]
@@ -634,8 +636,8 @@ mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let (entity, _) = dragon_in(game, lp);
-                place_parts(game);
-                assert_parts_are_the_dragons_own(game, entity);
+                place_parts(&mut lp.common);
+                assert_parts_are_the_dragons_own(game, lp, entity);
                 let parts = collect_entity_visit(|visit| {
                     entity.visit_parts(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -755,10 +757,10 @@ mod tests {
                     Vec3::ZERO,
                 )));
                 game.spawn_entity(lp, 15, "minecraft:ender_dragon", [0.0; 3], [0.0; 3]);
-                place_parts(game);
+                place_parts(&mut lp.common);
                 // The server tells this client of the dragon alone; the parts are its copies of it.
                 let dragon = game.entity(lp, 15).unwrap();
-                assert_parts_are_the_dragons_own(game, dragon);
+                assert_parts_are_the_dragons_own(game, lp, dragon);
                 let parts = collect_entity_visit(|visit| {
                     dragon.visit_parts(
                         &sunrise_client_gameplay::game::client_side::ClientAtRef {

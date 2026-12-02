@@ -240,7 +240,7 @@ fn primary_answers_are_asked_at_install_and_read_by_selection() {
 fn a_client_refresh_keeps_and_a_world_close_retires_the_servers_answers() {
     with_parts(|game, answers| {
         *answers.primary.lock().unwrap() = vec![("minecraft:stick".into(), true)];
-        game.resolve_parts().unwrap();
+        game.with_turn(|game, lp| game.resolve_parts(lp)).unwrap();
         let level_3 = vec![(SHARPNESS.to_owned(), 3)];
         assert_eq!(sharpness_at_30(game, "minecraft:stick"), level_3);
         let asked = *answers.primary_asked.lock().unwrap();
@@ -294,7 +294,7 @@ fn a_client_refresh_keeps_and_a_world_close_retires_the_servers_answers() {
             )
             .unwrap();
             *answers.primary.lock().unwrap() = Vec::new();
-            client.with_turn(|client, lp| {
+            client.with_here(|client, lp| {
                 client.resolve_primary_items(lp);
             });
         }
@@ -460,7 +460,8 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
                 book.set_crafting_enchantments(sharpness.to_vec());
                 let input = ItemStack::new(item, 1);
                 let mut menu = Menu::new(MenuKind::Anvil);
-                let env = game.menu_env();
+                let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp);
+                let env = game.menu_env(lp, &at);
                 menu.set_slot(&env, 0, Some(input.clone()));
                 menu.set_slot(&env, 1, Some(book.clone()));
                 menu.settle(&env);

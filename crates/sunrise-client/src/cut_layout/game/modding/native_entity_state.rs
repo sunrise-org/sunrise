@@ -574,27 +574,40 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn on_fire_reads_timers_immunity_and_client_shared_flag() {
         mod_platform::testing::with_mods(Vec::new().into(), || {
-            with_player(|g, player| {
+            with_player(|g, lp, player| {
                 for ticks in [-1, 0, 1] {
-                    g.pl.player.as_mut().unwrap().fire_ticks = ticks;
-                    assert_eq!(player.is_on_fire(g), Some(ticks > 0));
+                    lp.common.pl.player.as_mut().unwrap().fire_ticks = ticks;
+                    assert_eq!(
+                        player.is_on_fire(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*g,
+                            lp: &*lp
+                        }),
+                        Some(ticks > 0)
+                    );
                 }
                 for (id, kind, expected) in [
                     (40, "minecraft:zombie", true),
                     (41, "minecraft:blaze", false),
                 ] {
                     let kind = g.res.mob_types().get(kind).unwrap().clone();
-                    g.lv.entities.mobs.push(Mob::new(
+                    lp.common.lv.entities.mobs.push(Mob::new(
                         id,
                         kind,
                         sunrise_core::geometry::Vec3::ZERO,
                         0.0,
                     ));
-                    g.lv.entities.mobs.last_mut().unwrap().fire_ticks = 20;
-                    assert_eq!(g.entity(id).unwrap().is_on_fire(g), Some(expected));
+                    lp.common.lv.entities.mobs.last_mut().unwrap().fire_ticks = 20;
+                    assert_eq!(
+                        g.entity(lp, id).unwrap().is_on_fire(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: &*g, lp: &*lp }
+                        ),
+                        Some(expected)
+                    );
                 }
                 assert_eq!(
-                    EntityRef::new(mod_api::WorldEpoch::new(0), 40).is_on_fire(g),
+                    EntityRef::new(mod_api::WorldEpoch::new(0), 40).is_on_fire(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*g, lp: &*lp }
+                    ),
                     None
                 );
             });
@@ -744,32 +757,38 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn under_water_reads_previous_eye_sample_and_current_contact_on_both_sides() {
         fn check_under_water<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
-            g: &mut G,
+            g: &G,
+            lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
             client: bool,
             player: EntityRef,
             mob: EntityRef,
         ) {
             for old_eye in [false, true] {
                 for contact in [false, true] {
-                    let p = g.pl.player.as_mut().unwrap();
+                    let p = lp.common.pl.player.as_mut().unwrap();
                     p.fluids.was_eye_in_water = old_eye;
                     p.fluids.was_touching_water = contact;
                     assert_eq!(
-                        g.entity_is_under_water(player),
+                        g.entity_is_under_water(lp, player),
                         Some(if client { old_eye } else { old_eye && contact })
                     );
-                    let m =
-                        g.lv.entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == 15)
-                            .unwrap();
+                    let m = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.core.id == 15)
+                        .unwrap();
                     m.was_eye_in_water = old_eye;
                     m.fluids.eye_in_water = !old_eye;
                     m.fluids.in_water = contact;
-                    assert_eq!(g.entity_is_under_water(mob), Some(old_eye && contact));
+                    assert_eq!(g.entity_is_under_water(lp, mob), Some(old_eye && contact));
                     assert_eq!(
-                        g.entity_is_under_water(EntityRef::new(mod_api::WorldEpoch::new(0), 15)),
+                        g.entity_is_under_water(
+                            lp,
+                            EntityRef::new(mod_api::WorldEpoch::new(0), 15)
+                        ),
                         None
                     );
                 }
@@ -793,7 +812,7 @@ pub(crate) mod tests {
                         0.0,
                     ));
                     let mob = g.entity(lp, 15).unwrap();
-                    check_under_water(g, false, player, mob);
+                    check_under_water(g, lp, false, player, mob);
                 });
             });
             super::super::native_entity_refs::tests::with_client_game(|g| {
@@ -806,7 +825,7 @@ pub(crate) mod tests {
                 let player = g.entity(lp, 7).unwrap();
                 g.spawn_entity(lp, 15, "minecraft:zombie", [0.0; 3], [0.0; 3]);
                 let mob = g.entity(lp, 15).unwrap();
-                check_under_water(g, true, player, mob);
+                check_under_water(g, lp, true, player, mob);
             });
             });
         });
@@ -880,10 +899,13 @@ pub(crate) mod tests {
                 game.clear_device_keys();
             });
         });
-        with_player(|game, player| {
-            game.pl.player.as_mut().unwrap().shift_key_down = true;
+        with_player(|game, lp, player| {
+            lp.common.pl.player.as_mut().unwrap().shift_key_down = true;
             assert_eq!(
-                player.is_shift_key_down(game),
+                player.is_shift_key_down(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp
+                }),
                 Some(true),
                 "server keeps its semantic entity flag"
             );
@@ -1246,8 +1268,8 @@ pub(crate) mod tests {
                 let read = |game: &sunrise_gameplay::game::ServerGame<'_>,
                             lp: &sunrise_gameplay::game::server_side::ServerTurn,
                             entity: EntityRef| {
-                    let host: &dyn mod_api::ServerHost =
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
+                    let host: &dyn mod_api::Host = &at;
                     entity.main_arm(host)
                 };
                 assert_eq!(read(game, lp, a.entity()), Some(MainHand::Left));

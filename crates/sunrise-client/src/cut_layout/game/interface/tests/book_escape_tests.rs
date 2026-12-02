@@ -64,7 +64,7 @@ fn editing<'a>(
     )
     .unwrap();
     game.with_here(|game, lp| {
-        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:writable_book", 1));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:writable_book", 1));
         let stack = game.held(&lp.common).expect("a book in hand").clone();
         assert!(game.remote_use_book(lp, &stack), "the editor opened");
         game.book_input(lp, None, Some(text));
@@ -73,8 +73,11 @@ fn editing<'a>(
 }
 
 /// The pages saved into the stack in hand (empty: nothing was written to it).
-fn saved_pages(game: &sunrise_client_gameplay::game::ClientGame<'_>) -> Vec<String> {
-    game.held()
+fn saved_pages(
+    game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
+) -> Vec<String> {
+    game.held(&lp.common)
         .and_then(|stack| stack.data())
         .map(|data| data.writable_pages.clone())
         .unwrap_or_default()
@@ -90,7 +93,7 @@ fn escape_in_the_editor_saves_nothing() {
     game.with_here(|game, lp| {
         game.book_input(lp, Some(KeyCode::Escape), None);
         assert!(game.client.book.is_none(), "Escape left the editor open");
-        assert!(saved_pages(game).is_empty(), "Escape saved the page");
+        assert!(saved_pages(game, lp).is_empty(), "Escape saved the page");
     });
 }
 
@@ -113,7 +116,7 @@ fn escape_on_the_sign_screen_closes_the_book() {
             game.client.book.is_none(),
             "Escape went back to the editor instead of closing the book"
         );
-        assert!(saved_pages(game).is_empty(), "Escape saved the page");
+        assert!(saved_pages(game, lp).is_empty(), "Escape saved the page");
     });
 }
 

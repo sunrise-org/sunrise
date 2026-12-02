@@ -347,28 +347,31 @@ fn saved_binding_family_first_stores_publish_to_queries() {
             let key = ("saved_entity".into(), "value".into());
             macro_rules! family {
             ($kind:literal, $nbt:literal, $($field:ident).+ $(; $core:ident)?) => {{
-                game.summon_with_nbt(concat!("minecraft:", $kind), [0.5, 70.0, 0.5], $nbt)
+                game.summon_with_nbt(lp, concat!("minecraft:", $kind), [0.5, 70.0, 0.5], $nbt)
                     .unwrap();
-                game.lan_assign_ids();
-                let id = game$(.$field)+.last().unwrap().$($core .)?id;
+                game.lan_assign_ids(lp);
+                let id = lp.common$(.$field)+.last().unwrap().$($core .)?id;
                 let holder = Holder::Entity(id);
-                let entity = game.entity(id).unwrap();
+                let entity = game.entity(lp, id).unwrap();
                 assert!(
                     index.lock().unwrap().snapshot(&key).is_empty(),
                     "{} publishes before a store",
                     $kind
                 );
-                value_key.set(game, holder, 7).unwrap();
+                value_key
+                    .set(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, holder, 7)
+                    .unwrap();
                 {
-                    let query = game.query(value_key).unwrap();
+                    let at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                    let query = at.query(value_key).unwrap();
                     let mut iter = query.iter();
                     let rows: Vec<_> = std::iter::from_fn(|| iter.try_next().unwrap()).collect();
                     assert_eq!(rows.len(), 1, "{} first store", $kind);
                     assert_eq!(rows[0].holder, AttachmentHolder::Entity(entity), "{}", $kind);
-                    assert_eq!(rows[0].with_value(game.attachment_frame_borrow(), |value| *value), Ok(7), "{}", $kind);
+                    assert_eq!(rows[0].with_value(at.attachment_read_scope().unwrap(), |value| *value), Ok(7), "{}", $kind);
                 }
-                assert!(game.entity_discard(entity), "{} discard", $kind);
-                game.native_removals_flush();
+                assert!(game.entity_discard(lp, entity), "{} discard", $kind);
+                game.native_removals_flush(lp);
                 assert!(
                     index.lock().unwrap().snapshot(&key).is_empty(),
                     "{} sweep",

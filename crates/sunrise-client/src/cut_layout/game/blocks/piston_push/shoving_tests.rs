@@ -43,11 +43,8 @@ const CONN: u32 = 1;
 const PIG_Y: f64 = 73.0;
 
 #[cfg(feature = "client")]
-fn empty_chunk<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game: &mut G) {
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+fn empty_chunk(world: &mut sunrise_level::world::World) {
+    world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
 }
 
 #[cfg(feature = "client")]
@@ -165,7 +162,7 @@ fn a_collider_shoves_a_body_crossed_only_mid_sweep() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let holder = holder(game, lp, 2.5);
                     let velocity = Vec3::new(-0.125, 0.0, 0.0625);
                     lp.common
@@ -208,7 +205,7 @@ fn a_collider_shove_stops_at_a_wall_without_impact_damage() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let holder = holder(game, lp, 2.5);
                     let stone = game
                         .pack
@@ -242,7 +239,7 @@ fn a_later_shove_collides_with_a_holder_already_displaced() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let source = holder(game, lp, 2.5);
                     let first = game.take_entity_id();
                     let second = game.take_entity_id();
@@ -300,7 +297,7 @@ fn a_cancelled_turning_shove_leaves_velocity_alone() {
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
-                        empty_chunk(game);
+                        empty_chunk(&mut lp.common.lv.world);
                         let holder = holder(game, lp, 4.5);
                         let from = Vec3::new(5.2, 70.25, 4.5);
                         let velocity = Vec3::new(-0.3, 0.0, 0.2);
@@ -328,7 +325,7 @@ fn an_upward_shove_leaves_the_colliders_vertical_speed() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let holder = holder(game, lp, 4.5);
                     game.entity(lp, holder)
                         .unwrap()
@@ -401,7 +398,7 @@ fn a_server_side_turning_shove_never_moves_the_local_player() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let holder = holder(game, lp, 4.5);
                     let from = Vec3::new(5.2, 70.0, 4.5);
                     let velocity = Vec3::new(-0.4, 0.0, 0.25);
@@ -425,7 +422,7 @@ fn a_client_side_turning_shove_moves_the_local_player() {
         || {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let _wire = Connection::local(logged_client(game, lp));
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(5.2, 70.0, 4.5));
                     player.entity_id = PLAYER as i32;
@@ -469,7 +466,7 @@ fn a_rider_on_a_turning_collider_is_carried_and_not_shoved_again() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     let holder = holder(game, lp, 4.5);
                     game.entity(lp, holder)
                         .unwrap()
@@ -584,7 +581,7 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                             .unwrap();
                         finish_login(game, lp, &mut wire);
                         game.client.screen = sunrise_gameplay_common::game::Screen::Playing;
-                        empty_chunk(game);
+                        empty_chunk(&mut lp.common.lv.world);
                         let mut player = PlayerMotion::new(game.motion, from);
                         player.entity_id = PLAYER as i32;
                         player.client_side = true;
@@ -645,7 +642,7 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
             };
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    empty_chunk(game);
+                    empty_chunk(&mut lp.common.lv.world);
                     holder(game, lp, 4.75);
                     lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
                     lp.pl.lan_acting = Some(CONN);

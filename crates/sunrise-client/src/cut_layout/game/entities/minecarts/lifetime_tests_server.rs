@@ -16,34 +16,35 @@ use sunrise_sim::sprint::Keys;
 #[test]
 #[ignore = "daily"]
 fn a_bound_cart_survives_the_parked_level_swap() {
-    bound_cart_case(CartKind::Rideable, |game| {
-        game.with_turn(|game, lp| {
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
-            assert!(lp.common.lv.entities.carts.is_empty());
-            assert_eq!(
-                game.server
-                    .levels
-                    .0
-                    .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap()
-                    .lv
-                    .entities
-                    .carts[0]
-                    .core
-                    .id,
-                71
-            );
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                .unwrap();
-            assert_eq!(lp.common.lv.entities.carts[0].core.id, 71);
-        });
+    bound_cart_case(CartKind::Rideable, |game, lp| {
+        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            .unwrap();
+        assert!(lp.common.lv.entities.carts.is_empty());
+        assert_eq!(
+            game.server
+                .levels
+                .0
+                .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
+                .unwrap()
+                .lv
+                .entities
+                .carts[0]
+                .core
+                .id,
+            71
+        );
+        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+            .unwrap();
+        assert_eq!(lp.common.lv.entities.carts[0].core.id, 71);
     });
 }
 
 pub(crate) fn bound_cart_case(
     kind: CartKind,
-    action: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
+    action: impl FnOnce(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ),
 ) {
     super::super::native_entity_refs::tests::with_resident_game(|game| {
         game.with_turn(|game, lp| {
@@ -54,7 +55,7 @@ pub(crate) fn bound_cart_case(
                 .carts
                 .push(Minecart::new(71, kind, Vec3::new(0.5, 70.0, 0.5)));
             let holder = {
-                let host: &dyn mod_api::ServerHost =
+                let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 host.entity(71).unwrap()
             };
@@ -68,7 +69,7 @@ pub(crate) fn bound_cart_case(
             let key = ("test".into(), "cart_lifetime".into());
             let before = index.lock().unwrap().snapshot(&key);
             assert_eq!(before.len(), 1);
-            action(game);
+            action(game, lp);
             let current = lp
                 .common
                 .lv

@@ -200,6 +200,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
             );
             poll_until(
                 game,
+                lp,
                 |g| g.client.remote.is_none(),
                 "failed connect attempt",
             );
@@ -243,6 +244,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
                 .unwrap();
             poll_until(
                 game,
+                lp,
                 |g| g.client.remote.is_none(),
                 "login-handshake disconnect",
             );
@@ -270,6 +272,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
                 .unwrap();
             poll_until(
                 game,
+                lp,
                 |g| g.client.remote.is_none(),
                 "configuration disconnect",
             );
@@ -396,6 +399,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
             writer.send(&C::StartConfiguration(Empty).encode()).unwrap();
             poll_until(
                 game,
+                lp,
                 |g| {
                     g.client
                         .remote
@@ -434,6 +438,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
                 .unwrap();
             poll_until(
                 game,
+                lp,
                 |g| g.client.remote.as_ref().is_some_and(|r| r.joined),
                 "play join",
             );
@@ -456,6 +461,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
                 .unwrap();
             poll_until(
                 game,
+                lp,
                 |g| {
                     g.client
                         .remote
@@ -475,6 +481,7 @@ fn client_player_logging_out_fires_once_before_teardown_and_handles_no_player_tr
                 .unwrap();
             poll_until(
                 game,
+                lp,
                 |g| g.client.remote.is_none(),
                 "reconfiguration disconnect",
             );

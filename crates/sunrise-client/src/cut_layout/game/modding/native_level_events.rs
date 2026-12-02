@@ -127,7 +127,7 @@ mod tests {
                 );
 
                 lp.common.lv.level_events.clear();
-                game.with_level(|b, level, ticks| b.run_block_events(level, ticks));
+                game.with_level(lp, |b, level, ticks| b.run_block_events(level, ticks));
                 assert!(lp.common.lv.block_ticks.block_events.is_empty());
                 let handled: Vec<_> = lp
                     .common
@@ -181,7 +181,7 @@ mod tests {
                     let state = lp.common.lv.world.block(0, 64, 0);
                     let mut handled = false;
                     game.as_guest(lp, 12, |game, lp| {
-                        game.with_level(|_, level, ticks| {
+                        game.with_level(lp, |_, level, ticks| {
                             level.native_random_tick(
                                 ticks,
                                 LevelDimension::Overworld,

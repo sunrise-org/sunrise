@@ -538,7 +538,7 @@ fn a_server_client_fires_use_item_finish_when_the_server_completes_the_use() {
                     } else {
                         lp.common.pl.selected
                     };
-                    *game.stack_in_mut(&lp.common, slot) = Some(ItemStack::new(item, count));
+                    *game.stack_in_mut(&mut lp.common, slot) = Some(ItemStack::new(item, count));
                     lp.common.pl.using = Some((slot, 5));
                     *observer.0.lock().unwrap() = Controls {
                         finish_replacement: replacement,

@@ -101,6 +101,7 @@ fn stored(
     let _ = game.run_command(lp, "setblock 7 100 8 air");
     let _ = run(
         game,
+        lp,
         &format!(
             "execute store result score r h171 store success score s h171 run place feature {feature} 7 100 8"
         ),
@@ -146,7 +147,7 @@ fn a_malformed_inline_feature_fails_before_the_command_runs() {
             "{type:\"minecraft:h171_unknown\"}",
         ] {
             assert_eq!(stored(game, lp, feature), (-1, -1, true), "{feature}");
-            let (ok, said) = run(game, &format!("place feature {feature} 7 100 8"));
+            let (ok, said) = run(game, lp, &format!("place feature {feature} 7 100 8"));
             assert!(!ok);
             assert!(
                 said.as_deref()
@@ -177,7 +178,7 @@ fn the_parse_check_is_the_live_feature_codec_and_only_where_it_exists() {
         );
         let malformed = "{type:\"minecraft:simple_block\"}";
         let before = lp.common.lv.world.revision;
-        let (ok, said) = run(game, &format!("place feature {malformed} 7 100 8"));
+        let (ok, said) = run(game, lp, &format!("place feature {malformed} 7 100 8"));
         assert!(!ok);
         assert!(
             said.as_deref()
@@ -215,7 +216,7 @@ fn the_parse_check_is_the_live_feature_codec_and_only_where_it_exists() {
         assert_eq!(stored(game, lp, malformed), (-1, -1, true));
         // What it does not cover is decoded when the command runs: the old run-time failure.
         assert_eq!(stored(game, lp, deep), (0, 0, true));
-        let (ok, said) = run(game, &format!("place feature {deep} 7 100 8"));
+        let (ok, said) = run(game, lp, &format!("place feature {deep} 7 100 8"));
         assert!(!ok);
         assert_eq!(
             said.as_deref(),

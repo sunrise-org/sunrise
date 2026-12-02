@@ -1,6 +1,6 @@
 //! Scoped persistent-data reads and key edits against real LAN guests, through player handles.
 
-use mod_api::{Compound, JavaString, PlayerPersistentDataError, Tag, prelude::*};
+use mod_api::{Compound, JavaString, PlayerPersistentDataError, PlayerRef, Players, Tag, prelude::*};
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 
 fn saved_data<'a>(
@@ -12,6 +12,13 @@ fn saved_data<'a>(
         Tag::Compound(data) => Some(data),
         _ => None,
     }
+}
+
+fn server_players(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<PlayerRef> {
+    Players::server_players(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
 }
 
 /// A chain of `levels` compounds, each holding the next under `k`.
@@ -28,7 +35,7 @@ fn nested(levels: usize) -> Tag {
 fn persistent_data_is_kept_in_the_players_record() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let players = game.players().server_players();
+            let players = server_players(game, lp);
             let (a, b) = (players[0], players[1]);
             let key = JavaString::from("husksync:key");
             let other = JavaString::from("husksync:other");
@@ -87,7 +94,7 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             use PlayerPersistentDataError::{InvalidNbt, Stale, TooDeep};
-            let b = game.players().server_players()[1];
+            let b = server_players(game, lp)[1];
             let key = JavaString::from("kept");
             b.set_persistent_data_key(game, &key, Some(&nested(510)))
                 .unwrap();
@@ -172,7 +179,7 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
 fn a_respawn_keeps_only_player_persisted() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let b = game.players().server_players()[1];
+            let b = server_players(game, lp)[1];
             let outside = JavaString::from("outside");
             let persisted = JavaString::from("PlayerPersisted");
             let inside = Tag::compound([("inside", Tag::Int(2))]);

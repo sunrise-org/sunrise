@@ -52,7 +52,7 @@ fn host_data_version_matches_a_freshly_saved_chunk() {
             ] {
                 game.options.execution_role = role;
                 let server: &dyn ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    &sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
                 let host: &dyn Host = server;
                 assert_eq!(host.server_data_version(), *version);
                 assert_eq!(host.server_data_version(), *version);

@@ -66,9 +66,13 @@ pub(crate) mod world_spawn_sync_tests {
                 }
                 let rx = host(game, lp);
                 // Materializing the effective fallback does not change the packet data.
-                game.as_console(|game| assert!(game.run_command("setworldspawn 0 80 0")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn 0 80 0"))
+                });
                 assert!(spawns(&rx).is_empty());
-                game.as_console(|game| assert!(game.run_command("setworldspawn 100 140 -20")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn 100 140 -20"))
+                });
                 assert_eq!(
                     lp.common.pl.spawn,
                     Some(personal),
@@ -89,7 +93,9 @@ pub(crate) mod world_spawn_sync_tests {
                     sent[0].pos.pos[1],
                     sent[0].pos.pos[2]
                 );
-                game.as_console(|game| assert!(game.run_command("setworldspawn 100 140 -20")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn 100 140 -20"))
+                });
                 assert!(
                     spawns(&rx).is_empty(),
                     "unchanged respawn data is not broadcast again"
@@ -97,12 +103,11 @@ pub(crate) mod world_spawn_sync_tests {
                 // SetWorldSpawnCommand keeps the level it runs in (RespawnData.of(level.dimension(), ..)):
                 // the same block in another dimension is changed respawn data, and reaches the guests
                 // with that dimension.
-                game.as_console(|game| {
-                    assert!(
-                        game.run_command(
-                            "execute in minecraft:the_end run setworldspawn 100 140 -20"
-                        )
-                    )
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(
+                        lp,
+                        "execute in minecraft:the_end run setworldspawn 100 140 -20"
+                    ))
                 });
                 let sent = spawns(&rx);
                 assert_eq!(sent.len(), 1);
@@ -115,13 +120,17 @@ pub(crate) mod world_spawn_sync_tests {
                     sent[0].pos.pos[1],
                     sent[0].pos.pos[2]
                 );
-                game.as_console(|game| assert!(game.run_command("setworldspawn -7 90 12")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn -7 90 12"))
+                });
                 let sent = spawns(&rx);
                 assert_eq!(sent.len(), 1);
                 assert_eq!(sent[0].pos.dimension, "minecraft:overworld");
                 assert_eq!(sent[0].pos.pos, [-7, 90, 12]);
                 // Rotation alone is a changed RespawnData, even at the same block.
-                game.as_console(|game| assert!(game.run_command("setworldspawn -7 90 12 45 -10")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn -7 90 12 45 -10"))
+                });
                 let sent = spawns(&rx);
                 assert_eq!(sent.len(), 1);
                 assert_eq!(sent[0].pos.pos, [-7, 90, 12]);
@@ -135,10 +144,14 @@ pub(crate) mod world_spawn_sync_tests {
                     sent[0].yaw,
                     sent[0].pitch
                 );
-                game.as_console(|game| assert!(game.run_command("setworldspawn -7 90 12 45 -10")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn -7 90 12 45 -10"))
+                });
                 assert!(spawns(&rx).is_empty());
                 // RespawnData.of wraps yaw and clamps pitch before storing or comparing.
-                game.as_console(|game| assert!(game.run_command("setworldspawn -7 90 12 405 100")));
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn -7 90 12 405 100"))
+                });
                 let sent = spawns(&rx);
                 assert_eq!(sent.len(), 1);
                 assert_eq!(game.level.world_spawn_angle, [45.0, 90.0]);
@@ -156,15 +169,15 @@ pub(crate) mod world_spawn_sync_tests {
                     "setworldspawn -7 90 12 45 90",
                     "setworldspawn -7 90 12 405 100",
                 ] {
-                    game.as_console(|game| assert!(game.run_command(command)));
+                    game.as_console(lp, |game, lp| assert!(game.run_command(lp, command)));
                     assert!(
                         spawns(&rx).is_empty(),
                         "equivalent normalized rotations are unchanged"
                     );
                 }
                 // Clamp raw pitch: wrapping -270 first would incorrectly produce +90.
-                game.as_console(|game| {
-                    assert!(game.run_command("setworldspawn -7 90 12 405 -270"))
+                game.as_console(lp, |game, lp| {
+                    assert!(game.run_command(lp, "setworldspawn -7 90 12 405 -270"))
                 });
                 let sent = spawns(&rx);
                 assert_eq!(sent.len(), 1);

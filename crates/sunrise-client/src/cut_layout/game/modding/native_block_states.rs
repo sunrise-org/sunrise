@@ -813,7 +813,7 @@ mod facts_tests {
 
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let stairs = |name| {
+                let mut stairs = |name| {
                     let id = format!(
                         "minecraft:{name}[facing=east,half=top,shape=inner_left,waterlogged=true]"
                     );
@@ -828,8 +828,8 @@ mod facts_tests {
                 let weathered = stairs("weathered_cut_copper_stairs");
                 let oxidized = stairs("oxidized_cut_copper_stairs");
                 let waxed = stairs("waxed_exposed_cut_copper_stairs");
-                let facts =
-                    sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.block_states();
+                let at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let facts = at.block_states();
                 assert_eq!(facts.weathering_age(fresh), Some(Unaffected));
                 assert_eq!(facts.weathering_age(exposed), Some(Exposed));
                 assert_eq!(facts.weathering_age(weathered), Some(Weathered));
@@ -879,8 +879,8 @@ mod facts_tests {
                     state("minecraft:chest"),
                 );
                 let stairs = state("minecraft:oak_stairs");
-                let facts =
-                    sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.block_states();
+                let at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let facts = at.block_states();
                 // destroyTime: stone 1.5, obsidian 50, bedrock -1 (unbreakable).
                 assert_eq!(facts.destroy_speed(stone), Some(1.5));
                 assert_eq!(facts.destroy_speed(obsidian), Some(50.0));
@@ -1032,10 +1032,7 @@ mod facts_tests {
                 let sound = facts.sound(stone).unwrap();
                 assert_eq!(sound.break_sound.as_str(), "minecraft:block.stone.break");
                 assert_eq!((sound.volume, sound.pitch), (1.0, 1.0));
-                let properties = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
-                    .block_states()
-                    .definition(stairs.block())
-                    .unwrap();
+                let properties = facts.definition(stairs.block()).unwrap();
                 let expected: [(&str, &[&str]); 4] = [
                     ("facing", &["north", "south", "west", "east"]),
                     ("half", &["top", "bottom"]),
@@ -1322,7 +1319,7 @@ mod crafting_remainder_tests {
             });
             let client_fuel = client_fuel.unwrap();
             crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
-                client.with_turn(|client, lp| {
+                client.with_here(|client, lp| {
                     sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(client, lp)
                         .unwrap();
                     assert!(mod_api::__private::item_listens(

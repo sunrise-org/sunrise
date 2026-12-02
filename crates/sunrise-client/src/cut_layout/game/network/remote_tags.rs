@@ -249,8 +249,13 @@ pub(crate) mod tests {
                     game.connect_local(lp, pipe, "Steve").unwrap();
                     game.handle_packet(lp, login()).unwrap();
                     let stick = mod_api::__private::item_key("minecraft:stick").unwrap();
-                    assert_eq!(game.item_tags(stick), None);
-                    assert_eq!(game.item_tag_names(), None);
+                    let at = sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    };
+                    let host: &dyn mod_api::Host = &at;
+                    assert_eq!(host.tags().item_tags(stick), None);
+                    assert_eq!(host.tags().item_tag_names(), None);
                     for packet in packets {
                         game.handle_packet(lp, C::UpdateTags(packet)).unwrap();
                     }

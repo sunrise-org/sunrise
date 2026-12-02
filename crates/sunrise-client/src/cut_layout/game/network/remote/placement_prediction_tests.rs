@@ -301,6 +301,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
     let server_state = std::cell::Cell::new(None);
     fn setup(
         game: &mut sunrise_gameplay_common::game::CommonGame<'_>,
+        lp: &mut sunrise_gameplay_common::game::CommonTurn,
         lit: bool,
     ) -> sunrise_world::registry::BlockStateId {
         let registry = game.pack.assets.registry;
@@ -319,9 +320,9 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
             })
             .unwrap();
         let ground = registry.default_state("minecraft:stone").unwrap();
-        game.lv.world.set(4, 64, 4, ground).unwrap();
-        game.lv.world.set(5, 65, 4, state).unwrap();
-        game.lv.world.block_entities.insert(
+        lp.lv.world.set(4, 64, 4, ground).unwrap();
+        lp.lv.world.set(5, 65, 4, state).unwrap();
+        lp.lv.world.block_entities.insert(
             (5, 65, 4),
             sunrise_level::containers::BlockEntity::Campfire(Box::default()),
         );
@@ -338,7 +339,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 game.sync_tick_chunks(lp);
-                setup(game, true);
+                setup(game, &mut lp.common, true);
                 let context = PlaceContext {
                     clicked_pos: BlockPos::new(4, 64, 4),
                     face: Direction::Up,
@@ -353,7 +354,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
                     can_use_game_master_blocks: false,
                 };
                 let placed = game
-                    .with_level(|rules, level, ticks| rules.place_block(level, ticks, &context));
+                    .with_level(lp, |rules, level, ticks| rules.place_block(level, ticks, &context));
                 let PlaceOutcome::Placed { pos, state } = placed else {
                     panic!("server refused placement")
                 };
@@ -370,7 +371,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
         game.with_here(|game, lp| {
             resolve_kinds();
             game.client.remote.as_mut().unwrap().logged_in = true;
-            setup(game, false);
+            setup(game, &mut lp.common, false);
             let guess = game
                 .remote_can_place(lp, &top_of(4, 4), &ItemStack::new("minecraft:oak_log", 1))
                 .unwrap();
@@ -400,14 +401,15 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
             assert_eq!(lp.common.lv.world.block(4, 65, 4), server);
 
             // Keep the same campfire state but remove its block entity in the disposable level.
-            let campfire = setup(game, true);
-            game.with_level(|_, level, ticks| {
+            let campfire = setup(game, &mut lp.common, true);
+            game.with_level(lp, |_, level, ticks| {
                 assert_eq!(
                     level.view(ticks).has_item_capability(PORT, None),
                     Some(true)
                 );
             });
             game.check_dry_fire_odds_view(
+                lp,
                 |_, dry, _| {
                     dry.remove_block_entity(BlockPos::new(5, 65, 4), campfire, false);
                 },
@@ -415,7 +417,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
             );
             // A staged replacement also removes the previous provider through the placement view.
             let air = lp.common.lv.world.air;
-            game.with_level(|_, level, ticks| {
+            game.with_level(lp, |_, level, ticks| {
                 let changes =
                     sunrise_world::level::PreviewBlocks::from([(BlockPos::new(5, 65, 4), air)]);
                 assert_eq!(
@@ -1153,7 +1155,7 @@ fn a_placement_view_hides_block_entity_data_at_replaced_positions() {
                 sunrise_level::containers::BlockEntity::Campfire(Box::default()),
             );
             let air = lp.common.lv.world.air;
-            game.with_level(|_, live, ticks| {
+            game.with_level(lp, |_, live, ticks| {
                 let view = live.view(ticks);
                 let entity = view
                     .block_entity(pos)

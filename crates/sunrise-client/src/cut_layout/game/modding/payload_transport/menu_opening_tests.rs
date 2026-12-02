@@ -69,7 +69,7 @@ impl Hooks for Register {
 
 fn until(
     pair: &mut IntegratedPair<'_, '_, '_>,
-    mut ready: impl FnMut(&IntegratedPair<'_, '_, '_>) -> bool,
+    mut ready: impl FnMut(&mut IntegratedPair<'_, '_, '_>) -> bool,
 ) {
     let deadline = Instant::now() + Duration::from_secs(15);
     while !ready(pair) {
@@ -80,17 +80,35 @@ fn until(
     }
 }
 
-fn current(pair: &IntegratedPair<'_, '_, '_>) -> MenuRef {
-    pair.client
-        .local_player()
-        .unwrap()
-        .container_menu(pair.client)
-        .unwrap()
+fn current(pair: &mut IntegratedPair<'_, '_, '_>) -> MenuRef {
+    pair.client.with_here(|client, lp| {
+        client
+            .local_player()
+            .unwrap()
+            .container_menu(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                g: &*client,
+                lp: &*lp,
+            })
+            .unwrap()
+    })
+}
+
+fn opening_of(pair: &mut IntegratedPair<'_, '_, '_>, menu: MenuRef) -> Option<MenuOpening> {
+    pair.client.with_here(|client, lp| {
+        menu.opening(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+            g: &*client,
+            lp: &*lp,
+        })
+    })
 }
 
 fn open(pair: &mut IntegratedPair<'_, '_, '_>, conn: u32) -> MenuRef {
     let previous = current(pair);
-    pair.call(move |server| assert_eq!(server.open_block_menu(conn, POS), MenuOpen::Opened));
+    pair.call(move |server| {
+        server.with_turn(|server, lp| {
+            assert_eq!(server.open_block_menu(lp, conn, POS), MenuOpen::Opened)
+        })
+    });
     until(pair, |pair| {
         let menu = current(pair);
         menu != previous
@@ -121,7 +139,9 @@ fn wait_for_edit(
         "{case}: unexpected edit resolution",
     );
     assert_eq!(
-        pair.call(|server| server.lv.world.block_names.get(&POS).cloned()),
+        pair.call(|server| {
+            server.with_turn(|_, lp| lp.common.lv.world.block_names.get(&POS).cloned())
+        }),
         Some(Tag::String(name.into())),
         "{case}: unexpected block entity name",
     );
@@ -171,7 +191,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                 })
             });
             let inventory = current(pair);
-            assert_eq!(inventory.opening(pair.client), None);
+            assert_eq!(opening_of(pair, inventory), None);
 
             // Use the negotiated rev-2 layout on both endpoints: an ordinary live menu, no token.
             let client_revision = |pair: &mut IntegratedPair<'_, '_, '_>, rev| {
@@ -203,14 +223,14 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             client_revision(pair, LIVE_DATA_REVISION);
             server_revision(pair, LIVE_DATA_REVISION);
             let legacy = open(pair, conn);
-            assert_eq!(legacy.opening(pair.client), None);
+            assert_eq!(opening_of(pair, legacy), None);
             client_revision(pair, OPENING_REVISION);
             server_revision(pair, OPENING_REVISION);
 
             // Current typed input reaches the server and writes to the block entity.
             let menu = open(pair, conn);
-            let opening = menu.opening(pair.client).unwrap();
-            assert_eq!(legacy.opening(pair.client), None);
+            let opening = opening_of(pair, menu).unwrap();
+            assert_eq!(opening_of(pair, legacy), None);
             let window = pair.call(move |server| {
                 server.with_turn(|server, lp| {
                     let player = server.player(lp, uuid).unwrap();
@@ -247,20 +267,37 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     Ok(PayloadAccepted::Queued)
                 );
             };
-            send(pair.client, opening, "current");
+            let send_from = |pair: &mut IntegratedPair<'_, '_, '_>, opening, name: &str| {
+                pair.client.with_here(|client, lp| {
+                    send(
+                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: client, lp },
+                        opening,
+                        name,
+                    )
+                })
+            };
+            send_from(pair, opening, "current");
             wait_for_edit(pair, &witness, "current", true, "current");
 
             // Both operations are journaled in one client transaction, payload first.
-            pair.client.storage_scope(|game, _| {
-                send(game, opening, "before close");
-                assert!(menu.close(game));
-                ((), true)
+            pair.client.with_here(|client, lp| {
+                client.storage_scope(lp, |game, lp| {
+                    send(
+                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        opening,
+                        "before close",
+                    );
+                    assert!(menu.close(
+                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
+                    ));
+                    ((), true)
+                })
             });
             wait_for_edit(pair, &witness, "before close", true, "before close");
             // Same transport, after closing: the host must now see the inventory only.
-            send(pair.client, opening, "after close");
+            send_from(pair, opening, "after close");
             wait_for_edit(pair, &witness, "after close", false, "before close");
-            assert_eq!(menu.opening(pair.client), None);
+            assert_eq!(opening_of(pair, menu), None);
             pair.call(move |server| {
                 let hub = &mut server.server.lan.as_mut().unwrap().hub;
                 hub.update_guest(conn, |g| {
@@ -271,7 +308,8 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             });
 
             // The same window id now names a different opening.
-            let reopened = open(pair, conn).opening(pair.client).unwrap();
+            let reopened_menu = open(pair, conn);
+            let reopened = opening_of(pair, reopened_menu).unwrap();
             assert_ne!(reopened, opening);
             pair.call(move |server| {
                 server.with_turn(|server, lp| {
@@ -298,7 +336,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     );
                 });
             });
-            send(pair.client, opening, "reused window");
+            send_from(pair, opening, "reused window");
             wait_for_edit(pair, &witness, "reused window", false, "before close");
 
             // A spectator is refused even with the current opening.
@@ -312,7 +350,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     .update_guest(conn, |g| std::mem::replace(&mut g.game_mode, 3))
                     .unwrap()
             });
-            send(pair.client, reopened, "spectator");
+            send_from(pair, reopened, "spectator");
             wait_for_edit(pair, &witness, "spectator", false, "before close");
 
             // Replace the backing in the same server turn as the validity assertion,
@@ -377,7 +415,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     );
                 });
             });
-            send(pair.client, reopened, "replaced block");
+            send_from(pair, reopened, "replaced block");
             wait_for_edit(pair, &witness, "replaced block", false, "before close");
         });
     });

@@ -240,7 +240,10 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass() {
 }
 
 fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
-    fn in_pass(_: &mut sunrise_gameplay::game::ServerGame<'_>) {
+    fn in_pass(
+        _: &mut sunrise_gameplay::game::ServerGame<'_>,
+        _: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
         assert!(
             !sunrise_sim::join_seq::visibility::passes_settled(),
             "not inside a lifted pass"
@@ -264,7 +267,7 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
     });
     let stick_definition = stick_definition.unwrap();
     crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-        |game, balance| {
+        |game, lp, balance| {
             const ZOMBIE: u32 = 1_900_000_100;
             Arc::make_mut(&mut game.pack.item_models)
                 .definitions
@@ -291,18 +294,20 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                     COUNT,
                 )),
             );
-            game.lv.entities.mobs.push(mob);
-            if !game.lv.world.chunks.contains_key(&(0, 0)) {
-                game.lv
+            lp.common.lv.entities.mobs.push(mob);
+            if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             }
             crate::game::server_side::entity_server::taken_pass_tests::with_spawn(in_pass, || {
-                game.tick_creature_entities().unwrap();
+                game.tick_creature_entities(lp).unwrap();
             });
             assert!(balance.drain_balanced() > 0, "the tick lifted no mob pass");
-            let zombie = game
+            let zombie = lp
+                .common
                 .lv
                 .entities
                 .mobs
@@ -320,7 +325,7 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                 asked_by_the_frame,
                 "the renderer was asked in the tick"
             );
-            game.lv.entities.mobs.clear();
+            lp.common.lv.entities.mobs.clear();
         },
     );
 }

@@ -83,13 +83,15 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                 lp.common.lv.world.set(1, 65, 0, glass).unwrap();
                 // Fire in the air at `x`, beside the glass, with air below it: it
                 // stands only beside a flammable face.
-                let stands = |game: &mut sunrise_gameplay::game::ServerGame<'_>, x: i32| {
-                    game.with_level(|b, level, ticks| {
+                let stands = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                              lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                              x: i32| {
+                    game.with_level(lp, |b, level, ticks| {
                         b.can_survive(level, ticks, BlockPos::new(x, 65, 0), fire)
                     })
                 };
-                assert!(stands(game, 0), "the Part makes the west face flammable");
-                assert!(!stands(game, 2), "the east face keeps vanilla's never");
+                assert!(stands(game, lp, 0), "the Part makes the west face flammable");
+                assert!(!stands(game, lp, 2), "the east face keeps vanilla's never");
 
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
                 let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
@@ -200,6 +202,7 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                 lp.common.lv.world.block_entities.generation(&key).unwrap(),
             );
             game.check_dry_fire_odds_view(
+                lp,
                 |b, dry, ticks| {
                     assert!(b.set_block(dry, ticks, at.offset(0, -1, 0), hay, 3));
                 },
@@ -216,6 +219,7 @@ fn a_block_part_answers_fire_odds_for_one_face() {
                 },
             );
             game.check_dry_fire_odds_view(
+                lp,
                 |b, dry, ticks| {
                     assert!(b.set_block(dry, ticks, at, stone, 3));
                 },
@@ -254,10 +258,10 @@ fn a_block_part_answers_fire_odds_for_one_face() {
             let local_qy = qy - (lp.common.lv.world.bottom_y() >> 2);
             Arc::make_mut(lp.common.lv.world.chunks.get_mut(&column).unwrap())
                 .set_biome_cell(qx, local_qy, qz, plains);
-            let raining_live = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.with_level(|_, live, _| mod_api::LevelHost::is_raining_at(live, rain))
-            };
-            assert!(raining_live(game), "the live sky is open to rain");
+            assert!(
+                game.with_level(lp, |_, live, _| mod_api::LevelHost::is_raining_at(live, rain)),
+                "the live sky is open to rain"
+            );
             game.check_dry_fire_odds_view(
                 lp, |_, _, _| {},
                 |host| {
@@ -269,11 +273,12 @@ fn a_block_part_answers_fire_odds_for_one_face() {
             );
             let roof = BlockPos::new(rain[0], rain[1] + 1, rain[2]);
             game.check_dry_fire_odds_view(
+                lp,
                 |b, dry, ticks| assert!(b.set_block(dry, ticks, roof, stone, 3)),
                 |host| assert!(!host.is_raining_at(rain), "the staged roof blocks rain"),
             );
             assert!(
-                raining_live(game),
+                game.with_level(lp, |_, live, _| mod_api::LevelHost::is_raining_at(live, rain)),
                 "the roof was not placed in the live level"
             );
         });

@@ -179,14 +179,15 @@ fn singleton_late_dragon_id_reserves_all_eight_parts_once() {
 #[ignore = "daily"]
 fn singleton_lifecycle_commands_unload_and_parked_owners() {
     crate::game::server_side::entity_server::taken_pass_tests::LifecycleFixture {
-        seed: |game, entries| {
-            game.discard_resident_dragon();
+        seed: |game, lp, entries| {
+            game.discard_resident_dragon(lp);
             for &(id, at) in entries {
-                install_server_dragon(game, id, at);
+                install_server_dragon(game, lp, id, at);
             }
         },
-        ids: |game| {
-            game.lv
+        ids: |_, lp| {
+            lp.common
+                .lv
                 .entities
                 .dragon
                 .as_ref()

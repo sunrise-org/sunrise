@@ -355,7 +355,7 @@ pub(crate) mod tests {
                         ..Default::default()
                     },
                 ));
-                game.with_level(|_, _, ticks| {
+                game.with_level(lp, |_, _, ticks| {
                     ticks
                         .add_chunk(POS.chunk(), Default::default(), Default::default())
                         .unwrap();
@@ -371,7 +371,7 @@ pub(crate) mod tests {
                         if stepped {
                             game.tick_scheduled(lp).unwrap();
                         } else {
-                            game.with_level(|b, level, ticks| b.tick_scheduled(level, ticks));
+                            game.with_level(lp, |b, level, ticks| b.tick_scheduled(level, ticks));
                         }
                         assert_eq!(lp.common.lv.world.block(POS.x, POS.y, POS.z), state);
                     };
@@ -381,7 +381,7 @@ pub(crate) mod tests {
                             prefix_enabled
                         ));
                         let before = calls();
-                        game.with_level(|b, level, ticks| {
+                        game.with_level(lp, |b, level, ticks| {
                             ticks.schedule_block(
                                 level.game_time(),
                                 POS,
@@ -426,12 +426,12 @@ pub(crate) mod tests {
                 );
                 let dry = state("inert_test:farmland");
                 let control = state("inert_test:unsubscribed_farmland");
-                let [two, three, wet] = game.with_level(|b, _, _| {
+                let [two, three, wet] = game.with_level(lp, |b, _, _| {
                     [2, 3, 7].map(|moisture| b.table.set_int(dry, b.props.moisture, moisture))
                 });
                 let fluid_pos = POS.offset(2, 0, 0);
-                let tick = |game: &mut sunrise_gameplay::game::ServerGame<'_>, initial, fluid| {
-                    game.with_level(|b, level, ticks| {
+                let tick = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, initial, fluid| {
+                    game.with_level(lp, |b, level, ticks| {
                         level.set_raw(POS, initial);
                         level.set_raw(fluid_pos, fluid);
                         b.random_tick(level, ticks, POS);
@@ -444,12 +444,12 @@ pub(crate) mod tests {
 
                 assert!(mod_api::__private::set_mod_enabled("inert_test", false));
                 // The later Part accepts lava, but the disabled owner precedes it.
-                assert_eq!(tick(game, three, lava), three);
-                assert_eq!(tick(game, dry, lava), dry);
-                assert_eq!(tick(game, dry, air), dry);
-                assert_eq!(tick(game, control, lava), dirt);
+                assert_eq!(tick(game, lp, three, lava), three);
+                assert_eq!(tick(game, lp, dry, lava), dry);
+                assert_eq!(tick(game, lp, dry, air), dry);
+                assert_eq!(tick(game, lp, control, lava), dirt);
                 assert_eq!(
-                    tick(game, dry, water),
+                    tick(game, lp, dry, water),
                     wet,
                     "the earlier enabled Part can answer"
                 );
@@ -457,18 +457,18 @@ pub(crate) mod tests {
                     .add_water_ticket(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, at, [POS.x + 1, POS.y + 1, POS.z + 1])
                     .unwrap();
                 assert_eq!(
-                    tick(game, three, lava),
+                    tick(game, lp, three, lava),
                     wet,
                     "the ticket wets held farmland even when the earlier Part does not accept the fluid"
                 );
                 assert!(mod_api::__private::set_mod_enabled("enabled_prefix", false));
                 assert_eq!(
-                    tick(game, three, air),
+                    tick(game, lp, three, air),
                     wet,
                     "a water ticket waters it even without fluid"
                 );
                 assert!(ticket.remove(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }));
-                assert_eq!(tick(game, dry, water), dry);
+                assert_eq!(tick(game, lp, dry, water), dry);
 
                 game.install_live_features();
                 let plains = game.res.biomes().id("minecraft:plains");
@@ -487,7 +487,7 @@ pub(crate) mod tests {
                     Some(true)
                 );
                 assert_eq!(
-                    tick(game, three, air),
+                    tick(game, lp, three, air),
                     three,
                     "rain does not wet held farmland"
                 );
@@ -497,11 +497,11 @@ pub(crate) mod tests {
                     false
                 ));
                 assert!(mod_api::__private::set_mod_enabled("inert_test", true));
-                assert_eq!(tick(game, three, air), wet, "rain wets unheld farmland");
+                assert_eq!(tick(game, lp, three, air), wet, "rain wets unheld farmland");
                 assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 0.0, 0.0));
-                assert_eq!(tick(game, dry, lava), wet);
-                assert_eq!(tick(game, three, air), two);
-                assert_eq!(tick(game, dry, air), dirt);
+                assert_eq!(tick(game, lp, dry, lava), wet);
+                assert_eq!(tick(game, lp, three, air), two);
+                assert_eq!(tick(game, lp, dry, air), dirt);
             });
             },
         );
@@ -544,7 +544,7 @@ pub(crate) mod tests {
                             forced: vec![(0, 0)],
                             ..Default::default()
                         }));
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                         ticks.add_empty_chunk(base.chunk()).unwrap();
                         assert!(mod_api::__private::set_mod_enabled("inert_test", false));
                         for (i, (ground, carried, source_floor, dest_floor)) in
@@ -602,15 +602,17 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.with_level(|b, level, ticks| {
-                    level.set_raw(target.offset(0, -1, 0), stone).unwrap();
-                    assert!(mod_api::__private::set_mod_enabled("inert_test", false));
-                    assert!(!b.can_survive(level, ticks, target, sand));
-                    assert_eq!(
-                        b.falling_block_landed(level, ticks, target, sand, false),
-                        Landing::Placed(sand)
-                    );
-                    assert_eq!(level.block_state(target), sand);
+                game.with_turn(|game, lp| {
+                    game.with_level(lp, |b, level, ticks| {
+                        level.set_raw(target.offset(0, -1, 0), stone).unwrap();
+                        assert!(mod_api::__private::set_mod_enabled("inert_test", false));
+                        assert!(!b.can_survive(level, ticks, target, sand));
+                        assert_eq!(
+                            b.falling_block_landed(level, ticks, target, sand, false),
+                            Landing::Placed(sand)
+                        );
+                        assert_eq!(level.block_state(target), sand);
+                    });
                 });
             },
         );

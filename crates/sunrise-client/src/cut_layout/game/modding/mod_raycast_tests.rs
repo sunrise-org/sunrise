@@ -91,26 +91,32 @@ fn game<'a>(
                 lp.common.lv.world.set(x, 99, z, stone).unwrap();
             }
         }
-        (game, server)
-    })
+    });
+    (game, server)
 }
 
-fn run_command(client: &mut ClientGame<'_>, server: &mut ServerGame<'_>, command: &str) -> bool {
-    std::mem::swap(&mut client.common.lv.world, &mut server.common.lv.world);
-    std::mem::swap(
-        &mut client.common.lv.block_ticks,
-        &mut server.common.lv.block_ticks,
-    );
-    server.common.pl.player.clone_from(&client.common.pl.player);
-    server.common.pl.yaw = client.common.pl.yaw;
-    server.common.pl.pitch = client.common.pl.pitch;
-    let succeeded = server.run_command(command);
-    std::mem::swap(&mut client.common.lv.world, &mut server.common.lv.world);
-    std::mem::swap(
-        &mut client.common.lv.block_ticks,
-        &mut server.common.lv.block_ticks,
-    );
-    succeeded
+fn run_command(
+    clp: &mut sunrise_client_gameplay::game::ClientTurn,
+    server: &mut ServerGame<'_>,
+    command: &str,
+) -> bool {
+    server.with_turn(|server, slp| {
+        std::mem::swap(&mut clp.common.lv.world, &mut slp.common.lv.world);
+        std::mem::swap(
+            &mut clp.common.lv.block_ticks,
+            &mut slp.common.lv.block_ticks,
+        );
+        slp.common.pl.player.clone_from(&clp.common.pl.player);
+        slp.common.pl.yaw = clp.common.pl.yaw;
+        slp.common.pl.pitch = clp.common.pl.pitch;
+        let succeeded = server.run_command(slp, command);
+        std::mem::swap(&mut clp.common.lv.world, &mut slp.common.lv.world);
+        std::mem::swap(
+            &mut clp.common.lv.block_ticks,
+            &mut slp.common.lv.block_ticks,
+        );
+        succeeded
+    })
 }
 
 #[test]
@@ -155,7 +161,7 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 100))
             .unwrap();
         assert!(run_command(
-            game,
+            lp,
             &mut server,
             "fill 0 100 1600 15 103 1600 stone"
         ));
@@ -177,7 +183,7 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
 
         // Starting inside a block, neither query's shape clip depends on distant chunks.
         let distant = lp.common.lv.world.chunks.remove(&(0, 100)).unwrap();
-        assert!(run_command(game, &mut server, "setblock 0 101 0 stone"));
+        assert!(run_command(lp, &mut server, "setblock 0 101 0 stone"));
         let inside_view = game.view_hit(lp).expect("the stone containing the eye");
         assert_eq!(
             (

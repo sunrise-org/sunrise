@@ -585,19 +585,25 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
     use sunrise_sim::motion::PlayerMotion;
     use sunrise_world::entity_move::MoverType::SelfMovement;
 
-    fn setup<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game: &mut G) {
+    fn setup<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
+        game: &mut G,
+        lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
+    ) {
         let slab = game
             .pack
             .assets
             .registry
             .default_state("minecraft:stone_slab")
             .unwrap();
-        game.lv.world.set(0, 64, 0, slab).unwrap();
+        lp.common.lv.world.set(0, 64, 0, slab).unwrap();
     }
-    fn land<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game: &mut G) {
+    fn land<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
+        game: &mut G,
+        lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
+    ) {
         // The player's centre is over air. Only the edge overlaps the slab.
-        game.pl.player.as_mut().unwrap().position = Vec3::new(1.125, 65.0, 0.5);
-        game.move_local_player(SelfMovement, Vec3::new(0.0, -1.0, 0.0), false)
+        lp.common.pl.player.as_mut().unwrap().position = Vec3::new(1.125, 65.0, 0.5);
+        game.move_local_player(lp, SelfMovement, Vec3::new(0.0, -1.0, 0.0), false)
             .unwrap();
     }
 
@@ -606,7 +612,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             lp.lv
                 .streaming
                 .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-            setup(game);
+            setup(game, lp);
             let player = game.player(lp, 12).unwrap();
             assert!(game.command_guest(12).unwrap().motion.is_none());
             assert_eq!(
@@ -771,8 +777,8 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             game.client
                 .streaming
                 .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-            setup(game);
-            land(game);
+            setup(game, lp);
+            land(game, lp);
 
             let slab = BlockPos::new(0, 64, 0);
             assert_eq!(

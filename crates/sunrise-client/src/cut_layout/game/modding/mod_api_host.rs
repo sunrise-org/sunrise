@@ -24,7 +24,7 @@ mod attachment_membership_tests {
             sunrise_gameplay_common::game::entity::for_each_entity,
         };
         let mut found = false;
-        for_each_entity!(entity_lists_of!(game), entity => {
+        for_each_entity!(entity_lists_of!(&lp.common), entity => {
             found |= entity.id() == id && !entity.is_removed();
         });
         found
@@ -50,10 +50,10 @@ mod attachment_membership_tests {
             game.reset_entity_residency(lp);
             macro_rules! summon {
                 ($name:literal, $($field:tt).+ $(; $core:ident)?) => {{
-                    game.summon_with_nbt(concat!("minecraft:", $name), [0.5, 70.0, 0.5], "{}").unwrap();
-                    game.lan_assign_ids();
-                    let id = game$(.$field)+.last().unwrap().$($core .)?id;
-                    assert_membership(game, id);
+                    game.summon_with_nbt(lp, concat!("minecraft:", $name), [0.5, 70.0, 0.5], "{}").unwrap();
+                    game.lan_assign_ids(lp);
+                    let id = lp.common$(.$field)+.last().unwrap().$($core .)?id;
+                    assert_membership(game, lp, id);
                 }};
             }
             summon!("pig", lv.entities.mobs; core);

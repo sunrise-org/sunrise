@@ -12,10 +12,13 @@ use sunrise_level::particle_options::ParticleOptions;
 fn block_crumble_draws_the_block_it_names() {
     let mut resources = None;
     let mut server = game(&mut resources);
-    let options = drawn(
-        &mut server,
-        "particle minecraft:block_crumble{block_state:\"minecraft:stone\"} 0.5 100.5 0.5 0 0 0 0 1",
-    );
+    let options = server.with_turn(|server, lp| {
+        drawn(
+            server,
+            lp,
+            "particle minecraft:block_crumble{block_state:\"minecraft:stone\"} 0.5 100.5 0.5 0 0 0 0 1",
+        )
+    });
     crate::game::native_entity_refs::tests::with_client_game(|client| {
         client.with_here(|client, lp| {
             lp.common

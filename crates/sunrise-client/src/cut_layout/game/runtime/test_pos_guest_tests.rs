@@ -159,7 +159,7 @@ fn test_pos_as_a_guest_uses_the_guest_s_view() {
         assert!(!host.0, "the host's own view finds no test: {host:?}");
         // As the guest: the guest's view finds its box, and the issuer is told.
         assert_eq!(
-            run(game, &format!("execute as {GUEST} run test pos")),
+            run(game, lp, &format!("execute as {GUEST} run test pos")),
             (
                 true,
                 vec!["Position relative to minecraft:always_pass: 6, 0, 5".to_owned()]
@@ -176,7 +176,7 @@ fn test_pos_as_a_guest_uses_the_guest_s_view() {
         // At the guest, as the host: still the host's view.
         // (execute reports no failure of its own: the issuer is just told nothing.)
         assert_eq!(
-            run(game, &format!("execute at {GUEST} run test pos")).1,
+            run(game, lp, &format!("execute at {GUEST} run test pos")).1,
             Vec::<String>::new()
         );
     });

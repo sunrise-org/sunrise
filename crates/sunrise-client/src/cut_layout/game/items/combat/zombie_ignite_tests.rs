@@ -64,8 +64,8 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                 let mut level = test_level.level();
                 let mut events = Vec::new();
                 {
-                    let w = sunrise_gameplay::game::server_side::ServerAtRef { g: &*g, lp: &*lp }
-                        .mob_world_base(&[]);
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*g, lp: &*lp };
+                    let w = at.mob_world_base(&[]);
                     let mut cx = Cx {
                         w: &w,
                         level: &mut level,

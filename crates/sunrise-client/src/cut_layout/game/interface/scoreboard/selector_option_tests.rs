@@ -25,8 +25,7 @@ fn game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     use sunrise_sim::motion::PlayerMotion;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
@@ -36,8 +35,8 @@ fn game<'a>(
         assert!(game.run_command(lp, "team add red"));
         assert!(game.run_command(lp, "team modify red prefix \"[R] \""));
         assert!(game.run_command(lp, "team join red @s"));
-        fixture
-    })
+    });
+    fixture
 }
 
 #[test]

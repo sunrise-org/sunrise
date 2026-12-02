@@ -10,7 +10,10 @@ use sunrise_gameplay_common::game::execution_role::ExecutionRole;
 use sunrise_level::chunk::Chunk;
 
 /// A stone roof over the chunk (100, 100), all eight neighbours loaded around it.
-fn roofed(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
+fn roofed(
+    game: &mut sunrise_gameplay_common::game::CommonGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     let stone = game
         .pack
         .assets
@@ -25,7 +28,8 @@ fn roofed(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
                     chunk.set(x, 100, z, stone.0);
                 }
             }
-            game.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((100 + dx, 100 + dz), Arc::new(chunk));
@@ -45,7 +49,7 @@ fn stale(level: LevelRef) -> LevelRef {
 fn a_mod_queues_the_chunks_it_wrote() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
             lp.common.lv.world.dirty_light.clear();
             // Unloaded chunk adjacent to a loaded chunk queues nothing.
@@ -93,7 +97,7 @@ fn a_mod_queues_the_chunks_it_wrote() {
 fn relight_chunks_accepts_large_batches_without_synthetic_quotas() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
             lp.common.lv.world.dirty_light.clear();
             lp.common
@@ -122,7 +126,7 @@ fn relight_chunks_accepts_large_batches_without_synthetic_quotas() {
 fn a_stale_handle_is_refused_by_name() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
             assert_eq!(
                 stale(level).relight_chunks(
@@ -146,7 +150,7 @@ fn a_stale_handle_is_refused_by_name() {
 fn parked_level_relights_on_the_owning_dimension() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-        roofed(game);
+        roofed(game, lp);
         let overworld = game.level(lp, "minecraft:overworld").unwrap();
         lp.common.lv.world.dirty_light.clear();
         game.enter_level(lp, Dim::Nether).unwrap();
@@ -226,7 +230,7 @@ fn parked_level_relights_on_the_owning_dimension() {
 fn parked_chunk_resend_checks_sent_watchers_on_owning_dimension() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let overworld = game.level(lp, "minecraft:overworld").unwrap();
             lp.common.lv.world.block_log = Some(Vec::new());
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -288,7 +292,7 @@ fn resend_waits_for_the_relight_before_sending_to_an_interior_holder() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let pos = [1608, 110, 1608];
             let key = (100, 100);
@@ -387,7 +391,7 @@ fn later_light_check_does_not_prevent_chunk_resend() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let torch_pos = [1608, 110, 1608];
             let air_pos = [1608, 105, 1608];
@@ -517,7 +521,7 @@ fn resend_after_air_check_does_not_wait_for_later_column_relight() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let key = (100, 100);
             let (tx, rx) = std::sync::mpsc::channel();
@@ -579,7 +583,7 @@ fn resend_after_air_check_does_not_wait_for_later_column_relight() {
 fn a_chunk_is_resent_only_when_loaded() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
             let loaded = game.chunk(lp, level, [100, 100]).unwrap();
             assert_eq!(
@@ -602,7 +606,7 @@ fn a_chunk_is_resent_only_when_loaded() {
 fn a_client_cannot_relight_or_resend() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            roofed(game);
+            roofed(game, lp);
             let role = game.common.options.execution_role;
             game.common.options.execution_role = ExecutionRole::Client;
             let level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());

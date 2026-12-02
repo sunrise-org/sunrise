@@ -51,7 +51,7 @@ fn a_mod_keeps_one_source_from_counting() {
                     lp.common.lv.world.set(base + 1, 64, 0, flowing).unwrap();
                     lp.common.lv.world.set(base + 2, 64, 0, source).unwrap();
                 }
-                game.with_level(|behaviours, level, ticks| {
+                game.with_level(lp, |behaviours, level, ticks| {
                     for x in [1, 11] {
                         behaviours.scheduled_fluid_tick(level, ticks, BlockPos::new(x, 64, 0));
                     }

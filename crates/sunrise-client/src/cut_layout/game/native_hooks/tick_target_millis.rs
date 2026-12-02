@@ -66,7 +66,9 @@ mod tick_target_millis_tests {
         assert_eq!(seen, [50.0, 100.0]);
         let broken: [fn(f32) -> f32; 4] = [|_| f32::NAN, |_| 0.0, |_| -5.0, |_| f32::INFINITY];
         for broken in broken {
-            let seen = with_timer(broken, |game| assert_eq!(game.tick_target_millis(), 50.0));
+            let seen = with_timer(broken, |game| {
+                game.with_here(|game, lp| assert_eq!(game.tick_target_millis(lp), 50.0));
+            });
             assert_eq!(seen, [50.0]);
         }
     }

@@ -206,7 +206,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
                     })
                     .unwrap();
                 for authoritative in [true, false] {
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                     level.native_authoritative = authoritative;
                     level.client_side = !authoritative;
                     let context = |item: &str| PlaceContext {

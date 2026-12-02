@@ -50,15 +50,8 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mu
     lp.common.pl.player.as_mut().unwrap().fire_ticks = 100;
     let events = {
         let (common, state) = sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-        let player = common.pl.player.as_mut().unwrap();
-        // The move the client sent: standing still, inside the block.
-        player.history.add(MovementRecord {
-            from: at,
-            to: at,
-            original: None,
-        });
         let level = common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = common.lv.dim.key();
+            let key = lp.common.lv.dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -82,11 +75,18 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mu
                 &common.res
             )
         );
+        let player = lp.common.pl.player.as_mut().unwrap();
+        // The move the client sent: standing still, inside the block.
+        player.history.add(MovementRecord {
+            from: at,
+            to: at,
+            original: None,
+        });
         let mut w = MotionWorld {
             side: &side,
             entities: &[],
             player,
-            scene: &mut common.lv.world,
+            scene: &mut lp.common.lv.world,
             assets: &common.pack.assets,
             collision_binding: common.collision,
             resources: common.motion,

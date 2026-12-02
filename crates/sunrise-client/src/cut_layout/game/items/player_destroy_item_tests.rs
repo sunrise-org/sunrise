@@ -370,7 +370,7 @@ fn run_isolated() {
                 // Both hands, partial consumption, and creative preservation.
                 for hand in Hand::BOTH {
                     game.with_hand(lp, hand, |game, lp| {
-                        *game.held_mut(&lp.common) = Some(named_stack("minecraft:apple", 2));
+                        *game.held_mut(&mut lp.common) = Some(named_stack("minecraft:apple", 2));
                         game.consume_held(lp);
                         assert!(observer.0.lock().unwrap().notices.is_empty());
                         lp.common.pl.creative = true;
@@ -390,7 +390,7 @@ fn run_isolated() {
                 lp.common.pl.offhand = Some(named_stack("minecraft:knowledge_book", 1));
                 assert!(
                     !game
-                        .with_hand(lp, Hand::Off, |g, lp| g.use_hand(None))
+                        .with_hand(lp, Hand::Off, |g, lp| g.use_hand(lp, None))
                         .unwrap()
                 );
                 assert!(lp.common.pl.offhand.is_none());
@@ -443,7 +443,7 @@ fn run_isolated() {
                 ));
                 lp.common.pl.offhand = Some(named_stack("minecraft:wheat", 1));
                 assert!(
-                    game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(Some(
+                    game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(lp, Some(
                         InteractTarget {
                             id: 42,
                             location: [0.0, 1.0, 0.0],
@@ -458,7 +458,7 @@ fn run_isolated() {
                 let mut tool = named_stack("minecraft:iron_pickaxe", 1);
                 tool.damage = 249;
                 lp.common.pl.offhand = Some(tool);
-                game.with_hand(lp, Hand::Off, |g, lp| g.damage_held(1));
+                game.with_hand(lp, Hand::Off, |g, lp| g.damage_held(lp, 1));
                 assert!(lp.common.pl.offhand.is_none());
                 take_notice(&observer, Some(Hand::Off), "minecraft:iron_pickaxe", 249);
 
@@ -472,7 +472,7 @@ fn run_isolated() {
 
                 // Equipping into an empty armour slot moves the stack: nothing is used up.
                 lp.common.pl.offhand = Some(named_stack("minecraft:iron_helmet", 1));
-                game.with_hand(lp, Hand::Off, |g, lp| g.use_hand(None))
+                game.with_hand(lp, Hand::Off, |g, lp| g.use_hand(lp, None))
                     .unwrap();
                 assert!(lp.common.pl.armor[0].is_some() && lp.common.pl.offhand.is_none());
                 assert!(observer.0.lock().unwrap().notices.is_empty());
@@ -500,7 +500,7 @@ fn run_isolated() {
                 // Both hands, partial consumption, and creative preservation.
                 for hand in Hand::BOTH {
                     game.with_hand(lp, hand, |game, lp| {
-                        *game.held_mut(&lp.common) = Some(named_stack("minecraft:apple", 2));
+                        *game.held_mut(&mut lp.common) = Some(named_stack("minecraft:apple", 2));
                         game.consume_held(lp);
                         assert!(observer.0.lock().unwrap().notices.is_empty());
                         lp.common.pl.creative = true;

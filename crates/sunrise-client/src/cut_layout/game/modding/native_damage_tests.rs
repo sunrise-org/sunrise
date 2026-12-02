@@ -2677,7 +2677,7 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
                 lp.common.lv.entities.mobs[0]
                     .extra
                     .set_main_hand_stack(Some(ItemStack::new("minecraft:stone_sword", 1)));
-                *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stone_sword", 1));
+                *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stone_sword", 1));
                 lp.common.pl.offhand = Some(ItemStack::new("minecraft:crossbow", 1));
                 lp.common
                     .lv
@@ -2703,7 +2703,7 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
                     Some(ItemStack::new("minecraft:crossbow", 1));
                 arrow.core.velocity = Vec3::new(0.0, 0.0, -2.0);
                 // Equipment changes after launch: only the saved crossbow belongs to the arrow.
-                *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:iron_sword", 1));
+                *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:iron_sword", 1));
                 lp.common.lv.entities.mobs[0]
                     .extra
                     .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_sword", 1)));

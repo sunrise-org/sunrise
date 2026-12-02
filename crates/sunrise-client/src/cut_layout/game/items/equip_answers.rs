@@ -230,7 +230,8 @@ mod tests {
             game.with_turn(|game, lp| {
                 use sunrise_sim::menu::{Input, Kind, Menu};
                 let lent = game.menu_can_equip(lp);
-                let mut env = game.menu_env();
+                let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp);
+                let mut env = game.menu_env(lp, &at);
                 env.can_equip = Some(&lent);
                 let mut menu = Menu::new(Kind::Inventory);
                 let helmet = rich_helmet();

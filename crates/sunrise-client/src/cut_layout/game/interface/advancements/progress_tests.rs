@@ -410,7 +410,7 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     .update_guest(13, |guest| guest.advancements.grant(ID, "gamma", DATE))
                     .unwrap();
                 host.hub.mods_loaded = reload;
-                game.with_advancement_hub(|hub, owners| {
+                game.with_advancement_hub(lp, |hub, owners| {
                     hub.reload_resources(Arc::new(sync), owners)
                 });
                 if reload {

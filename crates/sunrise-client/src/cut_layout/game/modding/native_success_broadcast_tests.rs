@@ -389,7 +389,8 @@ fn a_tracking_command_block_is_logged_while_feedback_is_off() {
                         .default_state("minecraft:command_block")
                         .unwrap();
                     lp.common.lv.world.set(1, 64, 1, state).unwrap();
-                    let last_output = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp
+                    let last_output = |_: &sunrise_gameplay::game::ServerGame<'_>,
+                                       lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
                         .common
                         .lv
                         .world
@@ -429,7 +430,7 @@ fn a_tracking_command_block_is_logged_while_feedback_is_off() {
                         run(game, lp, "execute in minecraft:the_nether run announce"),
                         vec!["System chat: [@: Disbanded team]".to_owned()]
                     );
-                    assert_eq!(last_output(game), None);
+                    assert_eq!(last_output(game, lp), None);
                     game.send_admin_feedback();
                     assert!(
                         chats(game, receivers)
@@ -465,9 +466,9 @@ fn a_tracking_command_block_is_logged_while_feedback_is_off() {
                     assert!(game.ui.rules.set("command_block_output", Rule::Bool(false)));
                     assert_eq!(run(game, lp, "announce"), Vec::<String>::new());
                     assert!(
-                        last_output(game).is_some_and(|line| line.ends_with("Disbanded team")),
+                        last_output(game, lp).is_some_and(|line| line.ends_with("Disbanded team")),
                         "{:?}",
-                        last_output(game)
+                        last_output(game, lp)
                     );
                     game.send_admin_feedback();
                     assert!(

@@ -14,8 +14,7 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         lp.common
@@ -35,8 +34,8 @@ fn game<'a>(
         )));
         lp.common.pl.selected = 0;
         game.set_mode_id(lp, 0);
-        fixture
-    })
+    });
+    fixture
 }
 
 fn name(
@@ -93,6 +92,7 @@ fn set(
     if name(game, lp, at) != want {
         command(
             game,
+            lp,
             &format!("setblock {} {} {} {block}", at[0], at[1], at[2]),
         );
     }

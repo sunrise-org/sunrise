@@ -2007,7 +2007,7 @@ fn tick_advancement_notice_precedes_recipe_reward() {
                 guest.advancements_loaded = reload;
             });
             host.hub.mods_loaded = reload;
-            game.with_advancement_hub(|hub, owners| hub.reload_resources(Arc::new(sync), owners));
+            game.with_advancement_hub(lp, |hub, owners| hub.reload_resources(Arc::new(sync), owners));
             if reload {
                 game.run_native_advancement_grants(lp);
             } else {
@@ -2600,7 +2600,7 @@ fn run_command_answers_a_player_and_no_one_for_another_entity() {
                         ran,
                         "{line}"
                     );
-                    assert!(told_since(game, before), "the player is told: {line}");
+                    assert!(told_since(lp, before), "the player is told: {line}");
                     let before = lp.pl.guest_packets.len();
                     assert_eq!(
                         stand.run_command(
@@ -2612,7 +2612,7 @@ fn run_command_answers_a_player_and_no_one_for_another_entity() {
                         ran,
                         "{line}"
                     );
-                    assert!(!told_since(game, before), "no one is told: {line}");
+                    assert!(!told_since(lp, before), "no one is told: {line}");
                 }
             })
             .unwrap();

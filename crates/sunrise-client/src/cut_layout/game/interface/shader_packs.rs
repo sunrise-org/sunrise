@@ -6,14 +6,17 @@ pub(crate) mod player_status_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::motion::PlayerMotion;
 
-    pub(crate) fn stand_player(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
+    pub(crate) fn stand_player(
+        game: &mut sunrise_gameplay_common::game::CommonGame<'_>,
+        lp: &mut sunrise_gameplay_common::game::CommonTurn,
+    ) {
         for chunk in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
-            game.lv
+            lp.lv
                 .world
                 .chunks
                 .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
         }
-        game.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(0.5, 64.0, 0.5),
         )));
@@ -21,20 +24,21 @@ pub(crate) mod player_status_tests {
 
     pub(crate) fn rain_on_the_player(
         game: &mut sunrise_gameplay_common::game::CommonGame<'_>,
+        lp: &mut sunrise_gameplay_common::game::CommonTurn,
         raining: bool,
     ) {
         let plains = game.res.biomes().id("minecraft:plains");
-        let bottom = game.lv.world.bottom_y() >> 2;
+        let bottom = lp.lv.world.bottom_y() >> 2;
         for x in [-1, 0] {
             for y in [15, 16] {
                 for z in [-1, 0] {
-                    let chunk = game.lv.world.chunks.get_mut(&(x >> 2, z >> 2)).unwrap();
+                    let chunk = lp.lv.world.chunks.get_mut(&(x >> 2, z >> 2)).unwrap();
                     Arc::make_mut(chunk).set_biome_cell(x, y - bottom, z, plains);
                 }
             }
         }
-        game.lv.world.weather.raining = raining;
-        game.lv.world.weather.settle_levels();
+        lp.lv.world.weather.raining = raining;
+        lp.lv.world.weather.settle_levels();
     }
 
     use sunrise_level::{chunk::Chunk, effects::EffectInstance};
@@ -58,7 +62,7 @@ pub(crate) mod player_status_tests {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
                 let own = game.client.remote.as_ref().unwrap().entity_id;
-                stand_player(game);
+                stand_player(game, &mut lp.common);
                 let flags = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                              lp: &mut sunrise_client_gameplay::game::ClientTurn,
                              flags: i8| {
@@ -134,9 +138,9 @@ pub(crate) mod player_status_tests {
                 }
 
                 assert!(!game.pack_player_status(lp).wet);
-                rain_on_the_player(game, true);
+                rain_on_the_player(game, &mut lp.common, true);
                 assert!(game.pack_player_status(lp).wet, "rain");
-                rain_on_the_player(game, false);
+                rain_on_the_player(game, &mut lp.common, false);
                 assert!(!game.pack_player_status(lp).wet);
             });
         });

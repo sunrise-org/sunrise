@@ -117,9 +117,10 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
                 let (content, sound, _) =
                     sunrise_items::items::bucket_contents("oily:oil_bucket").unwrap();
                 let at = BlockPos::new(4, 64, 4);
-                let placed = game.with_level(|b, level, ticks| {
-                    b.bucket_empty(level, ticks, at, None, content, sound, false, false)
-                });
+                let placed =
+                    game.with_level(|b: &sunrise_world::level::Behaviours, level, ticks| {
+                        b.bucket_empty(level, ticks, at, None, content, sound, false, false)
+                    });
                 assert_eq!(placed, Some(at));
                 assert_eq!(lp.common.lv.world.block(4, 64, 4), oil);
 

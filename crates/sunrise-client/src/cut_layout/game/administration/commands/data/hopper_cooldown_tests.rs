@@ -9,9 +9,12 @@ use sunrise_level::containers::BlockEntity;
 
 /// The result of `/data get block <hopper> TransferCooldown`
 /// (`DataCommands.getData`'s numeric value), or `None` when it failed.
-fn cooldown_shown(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Option<i32> {
-    let (ok, outcome) = game.recording_command_outcome(|game| {
-        game.run_command("data get block 4 200 4 TransferCooldown")
+fn cooldown_shown(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<i32> {
+    let (ok, outcome) = game.recording_command_outcome(lp, |game, lp| {
+        game.run_command(lp, "data get block 4 200 4 TransferCooldown")
     });
     match outcome {
         Some((true, value)) if ok => Some(value),
@@ -39,7 +42,7 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
         lp, "setblock 4 200 4 hopper[facing=east,enabled=true]{Items:[{Slot:0b,id:\"minecraft:stone\",count:2}]}"
     ));
     assert!(game.run_command(lp, "setblock 5 200 4 chest[facing=north]"));
-    assert_eq!(cooldown_shown(game), Some(-1));
+    assert_eq!(cooldown_shown(game, lp), Some(-1));
     let full = game.data_of(lp, &DataRef::Block([4, 200, 4])).unwrap();
     assert_eq!(full.get("TransferCooldown"), Some(&Tag::Int(-1)));
     // Only a hopper's saveAdditional writes it: not the chest beside it.
@@ -54,20 +57,20 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
         panic!("chest")
     };
     assert_eq!(chest.iter().flatten().map(|s| s.count).sum::<u32>(), 1);
-    assert_eq!(cooldown_shown(game), Some(8));
+    assert_eq!(cooldown_shown(game, lp), Some(8));
     // The saved tag is an Int, as `putInt` writes it.
     let moved = game.data_of(lp, &DataRef::Block([4, 200, 4])).unwrap();
     assert_eq!(moved.get("TransferCooldown"), Some(&Tag::Int(8)));
     lp.common.lv.world.game_time += 1;
     game.tick_hopper(lp, (4, 200, 4));
-    assert_eq!(cooldown_shown(game), Some(7));
+    assert_eq!(cooldown_shown(game, lp), Some(7));
     // BlockDataAccessor.setData loads the merged tag: the cooldown it read
     // back stays.
     assert!(game.run_command(lp, "data merge block 4 200 4 {Items:[]}"));
-    assert_eq!(cooldown_shown(game), Some(7));
+    assert_eq!(cooldown_shown(game, lp), Some(7));
 
     assert!(game.run_command(lp, "data merge block 4 200 4 {TransferCooldown:5}"));
-    assert_eq!(cooldown_shown(game), Some(5));});
+    assert_eq!(cooldown_shown(game, lp), Some(5));});
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

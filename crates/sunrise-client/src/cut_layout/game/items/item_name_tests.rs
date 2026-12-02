@@ -69,9 +69,11 @@ fn with_item_name_pair(test: impl FnOnce(&mut IntegratedPair<'_, '_, '_>)) {
 fn with_command_player<T>(
     game: &mut ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    run: impl FnOnce(&mut ServerGame<'_>) -> T,
+    run: impl FnOnce(&mut ServerGame<'_>, &mut sunrise_gameplay::game::server_side::ServerTurn) -> T,
 ) -> T {
-    game.with_guest_swap(lp, owner_connection(game), lp.common.lv.dim, run)
+    let dim = lp.common.lv.dim;
+    let conn = owner_connection(game);
+    game.with_guest_swap(lp, conn, dim, run)
         .expect("the connected owner's command turn")
 }
 
@@ -80,8 +82,8 @@ fn command_feedback(pair: &mut IntegratedPair<'_, '_, '_>, line: &str) -> String
     let mut feedback = String::new();
     pair.call_with_client(
         move |game, observe| {
-            with_command_player(game, |game| {
-                game.with_turn(|game, lp| {
+            game.with_turn(|game, lp| {
+                with_command_player(game, lp, |game, lp| {
                     game.execute_line(lp, &command, game.player_source(lp))
                         .unwrap_or_else(|e| panic!("{command}: {}", e.message.plain()));
                 });
@@ -109,7 +111,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         crate::entry::install_client_hooks();
         with_item_name_pair(|pair| {
-            pair.call(|game| game.resolve_parts().unwrap());
+            pair.call(|game| game.with_turn(|game, lp| game.resolve_parts(lp).unwrap()));
             let plain = |t: sunrise_game_data::text::Text| t.plain();
             // An untranslated key reads as itself: the Part's name, independent of the code.
             let named = ItemStack::new("minecraft:paper", 2);
@@ -167,11 +169,12 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
 
             pair.call({
                 let named = named.clone();
-                move |game| {
+                move |game| game.with_turn(|game, lp| {
                     // The anvil menu itself (`AnvilMenu.createResult`, as the server runs it): the
                     // Part's name typed back unchanged makes no result; the item's base name, an
                     // edit, renames it; a third name renames it too.
-                    let env = game.menu_env();
+                    let at = game.at_ref(lp);
+                    let env = game.menu_env(lp, &at);
                     let anvil = |name: &str| {
                         let mut menu = sunrise_sim::menu::Menu::new(sunrise_sim::menu::Kind::Anvil);
                         menu.set_slot(&env, 0, Some(named.clone()));
@@ -184,7 +187,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                     assert_eq!(base.custom_name().as_deref(), Some("Paper"));
                     let other = anvil("Minutes").expect("another name is a rename");
                     assert_eq!(other.custom_name().as_deref(), Some("Minutes"));
-                }
+                });
             });
 
             // ChargedProjectiles.addProjectileTooltip uses getDisplayName for a single arrow.
@@ -194,7 +197,9 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                 .set_other("minecraft:rarity", Some(Tag::String("epic".into())));
             let mut crossbow = ItemStack::new("minecraft:crossbow", 1);
             crossbow.data_mut().charged.push(arrow);
-            let tooltip = pair.client.stack_tooltip(&crossbow);
+            let tooltip = pair
+                .client
+                .with_here(|client, lp| client.stack_tooltip(lp, &crossbow));
             let (projectile, _) = tooltip
                 .iter()
                 .find(|(line, _)| line.plain().ends_with("[Arrow]"))
@@ -208,7 +213,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             pair.call({
                 let named = named.clone();
                 move |game| { game.with_turn(|game, lp| {
-                    with_command_player(game, |game| {
+                    with_command_player(game, lp, |game, lp| {
                         // GiveCommand's refused count still links the one-item prototype, with its patch.
                         let refusal = game
                             .execute_line(
@@ -251,7 +256,9 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             );
             assert!(summoned.contains(KEY), "{summoned}");
             assert_eq!(
-                pair.call(|game| game.lv.entities.dropped[0].stack.custom_name())
+                pair.call(|game| {
+                    game.with_turn(|_, lp| lp.common.lv.entities.dropped[0].stack.custom_name())
+                })
                     .as_deref(),
                 Some("Diary")
             );
@@ -259,14 +266,14 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                 pair,
                 r#"summon minecraft:item 6.5 200 4.5 {Item:{id:"minecraft:paper",count:1}}"#,
             );
-            assert_eq!(pair.call(|game| game.lv.entities.dropped.len()), 2);
+            assert_eq!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.len())), 2);
             let killed = run(pair, &format!(r#"kill @e[type=item,name="{KEY}"]"#));
             assert!(killed.contains(KEY), "{killed}");
-            assert_eq!(pair.call(|game| game.lv.entities.dropped.len()), 1);
-            assert_eq!(pair.call(|game| game.lv.entities.dropped[0].stack.count), 1);
+            assert_eq!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.len())), 1);
+            assert_eq!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped[0].stack.count)), 1);
             let killed = run(pair, r#"kill @e[type=item,name="Paper"]"#);
             assert!(killed.contains("Paper"), "{killed}");
-            assert!(pair.call(|game| game.lv.entities.dropped.is_empty()));
+            assert!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.is_empty())));
 
             // An entity's own custom name takes precedence over the item name.
             let summoned = run(
@@ -276,7 +283,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             assert!(summoned.contains("Loose Notes"), "{summoned}");
             let killed = run(pair, r#"kill @e[type=item,name="Loose Notes"]"#);
             assert!(killed.contains("Loose Notes"), "{killed}");
-            assert!(pair.call(|game| game.lv.entities.dropped.is_empty()));
+            assert!(pair.call(|game| game.with_turn(|_, lp| lp.common.lv.entities.dropped.is_empty())));
 
             // EnchantCommand on a mob: its main-hand stack's getHoverName().getString(), the
             // Part's name for the stack of two it holds.
@@ -284,8 +291,8 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             pair.call({
                 let named = named.clone();
                 move |game| {
-                    with_command_player(game, |game| {
-                        game.with_turn(|game, lp| {
+                    game.with_turn(|game, lp| {
+                        with_command_player(game, lp, |game, lp| {
                             let zombie = lp
                                 .common
                                 .lv

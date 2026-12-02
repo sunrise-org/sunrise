@@ -138,16 +138,16 @@ mod tests {
                             rx
                         });
 
-                    game.as_console(|game| {
-                        assert!(game.run_command("worldborder set 20"));
-                        assert!(!game.run_command("worldborder set 20"));
-                        assert!(!game.run_command("worldborder set 0.5"));
-                        assert!(game.run_command("worldborder center 2.5 -4.5"));
-                        assert!(!game.run_command("worldborder center 2.5 -4.5"));
-                        assert!(game.run_command("worldborder warning distance 8"));
-                        assert!(game.run_command("worldborder warning time 40t"));
-                        assert!(game.run_command("worldborder damage amount 2"));
-                        assert!(game.run_command("worldborder damage buffer 3"));
+                    game.as_console(lp, |game, lp| {
+                        assert!(game.run_command(lp, "worldborder set 20"));
+                        assert!(!game.run_command(lp, "worldborder set 20"));
+                        assert!(!game.run_command(lp, "worldborder set 0.5"));
+                        assert!(game.run_command(lp, "worldborder center 2.5 -4.5"));
+                        assert!(!game.run_command(lp, "worldborder center 2.5 -4.5"));
+                        assert!(game.run_command(lp, "worldborder warning distance 8"));
+                        assert!(game.run_command(lp, "worldborder warning time 40t"));
+                        assert!(game.run_command(lp, "worldborder damage amount 2"));
+                        assert!(game.run_command(lp, "worldborder damage buffer 3"));
                     });
                     assert!(
                         overworld.set_world_border_center(

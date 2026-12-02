@@ -48,11 +48,11 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
                 .iter()
                 .map(|m| m.seen(None, game.items()))
                 .collect();
-            let world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&snapshot);
+            };
+            let world = at.mob_world_base(&snapshot);
             let mut level = sunrise_sim::health::TestLevel::new(0);
             let mut events = Vec::new();
             for _ in 0..20 {
@@ -183,10 +183,8 @@ pub(crate) fn run_two_hits_of_a_mob_without_uuid_share_one() {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             game.build_registries();
-            let (common, server) =
-                sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-            server.lv.streaming.insert_remote(
-                &mut common.lv.world,
+            lp.lv.streaming.insert_remote(
+                &mut lp.common.lv.world,
                 sunrise_level::chunk::Chunk::empty(0, 0),
             );
             lp.common.lv.entities.mobs.clear();

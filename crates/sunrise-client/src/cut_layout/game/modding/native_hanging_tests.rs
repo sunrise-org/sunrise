@@ -12,13 +12,13 @@ const PAINTING: u32 = 901;
 fn with_hanging(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_resident_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        with_hanging_in(game);
+        game.with_turn(|game, lp| with_hanging_in(game, lp));
         test(game);
     });
 }
 
-fn with_hanging_entities(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
-    game.lv.entities.item_frames.push(ItemFrame {
+fn with_hanging_entities<S>(lp: &mut sunrise_gameplay_common::game::Turn<S>) {
+    lp.common.lv.entities.item_frames.push(ItemFrame {
         attachment_lifetime: Default::default(),
         join: Default::default(),
         id: FRAME,
@@ -35,7 +35,7 @@ fn with_hanging_entities(game: &mut sunrise_gameplay_common::game::CommonGame<'_
         check_interval: 0,
         ticks: 0,
     });
-    game.lv.entities.paintings.push(Painting {
+    lp.common.lv.entities.paintings.push(Painting {
         attachment_lifetime: Default::default(),
         join: Default::default(),
         id: PAINTING,
@@ -50,8 +50,11 @@ fn with_hanging_entities(game: &mut sunrise_gameplay_common::game::CommonGame<'_
     });
 }
 
-fn with_hanging_in(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    with_hanging_entities(game);
+fn with_hanging_in(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    with_hanging_entities(lp);
     game.server.next_entity = game.server.next_entity.max(PAINTING);
 }
 
@@ -191,7 +194,7 @@ fn a_client_turns_its_painting_with_the_servers_direction() {
         game.with_here(|game, lp| {
             let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
             game.connect_local(lp, pipe, "Paintings").unwrap();
-            with_hanging_entities(game);
+            with_hanging_entities(lp);
             let direction = |d| [(8, serializer::DIRECTION, Value::Id(d))];
             // West (3D value 4): the painting keeps its 2D value, 1.
             game.remote_object_data(lp, PAINTING as i32, &direction(4));

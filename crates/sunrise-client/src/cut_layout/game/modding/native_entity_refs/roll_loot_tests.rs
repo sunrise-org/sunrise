@@ -95,7 +95,8 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.with_turn(|game, lp| {game.build_registries();
+    let level = game.with_turn(|game, lp| {
+    game.build_registries();
     game.set_allow_commands(true);
     game.native_lifecycle
         .begin_open(Some(Authority::IntegratedServer));
@@ -148,7 +149,9 @@ fn game<'a>(
     // The command's table argument knows the pack's tables, as after a world opens.
     game.sync_loot_table_ids();
     let level = game.level(lp, "minecraft:overworld").unwrap();
-    (game, level)})
+    level
+    });
+    (game, level)
 }
 
 /// The stacks as (item, count, enchantments) lines, empties left out.

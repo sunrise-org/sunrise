@@ -66,9 +66,10 @@ mod tests {
                 let on_dirt = test_snapshot(&placing_on("minecraft:dirt"));
                 let up = |player: mod_api::PlayerRef,
                           game: &sunrise_gameplay::game::ServerGame<'_>,
+                          lp: &sunrise_gameplay::game::server_side::ServerTurn,
                           stack| {
                     player.may_use_item_at(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                         [5, 64, 5],
                         BlockFace::Up,
                         stack,
@@ -76,11 +77,11 @@ mod tests {
                 };
 
                 // Survival builds with anything.
-                assert_eq!(up(builder, game, &plain), Some(true));
+                assert_eq!(up(builder, game, lp, &plain), Some(true));
                 // Adventure needs the component, naming the block clicked (the stone below).
-                assert_eq!(up(adventurer, game, &plain), Some(false));
-                assert_eq!(up(adventurer, game, &on_dirt), Some(false));
-                assert_eq!(up(adventurer, game, &on_stone), Some(true));
+                assert_eq!(up(adventurer, game, lp, &plain), Some(false));
+                assert_eq!(up(adventurer, game, lp, &on_dirt), Some(false));
+                assert_eq!(up(adventurer, game, lp, &on_stone), Some(true));
                 // The same placed position clicked on a side face lies against air.
                 assert_eq!(
                     adventurer.may_use_item_at(
@@ -93,13 +94,13 @@ mod tests {
                 );
                 // The acting player in their own turn answers alike.
                 let acting = game
-                    .as_guest(lp, 13, |game, lp| up(adventurer, game, &on_stone))
+                    .as_guest(lp, 13, |game, lp| up(adventurer, game, lp, &on_stone))
                     .unwrap();
                 assert_eq!(acting, Some(true));
                 // A spectator may not build either, so the same rule applies.
                 set_mode(game, 13, 3);
-                assert_eq!(up(adventurer, game, &plain), Some(false));
-                assert_eq!(up(adventurer, game, &on_stone), Some(true));
+                assert_eq!(up(adventurer, game, lp, &plain), Some(false));
+                assert_eq!(up(adventurer, game, lp, &on_stone), Some(true));
             });
         });
     }

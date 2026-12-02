@@ -326,14 +326,16 @@ fn query_writes_join_transaction_journal_without_implicit_commit() {
                     .unwrap(),
                 10
             );
-            let committed: Result<(), ()> = game.storage_transaction(|host, _| {
-                let current = host.query_mut(key).unwrap();
+            let committed: Result<(), ()> = game.storage_transaction(lp, |host, lp, _| {
+                let current = sunrise_gameplay::game::server_side::ServerAt { g: host, lp }
+                    .query_mut(key)
+                    .unwrap();
                 current
                     .iter()
                     .try_next()
                     .unwrap()
                     .unwrap()
-                    .set(host, 15)
+                    .set(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, 15)
                     .unwrap();
                 Ok(())
             });
@@ -379,10 +381,10 @@ fn rolled_back_attachment_queries_cannot_read_or_write_a_resident_holder() {
 
             let reader = std::cell::OnceCell::new();
             let writer = std::cell::OnceCell::new();
-            let (mut retained_iter, read_row, write_row) = game.storage_scope(|game, _| {
-                key.set(game, holder, 11).unwrap();
-                let reader = reader.get_or_init(|| game.query(key).unwrap());
-                let writer = writer.get_or_init(|| game.query_mut(key).unwrap());
+            let (mut retained_iter, read_row, write_row) = game.storage_scope(lp, |game, lp, _| {
+                key.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, holder, 11).unwrap();
+                let reader = reader.get_or_init(|| sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.query(key).unwrap());
+                let writer = writer.get_or_init(|| sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.query_mut(key).unwrap());
                 let mut retained_iter = reader.iter();
                 let read_row = retained_iter.try_next().unwrap().unwrap();
                 let write_row = writer.iter().try_next().unwrap().unwrap();
@@ -402,7 +404,7 @@ fn rolled_back_attachment_queries_cannot_read_or_write_a_resident_holder() {
                     ),
                     Err(OutsideTransaction)
                 );
-                let host: &dyn mod_api::ServerHost = game;
+                let host = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let scope = host.attachment_read_scope().unwrap();
                 assert_eq!(read_row.with_value(scope, |value| *value), Ok(11));
                 assert_eq!(write_row.with_value(scope, |value| *value), Ok(11));
@@ -418,7 +420,7 @@ fn rolled_back_attachment_queries_cannot_read_or_write_a_resident_holder() {
                     ),
                     Err(OutsideTransaction)
                 );
-                game.storage_scope(|game, _| {
+                game.storage_scope(lp, |game, _, _| {
                     assert_eq!(
                         read_row.with_value(game.attachment_frame_borrow(), |value| *value),
                         Err(OutsideTransaction)
@@ -457,8 +459,8 @@ fn rolled_back_attachment_queries_cannot_read_or_write_a_resident_holder() {
                 write_row.with_value(game.attachment_frame_borrow(), |value| *value),
                 Err(OutsideTransaction)
             );
-            assert_eq!(write_row.set(game, 99), Err(OutsideTransaction));
-            assert_eq!(write_row.remove(game), Err(OutsideTransaction));
+            assert_eq!(write_row.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 99), Err(OutsideTransaction));
+            assert_eq!(write_row.remove(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }), Err(OutsideTransaction));
             assert_eq!(
                 values(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

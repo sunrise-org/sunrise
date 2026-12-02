@@ -33,11 +33,11 @@ fn a_mod_denies_one_entity_griefing() {
                 assert!(!game.can_entity_grief(lp, Some(denied)));
                 assert!(game.can_entity_grief(lp, Some(other)));
                 assert!(game.can_entity_grief(lp, None));
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = at.mob_world_base(&[]);
                 assert!(!world.can_grief(denied));
                 assert!(world.can_grief(other));
                 let asked = heard.lock().unwrap().clone();

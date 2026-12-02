@@ -46,15 +46,21 @@ pub(super) fn write_files(root: &std::path::Path, files: &[(&str, String)]) {
 }
 
 /// The frame's pixels, RGBA, and its width.
-pub(super) fn drawn_frame(game: &mut ClientGame<'_>) -> (Vec<u8>, usize) {
+pub(super) fn drawn_frame(
+    game: &mut ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+) -> (Vec<u8>, usize) {
     game.client.renderer.0.as_mut().unwrap().screenshot = Some(ScreenshotRequest {
         path: "unused.png".into(),
         size: None,
         scaled: false,
         background: false,
     });
-    game.render_with(|renderer, frame| renderer.render(frame, None))
-        .unwrap();
+    game.render_with(
+        lp,
+        |renderer: &mut sunrise_client_render::gfx::Renderer, frame| renderer.render(frame, None),
+    )
+    .unwrap();
     let result = game
         .client
         .renderer
@@ -68,8 +74,11 @@ pub(super) fn drawn_frame(game: &mut ClientGame<'_>) -> (Vec<u8>, usize) {
     (std::mem::take(&mut image.rgba), image.width as usize)
 }
 
-pub(super) fn slabs_drawn(game: &mut ClientGame<'_>) -> [[u8; 4]; 2] {
-    let (pixels, width) = drawn_frame(game);
+pub(super) fn slabs_drawn(
+    game: &mut ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+) -> [[u8; 4]; 2] {
+    let (pixels, width) = drawn_frame(game, lp);
     let height = pixels.len() / 4 / width;
     let at =
         |x: usize, y: usize| -> [u8; 4] { pixels[(y * width + x) * 4..][..4].try_into().unwrap() };
@@ -115,13 +124,13 @@ fn slab(game: &ClientGame<'_>, name: &str, kind: &str) -> u32 {
 pub(super) fn pack_frames<T>(
     game: &mut ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
-    read: fn(&mut ClientGame<'_>) -> T,
+    read: fn(&mut ClientGame<'_>, &mut sunrise_client_gameplay::game::ClientTurn) -> T,
 ) -> T {
     for _ in 0..200 {
-        drawn_frame(game);
+        drawn_frame(game, lp);
         settle(game, lp);
         if game.client.renderer.0.as_ref().unwrap().shader_pack_kind() == Some("iris") {
-            return read(game);
+            return read(game, lp);
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -236,7 +245,7 @@ fn terrain_layer_rule_frames(name: &str, flat: bool) {
             };
             let bottom = slab(game, "minecraft:oak_slab", "bottom");
             let top = slab(game, "minecraft:oak_slab", "top");
-            let native = slabs_drawn(game);
+            let native = slabs_drawn(game, lp);
             for pixel in native {
                 assert!(pixel != RED && pixel != GREEN, "{native:?}");
             }
@@ -249,7 +258,7 @@ fn terrain_layer_rule_frames(name: &str, flat: bool) {
                 .sunrise
                 .set_iris_compat(pack_name, IrisCompat::Off);
             game.client.settings.sunrise.shader_pack = pack_name.to_owned();
-            drawn_frame(game);
+            drawn_frame(game, lp);
             assert!(game.client.pack_ids.is_some(), "the pack loads");
             settle(game, lp);
             assert!(
@@ -323,18 +332,21 @@ fn terrain_layer_rule_frames(name: &str, flat: bool) {
             );
 
             game.client.settings.sunrise.shader_pack = String::new();
-            drawn_frame(game);
+            drawn_frame(game, lp);
             settle(game, lp);
-            drawn_frame(game);
+            drawn_frame(game, lp);
             assert!(game.client.streaming.layer_overrides.is_empty());
             settle(game, lp);
-            assert_eq!(slabs_drawn(game), native);
+            assert_eq!(slabs_drawn(game, lp), native);
         });
     });
 }
 
-fn shadow_drawn(game: &mut ClientGame<'_>) -> [u8; 4] {
-    let (pixels, width) = drawn_frame(game);
+fn shadow_drawn(
+    game: &mut ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+) -> [u8; 4] {
+    let (pixels, width) = drawn_frame(game, lp);
     let height = pixels.len() / 4 / width;
     pixels[(height / 2 * width) * 4..][..4].try_into().unwrap()
 }

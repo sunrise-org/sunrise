@@ -154,7 +154,7 @@ mod tests {
                 }
                 assert_eq!(game.level_is_raining_at(lp2, level, unloaded), None);
                 assert_eq!(game.level_is_raining_at(lp2, level, [1, 4000, 1]), None);
-                game.with_level(|_, host, _| {
+                game.with_level(lp2, |_, host, _| {
                     // The level's own weather, wherever a position is (`Level.isRaining`).
                     assert_eq!(mod_api::LevelHost::is_raining(&*host), Some(true));
                     assert!(host.is_raining_at(plains));
@@ -164,7 +164,7 @@ mod tests {
                     assert!(!host.is_raining_at(unloaded));
                 });
                 // The side a motion tick is lent answers the same, so a friction part sees it.
-                let side = game_side!(lp.common; game);
+                let side = game_side!(lp2.common; game, (None, Some(level), false));
                 for (pos, rains) in [
                     (plains, true),
                     (roofed, false),
@@ -189,6 +189,7 @@ mod tests {
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         let view =
                             sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
+                                lp,
                                 game,
                                 level,
                                 &lp.common.lv.world,
@@ -200,7 +201,7 @@ mod tests {
 
                 lp2.common.lv.world.weather.rain_level = (0.0, 0.0);
                 assert_eq!(game.level_is_raining_at(lp2, level, plains), Some(false));
-                game.with_level(|_, host, _| {
+                game.with_level(lp2, |_, host, _| {
                     assert_eq!(mod_api::LevelHost::is_raining(&*host), Some(false));
                     assert!(!host.is_raining_at(plains));
                 });
@@ -224,6 +225,7 @@ mod tests {
                      lp: &sunrise_client_gameplay::game::ClientTurn| {
                         let view =
                             sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
+                                lp,
                                 game,
                                 client,
                                 &lp.common.lv.world,
@@ -257,7 +259,7 @@ mod tests {
                 assert!(flags.contains("minecraft:redstone_experiments"));
                 assert_eq!(flags.iter().count(), 2);
                 let ids: Vec<String> = flags.iter().map(str::to_owned).collect();
-                game.with_level(|_, host, _| {
+                game.with_level(lp, |_, host, _| {
                     assert_eq!(host.enabled_features().iter().collect::<Vec<_>>(), ids);
                 });
             });
@@ -778,7 +780,7 @@ mod tests {
                 );
 
                 let server: &dyn ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    &sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let mut minecart_speed = None;
                 assert_eq!(
                     server.visit_game_rules(&mut |id, value| {

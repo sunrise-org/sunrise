@@ -188,7 +188,7 @@ fn a_test_block_reads_the_state_mode_for_its_own_signal() {
         let pos = BlockPos::new(5, 100, 2);
         let state = lp.common.lv.world.block(5, 100, 2);
         let signal =
-            game.with_level(|_, level, _| level.block_entity_signal(pos, state, Direction::North));
+            game.with_level(lp, |_, level, _| level.block_entity_signal(pos, state, Direction::North));
         assert_eq!(signal, 15, "the state says start and the entity is powered");
     });
 }

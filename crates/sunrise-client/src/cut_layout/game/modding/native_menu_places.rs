@@ -1048,7 +1048,7 @@ mod tests {
                     super::super::native_entity_refs::tests::with_game_role(
                         root.prepared().to_owned(),
                         sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer,
-                        open_back_and_shift_click,
+                        |game| game.with_turn(|game, lp| open_back_and_shift_click(game, lp)),
                     )
                 },
             );

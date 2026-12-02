@@ -325,8 +325,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         std::path::PathBuf,
     ) {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-        let mut game = fixture.game_mut();
-        game.with_turn(|game, lp| {game.build_registries();
+        let high = fixture.game_mut().with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         assert!(!root.exists());
         let mut high = std::path::PathBuf::new();
@@ -342,7 +341,9 @@ pub(crate) mod registered_slot_source_preservation_tests {
         game.ensure_datapacks(lp);
         assert!(game.run_command(lp, "setblock 0 100 0 chest{Items:[{Slot:0b,id:\"stone\",count:5},{Slot:1b,id:\"dirt\",count:2},{Slot:3b,id:\"stone\",count:7}]}"));
         assert!(game.run_command(lp, "scoreboard objectives add slotprobe dummy"));
-        (fixture, high)})
+        high
+        });
+        (fixture, high)
     }
 }
 

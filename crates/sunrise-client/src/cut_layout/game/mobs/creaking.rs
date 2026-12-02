@@ -15,14 +15,15 @@ pub(crate) mod nested_spawn_tests {
     #[test]
     #[ignore = "daily"]
     fn lifted_heart_callback_keeps_nested_spawns_until_the_next_pass() {
-        taken_pass_tests::in_both_dimensions(|game, balance| {
+        taken_pass_tests::in_both_dimensions(|game, lp, balance| {
             let mut heart = CreakingHeart::default();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .push(Mob::new(70, kind, Vec3::new(0.5, 80.0, 0.5), 0.0));
-            game.lv.world.chunks.insert(
+            lp.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -34,8 +35,8 @@ pub(crate) mod nested_spawn_tests {
                 .unwrap();
             for others in [false, true] {
                 let at = [4 + i32::from(others), 80, 4];
-                taken_pass_tests::assert_mob_spawn_survives(game, balance, |game| {
-                    game.with_heart((0, 80, 0), &mut heart, others, |_, world, _, _, events| {
+                taken_pass_tests::assert_mob_spawn_survives(game, lp, balance, |game, lp| {
+                    game.with_heart(lp, (0, 80, 0), &mut heart, others, |_, world, _, _, events| {
                         assert_eq!(world.is_some(), others);
                         assert_eq!(
                             world.map_or_else(Vec::new, |world| world
@@ -50,7 +51,7 @@ pub(crate) mod nested_spawn_tests {
                     .unwrap();
                 });
                 assert_eq!(
-                    game.lv.world.block(at[0], at[1], at[2]),
+                    lp.common.lv.world.block(at[0], at[1], at[2]),
                     stone,
                     "heart event was not applied after restoring the pass"
                 );

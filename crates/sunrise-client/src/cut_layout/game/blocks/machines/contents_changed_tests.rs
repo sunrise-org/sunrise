@@ -948,7 +948,7 @@ fn default_items_notifies_for_committed_mod_container_writes() {
             );
             let scheduled = lp.common.lv.block_ticks.blocks.has_scheduled(comparator, kind);
             if scheduled {
-                game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+                game.with_level(lp, |b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
             }
             assert_eq!(
                 (
@@ -1278,7 +1278,7 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                         .world
                         .set(comparator.x, comparator.y, comparator.z, state)
                         .unwrap();
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                         b.scheduled_block_tick(level, ticks, comparator)
                     });
                     assert_eq!(lp.common.lv.block_ticks.comparator_outputs[&comparator], 5);

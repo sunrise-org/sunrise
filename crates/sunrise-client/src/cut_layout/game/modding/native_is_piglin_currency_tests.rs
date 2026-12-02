@@ -153,8 +153,8 @@ fn add_piglin(
 }
 
 fn mob<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> &'a Mob {
     lp.common

@@ -327,6 +327,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
             let client_view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
+                &*lp,
                 game,
                 level,
                 &lp.common.lv.world,
@@ -795,7 +796,7 @@ fn item_slot_writes_save_but_menu_data_is_transient() {
                 let stack = item.clone().try_into_api().unwrap();
                 assert_eq!(
                     game.storage_transaction(lp, |host, lp, tx| entity.set_item_slot(
-                        host,
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
                         tx,
                         0,
                         Some(stack)
@@ -843,18 +844,18 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
             game.enter_level(lp, Dim::Overworld).unwrap();
             assert!(!lp.common.lv.world.modified.contains(&chunk));
 
-            game.storage_scope(|game, _| {
+            game.storage_scope(lp, |game, lp, _| {
                 // Like `execute in`: the Nether has no open journal to join.
-                game.enter_level(Dim::Nether).unwrap();
+                game.enter_level(lp, Dim::Nether).unwrap();
                 let stone = mod_api::ItemStack::new(
                     mod_api::__private::item_key("minecraft:stone").unwrap(),
                     1,
                 )
                 .unwrap();
                 assert_eq!(
-                    game.storage_transaction(|host, child| entity.set_item_slot(
-                        host,
-                        child,
+                    game.storage_transaction(lp, |host, lp, tx| entity.set_item_slot(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
                         0,
                         Some(stone)
                     )),
@@ -864,7 +865,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                     game.lv.world.modified.contains(&chunk),
                     "committed in the Nether"
                 );
-                game.enter_level(Dim::Overworld).unwrap();
+                game.enter_level(lp, Dim::Overworld).unwrap();
                 ((), false)
             });
             assert!(game.transactions.is_empty());
@@ -949,8 +950,8 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
             // Removed and replaced inside a transaction that then aborts: the handle is stale
             // while it is open, but the index keeps the map bound; the abort brings the very
             // binding back, and the tentative block entity's handle stays stale.
-            let tentative = game.storage_scope(|game, _| {
-                game.journal_remove_block_entity(pos);
+            let tentative = game.storage_scope(lp, |game, lp, _| {
+                game.journal_remove_block_entity(lp, pos);
                 assert_eq!(
                     press_part.state(game, a, Clone::clone),
                     Err(PartStateError::Stale)
@@ -1128,10 +1129,10 @@ fn one_position_replaced_twice_in_an_aborted_transaction_gets_its_original_back(
                 ),
                 Ok(())
             );
-            let tentative = game.storage_scope(|game, _| {
+            let tentative = game.storage_scope(lp, |game, lp, _| {
                 let mut tentative = Vec::new();
                 for value in [20, 30] {
-                    game.journal_remove_block_entity(pos);
+                    game.journal_remove_block_entity(lp, pos);
                     let replacement = press(game, lp, pos);
                     assert_eq!(
                         press_part.edit_state(game, replacement, |_, _tx, n| *n = value),

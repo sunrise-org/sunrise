@@ -129,9 +129,9 @@ mod tests {
                     );
                 }
                 // Not inside a transaction.
-                game.storage_scope(|game, _| {
+                game.storage_scope(lp, |game, lp, _| {
                     assert_eq!(
-                        game.level_find_or_create_portal_exit(overworld, ENTRY, SIZE),
+                        game.level_find_or_create_portal_exit(lp, overworld, ENTRY, SIZE),
                         Err(PortalError::InTransaction)
                     );
                     ((), false)

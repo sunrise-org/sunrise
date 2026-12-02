@@ -45,6 +45,7 @@ pub(crate) mod jukebox_stop_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
+        let disc = ItemStack::new("minecraft:music_disc_cat", 1);
         game.with_turn(|game, lp| {
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -54,9 +55,9 @@ pub(crate) mod jukebox_stop_tests {
                 .pack
                 .assets
                 .registry
-                .default_state("minecraft:jukebox")?;
+                .default_state("minecraft:jukebox")
+                .unwrap();
             lp.common.lv.world.set(0, 64, 0, jukebox).unwrap();
-            let disc = ItemStack::new("minecraft:music_disc_cat", 1);
             sunrise_gameplay::game::dispense_fixture::start_recording();
         });
         f(&mut game, &disc);

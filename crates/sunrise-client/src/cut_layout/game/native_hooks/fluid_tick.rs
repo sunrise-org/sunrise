@@ -57,7 +57,7 @@ mod tests {
                         .world
                         .set(pos.x, pos.y, pos.z, flowing)
                         .unwrap();
-                    game.with_level(|behaviours, level, ticks| {
+                    game.with_level(lp, |behaviours, level, ticks| {
                         level.native_authoritative = true;
                         assert!(!sunrise_world::level::LevelAccess::allow_fluid_tick(
                             level, pos, "water"

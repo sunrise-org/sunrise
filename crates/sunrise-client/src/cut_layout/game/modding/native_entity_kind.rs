@@ -31,15 +31,15 @@ mod tests {
 
         fn read<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
             game: &G,
+            lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
             id: u32,
         ) -> (mod_api::PushReaction, bool) {
-            let entity = game.entity(id).unwrap();
+            let entity = game.entity(lp, id).unwrap();
+            let at = game.at_ref(lp);
+            let host = sunrise_gameplay_common::game::SideAtRef::as_host(&at);
             (
-                entity
-                    .piston_push_reaction(game.as_host())
-                    .unwrap()
-                    .unwrap(),
-                entity.is_hanging(game.as_host()).unwrap().unwrap(),
+                entity.piston_push_reaction(host).unwrap().unwrap(),
+                entity.is_hanging(host).unwrap().unwrap(),
             )
         }
         with_resident_game(|game| {
@@ -54,13 +54,16 @@ mod tests {
                 let mut stand = ArmorStand::new(11, Vec3::ZERO, 0.0);
                 stand.marker = true;
                 lp.common.lv.entities.armor_stands.push(stand);
-                assert!(game.as_console(|game| {
-                    game.run_command("summon minecraft:item_frame 0 64 0 {Facing:2b,Fixed:1b}")
+                assert!(game.as_console(lp, |game, lp| {
+                    game.run_command(
+                        lp,
+                        "summon minecraft:item_frame 0 64 0 {Facing:2b,Fixed:1b}",
+                    )
                 }));
-                assert_eq!(read(game, 10), (PushPull, false));
-                assert_eq!(read(game, 11), (IgnoreEntity, false));
+                assert_eq!(read(game, lp, 10), (PushPull, false));
+                assert_eq!(read(game, lp, 11), (IgnoreEntity, false));
                 assert_eq!(
-                    read(game, lp.common.lv.entities.item_frames[0].id),
+                    read(game, lp, lp.common.lv.entities.item_frames[0].id),
                     (PushPull, true)
                 );
             });
@@ -105,7 +108,7 @@ mod tests {
                     )
                     .unwrap();
                 }
-                assert_eq!(read(game, 11), (PushPull, false));
+                assert_eq!(read(game, lp, 11), (PushPull, false));
                 game.handle_packet(
                     lp,
                     C::SetEntityData(play::SetEntityData {
@@ -114,11 +117,11 @@ mod tests {
                     }),
                 )
                 .unwrap();
-                assert_eq!(read(game, 10), (PushPull, false));
-                assert_eq!(read(game, 11), (IgnoreEntity, false));
-                assert_eq!(read(game, 12), (PushPull, true));
-                assert_eq!(read(game, 13), (PushPull, false));
-                assert_eq!(read(game, 14), (IgnoreEntity, false));
+                assert_eq!(read(game, lp, 10), (PushPull, false));
+                assert_eq!(read(game, lp, 11), (IgnoreEntity, false));
+                assert_eq!(read(game, lp, 12), (PushPull, true));
+                assert_eq!(read(game, lp, 13), (PushPull, false));
+                assert_eq!(read(game, lp, 14), (IgnoreEntity, false));
 
                 let stale = EntityRef::new(mod_api::WorldEpoch::new(0), 11);
                 assert_eq!(

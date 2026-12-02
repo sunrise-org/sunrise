@@ -171,7 +171,7 @@ fn scene(
         let (ok, said) = run(game, lp, &command);
         assert!(ok, "{command}: {said:?}");
     }
-    let (_, gossips) = run(game, &format!("data get entity {VILLAGER} Gossips"));
+    let (_, gossips) = run(game, lp, &format!("data get entity {VILLAGER} Gossips"));
     assert!(gossips.concat().contains("[I; 0, 0, 0, 2]"), "{gossips:?}");
 }
 

@@ -80,12 +80,13 @@ pub(crate) mod tests {
                         });
                         let stack = test_snapshot(&ItemStack::new("minecraft:stick", 2));
                         for commit in [false, true] {
-                            let mut access = GeneralTickAccess {
-                                game: &mut *game,
-                                subject: EntityRef::new(epoch, id),
-                                kind: "test:robot",
-                                kind_key: None,
-                            };
+                            let mut access = GeneralTickAccess::new(
+                                lp,
+                                game,
+                                EntityRef::new(epoch, id),
+                                "test:robot",
+                                None,
+                            );
                             let mut scope = EntityServerScope::new(&mut access);
                             let result = scope.transaction(|scope, _| {
                                 assert_eq!(

@@ -504,8 +504,9 @@ pub(crate) mod tests {
                                 let old_parse =
                                     game.ui.dispatcher.0.parse("retained", &game.ui.registries);
                                 let old_context = old_parse.executable().unwrap().0;
-                                let (result, outcome) = game.recording_command_outcome(|game| {
-                                    game.execute_line("retained", game.server_source())
+                                let (result, outcome) = game.recording_command_outcome(lp, |game, lp| {
+                                    let source = game.server_source(lp);
+                                    game.execute_line(lp, "retained", source)
                                 });
                                 assert_eq!(result, Ok(0));
                                 assert_eq!(outcome, Some((true, 0)));

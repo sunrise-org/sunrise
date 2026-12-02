@@ -102,7 +102,7 @@ pub(crate) mod tests {
             stack.data_mut().map_id = Some(map_id);
 
             // Without can_place_on, use_map_on_banner fails in adventure mode.
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(!game.use_map_on_banner(lp, &hit, &stack, &stack));
             assert!(game.map(map_id).unwrap().banners.is_empty());
 
@@ -114,7 +114,7 @@ pub(crate) mod tests {
                     Tag::List(vec![Tag::String("minecraft:red_banner".into())]),
                 )])),
             );
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_map_on_banner(lp, &hit, &stack, &stack));
             assert_eq!(game.map(map_id).unwrap().banners.len(), 1);
             assert_eq!(game.map(map_id).unwrap().banners[0].pos, pos);

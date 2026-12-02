@@ -44,7 +44,7 @@ fn a_click_from_inside_a_scaffolding_block_places_on_the_opposite_face() {
                 f64::from(COLUMN[2]) + 0.5,
             ),
         )));
-        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:scaffolding", 1));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:scaffolding", 1));
         lp.common.pl.yaw = 0.0;
         lp.common.pl.pitch = -90.0;
         set_sneak(game, lp, true);

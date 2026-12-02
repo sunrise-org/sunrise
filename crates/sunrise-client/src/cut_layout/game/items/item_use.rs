@@ -395,7 +395,7 @@ pub(crate) mod interact_vibration_tests {
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             super::super::native_entity_refs::tests::bind_local_player(game, lp, 41, 123);
-            *game.held_mut(&lp.common) = Some(ItemStack::new(held, 1));
+            *game.held_mut(&mut lp.common) = Some(ItemStack::new(held, 1));
             sunrise_gameplay::game::dispense_fixture::start_recording();
             RECORDING.set(true);
         });
@@ -563,7 +563,7 @@ pub(crate) mod interact_vibration_tests {
                     player.health.food.food = 10;
                     lp.common.pl.player = Some(Box::new(player));
                     lp.common.pl.creative = false;
-                    *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:rotten_flesh", 1));
+                    *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:rotten_flesh", 1));
                     lp.common
                         .lv
                         .world
@@ -785,7 +785,7 @@ pub(crate) mod interact_vibration_tests {
                 );
                 assert!(lp.common.pl.hook.is_none());
                 let rod = ItemStack::new("ruby:rod", 1);
-                *game.held_mut(&lp.common) = Some(rod.clone());
+                *game.held_mut(&mut lp.common) = Some(rod.clone());
                 assert!(game.main_hand_rod(lp));
                 let used_before = lp.common.pl.stats.get("used", "ruby:rod");
                 let vanilla_before = lp.common.pl.stats.get("used", "minecraft:fishing_rod");
@@ -854,12 +854,12 @@ pub(crate) mod interact_vibration_tests {
                         .unwrap(),
                     ),
                 );
-                *game.held_mut(&lp.common) = Some(silent.clone());
+                *game.held_mut(&mut lp.common) = Some(silent.clone());
                 EVENTS.with(|events| events.borrow_mut().clear());
                 assert!(game.use_fishing_rod(lp, &silent));
                 assert!(game.use_fishing_rod(lp, &silent));
                 EVENTS.with(|events| assert!(events.borrow().is_empty()));
-                *game.held_mut(&lp.common) = Some(rod.clone());
+                *game.held_mut(&mut lp.common) = Some(rod.clone());
                 assert!(game.use_fishing_rod(lp, &rod));
                 lp.common
                     .pl
@@ -872,7 +872,7 @@ pub(crate) mod interact_vibration_tests {
                     .get("minecraft:fishing_rod")
                     .unwrap()
                     .max_damage;
-                game.held_mut(&lp.common).as_mut().unwrap().damage = max - 1;
+                game.held_mut(&mut lp.common).as_mut().unwrap().damage = max - 1;
                 EVENTS.with(|events| events.borrow_mut().clear());
                 assert!(game.use_fishing_rod(lp, &rod));
                 EVENTS.with(|events| assert!(events.borrow().is_empty(), "{:?}", *events.borrow()));

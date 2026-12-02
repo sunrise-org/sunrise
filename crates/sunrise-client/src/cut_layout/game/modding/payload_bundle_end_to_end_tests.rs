@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use mod_api::{
     ConnectionType, Hooks, IPayloadContext, IPayloadHandler, ModEntry, PayloadAccepted,
     PayloadBundle, PayloadBytes, PayloadHandleError, PayloadId, Registrar, RegistrationContext,
-    ServerHost, ToClient,
+    ClientHost, ServerHost, ToClient,
     prelude::{PayloadsClientHost as _, ServicesServerHost as _},
 };
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
@@ -112,8 +112,8 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                             .clone()
                             .expect("third token registered");
 
-                        pair.call(move |server| {
-                            let players = server.players().server_players();
+                        pair.call(move |server| server.with_turn(|server, lp| {
+                            let players = server.native_server_players();
                             assert_eq!(players.len(), 1);
                             let player = players[0];
                             assert_eq!(
@@ -124,7 +124,7 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                             // Aborted root transaction must publish nothing.
                             let mut rolled_back = PayloadBundle::new();
                             rolled_back.push(&first, &999).unwrap();
-                            server.storage_scope(|server, _| {
+                            server.storage_scope(lp, |server, _, _| {
                                 assert_eq!(
                                     rolled_back.send(server, player),
                                     Ok(PayloadAccepted::Queued)
@@ -144,17 +144,23 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                                 )
                                 .push(&third, &33)
                                 .unwrap();
-                            let accepted = server.storage_scope(|server, _| {
+                            let accepted = server.storage_scope(lp, |server, _, _| {
                                 let host: &mut dyn ServerHost = server;
                                 (host.send_bundled_payloads(&[player], &bundle), true)
                             });
                             assert_eq!(accepted, Ok(1));
-                        });
+                        }));
 
-                        assert_eq!(
-                            pair.client.server_connection_type(),
-                            Some(ConnectionType::Sunrise)
-                        );
+                        pair.client.with_here(|client, clp| {
+                            let host = sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: &*client,
+                                lp: &*clp,
+                            };
+                            assert_eq!(
+                                (&host as &dyn ClientHost).server_connection_type(),
+                                Some(ConnectionType::Sunrise)
+                            );
+                        });
                         pair.client.wait_for_test_remote_event(|event| {
                             matches!(event, crate::net::Event::Bundle(_))
                         });
@@ -162,7 +168,8 @@ fn server_bundled_payloads_apply_three_client_handlers_in_one_turn() {
                             received.lock().unwrap().is_empty(),
                             "receiving Event::Bundle alone must not run main-thread handlers yet"
                         );
-                        pair.client.poll_remote_events(true).unwrap();
+                        pair.client
+                            .with_here(|client, clp| client.poll_remote_events(clp, true).unwrap());
                         assert_eq!(
                             *received.lock().unwrap(),
                             vec![

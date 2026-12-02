@@ -52,9 +52,9 @@ mod tests {
     #[ignore = "daily"]
     fn navigation_starts_a_real_path_and_refuses_stale_handles() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, balance| {
-                game.with_turn(|game, lp2| {
-                game.lv
+            |game, lp, balance| {
+                let lp2 = &mut *lp;
+                lp2.common.lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -66,7 +66,7 @@ mod tests {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.lv.world.set(x, 64, z, stone).unwrap();
+                        lp2.common.lv.world.set(x, 64, z, stone).unwrap();
                     }
                 }
                 let kind = game
@@ -77,7 +77,7 @@ mod tests {
                     .clone();
                 let mut zombie = Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
                 zombie.ground.on_ground = true;
-                game.lv.entities.mobs.push(zombie);
+                lp2.common.lv.entities.mobs.push(zombie);
                 let entity = game.entity(99).unwrap();
                 let mob = game.mob(entity).unwrap();
                 assert_eq!(mob.is_done(game), Some(true));
@@ -89,7 +89,7 @@ mod tests {
                 },
             );
                 assert_eq!(mob.is_done(game), Some(false));
-                assert_eq!(game.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert_eq!(lp2.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
                 assert!(!mob.move_to(game, [f64::NAN, 65.0, 3.5], 1.0));
                 assert_eq!(mob.is_done(game), Some(false));
                 assert!(mob.stop(game));
@@ -106,16 +106,16 @@ mod tests {
                     assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.path, path);
                     mob.stop(game);
                 };
-                let top = f64::from(game.lv.world.top_y() - 1);
-                let bottom = f64::from(game.lv.world.bottom_y());
+                let top = f64::from(lp2.common.lv.world.top_y() - 1);
+                let bottom = f64::from(lp2.common.lv.world.bottom_y());
                 compare_extreme(game, lp2, 2_000_000_000.0, top);
                 compare_extreme(game, lp2, -2_000_000_000.0, bottom);
-                game.lv.world.shape =
+                lp2.common.lv.world.shape =
                     sunrise_level::chunk::LevelShape::new(0, 128, 128, true, false).unwrap();
-                assert_eq!(game.lv.world.shape.max_y(), 128);
+                assert_eq!(lp2.common.lv.world.shape.max_y(), 128);
                 compare_extreme(game, lp2, 2_000_000_000.0, 127.0);
                 compare_extreme(game, lp2, -2_000_000_000.0, 0.0);
-                game.lv.world.shape = sunrise_level::chunk::LevelShape::OVERWORLD;
+                lp2.common.lv.world.shape = sunrise_level::chunk::LevelShape::OVERWORLD;
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
                     99,
@@ -123,14 +123,14 @@ mod tests {
                 assert!(!stale.move_to(game, [5.0, 65.0, 3.0], 1.0));
                 assert!(!stale.stop(game));
                 assert_eq!(stale.is_done(game), None);
-                let taken = game.lv.entities.mobs.lift();
+                let taken = lp2.common.lv.entities.mobs.lift();
                 assert_eq!(mob.is_done(game), None);
                 assert!(!mob.stop(game));
-                game.lv
+                lp2.common.lv
                     .entities
                     .mobs
                     .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                game.lv
+                lp2.common.lv
                     .entities
                     .armor_stands
                     .push(sunrise_sim::entities::ArmorStand::new(102, Vec3::ZERO, 0.0));
@@ -144,7 +144,7 @@ mod tests {
                     .get("minecraft:parrot")
                     .unwrap()
                     .clone();
-                game.lv
+                lp2.common.lv
                     .entities
                     .mobs
                     .push(Mob::new(100, parrot, Vec3::new(3.5, 66.0, 5.5), 0.0));
@@ -152,14 +152,13 @@ mod tests {
                 assert!(flying.move_to(game, [9.5, 66.0, 5.5], 1.0));
                 assert_eq!(flying.is_done(game), Some(false));
                 let cod = game.res.mob_types().get("minecraft:cod").unwrap().clone();
-                game.lv
+                lp2.common.lv
                     .entities
                     .mobs
                     .push(Mob::new(101, cod, Vec3::new(3.5, 65.0, 7.5), 0.0));
                 let fish = game.mob(game.entity(101).unwrap()).unwrap();
                 assert!(!fish.move_to(game, [9.5, 65.0, 7.5], 1.0));
                 assert_eq!(fish.is_done(game), Some(true));
-            });
             },
         );
     }

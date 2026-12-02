@@ -34,7 +34,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 level.set_raw(BlockPos::new(2, 64, 2), piston);
                 level.set_raw(BlockPos::new(1, 64, 2), power);
                 level.set_raw(BlockPos::new(3, 64, 2), block);
@@ -76,7 +76,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 },
             );
             lp.common.pl.container = Some(from);
-            game.with_level(|b, level, ticks| {
+            game.with_level(lp, |b, level, ticks| {
                 b.client_block_event(
                     level,
                     ticks,
@@ -114,7 +114,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
             game.restore_moving_piston(&mut lp.common, at, moving, Some(&extras));
             for _ in 0..10 {
                 lp.common.lv.world.game_time += 1;
-                game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
+                game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
             assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
             assert!(lp.common.lv.world.block_entities.get(&from).is_none());

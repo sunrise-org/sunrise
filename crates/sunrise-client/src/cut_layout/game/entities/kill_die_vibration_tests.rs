@@ -15,27 +15,26 @@ pub(crate) const PIG: &str = "00000251-0000-0000-0000-000000000001";
 pub(crate) fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
-        game.build_registries();
-        game.load_server_loot();
-        game.set_allow_commands(true);
-        lp.common.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
-        // The sensor joins the listeners through the level's own index.
-        game.sculk_prepare(lp);
-        assert!(game.run_command(lp, "setblock 8 100 8 sculk_sensor"));
-        game.sculk_sync_index(lp);
-        assert!(game.run_command(
-        lp, "summon pig 5.5 100 8.5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,UUID:[I;593,0,0,1]}"
-    ));
+            game.build_registries();
+            game.load_server_loot();
+            game.set_allow_commands(true);
+            lp.common.lv.world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
+            // The sensor joins the listeners through the level's own index.
+            game.sculk_prepare(lp);
+            assert!(game.run_command(lp, "setblock 8 100 8 sculk_sensor"));
+            game.sculk_sync_index(lp);
+            assert!(game.run_command(
+                lp,
+                "summon pig 5.5 100 8.5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,UUID:[I;593,0,0,1]}"
+            ));
+        });
         test(game);
-    });
     });
 }
 
@@ -135,12 +134,12 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             );
             // A kill that finds no one posts nothing.
             let none = deaths(game, |g| {
-                assert!(!run(g, "kill @e[type=pig,tag=h251_none]").0);
+                assert!(!run(g, lp, "kill @e[type=pig,tag=h251_none]").0);
             });
             assert_eq!(none, []);
             let posted = deaths(game, |g| {
                 assert_eq!(
-                    run(g, &format!("kill {PIG}")),
+                    run(g, lp, &format!("kill {PIG}")),
                     (true, vec!["Killed Pig".to_owned()])
                 );
             });
@@ -167,10 +166,10 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             assert!(said.contains("minecraft:entity_die"), "{said}");
             assert!(said.contains("[5.5d, 100.0d, 8.5d]"), "{said}");
             // Killed again: no second hit, no second event.
-            let again = deaths(game, |g| assert!(run(g, &format!("kill {PIG}")).0));
+            let again = deaths(game, |g| assert!(run(g, lp, &format!("kill {PIG}")).0));
             assert_eq!(again, []);
             // The next tick's death phase posts no second event; the body stays.
-            let later = deaths(game, |g| g.tick_creature_entities().unwrap());
+            let later = deaths(game, |g| g.tick_creature_entities(lp).unwrap());
             assert_eq!(later, [], "no next-tick duplicate");
             assert!(
                 lp.common
@@ -194,7 +193,7 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
                         .count()
                 };
             assert_eq!(porkchops(game, lp), 1, "its loot dropped");
-            let _ = deaths(game, |g| g.tick_creature_entities().unwrap());
+            let _ = deaths(game, |g| g.tick_creature_entities(lp).unwrap());
             assert_eq!(porkchops(game, lp), 1, "and only once");
         });
     });

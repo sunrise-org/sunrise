@@ -18,11 +18,8 @@ fn game(
     resources: &mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        set_up(game, lp);
-        fixture
-    })
+    fixture.game_mut().with_turn(|game, lp| set_up(game, lp));
+    fixture
 }
 
 fn set_up(
@@ -64,10 +61,10 @@ fn use_block(
     lp.common.lv.entities.dropped.clear();
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
-    *game.held_mut(&lp.common) = stack;
+    *game.held_mut(&mut lp.common) = stack;
     let used = game.use_hand(lp, Some(&hit)).unwrap();
     game.server.forced_hit = None;
-    *game.held_mut(&lp.common) = None;
+    *game.held_mut(&mut lp.common) = None;
     used
 }
 
@@ -246,8 +243,8 @@ fn harvest_game<'a>(
                 .collect(),
         ));
         game.server_items = Some(std::sync::Arc::new(items));
-        (published, game)
-    })
+    });
+    (published, game)
 }
 
 /// Clicks a ripe bush at `[14, 100, 2]` and returns the sorted item ids it dropped.

@@ -177,17 +177,16 @@ pub(in crate::game) fn reload(
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     server: &[sunrise_client::packs::Pack],
 ) {
+    let settings = game
+        .capture_candidate_settings(&game.options.resources)
+        .unwrap();
+    let listeners = game.register_client_reload_listeners(lp, &settings);
     let staged = stage_pack(
         &game.vanilla_root(),
         &[],
         server,
         &game.mods,
-        game.register_client_reload_listeners(
-            lp,
-            &game
-                .capture_candidate_settings(&game.options.resources)
-                .unwrap(),
-        ),
+        listeners,
         &[],
         &game.pack.assets,
         &game.res,

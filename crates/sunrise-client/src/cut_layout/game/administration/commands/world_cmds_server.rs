@@ -283,7 +283,8 @@ pub(crate) mod vehicle_damage_command_tests {
                     assert!(g.loaded && g.placed);
                     assert_eq!(g.game_mode, 1);
                     assert_eq!(
-                        game.for_player(lp, Target::Guest(conn), |g, lp| g
+                        game.for_player(lp, Target::Guest(conn), |_, lp| lp
+                            .common
                             .pl
                             .player
                             .as_mut()
@@ -296,11 +297,12 @@ pub(crate) mod vehicle_damage_command_tests {
                 // Existing guest-issued Player path is positive before direct Guest dispatch.
                 assert_eq!(
                     game.for_player(lp, Target::Guest(2), |g, lp| g
-                        .run_command("attribute @s minecraft:armor base set 3")),
+                        .run_command(lp, "attribute @s minecraft:armor base set 3")),
                     Some(true)
                 );
                 assert_eq!(
-                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                    game.for_player(lp, Target::Guest(2), |_, lp| lp
+                        .common
                         .pl
                         .player
                         .as_mut()
@@ -317,7 +319,8 @@ pub(crate) mod vehicle_damage_command_tests {
                 let issuer = game.server.chat_capture.take().unwrap();
                 // This assertion fails old on the actual guest model, not feedback alone.
                 assert_eq!(
-                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                    game.for_player(lp, Target::Guest(2), |_, lp| lp
+                        .common
                         .pl
                         .player
                         .as_mut()
@@ -345,7 +348,8 @@ pub(crate) mod vehicle_damage_command_tests {
                     2.0
                 );
                 assert_eq!(
-                    game.for_player(lp, Target::Guest(3), |g, lp| g
+                    game.for_player(lp, Target::Guest(3), |_, lp| lp
+                        .common
                         .pl
                         .player
                         .as_mut()
@@ -355,7 +359,8 @@ pub(crate) mod vehicle_damage_command_tests {
                     Some(0.0)
                 );
                 assert_eq!(
-                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                    game.for_player(lp, Target::Guest(2), |_, lp| lp
+                        .common
                         .pl
                         .player
                         .as_mut()
@@ -381,7 +386,8 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert!(game.run_command(lp, "attribute Bob minecraft:armor base reset"));
                 assert_eq!(game.server.chat_capture.take().unwrap().len(), 1);
                 assert_eq!(
-                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                    game.for_player(lp, Target::Guest(2), |_, lp| lp
+                        .common
                         .pl
                         .player
                         .as_mut()

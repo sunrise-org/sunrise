@@ -146,10 +146,11 @@ fn block_parts_xp_and_explosion_contract() {
                 let spawner = registry.default_state("minecraft:spawner").unwrap();
                 let pos = BlockPos::new(1, 64, 1);
                 let drop = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                             state,
                             tool: Option<&sunrise_items::items::ItemStack>,
                             override_xp| {
-                    game.with_level(|_, level, _| {
+                    game.with_level(lp, |_, level, _| {
                         let block_entity = level.resident_block_entity(pos);
                         level.block_dropped(
                             pos,
@@ -166,34 +167,34 @@ fn block_parts_xp_and_explosion_contract() {
                 let emerald = registry.default_state("minecraft:emerald_ore").unwrap();
                 lp.common.lv.world.random =
                     sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
-                assert_eq!(drop(game, emerald, None, None), 4);
-                assert_eq!(drop(game, ore, None, None), 7);
-                assert_eq!(drop(game, stone, None, None), 0);
+                assert_eq!(drop(game, lp, emerald, None, None), 4);
+                assert_eq!(drop(game, lp, ore, None, None), 7);
+                assert_eq!(drop(game, lp, stone, None, None), 0);
                 let mut canceled = false;
                 let mut xp = None;
                 game.native_break_block(lp, [1, 64, 1], ore, &mut canceled, &mut xp);
                 assert_eq!(xp, Some(7));
-                assert_eq!(drop(game, ore, None, xp), 7);
+                assert_eq!(drop(game, lp, ore, None, xp), 7);
                 add.store(true, Ordering::Relaxed);
                 xp = None;
                 game.native_break_block(lp, [1, 64, 1], ore, &mut canceled, &mut xp);
                 assert_eq!(seen.lock().unwrap().as_slice(), &[Some(7), Some(7)]);
-                assert_eq!(drop(game, ore, None, xp), 10);
+                assert_eq!(drop(game, lp, ore, None, xp), 10);
                 let mut silk = sunrise_items::items::ItemStack::new("minecraft:diamond_pickaxe", 1);
                 silk.extra
                     .get_or_insert_with(Default::default)
                     .enchantments
                     .push(("minecraft:silk_touch".into(), 1));
-                assert_eq!(drop(game, ore, Some(&silk), None), 0);
-                assert_eq!(drop(game, ore, Some(&silk), xp), 10);
-                *game.held_mut(&lp.common) = Some(silk.clone());
+                assert_eq!(drop(game, lp, ore, Some(&silk), None), 0);
+                assert_eq!(drop(game, lp, ore, Some(&silk), xp), 10);
+                *game.held_mut(&mut lp.common) = Some(silk.clone());
                 xp = None;
                 game.native_break_block(lp, [1, 64, 1], ore, &mut canceled, &mut xp);
                 assert_eq!(seen.lock().unwrap().last(), Some(&Some(0)));
                 assert_eq!(xp, Some(3));
-                assert_eq!(drop(game, ore, Some(&silk), xp), 3);
-                *game.held_mut(&lp.common) = None;
-                assert_eq!(drop(game, spawner, Some(&silk), None), 7);
+                assert_eq!(drop(game, lp, ore, Some(&silk), xp), 3);
+                *game.held_mut(&mut lp.common) = None;
+                assert_eq!(drop(game, lp, spawner, Some(&silk), None), 7);
                 for (answer, expected) in [
                     (-1, 0),
                     (50_000, 50_000),
@@ -201,7 +202,7 @@ fn block_parts_xp_and_explosion_contract() {
                     (7, 7),
                 ] {
                     amount.store(answer, Ordering::Relaxed);
-                    assert_eq!(drop(game, ore, None, None), expected);
+                    assert_eq!(drop(game, lp, ore, None, None), expected);
                 }
                 let chest = registry.default_state("minecraft:chest").unwrap();
                 let start = ExplosionStart::from(mod_api::__private::built::ExplosionStart {
@@ -224,7 +225,7 @@ fn block_parts_xp_and_explosion_contract() {
                     (1, 64, 1),
                     sunrise_level::containers::BlockEntity::Chest(contents),
                 );
-                assert_eq!(drop(game, chest, None, None), 7);
+                assert_eq!(drop(game, lp, chest, None, None), 7);
                 cancel_blast.store(true, Ordering::Relaxed);
                 game.server_explode(lp, start.center, 4.0, BlockInteraction::Destroy, false)
                     .unwrap();

@@ -61,8 +61,7 @@ fn game_with_guest<'a>(
     mpsc::Receiver<Out>,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let rx = fixture.game_mut().with_turn(|game, lp| {
         lp.common
             .lv
             .world
@@ -119,8 +118,9 @@ fn game_with_guest<'a>(
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        (fixture, rx)
-    })
+        rx
+    });
+    (fixture, rx)
 }
 
 /// The warps command in the server's dispatcher and in every player's tree: `/warp` for everyone,
@@ -419,7 +419,7 @@ fn oversized_entries_drop_individually_and_large_regular_replies_sort_before_tru
 
         let prefix = "a".repeat(32001);
         assert_eq!(
-            suggestions(game, &rx, &format!("mixed {prefix}a")),
+            suggestions(game, lp, &rx, &format!("mixed {prefix}a")),
             [format!("{prefix}{}", "b".repeat(766)), "short".into()]
         );
 

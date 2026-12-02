@@ -499,18 +499,18 @@ fn mob_inner_first_binding_commit_outer_abort_invalidates_retained_row() {
             let id = game.load_mob(lp, Tag::Compound(tag), None).unwrap();
             let holder = Holder::Entity(id);
             let mut retained = None;
-            let result: Result<(), AttachmentError> = game.storage_transaction(|host, _| {
-                let parent_query = host.query(value_key).unwrap();
-                let inner: Result<(), AttachmentError> = host.storage_transaction(|host, _| {
+            let result: Result<(), AttachmentError> = game.storage_transaction(lp, |host, lp, _| {
+                let parent_query = sunrise_gameplay::game::server_side::ServerAt { g: host, lp }.query(value_key).unwrap();
+                let inner: Result<(), AttachmentError> = host.storage_transaction(lp, |host, lp, _| {
                     assert!(matches!(
                         parent_query.iter().try_next(),
                         Err(mod_api::AttachmentRowError::OutsideTransaction)
                     ));
-                    value_key.set(host, holder, 13)?;
-                    let query = host.query_mut(value_key).unwrap();
+                    value_key.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, holder, 13)?;
+                    let query = sunrise_gameplay::game::server_side::ServerAt { g: host, lp }.query_mut(value_key).unwrap();
                     let row = query.iter().try_next().unwrap().unwrap();
                     assert_eq!(
-                        row.with_value(host.attachment_read_scope().unwrap(), |value| *value),
+                        row.with_value(sunrise_gameplay::game::server_side::ServerAt { g: host, lp }.attachment_read_scope().unwrap(), |value| *value),
                         Ok(13)
                     );
                     retained = Some(query);

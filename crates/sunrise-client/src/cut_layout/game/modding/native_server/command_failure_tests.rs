@@ -142,10 +142,11 @@ fn executor_failure_respects_source_silence_and_stores_zero() {
                             assert_eq!(calls.load(Ordering::Relaxed), 2);
 
                             // The guest route serializes these lines to SystemChat.
-                            let ((ok, chat), outcome) = game.recording_command_outcome(|game| {
-                                game.run_guest_command_told(command("rejectinvalid", false))
-                                    .unwrap()
-                            });
+                            let ((ok, chat), outcome) =
+                                game.recording_command_outcome(lp, |game, lp| {
+                                    game.run_guest_command_told(lp, command("rejectinvalid", false))
+                                        .unwrap()
+                                });
                             assert!(!ok);
                             assert_eq!(outcome, Some((false, 0)));
                             assert_eq!(chat.len(), 1);
@@ -258,10 +259,11 @@ fn a_failure_line_then_zero_is_a_red_line_and_a_zero_result() {
                                 quiet,
                             };
 
-                            let ((ok, chat), outcome) = game.recording_command_outcome(|game| {
-                                game.run_guest_command_told(command("failzero", false))
-                                    .unwrap()
-                            });
+                            let ((ok, chat), outcome) =
+                                game.recording_command_outcome(lp, |game, lp| {
+                                    game.run_guest_command_told(lp, command("failzero", false))
+                                        .unwrap()
+                                });
                             assert!(ok, "the command ran");
                             assert_eq!(outcome, Some((true, 0)));
                             assert_eq!(chat.len(), 1);

@@ -37,7 +37,7 @@ fn enchant_reports_single_target_errors_and_counts_only_compatible_living_target
             "summon zombie 8 64 4 {NoAI:1b,equipment:{mainhand:{id:\"minecraft:stick\",count:1,components:{\"minecraft:custom_name\":\"Not a trident\"}}}}",
             "summon zombie 9 64 4 {NoAI:1b,Tags:[\"empty_hand\"]}",
         ] {
-            assert!(game.as_console(|g| g.run_command(command)), "{command}");
+            assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)), "{command}");
         }
         let empty_hand = ItemStack::new(TRIDENT, 0);
         lp.common.lv

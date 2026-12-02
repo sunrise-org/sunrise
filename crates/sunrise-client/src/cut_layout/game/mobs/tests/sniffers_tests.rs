@@ -23,8 +23,9 @@ fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 }
 
 /// A digging sniffer at `(8.5, 100, 8.5)`, facing +z, its head above the stone.
-fn digging_sniffer<'g>(
-    game: &mut impl sunrise_gameplay_common::game::SideGame<'g>,
+fn digging_sniffer<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
+    game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
 ) -> (u32, [i32; 3]) {
     let kind = game
         .res
@@ -35,7 +36,7 @@ fn digging_sniffer<'g>(
     let mut m = Mob::new(42, kind, Vec3::new(8.5, 100.0, 8.5), 0.0);
     sniffer::set_state(&mut m, sniffer::DIGGING);
     let head = sniffer::head_block(&m);
-    game.lv.entities.mobs.push(m);
+    lp.common.lv.entities.mobs.push(m);
     (42, head)
 }
 
@@ -48,7 +49,7 @@ fn posted() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
 fn digging_posts_entity_action_every_ten_ticks_outside_the_dust_window() {
     game(|game| {
         game.with_turn(|game, lp| {
-            let (id, head) = digging_sniffer(game);
+            let (id, head) = digging_sniffer(game, lp);
             let at = [
                 head[0] as f64 + 0.5,
                 head[1] as f64 + 0.5,
@@ -107,7 +108,7 @@ fn a_silent_sniffer_still_plays_the_local_searching_and_hit_sounds() {
                 Vec3::new(8.5, 100.0, 8.5),
             )));
             lp.common.lv.entities.mobs.clear();
-            let _ = digging_sniffer(game);
+            let _ = digging_sniffer(game, lp);
             lp.common.lv.entities.mobs[0].silent = true;
             lp.common.lv.entities.mobs[0].age = 20;
             sniffer::set_state(&mut lp.common.lv.entities.mobs[0], sniffer::SEARCHING);

@@ -268,15 +268,20 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
         fn check<'g, G>(
             game: &mut G,
+            lp: &mut sunrise_gameplay_common::game::Turn<
+                <G as sunrise_gameplay_common::game::SideGame<'g>>::TurnSide,
+            >,
             client: bool,
             parts: bool,
             enabled: &Arc<AtomicBool>,
             unbreakable: &Arc<AtomicU8>,
             mods: &Mods,
         ) where
-            G: sunrise_gameplay_common::game::SideGame<'g> + Host,
+            G: sunrise_gameplay_common::game::SideGame<'g>,
         {
-            let host = &*game as &dyn Host;
+            use sunrise_gameplay_common::game::SideAtRef as _;
+            let at = game.at_ref(lp);
+            let host = at.as_host();
             let registry = game.pack.assets.registry;
             let a = state(registry, "test:lock", &[("locked", "false")]);
             let z = state(registry, "test:lock", &[("locked", "true")]);
@@ -286,12 +291,13 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
             let torch = host.block_state_id("minecraft:torch").unwrap();
             // The callback view exposes the same table, without needing a resident block.
             let level = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
+                lp,
                 game,
                 LevelRef::new(
                     game.native_lifecycle.epoch().unwrap(),
                     DimensionKey::OVERWORLD,
                 ),
-                &game.lv.world,
+                &lp.common.lv.world,
             );
             for facts in [host.block_states(), level.block_states()] {
                 for (state, expected) in [
@@ -362,7 +368,7 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
                 // Every reaction loses to the hardness refusal, including popped.
                 for reaction in 0..5 {
                     unbreakable.store(reaction, Ordering::Relaxed);
-                    game.resolve_parts().unwrap();
+                    game.resolve_parts(lp).unwrap();
                     exercise(
                         game.res.behaviours(),
                         registry,
@@ -378,10 +384,9 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
             if parts {
                 unbreakable.store(0, Ordering::Relaxed);
                 enabled.store(false, Ordering::Relaxed);
+                let at = game.at_ref(lp);
                 assert_eq!(
-                    (&*game as &dyn Host)
-                        .block_states()
-                        .piston_push_reaction(a_api),
+                    at.as_host().block_states().piston_push_reaction(a_api),
                     Ok(Some(PushReaction::Immoveable))
                 );
                 enabled.store(true, Ordering::Relaxed);
@@ -394,14 +399,13 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
             };
             mod_platform::testing::with_mods(after, || {
                 if parts {
-                    game.resolve_parts().unwrap();
+                    game.resolve_parts(lp).unwrap();
                     assert!(!mod_api::__private::has_scoped_hook(
                         HookId::PistonPushReaction
                     ));
+                    let at = game.at_ref(lp);
                     assert_eq!(
-                        (&*game as &dyn Host)
-                            .block_states()
-                            .piston_push_reaction(a_api),
+                        at.as_host().block_states().piston_push_reaction(a_api),
                         Ok(Some(PushReaction::PushPull))
                     );
                     exercise(
@@ -416,7 +420,7 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
                 }
                 // Reinstall the actual resolved parts as reload does. None restores properties.
                 enabled.store(false, Ordering::Relaxed);
-                game.resolve_parts().unwrap();
+                game.resolve_parts(lp).unwrap();
                 assert_eq!(
                     game.res.behaviours().piston_reaction(a),
                     EngineReaction::PushPull
@@ -446,13 +450,21 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
             with_game_role_client(
                 root.prepared().to_path_buf(),
                 ExecutionRole::Client,
-                |game| check(game, client, parts, &enabled, &unbreakable, &mods),
+                |game| {
+                    game.with_here(|game, lp| {
+                        check(game, lp, client, parts, &enabled, &unbreakable, &mods)
+                    })
+                },
             );
         } else {
             with_game_role(
                 root.prepared().to_path_buf(),
                 ExecutionRole::IntegratedServer,
-                |game| check(game, client, parts, &enabled, &unbreakable, &mods),
+                |game| {
+                    game.with_turn(|game, lp| {
+                        check(game, lp, client, parts, &enabled, &unbreakable, &mods)
+                    })
+                },
             );
         }
     });
@@ -577,7 +589,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
             let piston = state(registry, "minecraft:sticky_piston", &[("facing", "east")]);
             let chest = registry.default_state("minecraft:chest").unwrap();
             let power = registry.default_state("minecraft:redstone_block").unwrap();
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 level.set_raw(BlockPos::new(2, 64, 2), piston);
                 level.set_raw(BlockPos::new(1, 64, 2), power);
                 level.set_raw(BlockPos::new(3, 64, 2), chest);
@@ -598,7 +610,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
             );
             assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
             assert!(lp.common.lv.entities.dropped.is_empty());
-            game.with_level(|b, level, ticks| {
+            game.with_level(lp, |b, level, ticks| {
                 b.client_block_event(
                     level,
                     ticks,
@@ -618,7 +630,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
             }
             for _ in 0..4 {
                 lp.common.lv.world.game_time += 1;
-                game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
+                game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
             assert!(lp.common.lv.block_ticks.moving_pistons.is_empty());
             assert!(lp.common.lv.world.block_entities.carried(&(4, 64, 2)).is_none());
@@ -664,7 +676,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
             }
             if case == "push-carry" {
                 let before = asks.load(Ordering::Relaxed);
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     level.set_raw(
                         BlockPos::new(1, 64, 2),
                         registry.default_state("minecraft:air").unwrap(),
@@ -679,7 +691,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 });
                 for _ in 0..4 {
                     lp.common.lv.world.game_time += 1;
-                    game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
+                    game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
                 }
                 assert_eq!(
                     asks.load(Ordering::Relaxed),
@@ -839,7 +851,7 @@ fn piston_push_reaction_unowned_vanilla_data_stays_refused() {
                 let comparator = registry.default_state("minecraft:comparator").unwrap();
                 let piston = state(registry, "minecraft:piston", &[("facing", "east")]);
                 let power = registry.default_state("minecraft:redstone_block").unwrap();
-                game.with_level(|_, level, _| {
+                game.with_level(lp, |_, level, _| {
                     level.set_raw(BlockPos::new(2, 64, 2), piston);
                     level.set_raw(BlockPos::new(1, 64, 2), power);
                     level.set_raw(BlockPos::new(3, 64, 2), comparator);
@@ -849,7 +861,7 @@ fn piston_push_reaction_unowned_vanilla_data_stays_refused() {
                     .block_ticks
                     .comparator_outputs
                     .insert(BlockPos::new(3, 64, 2), 9);
-                game.with_level(|b, level, ticks| {
+                game.with_level(lp, |b, level, ticks| {
                     b.client_block_event(
                         level,
                         ticks,

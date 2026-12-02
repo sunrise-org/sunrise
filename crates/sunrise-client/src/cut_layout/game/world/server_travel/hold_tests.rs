@@ -33,7 +33,7 @@ fn server<'a>(
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let rx = game.with_turn(|game, lp| {
         light(game, lp, 0);
         game.lan_host(
             lp,
@@ -88,8 +88,9 @@ fn server<'a>(
         guest.load_timeout = 0;
         guest.health = 20.0;
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        (fixture, rx)
-    })
+        rx
+    });
+    (fixture, rx)
 }
 
 fn landing(host: &LanHost) -> bool {
@@ -339,7 +340,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         game.tick_guests(lp);
         assert!(game.on_server_trip(CONN));
         assert_eq!(
-            game.as_guest(lp, CONN, |g, lp| g.pl.mining.as_ref().map(|m| m.ticks)),
+            game.as_guest(lp, CONN, |_, lp| lp.pl.mining.as_ref().map(|m| m.ticks)),
             Some(Some(1)),
             "the held tick did not advance active mining"
         );

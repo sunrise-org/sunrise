@@ -40,7 +40,7 @@ fn cauldron_game<'a>(
             .world
             .set(POS[0], POS[1], POS[2], block)
             .unwrap();
-        *game.held_mut(&lp.common) = Some(held);
+        *game.held_mut(&mut lp.common) = Some(held);
         game.server.forced_hit = Some(Hit {
             pos: POS,
             inside: false,
@@ -57,8 +57,8 @@ fn cauldron_game<'a>(
 
 /// The held item's id.
 fn hand<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
 ) -> &'a str {
     game.held(&lp.common).map_or("", |stack| &stack.item)
 }
@@ -89,7 +89,7 @@ fn emptying_a_filled_bucket_counts_as_used() {
         assert_eq!(hand(&*game, lp), "minecraft:bucket", "the bucket came back");
         assert_eq!(lp.common.pl.stats.get("used", "minecraft:water_bucket"), 1);
         // A second pour is a second use.
-        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:water_bucket", 1));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:water_bucket", 1));
         assert!(game.use_hand(lp, Some(&hit)).unwrap());
         assert_eq!(lp.common.pl.stats.get("used", "minecraft:water_bucket"), 2);
     });

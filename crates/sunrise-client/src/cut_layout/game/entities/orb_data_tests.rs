@@ -55,7 +55,7 @@ fn a_merged_age_reaches_the_same_live_orb() {
             );
             let modified = Some("Modified entity data of Experience Orb".to_owned());
             assert_eq!(
-                run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
+                run(game, lp, &format!("data merge entity {ORB} {{Age:42s}}")),
                 (true, modified.clone())
             );
             assert_eq!(
@@ -74,13 +74,14 @@ fn a_merged_age_reaches_the_same_live_orb() {
             assert!(
                 run(
                     game,
+                    lp,
                     &format!("execute if data entity {ORB} {{Age:42s,Tags:[\"h009\"]}}")
                 )
                 .0
             );
             // Nothing to change: the same failure as before.
             assert_eq!(
-                run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
+                run(game, lp, &format!("data merge entity {ORB} {{Age:42s}}")),
                 (
                     false,
                     Some(
@@ -93,6 +94,7 @@ fn a_merged_age_reaches_the_same_live_orb() {
             assert_eq!(
                 run(
                     game,
+                    lp,
                     &format!("data merge entity {ORB} {{UUID:[I;1,2,3,4]}}")
                 ),
                 (true, modified)
@@ -121,8 +123,7 @@ fn load(
     lp.common.lv.entities.orbs.last().unwrap().core.id
 }
 fn orb<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> &'a sunrise_sim::entities::ExperienceOrb {
     lp.common
@@ -164,9 +165,9 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
                 .find(|o| o.core.id == id)
                 .unwrap()
                 .ticks = 17;
-            let join = orb(game, lp, id).core.join;
-            assert!(run(game, &format!("data merge entity {ORB} {{Age:42s}}")).0);
-            let o = orb(game, lp, id);
+            let join = orb(lp, id).core.join;
+            assert!(run(game, lp, &format!("data merge entity {ORB} {{Age:42s}}")).0);
+            let o = orb(lp, id);
             assert_eq!(
                 (o.core.id, o.core.join, o.ticks, o.count, o.age),
                 (id, join, 17, 2, 42)
@@ -180,11 +181,12 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             assert!(
                 run(
                     game,
+                    lp,
                     &format!("data merge entity {ORB} {{Motion:[0d,0.2d,0d],NoGravity:1b}}")
                 )
                 .0
             );
-            let o = orb(game, lp, id);
+            let o = orb(lp, id);
             assert_eq!(
                 (
                     o.core.id,
@@ -204,14 +206,16 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             assert!(
                 run(
                     game,
+                    lp,
                     &format!("data merge entity {ORB} {{Age:44s,Tags:[\"new\"]}}")
                 )
                 .0
             );
-            assert_eq!(orb(game, lp, id).age, 44);
+            assert_eq!(orb(lp, id).age, 44);
             assert!(
                 run(
                     game,
+                    lp,
                     &format!("execute if data entity {ORB} {{Age:44s,Tags:[\"new\"]}}")
                 )
                 .0
@@ -219,6 +223,7 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             assert!(
                 !run(
                     game,
+                    lp,
                     &format!("execute if data entity {ORB} {{Tags:[\"old\"]}}")
                 )
                 .0
@@ -239,6 +244,7 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             assert!(
                 run(
                     game,
+                    lp,
                     &format!("data merge entity {ORB} {{Age:45s,PortalCooldown:0}}")
                 )
                 .0

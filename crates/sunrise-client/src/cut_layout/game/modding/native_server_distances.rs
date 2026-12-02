@@ -130,7 +130,7 @@ mod tests {
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         let host: &dyn mod_api::ServerHost =
-                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                            &sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                         host.server_is_published()
                     };
                 assert!(!published(game, lp), "a world not yet open to LAN");

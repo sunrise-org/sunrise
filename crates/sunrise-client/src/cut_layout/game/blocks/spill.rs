@@ -191,6 +191,7 @@ pub(crate) mod tests {
         mode: u8,
         check: impl FnOnce(
             &mut sunrise_gameplay::game::ServerGame<'_>,
+            &mut sunrise_gameplay::game::server_side::ServerTurn,
             BlockPos,
             sunrise_world::registry::BlockStateId,
         ),
@@ -249,7 +250,7 @@ pub(crate) mod tests {
                         .world
                         .block_entities
                         .insert((pos.x, pos.y, pos.z), BlockEntity::Mod(Box::new(entity)));
-                    check(game, pos, state);
+                    check(game, lp, pos, state);
                 });
             });
         });
@@ -259,8 +260,8 @@ pub(crate) mod tests {
         mode: u8,
         check: impl FnOnce(&mut GameLevel<'_>, &mut sunrise_core::random::LevelRandom),
     ) {
-        with_removal_entity(mode, |game, pos, state| {
-            game.with_level(|_, level, _| {
+        with_removal_entity(mode, |game, lp, pos, state| {
+            game.with_level(lp, |_, level, _| {
                 let mut reference = level.world.random.clone();
                 level.remove_entity(pos, state, true);
                 check(level, &mut reference);
@@ -318,7 +319,7 @@ pub(crate) mod tests {
                             },
                         ))),
                     );
-                    game.with_level(|_, level, _| {
+                    game.with_level(lp, |_, level, _| {
                         level.remove_entity(pos, state, true);
                         assert!(level.spill.spawns.is_empty());
                         assert_eq!(
@@ -358,8 +359,8 @@ pub(crate) mod tests {
         ) {
             return;
         }
-        with_removal_entity(6, |game, pos, stone| {
-            game.with_turn(|game, lp| {
+        with_removal_entity(6, |game, lp, pos, stone| {
+            {
                 let air = game
                     .pack
                     .assets
@@ -433,7 +434,7 @@ pub(crate) mod tests {
                 ));
                 assert!(lp.common.lv.world.block_entities.get(&key).is_none());
                 assert_eq!(lp.common.lv.entities.dropped.len(), published);
-            });
+            }
         });
     }
     #[test]
@@ -565,7 +566,7 @@ pub(crate) mod tests {
                                 exp_to_drop| {
                     lp.common.lv.world.random =
                         sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
-                    let dropped = game.with_level(|_, level, _| {
+                    let dropped = game.with_level(lp, |_, level, _| {
                         level.block_dropped(
                             pos,
                             state,
@@ -705,7 +706,7 @@ pub(crate) mod tests {
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.lv.world.random =
                             sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
-                        let dropped = game.with_level(|_, level, _| {
+                        let dropped = game.with_level(lp, |_, level, _| {
                             level.block_dropped(
                                 pos,
                                 stone,
@@ -827,7 +828,7 @@ pub(crate) mod tests {
                     ] {
                         lp.common.lv.world.random =
                             sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
-                        let edited = game.with_level(|_, level, _| {
+                        let edited = game.with_level(lp, |_, level, _| {
                             level.block_dropped(
                                 pos,
                                 ore,
@@ -843,7 +844,7 @@ pub(crate) mod tests {
                         assert_eq!(edited.items.len(), 1);
                         assert_eq!(edited.items[0].pickup_delay, 44);
 
-                        let canceled = game.with_level(|_, level, _| {
+                        let canceled = game.with_level(lp, |_, level, _| {
                             level.block_dropped(
                                 pos,
                                 dirt,
@@ -911,7 +912,7 @@ pub(crate) mod tests {
                     let host: &mut dyn mod_api::Host =
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     hoard_key().set(host, holder, hoard).unwrap();
-                    let (spawns, random) = game.with_level(|_, level, _| {
+                    let (spawns, random) = game.with_level(lp, |_, level, _| {
                         let mut scatter = level.world.random.clone();
                         level.remove_entity(pos, stone, side_effects);
                         // The game's own draws for what came out, from the random as it was.

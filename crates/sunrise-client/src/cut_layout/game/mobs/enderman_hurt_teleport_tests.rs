@@ -391,7 +391,8 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
         let mut level_random = lp.common.lv.world.random.clone();
         let mut events = Vec::new();
         {
-            let world = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&others);
+            let world_at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+            let world = world_at.mob_world_base(&others);
             sunrise_sim::mobs::shulker::run_pending_teleports(
                 &mut mob,
                 &world,

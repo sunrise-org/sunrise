@@ -78,7 +78,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                         &PackOverlay::NONE,
                         Default::default(),
                     );
-                    game.with_advancement_hub(|hub, owners| {
+                    game.with_advancement_hub(lp, |hub, owners| {
                         hub.reload_resources(Arc::new(sync), owners)
                     });
 

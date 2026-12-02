@@ -105,8 +105,8 @@ fn fixture(mods: mod_api::Mods, run: impl FnOnce(&mut sunrise_gameplay::game::Se
             game.with_turn(|game, lp| {
                 game.load_world(lp, request(&scratch.path().join("save")))
                     .unwrap();
-                run(game);
             });
+            run(game);
         });
     });
 }
@@ -124,7 +124,7 @@ fn villager_engineer_registration_and_assembler_job_acquisition() {
             }),
         )]
         .into(),
-        assert_engineer_acquisition,
+        |game| game.with_turn(assert_engineer_acquisition),
     );
 }
 
@@ -411,11 +411,11 @@ fn assert_engineer_acquisition(
         sunrise_sim::entity_nbt::mob_from_nbt(&raw, game.res.mob_types(), 901, Some(registry))
             .unwrap();
     mob.ground.on_ground = true;
-    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+    let at = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
         lp: &*lp,
-    }
-    .mob_world_base(&[]);
+    };
+    let mut world = at.mob_world_base(&[]);
     let mut damage = sunrise_sim::health::TestLevel::new(1);
     let mut level = damage.level();
     for time in 0..250 {
@@ -594,11 +594,11 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
                         Some(game.pack.assets.registry),
                     )
                     .unwrap();
-                    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&[]);
+                    };
+                    let mut world = at.mob_world_base(&[]);
                     let mut damage = sunrise_sim::health::TestLevel::new(7);
                     let mut level = damage.level();
                     for time in 0..100 {

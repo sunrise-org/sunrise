@@ -314,8 +314,9 @@ mod tests {
                     );
 
                     let failure = game
-                        .as_console(|game| {
-                            game.execute_line("weather thunder 23t", game.player_source())
+                        .as_console(lp, |game, lp| {
+                            let source = game.player_source(lp);
+                            game.execute_line(lp, "weather thunder 23t", source)
                         })
                         .unwrap_err();
                     assert_eq!(failure.message.translation_key(), Some("command.failed"));

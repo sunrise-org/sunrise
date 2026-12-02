@@ -540,7 +540,7 @@ fn a_container_move_keeps_one_slot_not_the_entity() {
                     .unwrap();
                 let before = holder_state(game, lp);
                 // Moves as `move_once` makes them: each in its own transaction, nested in a root.
-                game.storage_scope(|game, _| {
+                game.storage_scope(lp, |game, _, _| {
                     for _ in 0..50 {
                         for put in [true, false] {
                             (game as &mut dyn ServerHost)
@@ -584,7 +584,7 @@ fn a_container_move_keeps_one_slot_not_the_entity() {
                         None,
                     )
                     .unwrap();
-                game.storage_scope(|game, _| {
+                game.storage_scope(lp, |game, _, _| {
                     (game as &mut dyn ServerHost)
                         .transaction(|host, tx| hopper.insert_at(host, tx, 0, &dirt(), 1))
                         .unwrap();

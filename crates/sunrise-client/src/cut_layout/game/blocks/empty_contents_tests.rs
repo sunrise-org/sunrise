@@ -240,7 +240,7 @@ fn a_player_pour_with_a_changed_hand_is_refused() {
                 lp.common.pl.creative = false;
                 let stick = ItemStack::new("minecraft:stick", 1);
                 let slot = game.held_slot(&lp.common);
-                *game.held_mut(&lp.common) = Some(stick.clone());
+                *game.held_mut(&mut lp.common) = Some(stick.clone());
                 let hit = sunrise_gameplay_common::game::Hit {
                     pos: [6, 63, 5],
                     face: [0, 1, 0],
@@ -275,7 +275,7 @@ fn a_player_pours_through_the_part_and_keeps_an_empty_bucket() {
             lp.common.pl.creative = false;
             let stick = ItemStack::new("minecraft:stick", 1);
             let slot = game.held_slot(&lp.common);
-            *game.held_mut(&lp.common) = Some(stick.clone());
+            *game.held_mut(&mut lp.common) = Some(stick.clone());
             let hit = sunrise_gameplay_common::game::Hit {
                 pos: [6, 63, 5],
                 face: [0, 1, 0],

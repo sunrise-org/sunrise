@@ -86,8 +86,8 @@ pub(crate) mod tests {
                 }
             }
             lp.lv.streaming.forced.insert((0, 0));
-            Some(game)
-        })
+        });
+        Some(game)
     }
     #[test]
     #[ignore = "daily"]
@@ -170,8 +170,8 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             game.start_audio_capture();
             lp.pl.lan_acting = Some(0);
-            Some(game)
-        })
+        });
+        Some(game)
     }
     pub(crate) fn run_portal_blast_sulfur_cube_uses_only_positive_cooldown() {
         use sunrise_sim::mobs::Mob;

@@ -271,7 +271,7 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
 
             setup(game, lp, &probe, "minecraft:zombie", 42);
             assert!(
-                game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(target(42)))
+                game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(lp, target(42)))
                     .unwrap()
             );
             assert_eq!(probe.calls.lock().unwrap()[0].2, "minecraft:paper");

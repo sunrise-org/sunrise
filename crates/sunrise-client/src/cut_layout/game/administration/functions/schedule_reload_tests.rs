@@ -41,6 +41,7 @@ fn schedule_game<'a>(
     )
     .unwrap();
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
+    {
     let mut game = fixture.game_mut();
     game.with_turn(|game, lp| {
         game.server.world_root = dir.clone();
@@ -55,8 +56,9 @@ fn schedule_game<'a>(
             game.server.fns.0.store.errors
         );
         game.run_command(lp, "scoreboard objectives add hs dummy");
-        (fixture, dir)
-    })
+    });
+    }
+    (fixture, dir)
 }
 
 fn run(

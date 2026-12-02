@@ -65,14 +65,14 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
                 );
             };
             macro_rules! summon {
-            ($name:literal, $kind:ident, $($field:tt).+ $(; $core:ident)?) => {{
-                game.summon_with_nbt(concat!("minecraft:", $name), [0.5, 70.0, 0.5], "{}").unwrap();
-                game.lan_assign_ids();
-                let id = game$(.$field)+[0].$($core .)?id;
-                bind(game, id, Kind::$kind);
+            ($name:literal, $kind:ident, $path:expr $(; $core:ident)?) => {{
+                game.summon_with_nbt(lp, concat!("minecraft:", $name), [0.5, 70.0, 0.5], "{}").unwrap();
+                game.lan_assign_ids(lp);
+                let id = $path[0].$($core .)?id;
+                bind(game, lp, id, Kind::$kind);
             }};
         }
-            summon!("pig", Mob, lv.entities.mobs; core);
+            summon!("pig", Mob, lp.common.lv.entities.mobs; core);
             game.summon_with_nbt(
                 lp,
                 "minecraft:item",
@@ -83,21 +83,21 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
             game.lan_assign_ids(lp);
             let id = lp.common.lv.entities.dropped[0].core.id;
             bind(game, lp, id, Kind::Item);
-            summon!("experience_orb", Orb, lv.entities.orbs; core);
-            summon!("snowball", Projectile, lv.entities.projectiles; core);
-            summon!("armor_stand", Stand, lv.entities.armor_stands; core);
-            summon!("item_frame", Frame, lv.entities.item_frames);
-            summon!("painting", Painting, lv.entities.paintings);
-            summon!("oak_boat", Boat, lv.entities.boats; core);
-            summon!("minecart", Cart, lv.entities.carts; core);
-            summon!("marker", Other, server.lv.others.0);
+            summon!("experience_orb", Orb, lp.common.lv.entities.orbs; core);
+            summon!("snowball", Projectile, lp.common.lv.entities.projectiles; core);
+            summon!("armor_stand", Stand, lp.common.lv.entities.armor_stands; core);
+            summon!("item_frame", Frame, lp.common.lv.entities.item_frames);
+            summon!("painting", Painting, lp.common.lv.entities.paintings);
+            summon!("oak_boat", Boat, lp.common.lv.entities.boats; core);
+            summon!("minecart", Cart, lp.common.lv.entities.carts; core);
+            summon!("marker", Other, lp.lv.others.0);
             game.add_fangs(lp, [0.5, 70.0, 0.5], 0.0, 0, 0);
             let id = lp.common.lv.entities.fangs.list[0].id;
             bind(game, lp, id, Kind::Fangs);
-            summon!("end_crystal", Crystal, lv.entities.crystals);
-            summon!("tnt", Tnt, lv.entities.tnts; core);
-            summon!("falling_block", Falling, lv.entities.falling; core);
-            summon!("firework_rocket", Rocket, lv.entities.rockets; core);
+            summon!("end_crystal", Crystal, lp.common.lv.entities.crystals);
+            summon!("tnt", Tnt, lp.common.lv.entities.tnts; core);
+            summon!("falling_block", Falling, lp.common.lv.entities.falling; core);
+            summon!("firework_rocket", Rocket, lp.common.lv.entities.rockets; core);
             game.summon_with_nbt(lp, "minecraft:trident", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
@@ -111,9 +111,9 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
             );
             let id = lp.common.lv.entities.ominous_spawners[0].id;
             bind(game, lp, id, Kind::Spawner);
-            summon!("area_effect_cloud", Cloud, lv.entities.breath_clouds);
-            summon!("lightning_bolt", Bolt, lv.entities.bolts);
-            summon!("cushion", Cushion, lv.entities.cushions);
+            summon!("area_effect_cloud", Cloud, lp.common.lv.entities.breath_clouds);
+            summon!("lightning_bolt", Bolt, lp.common.lv.entities.bolts);
+            summon!("cushion", Cushion, lp.common.lv.entities.cushions);
             let fence = [0, 70, 0];
             game.tie_knot(lp, fence);
             let mob_id = lp.common.lv.entities.mobs[0].core.id;

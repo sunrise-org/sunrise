@@ -209,11 +209,11 @@ fn tick_goals_as(
     let mut level = test_level.level();
     let mut events = Vec::new();
     {
-        let mut w = sunrise_gameplay::game::server_side::ServerAtRef {
+        let at = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
-        }
-        .mob_world_base(&snapshot);
+        };
+        let mut w = at.mob_world_base(&snapshot);
         w.others_index = Some(&index_by_id);
         w.player = player;
         w.player_identity = identity;
@@ -1197,11 +1197,11 @@ fn mod_goal_tick_cost() {
             let mut level = test_level.level();
             let mut events = Vec::new();
             game.options.dedicated = Some(Vec::new());
-            let mut w = sunrise_gameplay::game::server_side::ServerAtRef {
+            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&snapshot);
+            };
+            let mut w = at.mob_world_base(&snapshot);
             w.others_index = None;
             let mut cx = Cx {
                 w: &w,

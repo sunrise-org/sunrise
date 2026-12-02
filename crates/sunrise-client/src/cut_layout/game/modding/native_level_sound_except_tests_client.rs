@@ -73,27 +73,32 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     // Open an outer transaction in Overworld, switch to Nether and open a Nether
                     // transaction to issue Nether effects across all effect kinds, commit the Nether
                     // transaction, and switch back to Overworld before closing the outer transaction.
-                    let committed = game.storage_transaction(|game, _| {
-                        game.enter_level(Dim::Nether).unwrap();
-                        let nether = game.level("minecraft:the_nether").unwrap();
-                        let nether_committed = game.storage_transaction(|game, _| {
-                            assert!(game.level_global_level_event(nether, 1038, pos, 0));
-                            assert!(game.player_stop_sound(player13, Some(end_portal_spawn), None));
+                    let committed = game.storage_transaction(lp, |game, lp, _| {
+                        game.enter_level(lp, Dim::Nether).unwrap();
+                        let nether = game.level(lp, "minecraft:the_nether").unwrap();
+                        let nether_committed = game.storage_transaction(lp, |game, lp, _| {
+                            assert!(game.level_global_level_event(lp, nether, 1038, pos, 0));
+                            assert!(game.player_stop_sound(
+                                lp,
+                                player13,
+                                Some(end_portal_spawn),
+                                None
+                            ));
                             assert!(game.player_play_sound(
+                                lp,
                                 player13,
                                 anvil,
                                 SoundSource::Neutral,
                                 1.0,
                                 1.0
                             ));
-                            assert!(game.level_level_event(nether, 1500, pos, 0));
-                            assert!(game.entity_broadcast_event(entity13, 35));
-                            assert!(
-                                game.level_send_particles(
-                                    nether, &heart, None, at, [0.0; 3], 0.0, 2
-                                )
-                            );
+                            assert!(game.level_level_event(lp, nether, 1500, pos, 0));
+                            assert!(game.entity_broadcast_event(lp, entity13, 35));
+                            assert!(game.level_send_particles(
+                                lp, nether, &heart, None, at, [0.0; 3], 0.0, 2
+                            ));
                             assert!(game.level_play_sound(
+                                lp,
                                 nether,
                                 bell,
                                 at,
@@ -105,7 +110,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                             Ok::<(), ()>(())
                         });
                         assert!(nether_committed.is_ok());
-                        game.enter_level(Dim::Overworld).unwrap();
+                        game.enter_level(lp, Dim::Overworld).unwrap();
                         Ok::<(), ()>(())
                     });
                     assert!(committed.is_ok());
@@ -166,8 +171,9 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     // transaction is open replay into the Nether on Overworld commit in exact order
                     // and stay discarded on abort.
                     let nether_handle = game.level(lp, "minecraft:the_nether").unwrap();
-                    let cross_abort = game.storage_transaction(|game, _| {
+                    let cross_abort = game.storage_transaction(lp, |game, lp, _| {
                         assert!(game.level_send_particles(
+                            lp,
                             nether_handle,
                             &heart,
                             None,
@@ -177,6 +183,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                             2
                         ));
                         assert!(game.level_play_sound(
+                            lp,
                             nether_handle,
                             bell,
                             at,
@@ -191,8 +198,9 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
 
-                    let cross_commit = game.storage_transaction(|game, _| {
+                    let cross_commit = game.storage_transaction(lp, |game, lp, _| {
                         assert!(game.level_send_particles(
+                            lp,
                             nether_handle,
                             &heart,
                             None,
@@ -202,6 +210,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                             2
                         ));
                         assert!(game.level_play_sound(
+                            lp,
                             nether_handle,
                             bell,
                             at,
@@ -239,10 +248,15 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     decode_packets(&rx13);
                     game.as_guest(lp, 13, |game, lp| {
                         let acting = game.player(lp, 13).unwrap();
-                        let res = game.storage_transaction(|game, _| {
-                            assert!(game.player_stop_sound(acting, Some(anvil), None));
-                            assert!(game.level_global_level_event(nether, 1038, pos, 0));
-                            assert!(game.player_stop_sound(acting, Some(end_portal_spawn), None));
+                        let res = game.storage_transaction(lp, |game, lp, _| {
+                            assert!(game.player_stop_sound(lp, acting, Some(anvil), None));
+                            assert!(game.level_global_level_event(lp, nether, 1038, pos, 0));
+                            assert!(game.player_stop_sound(
+                                lp,
+                                acting,
+                                Some(end_portal_spawn),
+                                None
+                            ));
                             Ok::<(), ()>(())
                         });
                         assert!(res.is_ok());
@@ -292,14 +306,15 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
 
             crate::game::integrated_pair::with_integrated_pair(|pair| {
                 let at = [3.0, 64.0, 5.0];
-                let client = &mut *pair.client;
-                client.with_here(|client, lp| {lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    client.motion,
-                    sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-                )));
-                client
-                    .test_audio_mut()
-                    .set_listener(at, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+                pair.client.with_here(|client, lp| {
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        client.motion,
+                        sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
+                    )));
+                    client
+                        .test_audio_mut()
+                        .set_listener(at, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+                });
                 let heard = Arc::new(AtomicU32::new(0));
                 let observed = heard.clone();
                 pair.call_with_client(move |game, fence| { game.with_turn(|game, lp| {
@@ -384,36 +399,36 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
 
                 let portal_before_abort = portal_plays(game);
                 assert!(game.ui.rules.set("global_sound_events", Value::Bool(true)));
-                let rolled = game.storage_transaction(|game, _| {
-                    assert!(game.entity_play_sound(entity13, burp, 1.0, 1.0));
-                    assert!(game.entity_play_bound_sound(
+                let rolled = game.storage_transaction(lp, |game, lp, _| {
+                    assert!(game.entity_play_sound(lp, entity13, burp, 1.0, 1.0));
+                    assert!(game.entity_play_bound_sound(lp,
                         entity13,
                         bell,
                         SoundSource::Players,
                         1.0,
                         1.0
                     ));
-                    assert!(game.player_play_sound(
+                    assert!(game.player_play_sound(lp,
                         player13,
                         anvil,
                         SoundSource::Neutral,
                         1.0,
                         1.0
                     ));
-                    assert!(game.player_stop_sound(
+                    assert!(game.player_stop_sound(lp,
                         player13,
                         Some(anvil),
                         Some(SoundSource::Neutral)
                     ));
-                    assert!(game.entity_broadcast_event(entity13, 35));
-                    assert!(game.level_send_particles(level, &heart, None, at, [0.0; 3], 0.0, 2));
-                    assert!(game.level_level_event(level, 1500, pos, 0));
-                    assert!(game.level_global_level_event(level, 1038, pos, 0));
+                    assert!(game.entity_broadcast_event(lp, entity13, 35));
+                    assert!(game.level_send_particles(lp, level, &heart, None, at, [0.0; 3], 0.0, 2));
+                    assert!(game.level_level_event(lp, level, 1500, pos, 0));
+                    assert!(game.level_global_level_event(lp, level, 1038, pos, 0));
                     assert!(game.server.pending_native_sounds.is_empty());
                     assert!(game.server.pending_particles.is_empty());
-                    assert!(game.server.lv.lan_events.is_empty());
+                    assert!(lp.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
-                    assert!(game.server.lv.lan_queues.entity_events.is_empty());
+                    assert!(lp.lv.lan_queues.entity_events.is_empty());
                     assert_eq!(portal_plays(game), portal_before_abort);
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
@@ -439,65 +454,65 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 );
 
                 let portal_before_commit = portal_plays(game);
-                let committed = game.storage_transaction(|game, _| {
-                    let aborted_child = game.storage_transaction(|game, _| {
-                        assert!(game.entity_play_sound(entity13, anvil, 1.0, 1.0));
-                        assert!(game.entity_play_bound_sound(
+                let committed = game.storage_transaction(lp, |game, lp, _| {
+                    let aborted_child = game.storage_transaction(lp, |game, lp, _| {
+                        assert!(game.entity_play_sound(lp, entity13, anvil, 1.0, 1.0));
+                        assert!(game.entity_play_bound_sound(lp,
                             entity13,
                             anvil,
                             SoundSource::Players,
                             1.0,
                             1.0
                         ));
-                        assert!(game.player_play_sound(
+                        assert!(game.player_play_sound(lp,
                             player13,
                             burp,
                             SoundSource::Neutral,
                             1.0,
                             1.0
                         ));
-                        assert!(game.player_stop_sound(
+                        assert!(game.player_stop_sound(lp,
                             player13,
                             Some(burp),
                             Some(SoundSource::Neutral)
                         ));
-                        assert!(game.entity_broadcast_event(entity13, 2));
+                        assert!(game.entity_broadcast_event(lp, entity13, 2));
                         assert!(
-                            game.level_send_particles(level, &flame, None, at, [0.0; 3], 0.0, 4)
+                            game.level_send_particles(lp, level, &flame, None, at, [0.0; 3], 0.0, 4)
                         );
-                        assert!(game.level_level_event(level, 1000, pos, 0));
-                        assert!(game.level_global_level_event(level, 1028, pos, 0));
+                        assert!(game.level_level_event(lp, level, 1000, pos, 0));
+                        assert!(game.level_global_level_event(lp, level, 1028, pos, 0));
                         Err::<(), ()>(())
                     });
                     assert!(aborted_child.is_err());
 
-                    let kept_child = game.storage_transaction(|game, _| {
-                        assert!(game.entity_play_sound(entity13, burp, 1.0, 1.0));
-                        assert!(game.entity_play_bound_sound(
+                    let kept_child = game.storage_transaction(lp, |game, lp, _| {
+                        assert!(game.entity_play_sound(lp, entity13, burp, 1.0, 1.0));
+                        assert!(game.entity_play_bound_sound(lp,
                             entity13,
                             bell,
                             SoundSource::Players,
                             1.0,
                             1.0
                         ));
-                        assert!(game.player_play_sound(
+                        assert!(game.player_play_sound(lp,
                             player13,
                             anvil,
                             SoundSource::Neutral,
                             1.0,
                             1.0
                         ));
-                        assert!(game.player_stop_sound(
+                        assert!(game.player_stop_sound(lp,
                             player13,
                             Some(anvil),
                             Some(SoundSource::Neutral)
                         ));
-                        assert!(game.entity_broadcast_event(entity13, 35));
+                        assert!(game.entity_broadcast_event(lp, entity13, 35));
                         assert!(
-                            game.level_send_particles(level, &heart, None, at, [0.0; 3], 0.0, 3)
+                            game.level_send_particles(lp, level, &heart, None, at, [0.0; 3], 0.0, 3)
                         );
-                        assert!(game.level_level_event(level, 1500, pos, 0));
-                        assert!(game.level_global_level_event(level, 1038, pos, 0));
+                        assert!(game.level_level_event(lp, level, 1500, pos, 0));
+                        assert!(game.level_global_level_event(lp, level, 1038, pos, 0));
                         Ok::<(), ()>(())
                     });
                     assert!(kept_child.is_ok());
@@ -505,9 +520,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     // Nothing published before outermost commit.
                     assert!(game.server.pending_native_sounds.is_empty());
                     assert!(game.server.pending_particles.is_empty());
-                    assert!(game.server.lv.lan_events.is_empty());
+                    assert!(lp.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
-                    assert!(game.server.lv.lan_queues.entity_events.is_empty());
+                    assert!(lp.lv.lan_queues.entity_events.is_empty());
                     assert_eq!(portal_plays(game), portal_before_commit);
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
@@ -629,9 +644,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 clear_queues(game, lp);
                 decode_packets(&rx12);
                 decode_packets(&rx13);
-                let rolled_plain = game.storage_transaction(|game, _| {
-                    assert!(game.level_global_level_event(level, 1023, pos, 0));
-                    assert!(game.server.lv.lan_events.is_empty());
+                let rolled_plain = game.storage_transaction(lp, |game, lp, _| {
+                    assert!(game.level_global_level_event(lp, level, 1023, pos, 0));
+                    assert!(lp.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
                     assert!(game.server.pending_sounds.is_empty());
                     Err::<(), ()>(())
@@ -641,9 +656,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(game.server.lan_global_events.is_empty());
                 assert!(game.server.pending_sounds.is_empty());
 
-                let committed_plain = game.storage_transaction(|game, _| {
-                    assert!(game.level_global_level_event(level, 1023, pos, 0));
-                    assert!(game.server.lv.lan_events.is_empty());
+                let committed_plain = game.storage_transaction(lp, |game, lp, _| {
+                    assert!(game.level_global_level_event(lp, level, 1023, pos, 0));
+                    assert!(lp.lv.lan_events.is_empty());
                     Ok::<(), ()>(())
                 });
                 assert!(committed_plain.is_ok());
@@ -664,8 +679,8 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(game.ui.rules.set("global_sound_events", Value::Bool(true)));
                 clear_queues(game, lp);
                 assert!(game.entity_play_sound(lp, entity13, burp, 1.0, 1.0));
-                assert!(game.entity_play_bound_sound(
-                    lp, entity13,
+                assert!(game.entity_play_bound_sound(lp,
+                     entity13,
                     bell,
                     SoundSource::Players,
                     1.0,
@@ -695,7 +710,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                         client.test_audio_mut().heard.get("minecraft:block.end_portal.spawn").copied().unwrap_or(0),
                         Ordering::Relaxed,
                     );
-                });});
+                });
             });
         },
     );

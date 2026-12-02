@@ -193,7 +193,7 @@ pub(crate) mod live_dungeon_spawner_tests {
             );
             let model = format!("{:?}", lp.common.lv.world.block_entities.get(&(24, 200, 24)));
             let random = lp.common.lv.world.random.clone().next_long();
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 level.create_feature_spawner(BlockPos::new(24, 200, 24), request.clone())
             });
             assert_eq!(game.block_entity_nbt(lp, [24, 200, 24]).unwrap(), before);
@@ -208,7 +208,7 @@ pub(crate) mod live_dungeon_spawner_tests {
                 Some(sunrise_items::items::ItemStack::new("minecraft:diamond", 3));
             lp.common.lv.world.block_entities.insert((26, 200, 24), wrong);
             let before = format!("{:?}", lp.common.lv.world.block_entities.get(&(26, 200, 24)));
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 level.create_feature_spawner(BlockPos::new(26, 200, 24), request.clone())
             });
             assert_eq!(
@@ -218,7 +218,7 @@ pub(crate) mod live_dungeon_spawner_tests {
             assert!(game.run_command(lp, "setblock 28 200 24 stone strict"));
             let revision = lp.common.lv.world.revision;
             let count = lp.common.lv.world.block_entities.len();
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 level.create_feature_spawner(BlockPos::new(28, 200, 24), request.clone())
             });
             assert!(lp.common.lv.world.block_entities.get(&(28, 200, 24)).is_none());

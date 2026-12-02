@@ -178,8 +178,8 @@ mod tests {
                 assert!(packets(&far).is_empty());
 
                 assert_eq!(
-                    game.storage_transaction(|game, _| {
-                        game.storage_transaction(|game, _| {
+                    game.storage_transaction(lp, |game, lp, _| {
+                        game.storage_transaction(lp, |game, lp, _| {
                             assert!(send(game, lp, &[A, B]));
                             Ok::<(), ()>(())
                         })

@@ -75,7 +75,7 @@ fn hosted_guest_starting<R>(
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let mut game = fixture.game_mut();
-        game.with_turn(|game, lp| {
+        let (rx, at) = game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
             let stone = game
@@ -181,6 +181,7 @@ fn hosted_guest_starting<R>(
                 .update(0, |g| g.game_mode = mode);
             game.sync_tick_chunks(lp);
             game.server.ticked_entities_through = game.server.next_entity;
+            (rx, at)
         });
         body(game, rx, at)
     })

@@ -16,13 +16,12 @@ fn game<'a>(
 ) -> Option<sunrise_gameplay::game::game_tests::tests::TestServerGame<'a>> {
     std::env::var_os("SUNRISE_TEST_RESOURCES")?;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         lp.common.pl.player = None;
-        Some(fixture)
-    })
+    });
+    Some(fixture)
 }
 
 /// `stack` with a `can_place_on` component naming `block`.
@@ -61,7 +60,7 @@ fn click_sign(
         .block_entities
         .insert((2, 4, 3), BlockEntity::Sign(sign));
     game.set_mode(lp, GameMode::Adventure);
-    *game.held_mut(&lp.common) = Some(stack);
+    *game.held_mut(&mut lp.common) = Some(stack);
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| *events.borrow_mut() = Some(Vec::new()));
     let hit = sunrise_gameplay_common::game::Hit {

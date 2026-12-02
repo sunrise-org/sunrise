@@ -39,6 +39,7 @@ fn placeable(name: &str, count: u32, block: &str) -> ItemStack {
 /// Puts `name` at `pos` with `properties` overridden, returning its state.
 fn place<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::CommonTurn,
     pos: [i32; 3],
     name: &str,
     properties: &[(&str, &str)],
@@ -52,7 +53,7 @@ fn place<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
         state.properties.insert((*key).into(), (*value).into());
     }
     let id = registry.id(&state).unwrap();
-    game.lv.world.set(pos[0], pos[1], pos[2], id).unwrap();
+    lp.lv.world.set(pos[0], pos[1], pos[2], id).unwrap();
     id
 }
 
@@ -79,7 +80,7 @@ fn click(
 ) {
     lp.common.pl.using = None;
     lp.common.pl.cooldowns = Default::default();
-    *game.held_mut(&lp.common) = Some(stack);
+    *game.held_mut(&mut lp.common) = Some(stack);
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     game.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
@@ -95,7 +96,7 @@ fn click_as_guest(
 ) {
     lp.common.pl.using = None;
     lp.common.pl.cooldowns = Default::default();
-    *game.held_mut(&lp.common) = Some(stack);
+    *game.held_mut(&mut lp.common) = Some(stack);
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
@@ -111,8 +112,11 @@ fn state(
     lp.common.lv.world.block(pos[0], pos[1], pos[2])
 }
 
-fn held(game: &sunrise_gameplay::game::ServerGame<'_>) -> Option<(String, u32)> {
-    game.held().map(|s| (s.item.to_string(), s.count))
+fn held(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<(String, u32)> {
+    game.held(&lp.common).map(|s| (s.item.to_string(), s.count))
 }
 
 /// In adventure mode a click without a matching `can_place_on` leaves the
@@ -129,11 +133,11 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // AxeItem.useOn: strip an oak log.
         let log = [2, 4, 3];
-        let oak_log = place(game, log, "minecraft:oak_log", &[]);
+        let oak_log = place(game, &mut lp.common, log, "minecraft:oak_log", &[]);
         click(game, lp, log, ItemStack::new("minecraft:iron_axe", 1));
         assert_eq!(state(&*game, lp, log), oak_log, "the axe stripped nothing");
         assert_eq!(
-            held(&*game),
+            held(&*game, lp),
             Some(("minecraft:iron_axe".into(), 1)),
             "the axe was not used"
         );
@@ -153,7 +157,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // The same click through a guest's `UseItemOn`, as single player runs.
         let guest_log = [3, 4, 3];
-        let guest_oak = place(game, guest_log, "minecraft:oak_log", &[]);
+        let guest_oak = place(game, &mut lp.common, guest_log, "minecraft:oak_log", &[]);
         click_as_guest(game, lp, guest_log, ItemStack::new("minecraft:iron_axe", 1));
         assert_eq!(
             state(&*game, lp, guest_log),
@@ -163,7 +167,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // HoneycombItem.useOn: wax a copper block.
         let copper = [4, 4, 3];
-        let copper_block = place(game, copper, "minecraft:copper_block", &[]);
+        let copper_block = place(game, &mut lp.common, copper, "minecraft:copper_block", &[]);
         click(game, lp, copper, ItemStack::new("minecraft:honeycomb", 2));
         assert_eq!(
             state(&*game, lp, copper),
@@ -171,7 +175,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
             "the honeycomb waxed"
         );
         assert_eq!(
-            held(&*game),
+            held(&*game, lp),
             Some(("minecraft:honeycomb".into(), 2)),
             "the honeycomb was not used"
         );
@@ -195,10 +199,10 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // BoneMealItem.useOn: grow a wheat crop, which is always used up.
         let wheat = [6, 4, 3];
-        place(game, wheat, "minecraft:wheat", &[]);
+        place(game, &mut lp.common, wheat, "minecraft:wheat", &[]);
         click(game, lp, wheat, ItemStack::new("minecraft:bone_meal", 3));
         assert_eq!(
-            held(&*game),
+            held(&*game, lp),
             Some(("minecraft:bone_meal".into(), 3)),
             "the bone meal was not used"
         );
@@ -209,14 +213,14 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
             placeable("minecraft:bone_meal", 3, "minecraft:wheat"),
         );
         assert_eq!(
-            held(&*game),
+            held(&*game, lp),
             Some(("minecraft:bone_meal".into(), 2)),
             "a matching bone meal is used"
         );
 
         // ShearsItem.useOn: crop a growing plant's head to its top age.
         let vines = [8, 4, 3];
-        let young = place(game, vines, "minecraft:weeping_vines", &[("age", "0")]);
+        let young = place(game, &mut lp.common, vines, "minecraft:weeping_vines", &[("age", "0")]);
         click(game, lp, vines, ItemStack::new("minecraft:shears", 1));
         assert_eq!(state(&*game, lp, vines), young, "the shears cropped");
         let grown = {
@@ -235,7 +239,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // PotionItem.useOn: a water bottle turns dirt to mud.
         let dirt = [10, 4, 3];
-        let dirt_state = place(game, dirt, "minecraft:dirt", &[]);
+        let dirt_state = place(game, &mut lp.common, dirt, "minecraft:dirt", &[]);
         click(
             game,
             lp,
@@ -267,7 +271,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
 
         // SpawnEggItem.useOn: a pig egg spawns a pig on the clicked face.
         let stone = [12, 4, 3];
-        place(game, stone, "minecraft:stone", &[]);
+        place(game, &mut lp.common, stone, "minecraft:stone", &[]);
         let mobs = lp.common.lv.entities.mobs.len();
         click(
             game,
@@ -281,7 +285,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
             "the egg spawned a mob"
         );
         assert_eq!(
-            held(&*game),
+            held(&*game, lp),
             Some(("minecraft:pig_spawn_egg".into(), 1)),
             "the egg was not used"
         );
@@ -296,7 +300,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
             mobs + 1,
             "a matching egg spawns"
         );
-        assert_eq!(held(&*game), None, "a matching egg is used up");
+        assert_eq!(held(&*game, lp), None, "a matching egg is used up");
     });
 }
 
@@ -312,7 +316,7 @@ fn a_builder_use_on_is_unaffected() {
         game.set_mode(lp, GameMode::Survival);
 
         let log = [2, 4, 3];
-        place(game, log, "minecraft:oak_log", &[]);
+        place(game, &mut lp.common, log, "minecraft:oak_log", &[]);
         click(game, lp, log, ItemStack::new("minecraft:iron_axe", 1));
         let stripped = game
             .pack
@@ -323,7 +327,7 @@ fn a_builder_use_on_is_unaffected() {
         assert_eq!(state(&*game, lp, log), stripped, "the axe strips");
 
         let copper = [4, 4, 3];
-        place(game, copper, "minecraft:copper_block", &[]);
+        place(game, &mut lp.common, copper, "minecraft:copper_block", &[]);
         click(game, lp, copper, ItemStack::new("minecraft:honeycomb", 2));
         let waxed = game
             .pack
@@ -334,21 +338,21 @@ fn a_builder_use_on_is_unaffected() {
         assert_eq!(state(&*game, lp, copper), waxed, "the honeycomb waxes");
 
         let wheat = [6, 4, 3];
-        place(game, wheat, "minecraft:wheat", &[]);
+        place(game, &mut lp.common, wheat, "minecraft:wheat", &[]);
         click(game, lp, wheat, ItemStack::new("minecraft:bone_meal", 3));
         assert_eq!(
-            held(&*game),
+            held(&*game, lp),
             Some(("minecraft:bone_meal".into(), 2)),
             "the bone meal is used"
         );
 
         let vines = [8, 4, 3];
-        let young = place(game, vines, "minecraft:weeping_vines", &[("age", "0")]);
+        let young = place(game, &mut lp.common, vines, "minecraft:weeping_vines", &[("age", "0")]);
         click(game, lp, vines, ItemStack::new("minecraft:shears", 1));
         assert_ne!(state(&*game, lp, vines), young, "the shears crop");
 
         let dirt = [10, 4, 3];
-        place(game, dirt, "minecraft:dirt", &[]);
+        place(game, &mut lp.common, dirt, "minecraft:dirt", &[]);
         click(
             game,
             lp,
@@ -364,7 +368,7 @@ fn a_builder_use_on_is_unaffected() {
         assert_eq!(state(&*game, lp, dirt), mud, "the water bottle pours");
 
         let stone = [12, 4, 3];
-        place(game, stone, "minecraft:stone", &[]);
+        place(game, &mut lp.common, stone, "minecraft:stone", &[]);
         let mobs = lp.common.lv.entities.mobs.len();
         click(
             game,
@@ -373,7 +377,7 @@ fn a_builder_use_on_is_unaffected() {
             ItemStack::new("minecraft:pig_spawn_egg", 1),
         );
         assert_eq!(lp.common.lv.entities.mobs.len(), mobs + 1, "the egg spawns");
-        assert_eq!(held(&*game), None, "the egg is used up");
+        assert_eq!(held(&*game, lp), None, "the egg is used up");
     });
 }
 
@@ -410,9 +414,9 @@ fn an_adventure_use_on_is_not_predicted_on_the_client() {
             );
             game.set_local_mode(lp, GameMode::Adventure);
             let log = [2, 4, 3];
-            place(game, log, "minecraft:oak_log", &[]);
+            place(game, &mut lp.common, log, "minecraft:oak_log", &[]);
             let axe = ItemStack::new("minecraft:iron_axe", 1);
-            *game.held_mut(&lp.common) = Some(axe.clone());
+            *game.held_mut(&mut lp.common) = Some(axe.clone());
             assert!(
                 !game.remote_use_block(
                     lp,
@@ -422,7 +426,7 @@ fn an_adventure_use_on_is_not_predicted_on_the_client() {
                 ),
                 "the axe's strip was predicted"
             );
-            *game.held_mut(&lp.common) =
+            *game.held_mut(&mut lp.common) =
                 Some(placeable("minecraft:iron_axe", 1, "minecraft:oak_log"));
             assert!(
                 game.remote_use_block(
@@ -434,7 +438,7 @@ fn an_adventure_use_on_is_not_predicted_on_the_client() {
                 "a matching can_place_on still predicts the strip"
             );
             game.set_local_mode(lp, GameMode::Survival);
-            *game.held_mut(&lp.common) = Some(axe);
+            *game.held_mut(&mut lp.common) = Some(axe);
             assert!(
                 game.remote_use_block(
                     lp,

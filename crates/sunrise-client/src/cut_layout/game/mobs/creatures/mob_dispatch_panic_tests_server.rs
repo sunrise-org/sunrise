@@ -252,7 +252,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                     "mob listener lost or reordered original rows"
                 );
                 let mut table = EntityTable::new(journal);
-                assert_resident_mobs(game, &mut table, &owner, expected);
+                assert_resident_mobs(lp, &mut table, &owner, expected);
                 for &(id, _) in removed {
                     let found = table.entity_lookup(&owner.dimension, id, |at| {
                         let mob = &lp.common.lv.entities.mobs
@@ -280,7 +280,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                     expected,
                     "failed listener answer leaked into the next despawn check"
                 );
-                assert_resident_mobs(game, &mut table, &owner, expected);
+                assert_resident_mobs(lp, &mut table, &owner, expected);
             });
         });
     });

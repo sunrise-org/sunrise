@@ -15,13 +15,15 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common.pl.player = None;
-        fixture
-    })
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common.pl.player = None;
+        });
+    }
+    fixture
 }
 
 /// A client's game with nobody playing.
@@ -112,12 +114,18 @@ fn hit(pos: [i32; 3]) -> Hit {
 /// An adventure player right-clicks the block at `pos` with what is in hand,
 /// as `Minecraft.startUseItem` does; whether the click consumed the action and
 /// the game events the click posted.
-fn click(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> (bool, Vec<Posted>) {
+fn click(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    pos: [i32; 3],
+) -> (bool, Vec<Posted>) {
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| *events.borrow_mut() = Some(Vec::new()));
-    let consumed = game.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
+    let consumed = game
+        .with_player_actor(lp, |g, lp| g.use_hand(lp, Some(&hit)))
+        .unwrap();
     game.server.forced_hit = None;
     let events = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| events.borrow_mut().take().unwrap());
@@ -156,9 +164,9 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
 
                     // No `can_break`: the block stays, the fuse is not lit and the flint and
                     // steel is not worn.
-                    *game.held_mut(&lp.common) =
+                    *game.held_mut(&mut lp.common) =
                         Some(ItemStack::new("minecraft:flint_and_steel", 1));
-                    let (consumed, events) = click(game, pos);
+                    let (consumed, events) = click(game, lp, pos);
                     assert!(
                         consumed,
                         "TntBlock.useItemOn's SUCCESS still ends the click"
@@ -173,12 +181,12 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
 
                     // A `can_break` naming TNT lets the same click prime it: the block goes,
                     // the fuse event names the player, and the flint and steel wears by one.
-                    *game.held_mut(&lp.common) = Some(stack_with(
+                    *game.held_mut(&mut lp.common) = Some(stack_with(
                         "minecraft:flint_and_steel",
                         "minecraft:can_break",
                         "minecraft:tnt",
                     ));
-                    let events = click(game, pos).1;
+                    let events = click(game, lp, pos).1;
                     assert_eq!(lp.common.lv.entities.tnts.len(), 1);
                     assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), air);
                     assert_eq!(game.held(&lp.common).map(|s| s.damage), Some(1));
@@ -234,7 +242,7 @@ fn an_adventure_placement_is_predicted_when_can_place_on_names_the_clicked_block
                             "minecraft:dirt",
                         ),
                     ] {
-                        *game.held_mut(&lp.common) = Some(stack.clone());
+                        *game.held_mut(&mut lp.common) = Some(stack.clone());
                         assert!(game.remote_can_place(lp, &hit, &stack).is_none());
                     }
                     // One that names the clicked stone: the placement on top of it is the
@@ -244,7 +252,7 @@ fn an_adventure_placement_is_predicted_when_can_place_on_names_the_clicked_block
                         "minecraft:can_place_on",
                         "minecraft:stone",
                     );
-                    *game.held_mut(&lp.common) = Some(allowed.clone());
+                    *game.held_mut(&mut lp.common) = Some(allowed.clone());
                     let preview = game
                         .remote_can_place(lp, &hit, &allowed)
                         .expect("an allowed placement is predicted");
@@ -256,7 +264,7 @@ fn an_adventure_placement_is_predicted_when_can_place_on_names_the_clicked_block
                     );
                     // `ItemStack.useOn` tests the stack the use names, so the other hand's
                     // component neither allows nor refuses it.
-                    *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stone", 1));
+                    *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stone", 1));
                     assert!(game.remote_can_place(lp, &hit, &allowed).is_some());
                     assert!(
                         game.remote_can_place(lp, &hit, &ItemStack::new("minecraft:stone", 1))

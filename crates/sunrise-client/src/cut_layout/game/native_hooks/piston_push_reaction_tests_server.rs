@@ -86,7 +86,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
-            game.with_level(|_, level, _| {
+            game.with_level(lp, |_, level, _| {
                 level.set_raw(BlockPos::new(2, 64, 2), piston);
                 level.set_raw(BlockPos::new(1, 64, 2), power);
                 level.set_raw(BlockPos::new(3, 64, 2), block);
@@ -190,7 +190,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
             if case == "same-scope" {
                 let far = (5, 64, 2);
                 let air = registry.default_state("minecraft:air").unwrap();
-                game.with_level(|_, level, _| {
+                game.with_level(lp, |_, level, _| {
                     level.carry_mod_block_entity(BlockPos::new(3, 64, 2), BlockPos::new(4, 64, 2));
                     level.set_raw(BlockPos::new(3, 64, 2), air);
                     level.set_raw(BlockPos::new(4, 64, 2), block);
@@ -214,7 +214,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
                 return;
             }
-            game.with_level(|b, level, ticks| {
+            game.with_level(lp, |b, level, ticks| {
                 b.client_block_event(
                     level,
                     ticks,
@@ -254,7 +254,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
             game.restore_moving_piston(&mut lp.common, at, moving, Some(&extras));
             for _ in 0..10 {
                 lp.common.lv.world.game_time += 1;
-                game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
+                game.with_level(lp, |b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
             assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
             assert!(lp.common.lv.world.block_entities.get(&from).is_none());

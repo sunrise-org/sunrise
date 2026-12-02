@@ -196,7 +196,10 @@ fn credit_arena(
 
 /// A blast kills a zombie on one health; check its source and rewards at the hit boundary.
 fn kill(
-    source: fn(&mut sunrise_gameplay::game::ServerGame<'_>) -> u32,
+    source: fn(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> u32,
     (causing, damage_type, credited): (i32, &str, bool),
 ) {
     crate::entry::install_client_hooks();
@@ -212,7 +215,7 @@ fn kill(
                 game.with_turn(|game, lp| {
                 credit_arena(game, lp);
                 mob(game, lp, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5), 1.0);
-                let id = source(game);
+                let id = source(game, lp);
                 let source = game.entity(lp, id);
                 assert!(source.is_some(), "the source {id} resolves");
                 let blast = Blast {
@@ -268,7 +271,10 @@ fn kill(
 
 fn kills(
     name: &str,
-    source: fn(&mut sunrise_gameplay::game::ServerGame<'_>) -> u32,
+    source: fn(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> u32,
     expected: (i32, &'static str, bool),
 ) {
     if run_fresh_cases(
@@ -396,7 +402,7 @@ fn summoned(
 fn player_lit_tnt_as_the_source_credits_the_player_with_the_kill() {
     kills(
         "player_lit_tnt_as_the_source_credits_the_player_with_the_kill",
-        |game| tnt(game, Some(Who::Player)),
+        |game, lp| tnt(game, lp, Some(Who::Player)),
         (11, "minecraft:player_explosion", true),
     );
 }
@@ -406,7 +412,7 @@ fn player_lit_tnt_as_the_source_credits_the_player_with_the_kill() {
 fn unowned_tnt_as_the_source_credits_no_one() {
     kills(
         "unowned_tnt_as_the_source_credits_no_one",
-        |game| tnt(game, None),
+        |game, lp| tnt(game, lp, None),
         (0, "minecraft:explosion", false),
     );
 }
@@ -416,7 +422,7 @@ fn unowned_tnt_as_the_source_credits_no_one() {
 fn a_player_as_the_source_is_credited_as_a_player() {
     kills(
         "a_player_as_the_source_is_credited_as_a_player",
-        |_| 11,
+        |_, _| 11,
         (11, "minecraft:player_explosion", true),
     );
 }
@@ -426,7 +432,7 @@ fn a_player_as_the_source_is_credited_as_a_player() {
 fn a_living_entity_outside_the_mob_list_causes_its_own_blast() {
     kills(
         "a_living_entity_outside_the_mob_list_causes_its_own_blast",
-        |game| summoned(game, "minecraft:armor_stand", "{}"),
+        |game, lp| summoned(game, lp, "minecraft:armor_stand", "{}"),
         (101, "minecraft:player_explosion", false),
     );
 }
@@ -436,16 +442,14 @@ fn a_living_entity_outside_the_mob_list_causes_its_own_blast() {
 fn a_players_thrown_trident_credits_the_player() {
     kills(
         "a_players_thrown_trident_credits_the_player",
-        |game| {
-            game.with_turn(|game, lp| {
-                let id = summoned(game, lp, "minecraft:trident", "{NoGravity:1b}");
-                lp.common
-                    .lv
-                    .entities
-                    .tridents
-                    .for_each_mut(|t| t.owner = 11);
-                id
-            })
+        |game, lp| {
+            let id = summoned(game, lp, "minecraft:trident", "{NoGravity:1b}");
+            lp.common
+                .lv
+                .entities
+                .tridents
+                .for_each_mut(|t| t.owner = 11);
+            id
         },
         (11, "minecraft:player_explosion", true),
     );
@@ -456,16 +460,14 @@ fn a_players_thrown_trident_credits_the_player() {
 fn a_players_firework_rocket_credits_the_player() {
     kills(
         "a_players_firework_rocket_credits_the_player",
-        |game| {
-            game.with_turn(|game, lp| {
-                let id = summoned(game, lp, "minecraft:firework_rocket", "{LifeTime:100}");
-                lp.common
-                    .lv
-                    .entities
-                    .rockets
-                    .for_each_mut(|r| r.owner = Some(Who::Player));
-                id
-            })
+        |game, lp| {
+            let id = summoned(game, lp, "minecraft:firework_rocket", "{LifeTime:100}");
+            lp.common
+                .lv
+                .entities
+                .rockets
+                .for_each_mut(|r| r.owner = Some(Who::Player));
+            id
         },
         (11, "minecraft:player_explosion", true),
     );
@@ -476,16 +478,14 @@ fn a_players_firework_rocket_credits_the_player() {
 fn a_players_fishing_bobber_credits_the_player() {
     kills(
         "a_players_fishing_bobber_credits_the_player",
-        |game| {
-            game.with_turn(|game, lp| {
-                let hook = sunrise_gameplay_common::game::fishing_common::Hook::remote(
-                    900,
-                    Vec3::new(4.5, 81.0, 4.5),
-                    [1, 2, 3, 4],
-                );
-                game.install_fishing_hook(lp, hook);
-                900
-            })
+        |game, lp| {
+            let hook = sunrise_gameplay_common::game::fishing_common::Hook::remote(
+                900,
+                Vec3::new(4.5, 81.0, 4.5),
+                [1, 2, 3, 4],
+            );
+            game.install_fishing_hook(lp, hook);
+            900
         },
         (11, "minecraft:player_explosion", true),
     );

@@ -312,7 +312,7 @@ fn placed(
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.carried = Some(sword);
     });
-    click(game, window, 0, 0);
+    click(game, lp, window, 0, 0);
     (window, original)
 }
 
@@ -332,10 +332,10 @@ fn a_place_listener_sets_the_grindstone_result() {
                     place_xp: Some(5),
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
                 assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 assert_eq!(TAKE_XP.get(), Some(5));
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().hub.guests[0].carried,
@@ -375,7 +375,7 @@ fn a_place_answer_does_not_validate_borrowed_inputs() {
                     ..Script::default()
                 });
 
-                click(game, window, 1, 0);
+                click(game, lp, window, 1, 0);
 
                 assert_eq!(DISPATCHES.get(), 3);
                 assert_eq!(PLACE_TOP_COUNT.get(), Some(2));
@@ -406,7 +406,7 @@ fn a_cancelled_place_leaves_no_grindstone_result() {
                     place_cancel: true,
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
                 assert_eq!(count(&slot(game, 2)), 0);
                 assert_eq!(inventory(game, 20), 6);
@@ -432,13 +432,13 @@ fn negative_place_xp_falls_through_to_vanilla_award() {
                     place_xp: Some(-2),
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
                 assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
 
                 let events = lp.lv.lan_events.len();
                 script(Script::default());
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 let resolved_xp = TAKE_XP.get().expect("take listener received resolved XP");
                 assert!(resolved_xp > 0, "vanilla Sharpness III award is positive");
                 assert_eq!(total_orb_xp(game, lp), resolved_xp as u32);
@@ -467,7 +467,7 @@ fn invalid_place_output_keeps_vanilla_result() {
                     place_xp: Some(5),
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
                 assert_eq!(slot(game, 2), Some(disenchanted_sword(200)));
                 assert!(game.transactions.is_empty());
@@ -494,11 +494,11 @@ fn a_grindstone_without_a_listener_keeps_the_vanilla_result() {
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.carried = Some(a);
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.carried = Some(b);
                 });
-                click(game, window, 1, 0);
+                click(game, lp, window, 1, 0);
                 assert!(
                     game.server
                         .lan
@@ -551,7 +551,7 @@ fn a_take_answer_validates_only_the_remainders() {
                     take_new_bottom: Some(65),
                     ..Script::default()
                 });
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 assert_eq!(TAKE_TOP_COUNT.get(), Some(2));
                 assert_eq!(slot(game, 0), Some(ItemStack::new("minecraft:dirt", 2)));
                 assert_eq!(slot(game, 1), None);
@@ -583,7 +583,7 @@ fn a_cancelled_take_keeps_the_click_and_listener_writes() {
                     take_new_bottom: Some(65),
                     ..Script::default()
                 });
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 // The result stays taken and listener writes stay; XP, sound and input replacement
                 // are skipped, and cancel runs before validating remainders.
                 assert_eq!(
@@ -615,7 +615,7 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
                         take_new_top: Some(1),
                         ..Script::default()
                     });
-                    click(game, window, 2, 0);
+                    click(game, lp, window, 2, 0);
                     assert_eq!(
                         game.server.lan.as_ref().unwrap().hub.guests[0].carried,
                         Some(ItemStack::new("minecraft:dirt", 1))
@@ -664,7 +664,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                 for commit in [false, true] {
                     *lp.common.lv.world.random = LegacyRandom::new(23);
                     game.storage_scope(lp, |game, lp, _| {
-                        click(game, window, 2, 0);
+                        click(game, lp, window, 2, 0);
                         assert_eq!(slot(game, 0), None);
                         assert_eq!(
                             game.server.lan.as_ref().unwrap().hub.guests[0].carried,
@@ -765,7 +765,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                     place_panic: true,
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 1);
                 assert_eq!(slot(game, 0), Some(sword));
                 assert_eq!(slot(game, 2), Some(disenchanted_sword(200)));
@@ -774,13 +774,13 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                 // The panicking Place listener is skipped for the rest of this scope, but
                 // the healthy subscriber can still supply an override for the Take test.
                 script(Script::default());
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 script(Script {
                     place_output: Some(1),
                     place_xp: Some(5),
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 0);
                 let output = Some(ItemStack::new("minecraft:dirt", 1));
                 assert_eq!(slot(game, 2), output);
@@ -792,7 +792,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                     take_panic: true,
                     ..Script::default()
                 });
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 assert_eq!(DISPATCHES.get(), 1);
                 assert_eq!(TAKE_XP.get(), Some(5));
                 assert_eq!(
@@ -826,7 +826,7 @@ fn panicking_listener_aborts_scoped_transaction_and_keeps_committed_writes() {
                     place_panic: true,
                     ..Script::default()
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 assert_eq!(inventory(game, 20), 2, "committed write survives");
                 assert_eq!(inventory(game, 21), 0, "panicking scope rolled back");
                 assert!(
@@ -841,7 +841,7 @@ fn panicking_listener_aborts_scoped_transaction_and_keeps_committed_writes() {
                     take_panic: true,
                     ..Script::default()
                 });
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 assert_eq!(inventory(game, 20), 4, "committed take write survives");
                 assert_eq!(inventory(game, 21), 0, "panicking take scope rolled back");
                 assert!(game.transactions.is_empty());
@@ -977,17 +977,17 @@ fn place_only_take_awards_xp_and_event_before_replacing_inputs() {
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.carried = Some(top);
                 });
-                click(game, window, 0, 0);
+                click(game, lp, window, 0, 0);
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.carried = Some(bottom);
                 });
-                click(game, window, 1, 0);
+                click(game, lp, window, 1, 0);
                 seen.lock().unwrap().clear();
 
                 // Taking the result without a GrindstoneTake listener must award XP before
                 // clearing slot 0 and slot 1 and sending the final container notification.
                 let events = lp.lv.lan_events.len();
-                click(game, window, 2, 0);
+                click(game, lp, window, 2, 0);
                 assert_eq!(
                     *seen.lock().unwrap(),
                     vec![(None, Some(1), 7), (None, None, 7), (None, None, 7)]

@@ -71,7 +71,7 @@ fn the_block_beside_a_fence_answers_whether_it_connects() {
                     let [connector, target] =
                         [connector, target].map(|name| registry.default_state(name).unwrap());
                     let at = BlockPos::new(0, 64, z);
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                         b.set_block(level, ticks, at, connector, 3);
                         b.set_block(level, ticks, BlockPos::new(1, 64, z), target, 3);
                     });

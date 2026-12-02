@@ -28,8 +28,8 @@ fn with_stab_world(test: impl FnOnce(&mut ServerGame<'_>)) {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            test(game);
         });
+        test(game);
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -173,7 +173,9 @@ fn a_mob_discarded_while_its_stab_is_settled_does_not_travel() {
                     }),
                 )];
                 mod_platform::testing::with_mods(mods.into(), || {
-                    with_stab_world(|game| discard_on_dismount_case(game, discard));
+                    with_stab_world(|game| {
+                        game.with_turn(|game, lp| discard_on_dismount_case(game, lp, discard));
+                    });
                 });
                 assert_eq!(*log.lock().unwrap(), heard, "discard {discard}");
             }

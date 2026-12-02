@@ -163,8 +163,9 @@ fn dedicated_language_uses_the_opening_selection_once() {
                         .iter()
                         .any(|id| id == "file/off")
                 );
-                assert_eq!(string(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, "language_test.value"), "key.jump");
-                assert_eq!(string(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, "language_test.off"), "language_test.off");
+                let at = game.at(lp);
+                assert_eq!(string(&at, "language_test.value"), "key.jump");
+                assert_eq!(string(&at, "language_test.off"), "language_test.off");
             });
             })
         },

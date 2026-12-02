@@ -49,8 +49,12 @@ pub(crate) mod tests {
         );
         lp.lv.streaming.forced.insert((0, 0));
         game.build_registries();
-        fn command(game: &mut sunrise_gameplay::game::ServerGame<'_>, line: &str) -> bool {
-            game.as_console(|game| game.run_command(line))
+        fn command(
+            game: &mut sunrise_gameplay::game::ServerGame<'_>,
+            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+            line: &str,
+        ) -> bool {
+            game.as_console(lp, |game, lp| game.run_command(lp, line))
         }
         let portal = game
             .pack
@@ -61,6 +65,7 @@ pub(crate) mod tests {
         for x in [2, 4] {
             assert!(command(
                 game,
+                lp,
                 &format!(
                     "setblock {x} 200 2 end_gateway{{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}}"
                 )
@@ -75,10 +80,11 @@ pub(crate) mod tests {
                 "entry starts its cooldown"
             );
         }
-        assert!(command(game, "setblock 2 200 2 air"));
+        assert!(command(game, lp, "setblock 2 200 2 air"));
         assert!(game.res.facts().is_air(lp.common.lv.world.block(2, 200, 2)));
         assert!(command(
             game,
+            lp,
             "setblock 2 200 2 end_gateway{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}"
         ));
         assert_eq!(lp.common.lv.world.block(2, 200, 2), portal);

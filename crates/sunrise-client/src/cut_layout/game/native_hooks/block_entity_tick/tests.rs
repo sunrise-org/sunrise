@@ -80,7 +80,7 @@ pub(crate) fn place_subject(
 
 pub(crate) fn access<'a, 'g>(
     game: &'a mut sunrise_gameplay::game::ServerGame<'g>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
     subject: BlockEntityRef,
 ) -> ResidentBlockEntityAccess<'a, 'g> {
     ResidentBlockEntityAccess::new(lp, game, Some(subject), Loan::Tick(None))
@@ -150,7 +150,9 @@ fn retaking_the_view_checks_the_instance_and_state() {
             let level = subject.level(host).unwrap();
             let pos = subject.position(host).unwrap();
             access
-                .game
+                .at
+                .lp
+                .common
                 .lv
                 .world
                 .set(pos[0], pos[1], pos[2], lit)
@@ -161,15 +163,19 @@ fn retaking_the_view_checks_the_instance_and_state() {
                 Some((23, lit_api))
             );
             access
-                .game
+                .at
+                .lp
+                .common
                 .lv
                 .world
                 .set(pos[0], pos[1], pos[2], glass)
                 .unwrap();
-            assert_eq!(access.game.block_entity(level, pos), Some(subject));
+            assert_eq!(access.at.g.block_entity(access.at.lp, level, pos), Some(subject));
             assert_eq!(BlockEntityScope::new(&mut access).with_view(|_| ()), None);
             access
-                .game
+                .at
+                .lp
+                .common
                 .lv
                 .world
                 .set(pos[0], pos[1], pos[2], lit)
@@ -178,10 +184,12 @@ fn retaking_the_view_checks_the_instance_and_state() {
                 BlockEntityScope::new(&mut access).with_view(|view| view.state()),
                 Some(lit_api)
             );
-            access.game.lv.world.block_entities.remove(&POS);
+            access.at.lp.common.lv.world.block_entities.remove(&POS);
             assert_eq!(BlockEntityScope::new(&mut access).with_view(|_| ()), None);
             access
-                .game
+                .at
+                .lp
+                .common
                 .lv
                 .world
                 .block_entities
@@ -432,14 +440,14 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                         });
                     assert_eq!(result, Err(mod_api::TransactionError::Aborted(())));
 
-                    let (common, server) =
+                    let (_, server) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                     server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
-                        .broadcast_changes(&mut common.lv.world);
+                        .broadcast_changes(&mut lp.common.lv.world);
                     assert_eq!(
                         received_tags(),
                         [Tag::Compound(waiting)],
@@ -454,14 +462,14 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                         }),
                         Ok(())
                     );
-                    let (common, server) =
+                    let (_, server) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                     server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
-                        .broadcast_changes(&mut common.lv.world);
+                        .broadcast_changes(&mut lp.common.lv.world);
                     assert!(received_tags().is_empty(), "replace={replace}");
                 }
             })
@@ -696,9 +704,9 @@ fn reentrant_removal_does_not_spill_the_same_saved_pot_twice() {
                     ]),
                 );
                 let level = game.level(lp, "minecraft:overworld").unwrap();
-                game.storage_scope(|game, _| {
+                game.storage_scope(lp, |game, lp, _| {
                     assert_eq!(
-                        game.level_set_block(level, AT, stone, BlockUpdateFlags::NONE),
+                        game.level_set_block(lp, level, AT, stone, BlockUpdateFlags::NONE),
                         Ok(true)
                     );
                     ((), true)

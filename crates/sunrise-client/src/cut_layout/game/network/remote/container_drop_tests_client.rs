@@ -110,7 +110,7 @@ fn creative_drop_guards_charge_only_sent_drops() {
         || {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
-                let (mut reader, _writer) = connect_play_test(game, |_, server| {
+                let (mut reader, _writer) = connect_play_test(game, lp, |_, server: &mut sunrise_protocol::connection::ConnWriter| {
                     server
                         .send(
                             &config::Clientbound::UpdateEnabledFeatures(

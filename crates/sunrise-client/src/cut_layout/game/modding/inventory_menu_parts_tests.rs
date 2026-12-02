@@ -10,6 +10,7 @@ use mod_api::{
 use std::cell::{Cell, RefCell};
 use sunrise_client_gameplay::game::ClientGame;
 use sunrise_gameplay::game::{ServerGame, native_guest_turn_tests::with_guests};
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::{
@@ -135,14 +136,17 @@ fn held(inventory: &[(usize, Option<ItemStack>)], carried: Option<ItemStack>) ->
 }
 
 /// The client's prediction of `click` on its `InventoryMenu`, from `before`: what it leaves.
-fn predicted(game: &ClientGame<'_>, before: &Held, click: (usize, i32, Input)) -> Held {
+fn predicted(game: &mut ClientGame<'_>, before: &Held, click: (usize, i32, Input)) -> Held {
     let mut menu = Menu::new(Kind::Inventory);
     for (i, stack) in before.0.iter().enumerate() {
         menu.set_player_item(i, stack.clone());
     }
     menu.carried = before.1.clone();
-    menu.click(&game.menu_env(), click.0 as i32, click.1, click.2)
-        .unwrap();
+    game.with_here(|game, lp| {
+        let at = game.at_ref(lp);
+        menu.click(&game.menu_env(lp, &at), click.0 as i32, click.1, click.2)
+            .unwrap();
+    });
     let inventory = (0..36).map(|i| menu.player_item(i).cloned()).collect();
     (inventory, menu.carried.clone())
 }

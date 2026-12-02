@@ -364,29 +364,25 @@ impl Hooks for Lights {
 /// A grounded player with a full charge at (0.5, 64, 0.5), its speed the base
 /// `movement_speed` its first tick would set, so standing still passes the sweep's speed bound.
 #[cfg(feature = "client")]
-fn grounded(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
-    let start = Vec3::new(0.5, 64.0, 0.5);
-    let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, start);
-    player.ground.on_ground = true;
-    player.speed = 0.1;
-    game.pl.player = Some(Box::new(player));
-}
-
 #[cfg(feature = "client")]
-fn sweeps<'g, G>(game: &mut G) -> [bool; 3]
+fn sweeps<'g, G>(game: &mut G, lp: &mut sunrise_gameplay_common::game::Turn<<G as sunrise_gameplay_common::game::SideGame<'g>>::TurnSide>) -> [bool; 3]
 where
     G: sunrise_gameplay_common::game::GameGameExt1<'g>,
 {
-    grounded(game);
+    let start = Vec3::new(0.5, 64.0, 0.5);
+    let mut player = sunrise_sim::motion::PlayerMotion::new(&game.common().motion, start);
+    player.ground.on_ground = true;
+    player.speed = 0.1;
+    lp.common.pl.player = Some(Box::new(player));
     [
         "minecraft:blaze_rod",
         "minecraft:diamond_sword",
         "minecraft:iron_sword",
     ]
     .map(|item| {
-        let selected = game.pl.selected;
-        game.pl.inventory[selected] = Some(ItemStack::new(item, 1));
-        game.sweep_decision(1.0, false, "minecraft:zombie")
+        let selected = lp.common.pl.selected;
+        lp.common.pl.inventory[selected] = Some(ItemStack::new(item, 1));
+        game.sweep_decision(lp, 1.0, false, "minecraft:zombie")
     })
 }
 
@@ -462,7 +458,7 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
                     },
                 );
                 assert_eq!(
-                    sweeps(client),
+                    sweeps(client, lp),
                     [true, false, true],
                     "the client predicts the sweep"
                 );
@@ -471,7 +467,7 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let _world = field(game, lp);
-                assert_eq!(sweeps(game), [true, false, true], "the server sweeps");
+                assert_eq!(sweeps(game, lp), [true, false, true], "the server sweeps");
 
                 // A blaze rod crops a cave vine's tip to its top age; a stick does nothing.
                 let registry = game.pack.assets.registry;

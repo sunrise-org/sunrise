@@ -107,13 +107,14 @@ fn ender_pearl_clears_impulse_before_next_fall() {
     .unwrap();
     use sunrise_gameplay_common::game::{Side as _, side_ops::tables::SideOps as _};
     let (common, state) = (&mut game.common, &game.server);
-    let player = common.pl.player.as_mut().unwrap();
+    let acting = state.lan_acting_uuid(lp2);
+    let player = lp2.common.pl.player.as_mut().unwrap();
     assert_eq!(player.position, destination);
     assert_eq!(player.fall_distance, 0.0);
-    let level = state.level_ref(common.lv.dim, common.native_lifecycle.epoch());
-    let side = sunrise_gameplay_common::game_side!(lp.common; 
+    let level = state.level_ref(lp2.common.lv.dim, common.native_lifecycle.epoch());
+    let side = sunrise_gameplay_common::game_side!(lp2.common; 
         common,
-        (state.lan_acting_uuid(lp2), level, state.session_lock_active()),
+        (acting, level, state.session_lock_active()),
         state.side_level_features(common.level.enabled_features.as_arc()),
         state.side_game_tag_items(&common.res)
     );
@@ -121,7 +122,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         side: &side,
         entities: &[],
         player,
-        scene: &mut common.lv.world,
+        scene: &mut lp2.common.lv.world,
         assets: &common.pack.assets,
         collision_binding: common.collision,
         resources: common.motion,
@@ -183,7 +184,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 .registry
                 .default_state("minecraft:sculk_catalyst")
                 .unwrap();
-            game.with_level(|b, level, ticks| {
+            game.with_level(lp, |b, level, ticks| {
                 b.set_block(level, ticks, BlockPos::new(1, 0, 0), catalyst, 2 | 16);
             });
             game.sculk_prepare(lp);

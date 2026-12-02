@@ -355,9 +355,8 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                let lock = chest
-                    .lock(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                let lock = chest.lock(&at).unwrap();
                 assert_eq!(lock, &stick_lock);
                 let Some(Tag::Compound(resident)) = lp.common.lv.world.block_lock((0, 64, 0))
                 else {
@@ -804,7 +803,8 @@ pub(crate) mod tests {
                 let chest = game.block_entity(lp, level, [0, 64, 0]).unwrap();
                 let sensor = game.block_entity(lp, level, [2, 64, 0]).unwrap();
                 let stick = "{Items:[{Slot:3b,id:\"minecraft:stick\",count:3}]}";
-                let slot3 = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp
+                let slot3 = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                             lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
                     .common
                     .lv
                     .world
@@ -824,16 +824,12 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                assert_eq!(slot3(game), Some(3));
+                assert_eq!(slot3(game, lp), Some(3));
+                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(
                     chest
-                        .kind(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp
-                        })
-                        .and_then(|kind| kind.id(
-                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
-                        )),
+                        .kind(&at)
+                        .and_then(|kind| kind.id(&at)),
                     Some("minecraft:chest")
                 );
                 assert_eq!(
@@ -860,7 +856,7 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                assert_eq!(slot3(game), None);
+                assert_eq!(slot3(game, lp), None);
 
                 // Names: a chest has one, a daylight detector does not.
                 assert_eq!(
@@ -941,7 +937,7 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                assert_eq!(slot3(game), Some(3));
+                assert_eq!(slot3(game, lp), Some(3));
                 assert_eq!(lp.common.lv.world.block_names.get(&(0, 64, 0)), Some(&name));
                 assert_eq!(
                     chest
@@ -963,7 +959,7 @@ pub(crate) mod tests {
                 );
                 assert_eq!(
                     (
-                        slot3(game),
+                        slot3(game, lp),
                         chest.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -984,7 +980,7 @@ pub(crate) mod tests {
                 assert_eq!(aborted, Err(TransactionError::Aborted(())));
                 assert_eq!(
                     (
-                        slot3(game),
+                        slot3(game, lp),
                         chest.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -1003,7 +999,7 @@ pub(crate) mod tests {
                 assert_eq!(committed, Ok(()));
                 assert_eq!(
                     (
-                        slot3(game),
+                        slot3(game, lp),
                         chest.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -1023,7 +1019,7 @@ pub(crate) mod tests {
                 assert_eq!(aborted, Err(TransactionError::Aborted(())));
                 assert_eq!(
                     (
-                        slot3(game),
+                        slot3(game, lp),
                         chest.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -1041,7 +1037,7 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                assert_eq!(slot3(game), Some(3));
+                assert_eq!(slot3(game, lp), Some(3));
                 assert_eq!(
                     chest.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -1060,7 +1056,7 @@ pub(crate) mod tests {
                 );
                 assert_eq!(
                     (
-                        slot3(game),
+                        slot3(game, lp),
                         chest.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -1149,13 +1145,14 @@ pub(crate) mod tests {
         };
         use sunrise_world::chunk::BlockState;
 
-        fn write<'g>(
-            game: &mut impl SideGame<'g>,
+        fn write(
+            game: &mut sunrise_gameplay::game::ServerGame<'_>,
+            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
             pos: [i32; 3],
             state: mod_api::BlockState,
             flags: BlockUpdateFlags,
         ) -> bool {
-            game.with_level(|_, level, ticks| {
+            game.with_level(lp, |_, level, ticks| {
                 LevelWriteHost::set_block(&mut LevelTicks::new(level, ticks), pos, state, flags)
             })
         }
@@ -1191,30 +1188,31 @@ pub(crate) mod tests {
                 let api_grown = grown.try_into_api().unwrap();
                 let key = (0, 64, 0);
 
-                assert!(write(game, [0, 64, 0], api_stone, flags));
+                assert!(write(game, lp, [0, 64, 0], api_stone, flags));
                 assert!(lp.common.lv.world.block_entities.get(&key).is_none());
-                assert!(write(game, [0, 64, 0], api_chest, flags));
+                assert!(write(game, lp, [0, 64, 0], api_chest, flags));
                 assert!(matches!(
                     lp.common.lv.world.block_entities.get(&key),
                     Some(BlockEntity::Chest(_))
                 ));
-                assert!(write(game, [0, 64, 0], api_stone, flags));
+                assert!(write(game, lp, [0, 64, 0], api_stone, flags));
                 assert_eq!(lp.common.lv.world.block(0, 64, 0), stone);
                 assert!(lp.common.lv.world.block_entities.get(&key).is_none());
 
                 // A crop's whole-state growth: no block entity, and a repeat changes nothing.
-                assert!(write(game, [0, 64, 0], api_young, flags));
-                assert!(write(game, [0, 64, 0], api_grown, flags));
+                assert!(write(game, lp, [0, 64, 0], api_young, flags));
+                assert!(write(game, lp, [0, 64, 0], api_grown, flags));
                 assert_eq!(lp.common.lv.world.block(0, 64, 0), grown);
                 assert!(lp.common.lv.world.block_entities.get(&key).is_none());
-                assert!(!write(game, [0, 64, 0], api_grown, flags));
+                assert!(!write(game, lp, [0, 64, 0], api_grown, flags));
 
                 // Unloaded, outside the build height and invalid: refused, nothing loaded.
                 let chunks = lp.common.lv.world.chunks.len();
-                assert!(!write(game, [16, 64, 0], api_stone, flags));
-                assert!(!write(game, [0, 10000, 0], api_stone, flags));
+                assert!(!write(game, lp, [16, 64, 0], api_stone, flags));
+                assert!(!write(game, lp, [0, 10000, 0], api_stone, flags));
                 assert!(!write(
                     game,
+                    lp,
                     [0, 64, 0],
                     mod_api::__private::block_state_from_ordinal(api_stone.block(), u16::MAX),
                     flags
@@ -1257,7 +1255,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .try_into_api()
                     .unwrap();
-                assert!(!write(game, [0, 64, 0], api_stone, flags));
+                assert!(!write(game, lp, [0, 64, 0], api_stone, flags));
                 assert_eq!(lp.common.lv.world.block(0, 64, 0), grown);
             });
         });

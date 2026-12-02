@@ -15,18 +15,20 @@ fn player_game(
     resources: &mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        // A fixed name: no generated sunrise-player.txt in the working directory.
-        game.options.player_name = Some("PotionContents".into());
-        game.build_registries();
-        game.set_allow_commands(true);
-        fixture
-    })
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            // A fixed name: no generated sunrise-player.txt in the working directory.
+            game.options.player_name = Some("PotionContents".into());
+            game.build_registries();
+            game.set_allow_commands(true);
+        });
+    }
+    fixture
 }
 
 /// A stack with `custom_effects` of `(effect, duration, amplifier)` on top of

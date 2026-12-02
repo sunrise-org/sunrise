@@ -30,7 +30,7 @@ fn a_piercing_bow_shoots_arrows_that_pierce_their_level() {
     let mut bow = ItemStack::new("minecraft:bow", 1);
     bow.enchant("minecraft:piercing", 4);
     game.with_turn(|game, lp| {
-        *game.held_mut(&lp.common) = Some(bow);
+        *game.held_mut(&mut lp.common) = Some(bow);
         let bow = game.held(&lp.common).unwrap().clone();
         let before = lp.common.lv.entities.projectiles.len();
         game.release_bow(lp, &bow, 20);
@@ -61,7 +61,7 @@ fn a_multishot_bow_fires_three_arrows_ten_degrees_apart() {
         lp.common.pl.creative = false;
         let mut bow = ItemStack::new("minecraft:bow", 1);
         bow.enchant("minecraft:multishot", 1);
-        *game.held_mut(&lp.common) = Some(bow);
+        *game.held_mut(&mut lp.common) = Some(bow);
         lp.common.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 4));
         let bow = game.held(&lp.common).unwrap().clone();
         // Looking somewhere other than the axes: the fan is centred on the view.

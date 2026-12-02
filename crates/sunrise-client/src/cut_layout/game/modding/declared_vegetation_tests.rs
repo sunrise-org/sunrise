@@ -170,7 +170,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                                 can_use_game_master_blocks: false,
                             };
                             let before = heard.load(Ordering::Relaxed);
-                            let placed = game.with_level(|b, level, ticks| {
+                            let placed = game.with_level(lp, |b, level, ticks| {
                                 b.place_block(level, ticks, &context)
                             });
                             assert_eq!(
@@ -186,7 +186,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                             let placed = lp.common.lv.world.block(pos.x, pos.y, pos.z);
                             if allowed {
                                 assert_eq!(registry.state(placed).unwrap().name, plant);
-                                game.with_level(|b, level, ticks| {
+                                game.with_level(lp, |b, level, ticks| {
                                     b.set_block(level, ticks, BlockPos::new(5, 64, 5), stone, 3);
                                 });
                                 assert_eq!(
@@ -207,6 +207,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                     lp.common.lv.world.set(5, 64, 5, stone).unwrap();
                     assert!(
                         game.with_level(
+                            lp,
                             |b, level, ticks| b.can_survive(level, ticks, pos, ordinary)
                         )
                     );
@@ -219,7 +220,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                         )
                     );
                     lp.common.lv.world.set(5, 65, 5, leaf).unwrap();
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                         b.set_block(level, ticks, BlockPos::new(5, 64, 5), air, 3);
                     });
                     assert_ne!(lp.common.lv.world.block(5, 65, 5), air);

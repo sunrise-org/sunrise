@@ -104,7 +104,7 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
             game.build_registries();
             assert_eq!(lp.common.lv.dim, Dim::Overworld);
             for (uuid, x) in [(1, 8.5), (2, 9.5)] {
-                assert!(game.as_console(|game| game.run_command(&format!(
+                assert!(game.as_console(lp, |game, lp| game.run_command(lp, &format!(
                     "execute in minecraft:the_nether run summon zombie {x} 70 8.5 {{UUID:[I;7,0,0,{uuid}],NoAI:1b}}"
                 ))));
             }

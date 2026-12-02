@@ -73,8 +73,8 @@ fn end_game<'a>(
 
 /// The level's dragon fireballs: its projectiles of that kind.
 fn dragon_fireballs<'a>(
-    game: &'a ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    _game: &ServerGame<'_>,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<&'a sunrise_sim::projectiles::Projectile> {
     lp.common
         .lv

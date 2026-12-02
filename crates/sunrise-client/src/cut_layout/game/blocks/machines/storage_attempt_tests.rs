@@ -370,7 +370,7 @@ fn fixture(
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 let level = game.level(lp, "minecraft:overworld").unwrap();
-                place(game, HOPPER, "minecraft:hopper");
+                place(game, lp, HOPPER, "minecraft:hopper");
                 lp.common
                     .lv
                     .world
@@ -427,9 +427,14 @@ fn default_fixture(name: &str, test: impl FnOnce(&mut sunrise_gameplay::game::Se
     });
 }
 
-fn place<'g>(game: &mut impl sunrise_gameplay_common::game::SideGame<'g>, pos: Pos, block: &str) {
+fn place<'g, S: sunrise_gameplay_common::game::SideGame<'g>>(
+    game: &mut S,
+    lp: &mut sunrise_gameplay_common::game::Turn<S::TurnSide>,
+    pos: Pos,
+    block: &str,
+) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+    lp.common.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
 }
 
 #[cfg(feature = "client")]
@@ -453,28 +458,32 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
     }
     let client = std::env::var("SUNRISE_ITEM_PRESENCE_CHILD").unwrap() == "client";
     macro_rules! check_presence {
-        ($game:expr, $is_server:expr) => {{
+        ($game:expr, $lp:expr, $is_server:expr) => {{
             let game = &mut *$game;
-            game.lv
+            let lp = &mut *$lp;
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let chest = [1, 64, 0];
             let pot = [4, 64, 0];
             let composter = [5, 64, 0];
-            place(game, (1, 64, 0), "minecraft:chest");
-            game.lv
+            place(game, lp, (1, 64, 0), "minecraft:chest");
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .insert((1, 64, 0), BlockEntity::Chest(vec![None; 27]));
-            place(game, (1, 65, 0), "minecraft:stone");
-            place(game, (3, 64, 0), "minecraft:campfire");
-            game.lv
+            place(game, lp, (1, 65, 0), "minecraft:stone");
+            place(game, lp, (3, 64, 0), "minecraft:campfire");
+            lp.common
+                .lv
                 .world
                 .block_entities
                 .insert((3, 64, 0), BlockEntity::Campfire(Box::default()));
-            place(game, (4, 64, 0), "minecraft:decorated_pot");
-            place(game, (5, 64, 0), "minecraft:composter");
+            place(game, lp, (4, 64, 0), "minecraft:decorated_pot");
+            place(game, lp, (5, 64, 0), "minecraft:composter");
             let pending = Tag::compound([
                 ("id", Tag::String("minecraft:decorated_pot".into())),
                 ("x", Tag::Int(pot[0])),
@@ -485,12 +494,12 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                     Tag::String("minecraft:chests/simple_dungeon".into()),
                 ),
             ]);
-            spill::put_saved_entity(&mut game.lv.world, pot, pending.clone());
-            game.lv.world.block_log = Some(Vec::new());
+            spill::put_saved_entity(&mut lp.common.lv.world, pot, pending.clone());
+            lp.common.lv.world.block_log = Some(Vec::new());
             let before = (
-                game.lv.world.modified.clone(),
-                game.lv.world.random.state(),
-                game.lv.world.chunks.len(),
+                lp.common.lv.world.modified.clone(),
+                lp.common.lv.world.random.state(),
+                lp.common.lv.world.chunks.len(),
             );
             let cases = [
                 (chest, None, Some(true)),
@@ -502,10 +511,10 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                 (composter, Some(Direction::Up), Some(true)),
                 (composter, Some(Direction::Down), Some(true)),
                 ([16, 64, 0], None, None),
-                ([0, game.lv.world.top_y(), 0], None, None),
+                ([0, lp.common.lv.world.top_y(), 0], None, None),
             ];
             for (pos, side, expected) in cases {
-                game.with_level(|_, world, ticks| {
+                game.with_level(lp, |_, world, ticks| {
                     assert_eq!(
                         world.view(ticks).has_item_capability(pos, side),
                         expected,
@@ -522,7 +531,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                 let (pipe, _peer) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, pipe, "StorageContents").unwrap();
                 game.client.remote.as_mut().unwrap().logged_in = true;
-                let (pot, pending, before, _) = check_presence!(game, false);
+                let (pot, pending, before, _) = check_presence!(game, lp, false);
                 assert_eq!(spill::saved_entity(&lp.common.lv.world, pot), Some(pending));
                 assert_eq!(
                     (
@@ -545,7 +554,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.sync_tick_chunks(lp);
-                let (pot, pending, before, cases) = check_presence!(game, true);
+                let (pot, pending, before, cases) = check_presence!(game, lp, true);
                 let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                 for (pos, side, expected) in cases {
                     assert_eq!(
@@ -574,7 +583,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                 // The real handler uses the saved slot; aborting a parent also restores a
                 // newly created tag written by its committed child.
                 let empty_pot = [6, 64, 0];
-                place(game, (6, 64, 0), "minecraft:decorated_pot");
+                place(game, lp, (6, 64, 0), "minecraft:decorated_pot");
                 let cap = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -591,10 +600,25 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                     )
                     .unwrap(),
                 );
-                let aborted: Result<(), ()> = game.storage_transaction(|game, _| {
-                    game.storage_transaction(|game, tx| {
-                        assert_eq!(cap.insert_at(game, tx, 0, &stick, 3), Ok(3));
-                        assert_eq!(cap.amount(game, 0), 3);
+                let aborted: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
+                    game.storage_transaction(lp, |game, lp, tx| {
+                        assert_eq!(
+                            cap.insert_at(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                tx,
+                                0,
+                                &stick,
+                                3
+                            ),
+                            Ok(3)
+                        );
+                        assert_eq!(
+                            cap.amount(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                0
+                            ),
+                            3
+                        );
                         Ok(())
                     })?;
                     Err(())
@@ -667,7 +691,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.sync_tick_chunks(lp);
-                place(game, (pos[0], pos[1], pos[2]), "minecraft:decorated_pot");
+                place(game, lp, (pos[0], pos[1], pos[2]), "minecraft:decorated_pot");
                 let tag = Tag::compound([
                     ("id", Tag::String("minecraft:decorated_pot".into())),
                     ("x", Tag::Int(pos[0])),
@@ -695,15 +719,31 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
                 .unwrap(),
             );
 
-            let aborted: Result<(), ()> = game.storage_transaction(|game, _| {
-                game.enter_level(Dim::Nether).unwrap();
-                let level = game.level(game.lv.dim.id()).unwrap();
-                let pot = level.capability(game, &ITEMS, pos, None).unwrap();
-                game.storage_transaction(|game, tx| {
-                    assert_eq!(pot.extract_at(game, tx, 0, &stone, 1), Ok(1));
+            let aborted: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
+                game.enter_level(lp, Dim::Nether).unwrap();
+                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let pot = level
+                    .capability(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &ITEMS,
+                        pos,
+                        None,
+                    )
+                    .unwrap();
+                game.storage_transaction(lp, |game, lp, tx| {
+                    assert_eq!(
+                        pot.extract_at(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            tx,
+                            0,
+                            &stone,
+                            1
+                        ),
+                        Ok(1)
+                    );
                     Ok(())
                 })?;
-                game.enter_level(Dim::Overworld).unwrap();
+                game.enter_level(lp, Dim::Overworld).unwrap();
                 Err(())
             });
             assert_eq!(aborted, Err(()));
@@ -806,20 +846,22 @@ fn block_capabilities_contain_panics_under_the_provider_owner() {
     let exercise = move || {
         mod_platform::testing::with_mods(mods, || {
             macro_rules! check_discovery {
-                ($game:expr) => {{
+                ($game:expr, $lp:expr) => {{
                     let game = &mut *$game;
-                    game.lv
+                    let lp = &mut *$lp;
+                    lp.common
+                        .lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    place(game, (1, 64, 0), "minecraft:barrel");
-                    place(game, (2, 64, 0), "minecraft:chest");
+                    place(game, lp, (1, 64, 0), "minecraft:barrel");
+                    place(game, lp, (2, 64, 0), "minecraft:chest");
 
                     let outer = current_native_mod();
                     let query = mod_api::__private::enter("querying_mod", "test");
                     let bad = Some("bad_provider");
                     let healthy = Some("healthy_provider");
-                    game.with_level(|_, world, ticks| {
+                    game.with_level(lp, |_, world, ticks| {
                         let view = world.view(ticks);
                         assert_eq!(view.has_item_capability(DISCOVERY, None), Some(true));
                         assert_eq!(view.has_item_capability(DISCOVERY, None), Some(true));
@@ -848,7 +890,7 @@ fn block_capabilities_contain_panics_under_the_provider_owner() {
                             let (pipe, _peer) = sunrise_protocol::connection::Pipe::pair();
                             game.connect_local(lp, pipe, "ProviderOwner").unwrap();
                             game.client.remote.as_mut().unwrap().logged_in = true;
-                            let (outer, query, _, _) = check_discovery!(game);
+                            let (outer, query, _, _) = check_discovery!(game, lp);
                             drop(query);
                             assert_eq!(current_native_mod(), outer);
                         });
@@ -858,7 +900,7 @@ fn block_capabilities_contain_panics_under_the_provider_owner() {
                 with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
                     game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
-                        let (outer, query, bad, healthy) = check_discovery!(game);
+                        let (outer, query, bad, healthy) = check_discovery!(game, lp);
                         let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                         for pos in [CONSTRUCTION, CONSTRUCTION, DISCOVERY] {
                             let capability = level
@@ -959,7 +1001,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                 game.server.server_loot.0.set(Some(Arc::new(loot)));
 
                 let pos = [4, 64, 0];
-                place(game, (4, 64, 0), "minecraft:decorated_pot");
+                place(game, lp, (4, 64, 0), "minecraft:decorated_pot");
                 let tag = Tag::compound([
                     ("id", Tag::String("minecraft:decorated_pot".into())),
                     ("x", Tag::Int(pos[0])),
@@ -1014,9 +1056,9 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                     (materialized, after)
                 };
                 let tentative = game
-                    .storage_transaction(|game, _| {
+                    .storage_transaction(lp, |game, lp, _| {
                         let tentative = game
-                            .storage_transaction(|game, tx| Ok::<_, ()>(insert(game, lp, tx)))
+                            .storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(insert(game, lp, tx)))
                             .unwrap();
                         Err::<(), _>(tentative)
                     })
@@ -1026,7 +1068,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                 assert_eq!(lp.common.lv.world.random.state(), level_before);
 
                 assert_eq!(
-                    game.storage_transaction(|game, tx| Ok::<_, ()>(insert(game, lp, tx))),
+                    game.storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(insert(game, lp, tx))),
                     Ok(tentative)
                 );
             });
@@ -1041,7 +1083,7 @@ fn hopper_respects_a_mod_container_only_when_empty_rule() {
         "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::hopper_respects_a_mod_container_only_when_empty_rule",
         |game| {
             game.with_turn(|game, lp| {
-                place(game, HOPPER, "minecraft:hopper");
+                place(game, lp, HOPPER, "minecraft:hopper");
                 hopper(
                     game,
                     lp,
@@ -1148,7 +1190,7 @@ fn storage(
     pos: Pos,
     items: Vec<Option<ItemStack>>,
 ) {
-    place(game, pos, "minecraft:barrel");
+    place(game, lp, pos, "minecraft:barrel");
     let mut entity = ModBlockEntity::new("storage_attempts:machine".into(), Default::default());
     entity.items = items;
     entity.data = vec![0];
@@ -1207,7 +1249,7 @@ fn blocked_pull_ticks_extract_abort_restore_without_hopper_mark_or_cooldown() {
         |game, _, probe| {
             game.with_turn(|game, lp| {
                 blocked_hopper(game, lp);
-                place(game, BELOW, "minecraft:bedrock");
+                place(game, lp, BELOW, "minecraft:bedrock");
                 storage(
                     game,
                     lp,
@@ -1272,7 +1314,7 @@ fn blocked_push_ticks_share_one_abort_and_restore_refused_source_slots() {
                     ],
                 );
                 storage(game, lp, BELOW, vec![None; 2]);
-                place(game, ABOVE, "minecraft:bedrock");
+                place(game, lp, ABOVE, "minecraft:bedrock");
                 probe.rules.lock().unwrap().notify = true;
                 for time in [1, 2] {
                     lp.common.lv.world.game_time = time;
@@ -1422,7 +1464,7 @@ fn pull_chooses_the_first_slot_after_extract_and_not_an_existing_stack() {
         |game, _, probe| {
             game.with_turn(|game, lp| {
                 blocked_hopper(game, lp);
-                place(game, BELOW, "minecraft:bedrock");
+                place(game, lp, BELOW, "minecraft:bedrock");
                 storage(
                     game,
                     lp,
@@ -1547,7 +1589,7 @@ fn dropper_commits_refused_insertion_and_its_storage_notifications() {
         "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::dropper_commits_refused_insertion_and_its_storage_notifications",
         |game, _, probe| {
             game.with_turn(|game, lp| {
-                place(game, HOPPER, "minecraft:dropper");
+                place(game, lp, HOPPER, "minecraft:dropper");
                 let state = lp.common.lv.world.block(8, 64, 8);
                 let down = game.with_props(state, &[("facing", "down")]).unwrap();
                 lp.common.lv.world.set(8, 64, 8, down).unwrap();
@@ -1638,7 +1680,7 @@ fn vanilla_container_provider_and_entity_never_ask_their_storage() {
                 for target in ["minecraft:chest", "minecraft:composter", "minecraft:air"] {
                     hopper(game, lp, vec![None; 5]);
                     lp.lv.hoppers.clear();
-                    place(game, ABOVE, target);
+                    place(game, lp, ABOVE, target);
                     lp.common.lv.world.block_entities.remove(&ABOVE);
                     lp.common.lv.entities.carts.clear();
                     match target {
@@ -1725,7 +1767,7 @@ fn nontransactional_storage_loses_a_blocked_extraction_on_abort() {
         |game, _, probe| {
             game.with_turn(|game, lp| {
                 blocked_hopper(game, lp);
-                place(game, BELOW, "minecraft:bedrock");
+                place(game, lp, BELOW, "minecraft:bedrock");
                 storage(game, lp, ABOVE, vec![None; 2]);
                 {
                     let mut rules = probe.rules.lock().unwrap();
@@ -1780,7 +1822,7 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                         forced: vec![(0, 0)],
                         ..Default::default()
                     }));
-                assert!(game.with_level(|_, level, _| level.is_ticking_chunk(ChunkPos::new(0, 0))));
+                assert!(game.with_level(lp, |_, level, _| level.is_ticking_chunk(ChunkPos::new(0, 0))));
                 blocked_hopper(game, lp);
                 // A different item keeps the non-full hopper unable to merge the source stone.
                 if let Some(stack) = lp
@@ -1795,7 +1837,7 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                 {
                     stack.item = "minecraft:dirt".into();
                 }
-                place(game, BELOW, "minecraft:bedrock");
+                place(game, lp, BELOW, "minecraft:bedrock");
                 storage(
                     game,
                     lp,
@@ -1820,12 +1862,12 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                     .collect(),
                 );
                 let comparator = BlockPos::new(9, 65, 8);
-                place(game, (9, 64, 8), "minecraft:stone");
-                place(game, (9, 65, 8), "minecraft:comparator");
+                place(game, lp, (9, 64, 8), "minecraft:stone");
+                place(game, lp, (9, 65, 8), "minecraft:comparator");
                 let state = lp.common.lv.world.block(9, 65, 8);
                 let state = game.with_props(state, &[("facing", "west")]).unwrap();
                 lp.common.lv.world.set(9, 65, 8, state).unwrap();
-                game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+                game.with_level(lp, |b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
                 assert_eq!(lp.common.lv.block_ticks.comparator_outputs[&comparator], 15);
                 let kind = TickTypeId(u32::from(game.res.behaviours().block(state).0));
                 probe.rules.lock().unwrap().notify = true;
@@ -1833,7 +1875,7 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                 let mut comparator_ticks = Vec::new();
                 for time in 1..=6 {
                     lp.common.lv.world.game_time = time;
-                    game.with_level(|b, level, ticks| b.tick_scheduled(level, ticks));
+                    game.with_level(lp, |b, level, ticks| b.tick_scheduled(level, ticks));
                     let before = trace(&probe);
                     if before.iter().any(|event| event == "comparator") {
                         comparator_ticks.push(time);
@@ -1885,7 +1927,7 @@ fn a_blocked_pull_slot_aborts_before_the_next_slot_commits() {
         |game, _, probe| {
             game.with_turn(|game, lp| {
                 blocked_hopper(game, lp);
-                place(game, BELOW, "minecraft:bedrock");
+                place(game, lp, BELOW, "minecraft:bedrock");
                 storage(
                     game,
                     lp,
@@ -1936,7 +1978,7 @@ fn pushes_use_only_the_opposite_face_for_each_hopper_facing() {
         "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::pushes_use_only_the_opposite_face_for_each_hopper_facing",
         |game, _, probe| {
             game.with_turn(|game, lp| {
-                place(game, ABOVE, "minecraft:bedrock");
+                place(game, lp, ABOVE, "minecraft:bedrock");
                 let base = lp.common.lv.world.block(8, 64, 8);
                 for (facing, target, expected) in [
                     ("down", BELOW, "face:Up"),
@@ -2000,7 +2042,7 @@ fn refused_push_callback_journals_source_without_losing_the_restored_item() {
                     ],
                 );
                 storage(game, lp, BELOW, vec![None; 2]);
-                place(game, ABOVE, "minecraft:bedrock");
+                place(game, lp, ABOVE, "minecraft:bedrock");
                 {
                     let mut rules = probe.rules.lock().unwrap();
                     rules.notify = true;
@@ -2041,7 +2083,7 @@ fn dropper_removes_accepted_source_before_a_real_root_commit_callback() {
         "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::dropper_removes_accepted_source_before_a_real_root_commit_callback",
         |game, _, probe| {
             game.with_turn(|game, lp| {
-                place(game, HOPPER, "minecraft:dropper");
+                place(game, lp, HOPPER, "minecraft:dropper");
                 let state = lp.common.lv.world.block(8, 64, 8);
                 let state = game.with_props(state, &[("facing", "down")]).unwrap();
                 lp.common.lv.world.set(8, 64, 8, state).unwrap();
@@ -2063,7 +2105,7 @@ fn dropper_removes_accepted_source_before_a_real_root_commit_callback() {
                 storage(game, lp, BELOW, vec![None; 2]);
                 for pos in [SINK, OTHER] {
                     let key = (pos[0], pos[1], pos[2]);
-                    place(game, key, "minecraft:chest");
+                    place(game, lp, key, "minecraft:chest");
                     lp.common
                         .lv
                         .world
@@ -2109,7 +2151,7 @@ fn dropper_reserves_source_across_writable_insertion_notices() {
         |game, _, probe| {
             game.with_turn(|game, lp| {
                 for replacement in [false, true] {
-                    place(game, HOPPER, "minecraft:dropper");
+                    place(game, lp, HOPPER, "minecraft:dropper");
                     let state = lp.common.lv.world.block(8, 64, 8);
                     let state = game.with_props(state, &[("facing", "down")]).unwrap();
                     lp.common.lv.world.set(8, 64, 8, state).unwrap();
@@ -2117,7 +2159,7 @@ fn dropper_reserves_source_across_writable_insertion_notices() {
                     slots[0] = Some(ItemStack::new("minecraft:diamond", 1));
                     hopper(game, lp, slots);
                     storage(game, lp, BELOW, vec![None; 2]);
-                    place(game, (11, 63, 8), "minecraft:chest");
+                    place(game, lp, (11, 63, 8), "minecraft:chest");
                     lp.common.lv.world.block_entities.insert(
                         (11, 63, 8),
                         BlockEntity::Chest({
@@ -2160,7 +2202,7 @@ fn refused_dropper_replacement_rolls_back_without_losing_either_item() {
         "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::refused_dropper_replacement_rolls_back_without_losing_either_item",
         |game, _, probe| {
             game.with_turn(|game, lp| {
-                place(game, HOPPER, "minecraft:dropper");
+                place(game, lp, HOPPER, "minecraft:dropper");
                 let state = lp.common.lv.world.block(8, 64, 8);
                 let state = game.with_props(state, &[("facing", "down")]).unwrap();
                 lp.common.lv.world.set(8, 64, 8, state).unwrap();
@@ -2168,7 +2210,7 @@ fn refused_dropper_replacement_rolls_back_without_losing_either_item() {
                 slots[0] = Some(ItemStack::new("minecraft:diamond", 1));
                 hopper(game, lp, slots);
                 storage(game, lp, BELOW, vec![None; 2]);
-                place(game, (11, 63, 8), "minecraft:chest");
+                place(game, lp, (11, 63, 8), "minecraft:chest");
                 let mut slots = vec![None; 27];
                 slots[0] = Some(ItemStack::new("minecraft:stick", 1));
                 lp.common
@@ -2216,7 +2258,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
             game.with_turn(|game, lp| {
                 use sunrise_core::nbt::Tag;
                 let pot = [9, 64, 8];
-                place(game, HOPPER, "minecraft:dropper");
+                place(game, lp, HOPPER, "minecraft:dropper");
                 let state = lp.common.lv.world.block(8, 64, 8);
                 let state = game.with_props(state, &[("facing", "east")]).unwrap();
                 lp.common.lv.world.set(8, 64, 8, state).unwrap();
@@ -2235,7 +2277,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
                         None,
                     ],
                 );
-                place(game, (9, 64, 8), "minecraft:decorated_pot");
+                place(game, lp, (9, 64, 8), "minecraft:decorated_pot");
                 spill::put_saved_entity(
                     &mut lp.common.lv.world,
                     pot,

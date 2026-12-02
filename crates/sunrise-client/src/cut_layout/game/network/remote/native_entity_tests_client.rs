@@ -179,7 +179,12 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
             Some(uuid)
         );
         assert_eq!(
-            stand.name(&game as &dyn mod_api::ClientHost).as_deref(),
+            stand
+                .name(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                } as &dyn mod_api::ClientHost)
+                .as_deref(),
             Some("Greeter")
         );
         // The client keeps the stand's equipment for rendering, but only its own

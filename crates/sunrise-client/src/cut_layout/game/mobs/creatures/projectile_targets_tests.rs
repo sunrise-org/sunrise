@@ -94,31 +94,33 @@ pub(crate) fn setup_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common.load_ticking_neighbourhood(0, 0);
-        assert!(game.run_command(lp, "forceload add 0 0"));
-        assert!(game.run_command(lp, "difficulty normal"));
-        // The Java oracle has a live player as the owner of its creative arrows and fireballs.
-        let mut player =
-            sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 12.5));
-        player.client_loaded = true;
-        lp.common.pl.player = Some(Box::new(player));
-        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
-        for command in [
-            "gamerule spawn_mobs false",
-            "gamerule advance_time false",
-            "gamerule advance_weather false",
-            "gamerule mob_griefing true",
-            "gamerule entity_drops true",
-            "gamerule random_tick_speed 0",
-        ] {
-            let _ = game.run_command(lp, command);
-        }
-        fixture
-    })
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common.load_ticking_neighbourhood(0, 0);
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            assert!(game.run_command(lp, "difficulty normal"));
+            // The Java oracle has a live player as the owner of its creative arrows and fireballs.
+            let mut player =
+                sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 12.5));
+            player.client_loaded = true;
+            lp.common.pl.player = Some(Box::new(player));
+            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
+            for command in [
+                "gamerule spawn_mobs false",
+                "gamerule advance_time false",
+                "gamerule advance_weather false",
+                "gamerule mob_griefing true",
+                "gamerule entity_drops true",
+                "gamerule random_tick_speed 0",
+            ] {
+                let _ = game.run_command(lp, command);
+            }
+        });
+    }
+    fixture
 }
 
 #[allow(unused_imports)]
@@ -586,15 +588,18 @@ pub(crate) fn run_family(filter: impl Fn(&str) -> bool) {
     let game = fixture.game_mut();
     let mut failures = Vec::new();
     let mut ran = 0usize;
-    for case in witness.cases.iter().filter(|c| filter(&c.target)) {
-        ran += 1;
-        failures.extend(check_case(
-            game,
-            case,
-            witness.projectile_seed,
-            witness.level_seed,
-        ));
-    }
+    game.with_turn(|game, lp| {
+        for case in witness.cases.iter().filter(|c| filter(&c.target)) {
+            ran += 1;
+            failures.extend(check_case(
+                game,
+                lp,
+                case,
+                witness.projectile_seed,
+                witness.level_seed,
+            ));
+        }
+    });
     assert!(ran > 0, "no witness cases matched filter");
     assert!(
         failures.is_empty(),

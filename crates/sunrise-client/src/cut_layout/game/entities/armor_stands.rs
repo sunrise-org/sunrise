@@ -344,8 +344,7 @@ pub(crate) mod postbaseline_lodestone_controls {
     use sunrise_sim::entities::ArmorStand;
 
     fn stack<'g>(
-        game: &'g sunrise_gameplay::game::ServerGame<'_>,
-        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        lp: &'g sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
         slot: usize,
     ) -> &'g ItemStack {
@@ -463,13 +462,13 @@ pub(crate) mod postbaseline_lodestone_controls {
                     .map(sunrise_core::nbt::Tag::from)
             })
             .collect();
-        assert!(has_target(stack(&*game, mixed, 0)));
-        assert!(has_target(stack(&*game, mixed, 1)));
-        assert!(has_target(stack(&*game, mixed, 5)));
-        assert!(!has_target(stack(&*game, mixed, 2)));
-        assert!(has_target(stack(&*game, inactive, 0)));
+        assert!(has_target(stack(&*lp,mixed, 0)));
+        assert!(has_target(stack(&*lp,mixed, 1)));
+        assert!(has_target(stack(&*lp,mixed, 5)));
+        assert!(!has_target(stack(&*lp,mixed, 2)));
+        assert!(has_target(stack(&*lp,inactive, 0)));
         for slot in 0..6 {
-            assert!(has_target(stack(&*game, all, slot)));
+            assert!(has_target(stack(&*lp,all, slot)));
         }
         let dimension = lp.common.lv.dim;
         let chunks: std::collections::HashSet<_> = lp.common.lv.world.chunks.keys().copied().collect();
@@ -497,7 +496,7 @@ pub(crate) mod postbaseline_lodestone_controls {
             "non-ticking guard unchanged"
         );
         for slot in 0..6 {
-            let s = stack(&*game, all, slot);
+            let s = stack(&*lp,all, slot);
             assert!(!has_target(s), "source-backed equipment slot {slot}");
             assert_eq!(s.count, 1);
             assert_eq!(
@@ -526,7 +525,7 @@ pub(crate) mod postbaseline_lodestone_controls {
             before, after,
             "actual non-compass/untracked/other-dimension/targetless stacks preserved"
         );
-        assert!(has_target(stack(&*game, inactive, 0)));
+        assert!(has_target(stack(&*lp,inactive, 0)));
         assert_eq!(lp.common.lv.dim, dimension);
         assert_eq!(
             lp.common.lv

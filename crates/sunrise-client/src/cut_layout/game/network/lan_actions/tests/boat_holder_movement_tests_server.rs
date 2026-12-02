@@ -12,8 +12,7 @@ pub(crate) fn scene<'a>(
     mpsc::Receiver<Out>,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut g = fixture.game_mut();
-    g.with_turn(|g, lp| {
+    let rx = fixture.game_mut().with_turn(|g, lp| {
         g.build_registries();
         g.set_allow_commands(true);
         let stone = g
@@ -94,8 +93,9 @@ pub(crate) fn scene<'a>(
         g.server.lan.as_mut().unwrap().hub.guests.push(guest);
         g.sync_tick_chunks(lp);
         g.server.ticked_entities_through = g.server.next_entity;
-        (fixture, rx)
-    })
+        rx
+    });
+    (fixture, rx)
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

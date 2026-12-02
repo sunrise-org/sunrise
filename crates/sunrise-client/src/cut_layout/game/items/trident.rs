@@ -64,10 +64,10 @@ pub(crate) mod tests {
             stack
                 .data_mut()
                 .set_other("minecraft:max_damage", Some(Tag::Int(10)));
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_trident(lp, &stack));
             assert!(lp.common.pl.using.is_some());
-            game.held_mut(&lp.common).as_mut().unwrap().damage = 9;
+            game.held_mut(&mut lp.common).as_mut().unwrap().damage = 9;
             game.release_trident(lp, 10);
             assert!(lp.common.lv.entities.tridents.is_empty());
             assert_eq!(game.held(&lp.common).unwrap().damage, 9);
@@ -77,7 +77,7 @@ pub(crate) mod tests {
             stack
                 .data_mut()
                 .set_other("minecraft:max_damage", Some(Tag::Int(500)));
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_trident(lp, &stack));
             assert!(lp.common.pl.using.is_some());
             game.release_trident(lp, 9);
@@ -98,7 +98,7 @@ pub(crate) mod tests {
             lp.common.pl.creative = true;
             lp.common.pl.using = None;
             let stack = ItemStack::new("minecraft:trident", 1);
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_trident(lp, &stack));
             game.release_trident(lp, 10);
             assert_eq!(
@@ -173,7 +173,7 @@ pub(crate) mod tests {
                 .data_mut()
                 .enchantments
                 .push(("minecraft:riptide".into(), 3));
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_trident(lp, &stack));
             game.release_trident(lp, 10);
             let velocity = lp.common.pl.player.as_ref().unwrap().velocity;
@@ -208,7 +208,7 @@ pub(crate) mod tests {
                 lp.common.pl.player = Some(Box::new(player));
                 let mut stack = ItemStack::new("minecraft:trident", 1);
                 stack.enchant("minecraft:riptide", 3);
-                *game.held_mut(&lp.common) = Some(stack.clone());
+                *game.held_mut(&mut lp.common) = Some(stack.clone());
                 assert!(game.use_trident(lp, &stack));
                 game.release_trident(lp, 20);
                 let p = lp.common.pl.player.as_ref().unwrap();

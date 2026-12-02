@@ -24,7 +24,8 @@ pub(crate) mod tests {
                 lp.common.lv.entities.mobs.push(mob);
                 let mut menu = game.mount_engine_menu(lp, 0, 0);
                 assert_eq!(menu.slot(1), Some(&armor));
-                let env = game.menu_env();
+                let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp);
+                let env = game.menu_env(lp, &at);
                 let _ = menu.click(&env, 2, 0, Input::Pickup);
                 game.lan_mount_store(lp, 0, 0, &menu);
                 assert_eq!(

@@ -297,7 +297,7 @@ fn unapplied_guesses_are_unheard() {
     with_client("unapplied_guesses_are_unheard", |game, seen, stone| {
         game.with_here(|game, lp| {
             let air = lp.common.lv.world.air;
-            game.with_level(|b, level, _| {
+            game.with_level(lp, |b, level, _| {
                 let mut preview = DryLevel::new(level);
                 b.set_block(
                     &mut preview,

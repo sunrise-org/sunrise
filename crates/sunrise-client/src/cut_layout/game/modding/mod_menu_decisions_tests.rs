@@ -1242,7 +1242,7 @@ fn a_panicking_live_quick_move_rolls_back_and_disables_only_its_callback() {
 
 fn mod_entity_at<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
     pos: (i32, i32, i32),
 ) -> &'a ModBlockEntity {
     let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos) else {
@@ -2067,8 +2067,8 @@ fn an_untaken_quick_move_discards_its_transfer_and_routes_once() {
                 // Aborting an enclosing transaction also undoes that click's normal routing.
                 let window = open_depot(game, lp);
                 second_block(game, lp);
-                game.storage_scope(|game, _| {
-                    game.lan_guest_packet(12, container_click(window, 0, 1));
+                game.storage_scope(lp, |game, lp, _| {
+                    game.lan_guest_packet(lp, 12, container_click(window, 0, 1));
                     assert_eq!(stone_everywhere(game, lp), (0, 0, 20));
                     ((), false)
                 });
@@ -2827,8 +2827,8 @@ fn a_display_replacement_is_journaled_along_with_the_click() {
                     replace_display: true,
                     ..Script::default()
                 });
-                game.storage_scope(|game, _| {
-                    game.lan_guest_packet(12, container_click(window, 0, 0));
+                game.storage_scope(lp, |game, lp, _| {
+                    game.lan_guest_packet(lp, 12, container_click(window, 0, 0));
                     assert_eq!(
                         count(&game.server.lan.as_ref().unwrap().hub.guests[0].native_menu[0]),
                         1

@@ -22,9 +22,12 @@ pub(crate) mod fake_travel_tests {
                         .conn
                 };
                 let (fake, real) = (conn(2), conn(1));
-                let to_nether = |game: &mut sunrise_gameplay::game::ServerGame<'_>, conn| {
-                    game.as_guest(conn, |g| {
+                let to_nether = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                                 conn| {
+                    game.as_guest(lp, conn, |g, lp| {
                         g.teleport_across(
+                        lp,
                         Target::Player,
                         Dim::Nether,
                         [0.0, 64.0, 0.0],
@@ -35,10 +38,10 @@ pub(crate) mod fake_travel_tests {
                     })
                 };
                 // Taken (true), so no same-level teleport stands in for it, and nothing queued.
-                assert!(matches!(to_nether(game, fake), Some(Ok(true))));
+                assert!(matches!(to_nether(game, lp, fake), Some(Ok(true))));
                 assert!(game.server.level_teleports.is_empty());
                 // A real player's goes on the queue as before.
-                assert!(matches!(to_nether(game, real), Some(Ok(true))));
+                assert!(matches!(to_nether(game, lp, real), Some(Ok(true))));
                 assert_eq!(game.server.level_teleports.len(), 1);
             });
         });

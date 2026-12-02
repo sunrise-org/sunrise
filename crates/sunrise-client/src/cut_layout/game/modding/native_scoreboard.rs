@@ -270,10 +270,21 @@ pub(crate) mod tests {
 
                 // Shown in the sidebar, a guest's view has it with its score.
                 let red_sidebar = DisplaySlot::TeamSidebar(TeamColor::Red);
-                assert!(game.set_display_slot(red_sidebar, Some(kills)));
-                assert!(game.set_display_slot(DisplaySlot::Sidebar, Some(kills)));
+                assert!(ScoreboardServerHost::set_display_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    red_sidebar,
+                    Some(kills)
+                ));
+                assert!(ScoreboardServerHost::set_display_slot(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    DisplaySlot::Sidebar,
+                    Some(kills)
+                ));
                 assert_eq!(
-                    game.display_slot_objective(DisplaySlot::Sidebar),
+                    ScoreboardServerHost::display_slot_objective(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        DisplaySlot::Sidebar
+                    ),
                     Some(kills)
                 );
                 let mut slots = Vec::new();
@@ -327,7 +338,10 @@ pub(crate) mod tests {
                     Some(5)
                 );
                 assert_eq!(
-                    game.display_slot_objective(DisplaySlot::Sidebar),
+                    ScoreboardServerHost::display_slot_objective(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        DisplaySlot::Sidebar
+                    ),
                     Some(kills_again)
                 );
 

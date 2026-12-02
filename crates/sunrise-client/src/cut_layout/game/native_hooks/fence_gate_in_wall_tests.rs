@@ -48,7 +48,7 @@ fn a_gate_asks_its_neighbours_parts_for_wall_height() {
                     (6, "minecraft:glass", "false"),
                 ] {
                     let neighbour = registry.default_state(name).unwrap();
-                    game.with_level(|b, level, ticks| {
+                    game.with_level(lp, |b, level, ticks| {
                         use sunrise_core::geometry::{Direction, Vec3};
                         use sunrise_world::level::{PlaceContext, PlacementSource};
                         let pos = BlockPos::new(0, 64, z);

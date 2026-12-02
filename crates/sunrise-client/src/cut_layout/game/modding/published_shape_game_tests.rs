@@ -381,11 +381,11 @@ fn pathfinding_stands_on_the_published_collision_top() {
                 Ok(true)
             );
             {
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = at.mob_world_base(&[]);
                 assert_eq!(world.floor_level(2, 65, 2), 64.5);
                 // `getBlockFloorHeight`: the block's own collision top.
                 assert_eq!(world.block_floor_height(2, 64, 2), 0.5);
@@ -568,16 +568,16 @@ fn an_aborted_publish_restores_the_shape_and_notifies_the_neighbours() {
                     .unwrap()
             );
             let entity = game.block_entity(lp, level, pos).unwrap();
-            game.storage_scope(|game, _| {
+            game.storage_scope(lp, |game, lp, _| {
                 assert_eq!(
-                    game.block_entity_set_shapes(entity, Some(shapes(&[LOW], &[TALL]))),
+                    game.block_entity_set_shapes(lp, entity, Some(shapes(&[LOW], &[TALL]))),
                     Ok(true)
                 );
                 // What the publish scheduled is dropped, so only the abort's notice can schedule again.
                 let chunk = sunrise_core::position::ChunkPos::new(0, 0);
-                game.lv.block_ticks.remove_chunk(chunk);
-                game.lv.block_ticks.add_empty_chunk(chunk).unwrap();
-                assert_eq!(game.lv.block_ticks.fluids.count(), 0);
+                lp.common.lv.block_ticks.remove_chunk(chunk);
+                lp.common.lv.block_ticks.add_empty_chunk(chunk).unwrap();
+                assert_eq!(lp.common.lv.block_ticks.fluids.count(), 0);
                 ((), false)
             });
             assert_eq!(

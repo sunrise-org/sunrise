@@ -49,11 +49,10 @@ pub(crate) fn with_horse(
         let mut resources = None;
         let mut game = game(&mut resources);
         // A server hears its mounts' `entity_mount`.
-        game.with_turn(|game, lp| {
+        let horse = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             assert!(game.run_command(lp, "summon horse 8.5 100 8.5 {NoAI:1b,Silent:1b,Tame:1b}"));
-            let horse = lp
-                .common
+            lp.common
                 .lv
                 .entities
                 .mobs
@@ -61,7 +60,7 @@ pub(crate) fn with_horse(
                 .find(|m| &*m.kind.id == "minecraft:horse")
                 .unwrap()
                 .core
-                .id;
+                .id
         });
         test(&mut game, horse, &keep, &leaves);
     });

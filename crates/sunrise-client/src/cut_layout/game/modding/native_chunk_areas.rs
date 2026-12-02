@@ -266,7 +266,7 @@ mod tests {
                 game.server.lan.as_mut().unwrap().hub.viewed.caps = caps;
             }
 
-            let (seen, _) = tick_until(game, &rx, |s| s.chunks.len() >= 9);
+            let (seen, _) = tick_until(game, lp, &rx, |s| s.chunks.len() >= 9);
             assert!(seen.opened, "the Nether was opened on the client");
             let square: Vec<(i32, i32)> = (39..=41)
                 .flat_map(|x| (39..=41).map(move |z| (x, z)))
@@ -292,7 +292,7 @@ mod tests {
             // The first pass after the withdrawal starts the linger.
             game.tick_server(lp, false).unwrap();
             assert!(sent(&rx).forgotten.is_empty());
-            let (gone, ticks) = tick_until(game, &rx, |s| !s.forgotten.is_empty());
+            let (gone, ticks) = tick_until(game, lp, &rx, |s| !s.forgotten.is_empty());
             assert_eq!(ticks, 52, "forgotten 52 ticks after the linger started");
             assert_eq!(gone.forgotten, square);
             assert!(gone.closed, "closed once nothing of it is left");

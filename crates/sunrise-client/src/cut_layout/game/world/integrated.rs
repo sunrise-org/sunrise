@@ -27,6 +27,7 @@ pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
     use sunrise_gameplay_common::game::Dim;
     use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycleCommonGameExt1;
     use sunrise_gameplay_common::game::tables::WorldTablesExt;
 
@@ -296,12 +297,18 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_client_game(|window| {
             window.with_here(|window, lp| {
             window.join_world_rest().unwrap();
-            let state = |name| BlockStatesHost::block_state_id(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }, name).unwrap();
+            let mut state = |name| BlockStatesHost::block_state_id(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }, name).unwrap();
             let copper = state("minecraft:copper_block");
             let exposed = state("minecraft:exposed_copper");
             let oxidized = state("minecraft:oxidized_copper");
-            let next = || sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }.block_states().next_weathering_stage(copper);
-            assert_eq!(next(), Some(exposed));
+            macro_rules! next {
+                () => {
+                    sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }
+                        .block_states()
+                        .next_weathering_stage(copper)
+                };
+            }
+            assert_eq!(next!(), Some(exposed));
 
             for failed_open in [false, true] {
                 let mut options = window.options.clone();
@@ -337,7 +344,7 @@ pub(crate) mod tests {
                         .behaviours()
                         .monster_room_mobs()
                         .publish(Some(Arc::new(mobs)));
-                    assert_eq!(next(), Some(oxidized));
+                    assert_eq!(next!(), Some(oxidized));
                     assert!(
                         window.res.behaviours().monster_room_mobs().current().is_some(),
                         "monster_room_mobs override must be visible while server is open"
@@ -358,7 +365,7 @@ pub(crate) mod tests {
                     result.unwrap();
                 }
                 // The window and its resource tables outlive both kinds of session.
-                assert_eq!(next(), Some(exposed), "failed_open = {failed_open}");
+                assert_eq!(next!(), Some(exposed), "failed_open = {failed_open}");
                 assert!(
                     window
                         .res
@@ -465,17 +472,20 @@ pub(crate) mod tests {
                 save_folder: "first_world".into(),
                 rule_registry: Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
             });
-            let local = game.client_session().client_server().unwrap();
+            let at = sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };
+            let local = at.client_session().client_server().unwrap();
             assert!(local.integrated_local);
             assert_eq!(local.name, Some("First world"));
             assert_eq!(local.address, None);
             assert_eq!(local.save_folder, Some("first_world"));
             game.client.integrated.as_mut().unwrap().world_name = "Renamed world".into();
-            let renamed = game.client_session().client_server().unwrap();
+            let at = sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };
+            let renamed = at.client_session().client_server().unwrap();
             assert_eq!(renamed.name, Some("Renamed world"));
             assert_eq!(renamed.save_folder, Some("first_world"));
             game.client.integrated.take();
-            let guest = game.client_session().client_server().unwrap();
+            let at = sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };
+            let guest = at.client_session().client_server().unwrap();
             assert!(!guest.integrated_local);
             assert_eq!(guest.name, None);
             assert_eq!(guest.save_folder, None);
@@ -1127,9 +1137,8 @@ pub(crate) mod tests {
                 lp.common.lv.entities.mobs.update(slot, |m| m.core.position = to);
                 game.entity_section_step(lp, victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
-            let living = game
-                .living(EntitiesHost::entity(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap())
-                .unwrap();
+            let victim_entity = EntitiesHost::entity(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap();
+            let living = game.living(victim_entity).unwrap();
             assert_eq!(
                 living.last_attacker(game).unwrap().level(game),
                 EntitiesHost::level(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Dim::Nether.id())

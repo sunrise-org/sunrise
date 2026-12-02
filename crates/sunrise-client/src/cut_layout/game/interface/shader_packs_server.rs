@@ -20,16 +20,16 @@ pub(crate) mod player_status_tests {
     #[ignore = "daily"]
     fn pack_status_follows_the_player() {
         sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp2| {
-            stand_player(game);
+            stand_player(game, &mut lp2.common);
 
             let status = game.pack_player_status(lp2);
             assert!(status.alive);
             assert!(!status.glowing && !status.in_lava && !status.ridden && !status.wet);
 
             // Rain over the player's open plains column, and none once it stops.
-            rain_on_the_player(game, true);
+            rain_on_the_player(game, &mut lp2.common, true);
             assert!(game.pack_player_status(lp2).wet, "rain");
-            rain_on_the_player(game, false);
+            rain_on_the_player(game, &mut lp2.common, false);
             assert!(!game.pack_player_status(lp2).wet);
             lp2.common.pl.player.as_mut().unwrap().fluids.was_touching_water = true;
             assert!(game.pack_player_status(lp2).wet, "water");
@@ -48,7 +48,7 @@ pub(crate) mod player_status_tests {
                 .unwrap();
             assert!(lp2.common.lv.world.set_stored(0, 64, 0, lava));
             let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, lp2);
-            let side = game_side!(lp.common; 
+            let side = game_side!(lp2.common;
                 game.common,
                 meta,
                 sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(

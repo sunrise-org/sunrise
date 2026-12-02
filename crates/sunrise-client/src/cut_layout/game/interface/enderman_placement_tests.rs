@@ -25,11 +25,11 @@ fn tick_registered_goals(
     let mut events = Vec::new();
     let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
     {
-        let world = sunrise_gameplay::game::server_side::ServerAtRef {
+        let view = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
-        }
-        .mob_world_base(&snapshot);
+        };
+        let world = view.mob_world_base(&snapshot);
         let mut level = sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
             game.pack.assets.registry,

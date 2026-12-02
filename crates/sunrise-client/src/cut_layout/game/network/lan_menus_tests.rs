@@ -127,7 +127,7 @@ fn a_lifted_host_comes_back_after_a_panic_and_is_never_lifted_twice() {
             let guests = game.server.lan.as_ref().unwrap().hub.guests.len();
             // The game and the host are separate while lifted, and a second lift finds none.
             let seen = game
-                .with_lan_lifted(|game, host| {
+                .with_lan_lifted(|game: &mut sunrise_gameplay::game::ServerGame<'_>, host| {
                     let nested = game.with_lan_lifted(|_, _| ());
                     (
                         game.server.lan.is_none(),

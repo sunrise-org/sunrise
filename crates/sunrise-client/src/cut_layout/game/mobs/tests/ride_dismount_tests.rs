@@ -8,6 +8,8 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::server_side::mounts::{
     DISMOUNT_POSES, DismountWorld, Mount, Rider, dismount_location,
 };
+use sunrise_gameplay::game::server_side::ServerSide;
+use sunrise_gameplay_common::game::Turn;
 use sunrise_sim::mobs::Species;
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::pose::Pose;
@@ -30,12 +32,12 @@ impl Ground {
 }
 
 impl DismountWorld for Ground {
-    fn lava(&self, _: [i32; 3]) -> bool {
+    fn lava(&self, _: &Turn<ServerSide>, _: [i32; 3]) -> bool {
         false
     }
     /// `BlockGetter.getBlockFloorHeight`: a full block is its own top, the
     /// block above one is the floor at 0, and air over air has none.
-    fn floor_height(&self, p: [i32; 3]) -> f64 {
+    fn floor_height(&self, _: &Turn<ServerSide>, p: [i32; 3]) -> f64 {
         if self.solid(p) {
             1.0
         } else if self.solid([p[0], p[1] - 1, p[2]]) {
@@ -44,7 +46,7 @@ impl DismountWorld for Ground {
             f64::NEG_INFINITY
         }
     }
-    fn can_dismount_to(&self, bounds: Aabb) -> bool {
+    fn can_dismount_to(&self, _: &Turn<ServerSide>, bounds: Aabb) -> bool {
         let (lo, hi) = (bounds.min_position(), bounds.max_position());
         let cells = |a: f64, b: f64| a.floor() as i32..=(b - 1.0e-7).floor() as i32;
         !cells(lo.x, hi.x)

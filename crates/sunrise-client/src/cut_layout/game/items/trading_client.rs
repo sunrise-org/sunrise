@@ -48,7 +48,7 @@ pub(crate) mod select_on_a_server_tests {
                 while peer.recv().is_ok() {}
                 game.try_move_items(lp, 0);
                 let mut payment = None;
-                game.menu_session(|menu, _, _| {
+                game.menu_session(lp, |menu, _, _| {
                     payment = menu.slot(0).map(|s| (s.item.to_string(), s.count));
                     Some(false)
                 });

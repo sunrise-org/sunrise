@@ -954,13 +954,14 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     game.native_chunk_unload(lp, "minecraft:overworld", [0, 0]);
                     // A pending outer savepoint must retire too: aborting after unload cannot
                     // resurrect the previous owner's consumed chance sequence.
-                    let aborted = game.storage_transaction(|game, tx| {
-                        game.lv
+                    let aborted = game.storage_transaction(lp, |game, lp, tx| {
+                        lp.common
+                            .lv
                             .world
                             .set(bulk_pos[0], bulk_pos[1], bulk_pos[2], empty)
                             .unwrap();
                         assert_eq!(bulk.insert_at(game, tx, 0, &seeds, 1), Ok(1));
-                        game.native_chunk_unload("minecraft:overworld", [0, 0]);
+                        game.native_chunk_unload(lp, "minecraft:overworld", [0, 0]);
                         Err::<(), ()>(())
                     });
                     assert_eq!(aborted, Err(()));
@@ -1140,7 +1141,7 @@ fn a_composter_click_supplies_its_interacting_player_and_no_this() {
                      item: &str| {
             composter(game, lp, 0);
             let stack = ItemStack::new(item, 8);
-            *game.held_mut(&lp.common) = Some(stack.clone());
+            *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_composter(lp, POS, Some(&stack)));
             game.composter_level(lp, POS).unwrap()
         };

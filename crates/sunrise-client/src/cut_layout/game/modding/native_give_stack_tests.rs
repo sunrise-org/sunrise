@@ -4,6 +4,7 @@
 
 use mod_api::{Host, ItemJsonError, ItemStack, PlayerDataRefusal, prelude::*};
 use sunrise_core::nbt::parse_snbt;
+use sunrise_gameplay::game::server_side::{ServerAt, ServerAtRef};
 use sunrise_gameplay_common::game::tables::GameItems;
 use sunrise_items::item_nbt;
 use {
@@ -199,7 +200,12 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let b = game.players().server_players()[1];
+            let b = ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            }
+            .players()
+            .server_players()[1];
             let rock =
                 r#"{id:"minecraft:stone",count:10,components:{"minecraft:custom_name":"Rock"}}"#;
             let named = api_item(game, lp, rock).unwrap();
@@ -219,7 +225,10 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
                 })
                 .unwrap();
             let before = lp.common.lv.entities.dropped.len();
-            assert_eq!(b.give_stack(game, named.clone()), Ok(None));
+            assert_eq!(
+                b.give_stack(&mut ServerAt { g: game, lp }, named.clone()),
+                Ok(None)
+            );
             let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
             assert_eq!(g.inventory[5].as_ref().map(|s| s.count), Some(64));
             assert_eq!(lp.common.lv.entities.dropped.len(), before + 1);
@@ -239,7 +248,7 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
                 .hub
                 .update_guest(13, |g| g.inventory[7] = None)
                 .unwrap();
-            assert_eq!(b.give_stack(game, named), Ok(None));
+            assert_eq!(b.give_stack(&mut ServerAt { g: game, lp }, named), Ok(None));
             let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
             assert_eq!(g.inventory[7].as_ref(), Some(&engine));
             assert_eq!(lp.common.lv.entities.dropped.len(), before + 2);
@@ -266,7 +275,12 @@ fn a_dead_player_is_given_nothing() {
     }
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let b = game.players().server_players()[1];
+            let b = ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            }
+            .players()
+            .server_players()[1];
             let rock = api_item(game, lp, r#"{id:"minecraft:stone",count:3}"#).unwrap();
             game.server
                 .lan
@@ -276,9 +290,18 @@ fn a_dead_player_is_given_nothing() {
                 .guests
                 .update_connection(13, |g| g.dead = true);
             let before = lp.common.lv.entities.dropped.len();
-            assert_eq!(b.give_stack(game, rock), Err(PlayerDataRefusal::Dead));
             assert_eq!(
-                b.with_inventory(game, |view| view.iter().next().is_none()),
+                b.give_stack(&mut ServerAt { g: game, lp }, rock),
+                Err(PlayerDataRefusal::Dead)
+            );
+            assert_eq!(
+                b.with_inventory(
+                    &ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    },
+                    |view| view.iter().next().is_none()
+                ),
                 Some(true)
             );
             assert_eq!(lp.common.lv.entities.dropped.len(), before);

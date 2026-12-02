@@ -96,7 +96,7 @@ mod machine_recipe_placement_tests {
                 .first_display("minecraft:charcoal")
                 .unwrap();
             let command = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, text: &str| {
-                assert!(game.as_guest(lp, 2, |g, lp| g.run_command(text)).unwrap(), "{text}");
+                assert!(game.as_guest(lp, 2, |g, lp| g.run_command(lp, text)).unwrap(), "{text}");
             };
             let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, container, recipe| {
                 game.lan_guest_packet(

@@ -98,7 +98,7 @@ fn a_part_hears_each_stop_of_its_items_use_once() {
             eating(|game| {
                 game.with_turn(|game, lp| {
                     let left = lp.common.pl.use_duration - 5;
-                    *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bow", 1));
+                    *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:bow", 1));
                     game.tick_using_server(lp);
                     assert!(lp.common.pl.using.is_none());
                     assert_eq!(heard(), [(true, Some(game.own_entity_id(lp)), true, left)]);

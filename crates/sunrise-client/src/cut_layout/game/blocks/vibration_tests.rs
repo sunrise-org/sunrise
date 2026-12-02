@@ -13,95 +13,107 @@ use {
 #[test]
 #[ignore = "daily"]
 fn entering_hive_posts_block_change_from_bee() {
-    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| { game.with_turn(|game, lp| {
-        lp.common.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let hive = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:beehive")
-            .unwrap();
-        lp.common.lv.world.set(2, 4, 3, hive).unwrap();
-        lp.common.lv
-            .world
-            .block_entities
-            .insert((2, 4, 3), BlockEntity::Beehive(Box::default()));
-        let kind = game.res.mob_types().get("minecraft:bee").unwrap().clone();
-        lp.common.lv
-            .entities
-            .mobs
-            .push(Mob::new(42, kind, Vec3::new(2.0, 4.0, 3.0), 0.0));
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-            .with(|events| *events.borrow_mut() = Some(Vec::new()));
-        game.bee_enter_hive(lp, 42, [2, 4, 3]);
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
-            assert!(events.borrow().as_ref().unwrap().contains(&(
-                "minecraft:block_change",
-                [2.5, 4.5, 3.5],
-                Some(Who::Mob(42))
-            )));
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let hive = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:beehive")
+                .unwrap();
+            lp.common.lv.world.set(2, 4, 3, hive).unwrap();
+            lp.common
+                .lv
+                .world
+                .block_entities
+                .insert((2, 4, 3), BlockEntity::Beehive(Box::default()));
+            let kind = game.res.mob_types().get("minecraft:bee").unwrap().clone();
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .push(Mob::new(42, kind, Vec3::new(2.0, 4.0, 3.0), 0.0));
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+                .with(|events| *events.borrow_mut() = Some(Vec::new()));
+            game.bee_enter_hive(lp, 42, [2, 4, 3]);
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
+                assert!(events.borrow().as_ref().unwrap().contains(&(
+                    "minecraft:block_change",
+                    [2.5, 4.5, 3.5],
+                    Some(Who::Mob(42))
+                )));
+            });
         });
-    });});
+    });
 }
 #[test]
 #[ignore = "daily"]
 fn lowering_cauldron_by_bottle_posts_block_change_without_source() {
-    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| { game.with_turn(|game, lp| {
-        lp.common.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let water = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:water_cauldron")
-            .unwrap();
-        lp.common.lv.world.set(2, 4, 3, water).unwrap();
-        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:glass_bottle", 1));
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-            .with(|events| *events.borrow_mut() = Some(Vec::new()));
-        assert_eq!(
-            game.use_on_cauldron(lp, [2, 4, 3]).unwrap(),
-            sunrise_sim::cauldron::Outcome::Success
-        );
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
-            assert!(events.borrow().as_ref().unwrap().contains(&(
-                "minecraft:block_change",
-                [2.5, 4.5, 3.5],
-                None
-            )));
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let water = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:water_cauldron")
+                .unwrap();
+            lp.common.lv.world.set(2, 4, 3, water).unwrap();
+            *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:glass_bottle", 1));
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+                .with(|events| *events.borrow_mut() = Some(Vec::new()));
+            assert_eq!(
+                game.use_on_cauldron(lp, [2, 4, 3]).unwrap(),
+                sunrise_sim::cauldron::Outcome::Success
+            );
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
+                assert!(events.borrow().as_ref().unwrap().contains(&(
+                    "minecraft:block_change",
+                    [2.5, 4.5, 3.5],
+                    None
+                )));
+            });
         });
-    });});
+    });
 }
 
 #[test]
 #[ignore = "daily"]
 fn tying_to_fence_and_knot_posts_block_attach_from_player() {
     use sunrise_sim::mobs::leash::Holder;
-    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| { game.with_turn(|game, lp| {
-        let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-        let mut cow = Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0);
-        cow.extra.leash = Some(Holder::Player);
-        cow.extra.leash_player = Some(game.acting_uuid(lp));
-        lp.common.lv.entities.mobs.push(cow);
-        for (knot_hit, expected) in [(false, [2.5, 4.5, 3.5]), (true, [2.5, 4.375, 3.5])] {
-            lp.common.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
-            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-                .with(|events| *events.borrow_mut() = Some(Vec::new()));
-            assert!(game.use_knot(lp, [2, 4, 3], knot_hit));
-            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
-                assert!(events.borrow().as_ref().unwrap().contains(&(
-                    "minecraft:block_attach",
-                    expected,
-                    Some(Who::Player)
-                )));
-            });
-        }
-    })});
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+            let mut cow = Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0);
+            cow.extra.leash = Some(Holder::Player);
+            cow.extra.leash_player = Some(game.acting_uuid(lp));
+            lp.common.lv.entities.mobs.push(cow);
+            for (knot_hit, expected) in [(false, [2.5, 4.5, 3.5]), (true, [2.5, 4.375, 3.5])] {
+                lp.common.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
+                sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+                    .with(|events| *events.borrow_mut() = Some(Vec::new()));
+                assert!(game.use_knot(lp, [2, 4, 3], knot_hit));
+                sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(
+                    |events| {
+                        assert!(events.borrow().as_ref().unwrap().contains(&(
+                            "minecraft:block_attach",
+                            expected,
+                            Some(Who::Player)
+                        )));
+                    },
+                );
+            }
+        })
+    });
 }
 
 #[test]
@@ -135,26 +147,30 @@ fn saddling_a_pig_posts_equip_from_the_pig() {
         crate::game::profile_resolver,
     )
     .unwrap();
-     game.with_turn(|game, lp| {lp.common.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    lp.common.lv
-        .entities
-        .mobs
-        .push(Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0));
-    *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:saddle", 1));
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-        .with(|events| *events.borrow_mut() = Some(Vec::new()));
-    assert!(game.interact_mount(lp, 0, "minecraft:saddle"));
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
-        assert!(events.borrow().as_ref().unwrap().contains(&(
-            "minecraft:equip",
-            [2.5, 4.0, 3.5],
-            Some(Who::Mob(42))
-        )));
-    });});
+    game.with_turn(|game, lp| {
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+        lp.common
+            .lv
+            .entities
+            .mobs
+            .push(Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:saddle", 1));
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+            .with(|events| *events.borrow_mut() = Some(Vec::new()));
+        assert!(game.interact_mount(lp, 0, "minecraft:saddle"));
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
+            assert!(events.borrow().as_ref().unwrap().contains(&(
+                "minecraft:equip",
+                [2.5, 4.0, 3.5],
+                Some(Who::Mob(42))
+            )));
+        });
+    });
 }
 
 /// `FarmlandBlock.turnToBaseBlock` and `TurtleEggBlock.decreaseEggs`: a landing
@@ -198,7 +214,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
         crate::game::profile_resolver,
     )
     .unwrap();
-     game.with_turn(|game, lp2| {lp2.common.lv
+    game.with_turn(|game, lp2| {lp2.common.lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -218,7 +234,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
         {
             let (player_uuid, level, session_lock) =
                 sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game, lp);
-            let side = game_side!(lp.common; 
+            let side = game_side!(lp.common;
                 game.common,
                 (player_uuid, level, session_lock),
                 game.common.level.enabled_features.as_arc(),
@@ -314,12 +330,13 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
     use sunrise_world::registry::BlockStateId;
     type Posted = (&'static str, [f64; 3], Option<Who>);
     fn use_on(
-        game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         cauldron: BlockStateId,
         held: ItemStack,
     ) -> Vec<Posted> {
         lp.common.lv.world.set(2, 4, 3, cauldron).unwrap();
-        *game.held_mut(&lp.common) = Some(held);
+        *game.held_mut(&mut lp.common) = Some(held);
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
         assert_eq!(
@@ -358,112 +375,121 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         crate::game::profile_resolver,
     )
     .unwrap();
-     game.with_turn(|game, lp| {lp.common.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    let registry = game.pack.assets.registry;
-    let cauldron = |name: &str, level: Option<u8>| {
-        registry
-            .resolve(&sunrise_world::chunk::BlockState {
-                name: name.to_owned(),
-                properties: level
-                    .map(|level| ("level".to_owned(), level.to_string()))
-                    .into_iter()
-                    .collect(),
-            })
-            .unwrap()
-    };
-    let centre = [2.5, 4.5, 3.5];
-    let pickup = ("minecraft:fluid_pickup", centre, None);
-    let place = ("minecraft:fluid_place", centre, None);
-    let change = ("minecraft:block_change", centre, None);
+    game.with_turn(|game, lp| {
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let registry = game.pack.assets.registry;
+        let cauldron = |name: &str, level: Option<u8>| {
+            registry
+                .resolve(&sunrise_world::chunk::BlockState {
+                    name: name.to_owned(),
+                    properties: level
+                        .map(|level| ("level".to_owned(), level.to_string()))
+                        .into_iter()
+                        .collect(),
+                })
+                .unwrap()
+        };
+        let centre = [2.5, 4.5, 3.5];
+        let pickup = ("minecraft:fluid_pickup", centre, None);
+        let place = ("minecraft:fluid_place", centre, None);
+        let change = ("minecraft:block_change", centre, None);
 
-    // WATER.put(BUCKET, ...fillBucket): the full cauldron empties, then
-    // `playSound(BUCKET_FILL)` and `gameEvent(FLUID_PICKUP)`.
-    let events = use_on(
-        game,
-        lp, cauldron("minecraft:water_cauldron", Some(3)),
-        ItemStack::new("minecraft:bucket", 1),
-    );
-    assert_eq!(
-        lp.common.lv.world.block(2, 4, 3),
-        cauldron("minecraft:cauldron", None)
-    );
-    assert_eq!(
-        game.held(&lp.common).map(|s| s.item.to_string()).as_deref(),
-        Some("minecraft:water_bucket")
-    );
-    assert_eq!(events, vec![pickup]);
+        // WATER.put(BUCKET, ...fillBucket): the full cauldron empties, then
+        // `playSound(BUCKET_FILL)` and `gameEvent(FLUID_PICKUP)`.
+        let events = use_on(
+            game,
+            lp,
+            cauldron("minecraft:water_cauldron", Some(3)),
+            ItemStack::new("minecraft:bucket", 1),
+        );
+        assert_eq!(
+            lp.common.lv.world.block(2, 4, 3),
+            cauldron("minecraft:cauldron", None)
+        );
+        assert_eq!(
+            game.held(&lp.common).map(|s| s.item.to_string()).as_deref(),
+            Some("minecraft:water_bucket")
+        );
+        assert_eq!(events, vec![pickup]);
 
-    // LAVA/POWDER_SNOW's bucket, and `emptyBucket` for every bucket poured in.
-    let events = use_on(
-        game,
-        lp, cauldron("minecraft:cauldron", None),
-        ItemStack::new("minecraft:water_bucket", 1),
-    );
-    assert_eq!(
-        lp.common.lv.world.block(2, 4, 3),
-        cauldron("minecraft:water_cauldron", Some(3))
-    );
-    assert_eq!(events, vec![place]);
+        // LAVA/POWDER_SNOW's bucket, and `emptyBucket` for every bucket poured in.
+        let events = use_on(
+            game,
+            lp,
+            cauldron("minecraft:cauldron", None),
+            ItemStack::new("minecraft:water_bucket", 1),
+        );
+        assert_eq!(
+            lp.common.lv.world.block(2, 4, 3),
+            cauldron("minecraft:water_cauldron", Some(3))
+        );
+        assert_eq!(events, vec![place]);
 
-    // WATER.put(GLASS_BOTTLE): `lowerFillLevel` posts BLOCK_CHANGE, then the
-    // sound, then FLUID_PICKUP.
-    let events = use_on(
-        game,
-        lp, cauldron("minecraft:water_cauldron", Some(3)),
-        ItemStack::new("minecraft:glass_bottle", 1),
-    );
-    assert_eq!(
-        lp.common.lv.world.block(2, 4, 3),
-        cauldron("minecraft:water_cauldron", Some(2))
-    );
-    assert_eq!(events, vec![change, pickup]);
+        // WATER.put(GLASS_BOTTLE): `lowerFillLevel` posts BLOCK_CHANGE, then the
+        // sound, then FLUID_PICKUP.
+        let events = use_on(
+            game,
+            lp,
+            cauldron("minecraft:water_cauldron", Some(3)),
+            ItemStack::new("minecraft:glass_bottle", 1),
+        );
+        assert_eq!(
+            lp.common.lv.world.block(2, 4, 3),
+            cauldron("minecraft:water_cauldron", Some(2))
+        );
+        assert_eq!(events, vec![change, pickup]);
 
-    // EMPTY.put(POTION, ...): a water potion fills an empty cauldron, then
-    // `playSound(BOTTLE_EMPTY)` and `gameEvent(FLUID_PLACE)`.
-    let events = use_on(
-        game,
-        lp, cauldron("minecraft:cauldron", None),
-        ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
-    );
-    assert_eq!(
-        lp.common.lv.world.block(2, 4, 3),
-        cauldron("minecraft:water_cauldron", Some(1))
-    );
-    assert_eq!(events, vec![place]);
+        // EMPTY.put(POTION, ...): a water potion fills an empty cauldron, then
+        // `playSound(BOTTLE_EMPTY)` and `gameEvent(FLUID_PLACE)`.
+        let events = use_on(
+            game,
+            lp,
+            cauldron("minecraft:cauldron", None),
+            ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
+        );
+        assert_eq!(
+            lp.common.lv.world.block(2, 4, 3),
+            cauldron("minecraft:water_cauldron", Some(1))
+        );
+        assert_eq!(events, vec![place]);
 
-    // WATER.put(POTION, ...): the level cycles up, then `playSound(BOTTLE_EMPTY)`
-    // and `gameEvent(FLUID_PLACE)`.
-    let events = use_on(
-        game,
-        lp, cauldron("minecraft:water_cauldron", Some(2)),
-        ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
-    );
-    assert_eq!(
-        lp.common.lv.world.block(2, 4, 3),
-        cauldron("minecraft:water_cauldron", Some(3))
-    );
-    assert_eq!(events, vec![place]);
+        // WATER.put(POTION, ...): the level cycles up, then `playSound(BOTTLE_EMPTY)`
+        // and `gameEvent(FLUID_PLACE)`.
+        let events = use_on(
+            game,
+            lp,
+            cauldron("minecraft:water_cauldron", Some(2)),
+            ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
+        );
+        assert_eq!(
+            lp.common.lv.world.block(2, 4, 3),
+            cauldron("minecraft:water_cauldron", Some(3))
+        );
+        assert_eq!(events, vec![place]);
 
-    // Washing a banner: `bannerInteraction` lowers the level and stops there.
-    let mut banner = ItemStack::new("minecraft:white_banner", 1);
-    banner
-        .data_mut()
-        .banner_layers_mut()
-        .push(sunrise_items::banner_layer::BannerLayer::new(
-            "minecraft:stripe_top",
-            "minecraft:red",
-        ));
-    let events = use_on(
-        game,
-        lp, cauldron("minecraft:water_cauldron", Some(3)),
-        banner,
-    );
-    assert_eq!(
-        lp.common.lv.world.block(2, 4, 3),
-        cauldron("minecraft:water_cauldron", Some(2))
-    );
-    assert_eq!(events, vec![change]);});
+        // Washing a banner: `bannerInteraction` lowers the level and stops there.
+        let mut banner = ItemStack::new("minecraft:white_banner", 1);
+        banner
+            .data_mut()
+            .banner_layers_mut()
+            .push(sunrise_items::banner_layer::BannerLayer::new(
+                "minecraft:stripe_top",
+                "minecraft:red",
+            ));
+        let events = use_on(
+            game,
+            lp,
+            cauldron("minecraft:water_cauldron", Some(3)),
+            banner,
+        );
+        assert_eq!(
+            lp.common.lv.world.block(2, 4, 3),
+            cauldron("minecraft:water_cauldron", Some(2))
+        );
+        assert_eq!(events, vec![change]);
+    });
 }

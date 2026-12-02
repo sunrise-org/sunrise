@@ -249,23 +249,29 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_mod_reads_whether_the_reload_overlay_is_up() {
         sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
-            let visible = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                <sunrise_client_gameplay::game::ClientGame<'_> as mod_api::prelude::ScreensClientHost>::reload_overlay_visible(game)
-            };
-            assert!(!visible(game));
-            game.client.pack_reload.0 = Some(
-                PackReload::spawn_holding(ReloadKind::Selection, Duration::ZERO, |_| {
-                    Err("staged".into())
-                })
-                .unwrap(),
-            );
-            game.client.reload_overlay =
-                Some(sunrise_client_gameplay::game::client_side::packs::ReloadOverlay::default());
-            assert!(visible(game), "staging");
-            game.client.pack_reload.0 = None;
-            assert!(visible(game), "fading out after the reload");
-            game.client.reload_overlay = None;
-            assert!(!visible(game), "faded out");
+            game.with_here(|game, lp| {
+                let visible = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                               lp: &sunrise_client_gameplay::game::ClientTurn| {
+                    <sunrise_client_gameplay::game::client_side::ClientAtRef<'_, '_> as mod_api::prelude::ScreensClientHost>::reload_overlay_visible(
+                        &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp },
+                    )
+                };
+                assert!(!visible(game, lp));
+                game.client.pack_reload.0 = Some(
+                    PackReload::spawn_holding(ReloadKind::Selection, Duration::ZERO, |_| {
+                        Err("staged".into())
+                    })
+                    .unwrap(),
+                );
+                game.client.reload_overlay = Some(
+                    sunrise_client_gameplay::game::client_side::packs::ReloadOverlay::default(),
+                );
+                assert!(visible(game, lp), "staging");
+                game.client.pack_reload.0 = None;
+                assert!(visible(game, lp), "fading out after the reload");
+                game.client.reload_overlay = None;
+                assert!(!visible(game, lp), "faded out");
+            });
         });
     }
 

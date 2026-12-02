@@ -137,13 +137,13 @@ fn sent_to_the_nether(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     kind: &str,
     nbt: &str,
-    id: impl Fn(&sunrise_gameplay::game::ServerGame<'_>) -> Option<u32>,
+    id: impl Fn(&sunrise_gameplay::game::server_side::ServerTurn) -> Option<u32>,
 ) {
     game.native_lifecycle.world_open_ready().unwrap();
     game.summon_with_nbt(lp, kind, [0.5, 80.0, 0.5], nbt)
         .unwrap();
     game.lan_assign_ids(lp);
-    let entity = game.entity(lp, id(game).expect("summoned")).unwrap();
+    let entity = game.entity(lp, id(lp).expect("summoned")).unwrap();
     assert!(game.entity_teleport_to_level(
         lp,
         entity,
@@ -151,7 +151,7 @@ fn sent_to_the_nether(
         [3.5, 70.0, -2.5],
         None
     ));
-    assert!(id(game).is_none(), "the Overworld still holds it");
+    assert!(id(lp).is_none(), "the Overworld still holds it");
     game.enter_level(lp, Dim::Nether).unwrap();
 }
 
@@ -164,9 +164,10 @@ fn a_mod_sends_a_primed_tnt_to_another_level_with_its_fuse_and_motion() {
         game.with_turn(|game, lp| {
             sent_to_the_nether(
                 game,
+                lp,
                 "minecraft:tnt",
                 "{fuse:200s,Motion:[0.1d,0.2d,-0.3d]}",
-                |g| g.lv.entities.tnts.first().map(|t| t.core.id),
+                |lp| lp.common.lv.entities.tnts.first().map(|t| t.core.id),
             );
             assert_eq!(lp.common.lv.entities.tnts.len(), 1);
             let tnt = &lp.common.lv.entities.tnts[0];
@@ -185,9 +186,10 @@ fn a_mod_sends_an_experience_orb_to_another_level_with_its_value_and_motion() {
         game.with_turn(|game, lp| {
             sent_to_the_nether(
                 game,
+                lp,
                 "minecraft:experience_orb",
                 "{Value:7s,Count:2,Motion:[0.1d,0.2d,-0.3d]}",
-                |g| g.lv.entities.orbs.first().map(|o| o.core.id),
+                |lp| lp.common.lv.entities.orbs.first().map(|o| o.core.id),
             );
             assert_eq!(lp.common.lv.entities.orbs.len(), 1);
             let orb = &lp.common.lv.entities.orbs[0];
@@ -207,9 +209,10 @@ fn a_mod_sends_a_firework_to_another_level_with_its_owner_and_motion() {
         game.with_turn(|game, lp| {
         sent_to_the_nether(
             game,
+            lp,
             "minecraft:firework_rocket",
             r#"{LifeTime:40,Owner:[I;5,6,7,8],Motion:[0.1d,0.2d,-0.3d],FireworksItem:{id:"minecraft:firework_rocket",count:1}}"#,
-            |g| g.lv.entities.rockets.first().map(|r| r.core.id),
+            |lp| lp.common.lv.entities.rockets.first().map(|r| r.core.id),
         );
         assert_eq!(lp.common.lv.entities.rockets.len(), 1);
         let rocket = &lp.common.lv.entities.rockets[0];
@@ -229,9 +232,10 @@ fn a_mod_sends_a_trident_to_another_level_with_its_stack_and_motion() {
         game.with_turn(|game, lp| {
             sent_to_the_nether(
                 game,
+                lp,
                 "minecraft:trident",
                 r#"{Motion:[0.1d,0.2d,-0.3d],item:{id:"minecraft:trident",count:1}}"#,
-                |g| g.lv.entities.tridents.first().map(|t| t.core.id),
+                |lp| lp.common.lv.entities.tridents.first().map(|t| t.core.id),
             );
             assert_eq!(lp.common.lv.entities.tridents.len(), 1);
             let trident = &lp.common.lv.entities.tridents[0];

@@ -322,7 +322,7 @@ fn interact(
     }
     for (conn, shift) in [(3, true), (4, false)] {
         let _out = join(game, lp, conn, true);
-        assert!(game.as_console(|g| g.run_command("summon oak_boat 1.5 100 0.5")));
+        assert!(game.as_console(lp, |g, lp| g.run_command(lp, "summon oak_boat 1.5 100 0.5")));
         let boat = lp.common.lv.entities.boats.last().unwrap().core.id;
         packet_tick(
             game,
@@ -367,7 +367,7 @@ fn spectate(
                 .count()
         ),
     );
-    assert!(game.as_console(|g| g.run_command("summon oak_boat 2.5 100 3.5")));
+    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "summon oak_boat 2.5 100 3.5")));
     let boat = lp.common.lv.entities.boats.last().unwrap().core.id;
     for active in [false, true] {
         let i = game.guest_index(VIEWER).unwrap();
@@ -437,9 +437,10 @@ fn spectate(
     ] {
         let from = lp.common.lv.dim;
         game.enter_level(lp, dim).unwrap();
-        assert!(game.as_console(|g| g.run_command(&format!(
-            "summon armor_stand {x} 101 2.75 {{UUID:[I;0,0,0,{word}],Rotation:[63f,0f]}}"
-        ))));
+        assert!(game.as_console(lp, |g, lp| g.run_command(
+            lp,
+            &format!("summon armor_stand {x} 101 2.75 {{UUID:[I;0,0,0,{word}],Rotation:[63f,0f]}}")
+        )));
         game.enter_level(lp, from).unwrap();
         packet_tick(game, lp, VIEWER, [shoot(word)]);
         let viewer = guest(game, VIEWER);
@@ -465,7 +466,7 @@ fn spectate(
     ] {
         let from = lp.common.lv.dim;
         game.enter_level(lp, dim).unwrap();
-        assert!(game.as_console(|g| g.run_command(command)));
+        assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)));
         game.enter_level(lp, from).unwrap();
         packet_tick(game, lp, VIEWER, [shoot(word)]);
         rows.insert(format!("144/{name}"), pose(guest(game, VIEWER)));

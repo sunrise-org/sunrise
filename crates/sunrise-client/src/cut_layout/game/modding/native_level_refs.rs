@@ -1731,7 +1731,7 @@ mod tests {
                     (rng.next_gaussian().to_bits(), rng.next_long())
                 };
 
-                let advanced = game.storage_scope(|game, _| {
+                let advanced = game.storage_scope(lp, |game, lp, _| {
                 game.add_objective(
                     "outer_discarded",
                     "dummy",
@@ -1740,7 +1740,7 @@ mod tests {
                 )
                 .unwrap();
                 {
-                    let mut writer = JournalLevelWrite::new(game, active).unwrap();
+                    let mut writer = JournalLevelWrite::new(lp, game, active).unwrap();
                     let host: &mut dyn mod_api::LevelWriteHost = &mut writer;
                     assert_eq!(
                         host.with_random(draw),
@@ -1751,7 +1751,7 @@ mod tests {
                     );
                 }
 
-                let advanced = game.storage_scope(|game, _| {
+                let advanced = game.storage_scope(lp, |game, lp, _| {
                     game.add_objective(
                         "child_discarded",
                         "dummy",
@@ -2751,7 +2751,7 @@ mod tests {
                 reopen(game, lp, known_slot);
                 // Each ticket comes back under the controller that held it.
                 let listed = |game: &sunrise_gameplay::game::ServerGame<'_>, c| {
-                    collect_mod_tickets(game, level, c).unwrap()
+                    collect_mod_tickets(game, &*lp, level, c).unwrap()
                 };
                 assert_eq!(listed(game, quarry()).len(), 2);
                 assert_eq!(listed(game, drill), vec![(block, [-9, 4], false)]);
@@ -3190,11 +3190,11 @@ mod tests {
                         spectator: p.spectator,
                     })
                     .collect();
-                let natural = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .natural_level();
+                };
+                let natural = at.natural_level();
                 let mut state = SpawnState::new(&natural, 1, players, &[], |_, _| true);
                 assert!(!state.can_spawn_local(Category::Monster, 8, 8));
                 assert!(state.can_spawn_local(Category::Monster, 0, 0));
@@ -3523,7 +3523,7 @@ mod tests {
                 let darken = game.sky_darken(lp);
                 assert!(darken > 0, "night darkens the sky");
 
-                game.with_level(|_, host, _| {
+                game.with_level(lp, |_, host, _| {
                     assert_eq!(host.brightness(LightLayer::Block, lit), 5);
                     assert_eq!(host.brightness(LightLayer::Sky, lit), 12);
                     assert_eq!(host.raw_brightness(lit, 0), 12);
@@ -3558,7 +3558,8 @@ mod tests {
                 );
                 // The level view a block part's callback gets (`ReadLevel`), on the server.
                 let view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
-                    game,
+                    &*lp,
+                    &*game,
                     level,
                     &lp.common.lv.world,
                 );
@@ -3581,7 +3582,8 @@ mod tests {
                 let darken = game.sky_darken(lp);
                 assert!(darken > 0, "night darkens the client's sky");
                 let view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
-                    game,
+                    &*lp,
+                    &*game,
                     client,
                     &lp.common.lv.world,
                 );
@@ -3650,7 +3652,7 @@ pub(crate) mod environment_read_tests {
     };
 
     #[cfg(feature = "client")]
-    fn paint_biome(game: &mut sunrise_gameplay_common::game::CommonGame<'_>, name: &str) {
+    fn biome_chunk(game: &sunrise_gameplay_common::game::CommonGame<'_>, name: &str) -> Chunk {
         let biome = world_biomes!(game).id(name);
         let mut chunk = Chunk::empty(0, 0);
         for y in 0..chunk.sections.len() as i32 * 4 {
@@ -3660,7 +3662,7 @@ pub(crate) mod environment_read_tests {
                 }
             }
         }
-        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        chunk
     }
 
     #[cfg(feature = "client")]
@@ -3678,7 +3680,7 @@ pub(crate) mod environment_read_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
-                paint_biome(game, "minecraft:plains");
+                lp.common.lv.world.chunks.insert((0, 0), Arc::new(biome_chunk(game, "minecraft:plains")));
                 let before = (lp.common.lv.world.chunks.len(), lp.lv.streaming.pending());
                 assert_eq!(
                     overworld
@@ -3700,7 +3702,7 @@ pub(crate) mod environment_read_tests {
                     before,
                     (lp.common.lv.world.chunks.len(), lp.lv.streaming.pending())
                 );
-                paint_biome(game, "minecraft:desert");
+                lp.common.lv.world.chunks.insert((0, 0), Arc::new(biome_chunk(game, "minecraft:desert")));
                 assert_eq!(
                     overworld
                         .biome_at(
@@ -3755,7 +3757,7 @@ pub(crate) mod environment_read_tests {
                     "not logged in"
                 );
                 game.client.remote.as_mut().unwrap().logged_in = true;
-                paint_biome(game, "minecraft:snowy_plains");
+                lp.common.lv.world.chunks.insert((0, 0), Arc::new(biome_chunk(game, "minecraft:snowy_plains")));
                 let client_level = game.level(lp, "minecraft:overworld").unwrap();
                 let before = (
                     lp.common.lv.world.chunks.len(),

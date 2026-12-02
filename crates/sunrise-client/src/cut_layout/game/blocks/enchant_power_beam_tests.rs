@@ -286,12 +286,13 @@ fn enchant_power_query_reads_the_logged_in_client_level() {
 
 pub(crate) fn place<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     game: &mut G,
+    lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
     offset: [i32; 3],
     block: &str,
 ) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
     let [x, y, z] = [0, 1, 2].map(|i| TABLE[i] + offset[i]);
-    game.lv.world.set(x, y, z, state).unwrap();
+    lp.common.lv.world.set(x, y, z, state).unwrap();
 }
 
 #[test]
@@ -315,25 +316,30 @@ fn block_parts_answer_the_enchanting_power_and_the_beam_colour() {
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             // A bookshelf whose part answers 0 is not counted.
-            place(game, [-2, 0, -2], "minecraft:bookshelf");
+            place(game, lp, [-2, 0, -2], "minecraft:bookshelf");
             assert_eq!(game.count_bookshelves(lp, TABLE), 0);
             // Glass answering 2 counts as two bookshelves.
-            place(game, [-2, 0, -1], "minecraft:glass");
+            place(game, lp, [-2, 0, -1], "minecraft:glass");
             assert_eq!(game.count_bookshelves(lp, TABLE), 2);
             // Unless the block between it and the table does not transmit.
-            place(game, [-1, 0, 0], "minecraft:stone");
+            place(game, lp, [-1, 0, 0], "minecraft:stone");
             assert_eq!(game.count_bookshelves(lp, TABLE), 0);
 
             let registry = game.pack.assets.registry;
-            let color = |game: &sunrise_gameplay::game::ServerGame<'_>, block: &str| {
+            let color = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                         lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                         block: &str| {
                 let state = registry.default_state(block).unwrap();
-                game.beacon_color(state, block, [8, 65, 8], [8, 64, 8])
+                game.beacon_color(lp, state, block, [8, 65, 8], [8, 64, 8])
             };
             // Glass gives no colour of its own; its part tints the beam red, alpha dropped.
-            assert_eq!(color(game, "minecraft:glass"), Some(0xFF_0000));
+            assert_eq!(color(game, lp, "minecraft:glass"), Some(0xFF_0000));
             // Stained glass without a part keeps its dye colour, and stone none.
-            assert_eq!(color(game, "minecraft:red_stained_glass"), Some(0xB0_2E26));
-            assert_eq!(color(game, "minecraft:stone"), None);
+            assert_eq!(
+                color(game, lp, "minecraft:red_stained_glass"),
+                Some(0xB0_2E26)
+            );
+            assert_eq!(color(game, lp, "minecraft:stone"), None);
         });
     });
 }

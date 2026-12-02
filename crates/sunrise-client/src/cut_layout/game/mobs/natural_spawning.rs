@@ -148,11 +148,11 @@ pub(crate) mod tests {
                 }
                 lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
             }
-            let level = sunrise_gameplay::game::server_side::ServerAtRef {
+            let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .natural_level();
+            };
+            let level = view.natural_level();
             for x in 0..16 {
                 for z in 0..16 {
                     for y in [1, 2, 3, 254, 255] {
@@ -222,7 +222,7 @@ pub(crate) mod tests {
                     .natural_level()
                     .within_world_border(0, 0)
                 );
-                game.with_level(|_, level, _| {
+                game.with_level(lp, |_, level, _| {
                     assert!(level.within_world_border(BlockPos::new(1, 64, 1)));
                     assert!(!level.within_world_border(BlockPos::new(0, 64, 0)));
                 });

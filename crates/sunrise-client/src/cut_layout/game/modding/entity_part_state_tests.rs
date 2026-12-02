@@ -695,14 +695,22 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
 
             // Removed inside an action: stale at once, but bound until the root commits; the abort
             // brings it back with its value.
-            let pig = game.storage_scope(|game, _| {
-                assert!(game.entity_discard(cow));
+            let pig = game.storage_scope(lp, |game, lp, _| {
+                assert!(game.entity_discard(lp, cow));
                 assert_eq!(
-                    charge.state(game, cow, Clone::clone),
+                    charge.state(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        cow,
+                        Clone::clone
+                    ),
                     Err(PartStateError::Stale)
                 );
                 assert_eq!(
-                    charge.edit_state(game, cow, |_, _tx, n| *n = 1),
+                    charge.edit_state(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        cow,
+                        |_, _tx, n| *n = 1
+                    ),
                     Err(PartStateError::Stale)
                 );
                 assert_eq!(
@@ -714,12 +722,19 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
                 let (Tag::Compound(nbt), _) = sunrise_core::nbt::parse_snbt("{}").unwrap() else {
                     unreachable!()
                 };
-                let level = game.level("minecraft:overworld").unwrap();
+                let level = game.level(lp, Dim::Overworld.id()).unwrap();
                 let pig = game
-                    .level_summon(level, "minecraft:pig", [1.5, 70.0, 1.5], nbt)
+                    .level_summon(lp, level, "minecraft:pig", [1.5, 70.0, 1.5], nbt)
                     .unwrap()
                     .unwrap();
-                assert_eq!(charge.edit_state(game, pig, |_, _tx, n| *n = 5), Ok(()));
+                assert_eq!(
+                    charge.edit_state(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        pig,
+                        |_, _tx, n| *n = 5
+                    ),
+                    Ok(())
+                );
                 assert_eq!(
                     indexed(game, Dim::Overworld),
                     [(cow.id(), 7), (pig.id(), 5)]
@@ -1148,11 +1163,17 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                 ),
                 Ok(())
             );
-            let state = game.storage_scope(|game, _| {
-                assert_eq!(charge.edit_state(game, late, |_, _tx, n| *n = 9), Ok(()));
-                let state = game.take_transferred_entity_state(late.id());
-                game.lv.entities.mobs.retain(|m| m.core.id != late.id());
-                game.detach_entity(late.id());
+            let state = game.storage_scope(lp, |game, lp, _| {
+                assert_eq!(
+                    charge.edit_state(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        late,
+                        |_, _tx, n| *n = 9
+                    ),
+                    Ok(())
+                );
+                let state = game.take_transferred_entity_state(lp, late.id());
+                game.detach_entity(lp, late.id());
                 (state, false)
             });
             assert!(game.transactions.is_empty());
@@ -1189,21 +1210,26 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                 ),
                 Ok(())
             );
-            let (state, second) = game.storage_scope(|game, _| {
-                assert_eq!(charge.edit_state(game, first, |_, _tx, n| *n = 9), Ok(()));
-                let state = game.take_transferred_entity_state(first.id());
-                game.lv.entities.mobs.retain(|m| m.core.id != first.id());
-                game.detach_entity(first.id());
+            let (state, second) = game.storage_scope(lp, |game, lp, _| {
+                assert_eq!(
+                    charge.edit_state(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        first,
+                        |_, _tx, n| *n = 9
+                    ),
+                    Ok(())
+                );
+                let state = game.take_transferred_entity_state(lp, first.id());
+                game.detach_entity(lp, first.id());
                 enter_nether(game, lp);
                 let second = game
-                    .load_mob_transferred(mob_tag("minecraft:cow", 54), None, Some(state))
+                    .load_mob_transferred(lp, mob_tag("minecraft:cow", 54), None, Some(state))
                     .unwrap();
-                let second = game.entity(second).unwrap();
+                let second = game.entity(lp, second).unwrap();
                 assert_eq!(stored(charge, game, lp, second), Some(9));
-                let state = game.take_transferred_entity_state(second.id());
-                game.lv.entities.mobs.retain(|m| m.core.id != second.id());
-                game.detach_entity(second.id());
-                game.enter_level(Dim::Overworld).unwrap();
+                let state = game.take_transferred_entity_state(lp, second.id());
+                game.detach_entity(lp, second.id());
+                game.enter_level(lp, Dim::Overworld).unwrap();
                 ((state, second), false)
             });
             assert!(game.transactions.is_empty());

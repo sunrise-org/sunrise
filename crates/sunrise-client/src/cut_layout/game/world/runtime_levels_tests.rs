@@ -18,6 +18,15 @@ fn flat() -> RuntimeLevel {
     RuntimeLevel::new("minecraft:overworld", RuntimeGenerator::Flat, 1)
 }
 
+fn storage_transaction_open(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> bool {
+    let host: &mut dyn ServerHost =
+        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+    !host.transaction_matches(None)
+}
+
 fn admitted_flat(seed: i64) -> OpenLevel {
     OpenLevel {
         dimension_type: "minecraft:overworld".into(),
@@ -971,13 +980,13 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                             Ok(true)
                         );
                         game.enter_level(lp, Dim::Overworld).unwrap();
-                        assert!(!game.transaction_matches(None));
+                        assert!(storage_transaction_open(game, lp));
 
                         game.close_parked_level(lp, dim).unwrap();
                         assert!(!game.server.levels.0.parked.contains_key(&dim));
                         // `chunk_unload` runs after the abandoned frame is aborted; `level_unload` runs in its own frame.
                         assert_eq!(*open_frames.lock().unwrap(), [false, true]);
-                        assert!(game.transaction_matches(None));
+                        assert!(!storage_transaction_open(game, lp));
                         assert_eq!(
                             home.connection_group(
                                 &sunrise_gameplay::game::server_side::ServerAtRef {
@@ -2165,8 +2174,12 @@ fn a_level_the_player_left_in_single_player_still_unloads_and_deletes() {
             assert!(game.runtime_level_is_open("solo:a"));
             let mut resources = None;
             let mut window = crate::game::client_side::viewed_worlds::tests::client(&mut resources);
-            window.handle_packet(travel("solo:a")).unwrap();
-            window.handle_packet(travel("minecraft:overworld")).unwrap();
+            window.with_here(|window, wlp| {
+                window.handle_packet(wlp, travel("solo:a")).unwrap();
+                window
+                    .handle_packet(wlp, travel("minecraft:overworld"))
+                    .unwrap();
+            });
             assert!(Dim::extra("solo:a").is_some(), "still the server's level");
             assert_eq!(unload_as(game, lp, "solo", "solo:a"), Ok(()));
             game.apply_runtime_levels(lp);
@@ -2176,8 +2189,12 @@ fn a_level_the_player_left_in_single_player_still_unloads_and_deletes() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             assert!(game.runtime_level_is_open("solo:a"));
-            window.handle_packet(travel("solo:a")).unwrap();
-            window.handle_packet(travel("minecraft:overworld")).unwrap();
+            window.with_here(|window, wlp| {
+                window.handle_packet(wlp, travel("solo:a")).unwrap();
+                window
+                    .handle_packet(wlp, travel("minecraft:overworld"))
+                    .unwrap();
+            });
             assert_eq!(delete_as(game, lp, "solo", "solo:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!game.runtime_level_is_open("solo:a"));

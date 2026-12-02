@@ -68,12 +68,8 @@ fn client_handles_reach_a_custom_level() {
                     })
                     .is_some()
             );
-            let facts: mod_api::LevelDimensionType<'_> = level
-                .dimension_type(&sunrise_client_gameplay::game::client_side::ClientAtRef {
-                    g: game,
-                    lp: &*lp,
-                })
-                .unwrap();
+            let at = sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp };
+            let facts: mod_api::LevelDimensionType<'_> = level.dimension_type(&at).unwrap();
             assert_eq!(facts.id, "test:type");
             assert_eq!(facts.coordinate_scale, 4.0);
             assert_eq!(facts.ambient_light, 0.3);
@@ -675,7 +671,7 @@ fn client_handle_reads_answer_from_the_clients_copy() {
     });
     // The server's role keeps its own reads: a client handle names nothing there.
     with_game(|server| {
-        server.with_here(|server, lp| {
+        server.with_turn(|server, lp| {
             assert_eq!(
                 server.native_entity_target(lp, untracked_out.unwrap()),
                 None

@@ -13,14 +13,25 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = game_with_breeze(&mut resources, Vec3::new(8.5, 65.5, 8.5));
         use sunrise_gameplay_common::game::{Side, SideGame};
-        let (common, side) = game.common_and_state_mut();
-        common.with_here(|common, lp| {
-            let items = || match (&common.server_items, Side::world_tables(side)) {
-                (Some(items), _) => &**items,
-                (None, Some(tables)) => &tables.items,
-                (None, None) => common.res.items(),
-            };
-            let registry = common.pack.assets.registry;
+        game.with_here(|game, lp| {
+            let retain =
+                |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                 lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                    let (common, side) = SideGame::common_and_state_mut(game);
+                    let items = match (&common.server_items, Side::world_tables(side)) {
+                        (Some(items), _) => &**items,
+                        (None, Some(tables)) => &tables.items,
+                        (None, None) => common.res.items(),
+                    };
+                    let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                        &lp.common.lv.world,
+                        common.collision,
+                        &items.entity_type_tags,
+                        true,
+                        None,
+                    );
+                };
+            let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
             lp.common.lv.world.set(8, 63, 8, stone).unwrap();
             for name in [
@@ -30,15 +41,9 @@ pub(crate) mod tests {
             ] {
                 let state = registry.default_state(name).unwrap();
                 lp.common.lv.world.set(8, 64, 8, state).unwrap();
-                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                    &lp.common.lv.world,
-                    common.collision,
-                    &items().entity_type_tags,
-                    true,
-                    None,
-                );
+                retain(game, lp);
                 assert_eq!(
-                    common.breeze_ground(&lp.common.lv.entities.mobs[0]),
+                    game.breeze_ground(&lp.common, &lp.common.lv.entities.mobs[0]),
                     ([8, 64, 8], state),
                     "{name}"
                 );
@@ -46,20 +51,14 @@ pub(crate) mod tests {
             // Replacing the shape between moves doesn't select a new support.
             lp.common.lv.world.set(8, 64, 8, stone).unwrap();
             assert_eq!(
-                common.breeze_ground(&lp.common.lv.entities.mobs[0]),
+                game.breeze_ground(&lp.common, &lp.common.lv.entities.mobs[0]),
                 ([8, 64, 8], stone)
             );
             // The same breeze on the full block's top reads that block.
             lp.common.lv.entities.mobs[0].core.position = Vec3::new(8.5, 65.0, 8.5);
-            let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                &lp.common.lv.world,
-                common.collision,
-                &items().entity_type_tags,
-                true,
-                None,
-            );
+            retain(game, lp);
             assert_eq!(
-                common.breeze_ground(&lp.common.lv.entities.mobs[0]),
+                game.breeze_ground(&lp.common, &lp.common.lv.entities.mobs[0]),
                 ([8, 64, 8], stone)
             );
         });
@@ -106,8 +105,8 @@ pub(crate) mod tests {
                 (None, Some(tables)) => &tables.items,
                 (None, None) => common.res.items(),
             };
-            let _ = common.lv.entities.mobs[0].update_retained_ground(
-                &common.lv.world,
+            let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                &lp.common.lv.world,
                 common.collision,
                 &items.entity_type_tags,
                 true,
@@ -163,8 +162,8 @@ pub(crate) mod tests {
                 (None, Some(tables)) => &tables.items,
                 (None, None) => common.res.items(),
             };
-            let _ = common.lv.entities.mobs[0].update_retained_ground(
-                &common.lv.world,
+            let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                &lp.common.lv.world,
                 common.collision,
                 &items.entity_type_tags,
                 true,

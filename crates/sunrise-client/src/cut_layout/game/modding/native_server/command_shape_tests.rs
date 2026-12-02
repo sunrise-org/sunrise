@@ -258,8 +258,8 @@ fn a_usage_merged_into_a_vanilla_command_keeps_its_usages() {
                             .0
                     );
                     // The later executor at vanilla's `seed` node runs instead of vanilla's.
-                    let ((ok, _), outcome) = game.recording_command_outcome(|game| {
-                        game.run_guest_command_told(command("seed", 2)).unwrap()
+                    let ((ok, _), outcome) = game.recording_command_outcome(lp, |game, lp| {
+                        game.run_guest_command_told(lp, command("seed", 2)).unwrap()
                     });
                     assert!(ok);
                     assert_eq!(outcome, Some((true, 7)));

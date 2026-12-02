@@ -372,18 +372,21 @@ mod loaded_tag_tests {
             if index == 0 {
                 action(
                     game,
+                    lp,
                     &format!("tag {uuid} add h252_extra"),
                     false,
                     &mut failures,
                 );
                 action(
                     game,
+                    lp,
                     &format!("tag {uuid} remove h252_0000"),
                     true,
                     &mut failures,
                 );
                 action(
                     game,
+                    lp,
                     &format!("tag {uuid} add h252_extra"),
                     true,
                     &mut failures,
@@ -394,6 +397,7 @@ mod loaded_tag_tests {
             } else if index == 1 {
                 action(
                     game,
+                    lp,
                     &format!("tag {uuid} add h252_added"),
                     true,
                     &mut failures,
@@ -408,6 +412,7 @@ mod loaded_tag_tests {
                 );
                 action(
                     game,
+                    lp,
                     &format!("tag {uuid} remove h252_added"),
                     true,
                     &mut failures,
@@ -422,6 +427,7 @@ mod loaded_tag_tests {
             } else if index == 2 {
                 action(
                     game,
+                    lp,
                     &format!("tag {uuid} add h252_alpha"),
                     false,
                     &mut failures,
@@ -1079,14 +1085,14 @@ mod baby_modifier_mutation_tests {
             let sel =
                 |n: i32| format!("@e[type=minecraft:zombie,nbt={{UUID:[I;235,0,0,{n}]}},limit=1]");
             let removed =
-                |game: &sunrise_gameplay::game::ServerGame<'_>, n: i32| state(game, lp, n).2.is_none();
+                |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| state(game, lp, n).2.is_none();
             let mut failures = Vec::new();
             assert!(game.run_command(lp, &format!(
                 "attribute {} {attr} modifier remove minecraft:baby",
                 sel(11)
             )));
             for _ in 0..2 {
-                if !removed(game, 11) {
+                if !removed(game, lp, 11) {
                     failures.push("the removal did not last across reads".to_string());
                 }
             }
@@ -1096,19 +1102,19 @@ mod baby_modifier_mutation_tests {
             }
             let i = zombie(game, lp, 11);
             finalize::set_baby(&mut lp.common.lv.entities.mobs[i], true);
-            if removed(game, 11) {
+            if removed(game, lp, 11) {
                 failures.push("in-place setBaby(true) did not bring it back".into());
             }
             assert!(game.run_command(lp, &format!(
                 "attribute {} {attr} modifier remove minecraft:baby",
                 sel(11)
             )));
-            assert!(removed(game, 11));
+            assert!(removed(game, lp, 11));
             assert!(game.run_command(lp, &format!(
                 "data merge entity {} {{CustomName:\"h235\"}}",
                 sel(11)
             )));
-            if removed(game, 11) {
+            if removed(game, lp, 11) {
                 failures.push("a reload did not bring it back".into());
             }
             // The adult: nothing to remove; made a baby, it has the transient one.
@@ -1709,7 +1715,7 @@ mod invalid_passenger_tests {
                 ("missing_id", 103, format!("[{NO_ID}]")),
                 ("noncompound", 104, "[1,2]".to_string()),
             ] {
-                let id = summon(game, &format!("h161_{name}"), n, &passengers);
+                let id = summon(game, lp, &format!("h161_{name}"), n, &passengers);
                 let got = saved(game, lp, id);
                 if got.is_some() {
                     failures.push(format!("{name}: saved Passengers {got:?}"));
@@ -2016,12 +2022,12 @@ mod h262_enderman_absolute_anger_tests {
                         Vec3::new(6.5, 200.0, 4.5)
                     );
                     assert_eq!(lp.common.lv.entities.mobs[i].core.velocity, Vec3::ZERO);
-                    check(game, i, 999999, "loaded/ticked", &mut failures);
-                    check(game, i, 999999, "repeated", &mut failures);
+                    check(game, lp, i, 999999, "loaded/ticked", &mut failures);
+                    check(game, lp, i, 999999, "repeated", &mut failures);
                 }
                 lp.common.lv.persist.raw.remove(&id);
                 lp.common.lv.entities.mobs[i].extra.anger_end = 777777;
-                check(game, i, 777777, "no raw/model mutation", &mut failures);
+                check(game, lp, i, 777777, "no raw/model mutation", &mut failures);
                 lp.common.lv.persist.raw.insert(
                     id,
                     Tag::compound([
@@ -2032,6 +2038,7 @@ mod h262_enderman_absolute_anger_tests {
                 lp.common.lv.entities.mobs[i].extra.anger_end = 888888;
                 check(
                     game,
+                    lp,
                     i,
                     888888,
                     "contradictory raw/model mutation",
@@ -2088,7 +2095,7 @@ mod h262_enderman_absolute_anger_tests {
             assert_eq!(lp.common.lv.world.game_time, 100);
             assert!(lp.common.lv.entities.mobs[i].ai.target.is_none());
             let mut failures = Vec::new();
-            check(game, i, 777777, "live write", &mut failures);
+            check(game, lp, i, 777777, "live write", &mut failures);
             assert!(failures.is_empty(), "{failures:#?}");
         });
         });

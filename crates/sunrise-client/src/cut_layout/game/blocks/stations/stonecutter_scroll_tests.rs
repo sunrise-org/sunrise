@@ -32,9 +32,13 @@ fn shown(game: &sunrise_client_gameplay::game::ClientGame<'_>) -> (usize, f32) {
     (ui.start, ui.scroll)
 }
 
-fn pick_recipe(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, index: i32) -> bool {
+fn pick_recipe(
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+    index: i32,
+) -> bool {
     let mut taken = false;
-    game.menu_session(|menu, env, _| {
+    game.menu_session(lp, |menu, env, _| {
         taken = menu.button(env, index);
         Some(true)
     });
@@ -67,7 +71,7 @@ fn the_stonecutter_list_returns_to_the_top_when_its_input_changes() {
             // back at the top. On a client (`menu.on_client = true`),
             // `StonecutterMenu.setupResultSlot` leaves the result slot to the server's
             // `ContainerSetSlot`.
-            assert!(pick_recipe(g, 8));
+            assert!(pick_recipe(g, lp, 8));
             *g.slot_mut(lp, RESULT) = Some(ItemStack::new("minecraft:polished_deepslate", 1));
             scroll_to_bottom(g, lp);
             assert!(g.click_open_inventory(lp, Some(RESULT), 0, Input::Pickup));
@@ -98,7 +102,7 @@ fn the_stonecutter_list_returns_to_the_top_when_its_input_changes() {
 
             // Picking a recipe does not touch the input either.
             scroll_to_bottom(g, lp);
-            assert!(pick_recipe(g, 0));
+            assert!(pick_recipe(g, lp, 0));
             assert_eq!(shown(g), (8, 1.0), "picking a recipe scrolled the list");
         });
     });

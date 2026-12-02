@@ -10,31 +10,33 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common
-            .lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common
-            .lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        lp.common.load_ticking_neighbourhood(0, 0);
-        for command in [
-            "forceload add 0 0",
-            "fill 0 63 0 15 63 15 stone",
-            "setblock 4 64 6 minecraft:oak_fence",
-            "summon minecraft:leash_knot 4.5 64 6.5 {UUID:[I;7193,0,0,1]}",
-        ] {
-            assert!(game.run_command(lp, command), "{command}");
-        }
-        fixture
-    })
+    {
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            lp.common.load_ticking_neighbourhood(0, 0);
+            for command in [
+                "forceload add 0 0",
+                "fill 0 63 0 15 63 15 stone",
+                "setblock 4 64 6 minecraft:oak_fence",
+                "summon minecraft:leash_knot 4.5 64 6.5 {UUID:[I;7193,0,0,1]}",
+            ] {
+                assert!(game.run_command(lp, command), "{command}");
+            }
+        });
+    }
+    fixture
 }
 
 #[test]

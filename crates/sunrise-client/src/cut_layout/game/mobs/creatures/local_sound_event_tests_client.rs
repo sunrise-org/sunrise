@@ -39,12 +39,17 @@ fn local_mob_events_play_without_entering_the_shared_capture() {
     )
     .unwrap();
     game.start_audio_capture();
-    game.handle_mob_events(vec![
-        MobEvent::Sound("entity.cow.hurt", [1.0, 100.0, 2.0], 0.5, 1.0),
-        MobEvent::LocalSound("entity.breeze.whirl", [3.0, 100.0, 4.0], 0.8, 0.7),
-        MobEvent::Sound("entity.zombie.hurt", [5.0, 100.0, 6.0], 1.0, 0.9),
-    ])
-    .unwrap();
+    game.with_turn(|game, lp| {
+        game.handle_mob_events(
+            lp,
+            vec![
+                MobEvent::Sound("entity.cow.hurt", [1.0, 100.0, 2.0], 0.5, 1.0),
+                MobEvent::LocalSound("entity.breeze.whirl", [3.0, 100.0, 4.0], 0.8, 0.7),
+                MobEvent::Sound("entity.zombie.hurt", [5.0, 100.0, 6.0], 1.0, 0.9),
+            ],
+        )
+        .unwrap();
+    });
     // Server role queues shared sounds and skips client-only LocalSound.
     let shared = std::mem::take(&mut game.server.pending_sounds);
     game.stop_audio_capture();

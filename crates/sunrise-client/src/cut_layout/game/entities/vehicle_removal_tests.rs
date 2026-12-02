@@ -32,7 +32,7 @@ pub(crate) fn tick_area(
         ChunkPos::new(0, 0),
     );
     game.build_registries();
-    assert!(game.as_console(|g| g.run_command("forceload add 0 0")));
+    assert!(game.as_console(lp, |g, turn| g.run_command(turn, "forceload add 0 0")));
     game.sync_tick_chunks(lp);
     assert!(game.entity_ticking_area(lp)(4, 4));
 }

@@ -240,6 +240,7 @@ pub(crate) fn run_interact_with_a_pig_or_strider() {
                         let label = format!("{kind}/{name}");
                         let observed = scene(
                             game,
+                            lp,
                             &format!("minecraft:{kind}"),
                             passenger,
                             saddled,

@@ -69,10 +69,10 @@ mod refused_entity_unload {
     pub(super) fn pump_until(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-        done: impl Fn(&sunrise_gameplay::game::ServerGame<'_>) -> bool,
+        done: impl Fn(&sunrise_gameplay::game::ServerGame<'_>, &sunrise_gameplay::game::server_side::ServerTurn) -> bool,
     ) {
         let deadline = Instant::now() + Duration::from_secs(120);
-        while !done(game) || lp.lv.streaming.busy() {
+        while !done(game, lp) || lp.lv.streaming.busy() {
             assert!(Instant::now() < deadline, "streaming did not settle");
             lp.lv.streaming.wait(Duration::from_millis(5));
             game.server_update_world(lp);
@@ -105,7 +105,7 @@ mod refused_entity_unload {
                         .unwrap();
                     game.set_allow_commands(true);
                     assert!(game.run_command(lp, "forceload add 1600 1600"));
-                    pump_until(game, lp, |game| {
+                    pump_until(game, lp, |_, lp| {
                         lp.common.lv.world.chunks.contains_key(&CHUNK)
                     });
                     game.tick_world(lp, true).unwrap();
@@ -141,7 +141,7 @@ mod refused_entity_unload {
                     fail.store(true, Ordering::Relaxed);
 
                     assert!(game.run_command(lp, "forceload remove 1600 1600"));
-                    pump_until(game, lp, |game| {
+                    pump_until(game, lp, |_, lp| {
                         !lp.common.lv.world.chunks.contains_key(&CHUNK)
                     });
                     assert!(game.entity(lp, id).is_none());
@@ -252,7 +252,7 @@ fn terrain_unload_keeps_entities_in_a_pending_entity_chunk() {
 
                 // Load A, summon a live display there, and save it to A's region.
                 assert!(game.run_command(lp, "forceload add 1012 4"));
-                refused_entity_unload::pump_until(game, lp, |game| {
+                refused_entity_unload::pump_until(game, lp, |_, lp| {
                     lp.common.lv.world.chunks.contains_key(&a)
                 });
                 game.tick_world(lp, true).unwrap();
@@ -269,7 +269,7 @@ fn terrain_unload_keeps_entities_in_a_pending_entity_chunk() {
                 // Load B through streaming so its corrupt entity record fails to
                 // read and latches B pending, then move the live display into B.
                 assert!(game.run_command(lp, "forceload add 1540 4"));
-                refused_entity_unload::pump_until(game, lp, |game| {
+                refused_entity_unload::pump_until(game, lp, |_, lp| {
                     lp.common.lv.world.chunks.contains_key(&b)
                 });
                 assert!(lp.lv.save.0.is_entity_read_failed(b.0, b.1));
@@ -284,7 +284,7 @@ fn terrain_unload_keeps_entities_in_a_pending_entity_chunk() {
                 // and the live display remains in B.
                 assert!(game.run_command(lp, "forceload remove 1012 4"));
                 assert!(game.run_command(lp, "forceload remove 1540 4"));
-                refused_entity_unload::pump_until(game, lp, |game| {
+                refused_entity_unload::pump_until(game, lp, |_, lp| {
                     !lp.common.lv.world.chunks.contains_key(&a)
                         && !lp.common.lv.world.chunks.contains_key(&b)
                 });
@@ -318,7 +318,7 @@ fn terrain_unload_keeps_entities_in_a_pending_entity_chunk() {
                 // once it moves back out of the failed entity chunk.
                 std::fs::write(&region, &saved).unwrap();
                 assert!(game.run_command(lp, "forceload add 1012 4"));
-                refused_entity_unload::pump_until(game, lp, |game| {
+                refused_entity_unload::pump_until(game, lp, |_, lp| {
                     lp.common.lv.world.chunks.contains_key(&a)
                 });
                 assert!(display.teleport_to(
@@ -684,7 +684,7 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
         }
     }
 
-    super::super::native_entity_refs::tests::with_resident_game(|game| check(game, None));
+    super::super::native_entity_refs::tests::with_resident_game(|game| game.with_turn(|game, lp| check(game, lp, None)));
     let observed = Arc::new(Mutex::new(Vec::new()));
     let mods = vec![mod_api::ModEntry::new(
         "observe",
@@ -693,7 +693,7 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
     .into();
     mod_platform::testing::with_mods(mods, || {
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            check(game, Some(&observed))
+            game.with_turn(|game, lp| check(game, lp, Some(&*observed)))
         });
     });
 }
@@ -923,7 +923,7 @@ pub(crate) fn run_comparator_and_hopper_live_state_survives_chunk_reload() {
         );
         assert_eq!(cooldown(game, lp), 22);
         // A real circuit update and transfer change both values since load.
-        game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+        game.with_level(lp, |b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
         assert_eq!(lp.common.lv.block_ticks.comparator_outputs[&comparator], 15);
         game.build_registries();
         game.set_allow_commands(true);

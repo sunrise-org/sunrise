@@ -75,7 +75,7 @@ pub(crate) mod tests {
                             .block_entities
                             .insert(key, BlockEntity::Spawner(Box::new(spawner)));
                     }
-                    let state = |game: &sunrise_gameplay::game::ServerGame<'_>, key| match lp
+                    let state = |lp: &sunrise_gameplay::game::server_side::ServerTurn, key| match lp
                         .common
                         .lv
                         .world
@@ -88,12 +88,12 @@ pub(crate) mod tests {
                     game.tick_spawner(lp, far).unwrap();
                     game.tick_spawner(lp, near).unwrap();
                     assert_eq!(
-                        state(game, far),
+                        state(lp, far),
                         (2, 16),
                         "no player near, but the mod keeps it going"
                     );
                     assert_eq!(
-                        state(game, near),
+                        state(lp, near),
                         (3, 16),
                         "a player beside it, but the mod idles it"
                     );
@@ -121,7 +121,7 @@ pub(crate) mod tests {
                         })),
                     );
                     game.tick_spawner(lp, far).unwrap();
-                    let (delay, range) = state(game, far);
+                    let (delay, range) = state(lp, far);
                     assert!((200..800).contains(&delay), "{delay}");
                     assert_eq!(range, 16);
                     assert_eq!(
@@ -526,7 +526,7 @@ pub(crate) mod tests {
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Spawner(Box::new(spawner)));
-                let delay = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp
+                let delay = |lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp
                     .common
                     .lv
                     .world
@@ -539,7 +539,7 @@ pub(crate) mod tests {
                 for expected in [2, 1, 0] {
                     let mut before = lp.common.lv.world.random.clone();
                     game.tick_spawner(lp, key).unwrap();
-                    assert_eq!(delay(game), expected);
+                    assert_eq!(delay(lp), expected);
                     assert_eq!(
                         lp.common.lv.world.random.next_long(),
                         before.next_long(),
@@ -549,7 +549,7 @@ pub(crate) mod tests {
                 }
                 let mut before = lp.common.lv.world.random.clone();
                 game.tick_spawner(lp, key).unwrap();
-                assert!((200..800).contains(&delay(game)), "{}", delay(game));
+                assert!((200..800).contains(&delay(lp)), "{}", delay(lp));
                 assert_ne!(lp.common.lv.world.random.next_long(), before.next_long());
             });
         });

@@ -170,8 +170,8 @@ mod added_preservation_tests {
             game.set_allow_commands(true);
             game.reload_datapacks(lp, false, &[]).unwrap();
             assert!(game.structure_tag("mapcmd:empty").is_empty());
-            fixture
-        })
+        });
+        fixture
     }
 
     fn pending() -> ItemStack {

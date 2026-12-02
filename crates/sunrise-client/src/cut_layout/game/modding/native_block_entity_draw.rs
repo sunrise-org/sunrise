@@ -117,11 +117,10 @@ pub(crate) mod tests {
                 .sprites
                 .insert("mymod:block/casing".into(), sprite());
             let id = Identifier::parse("minecraft:block/grass_block").unwrap();
-            let model = game.render_assets().model(&id).unwrap();
-            let game = &*game;
             let mut faces = [None; 6];
             faces[1] = Some(mod_api::CubeFace::new("mymod:block/casing"));
             game.with_here(|game, lp| {
+                let model = game.at_ref(lp).render_assets().model(&id).unwrap();
                 let all_kinds = |surface: &mut BlockEntityDraw| {
                     game.test_with_draw_context(lp, surface, |drawn| {
                         assert!(drawn.quad(
@@ -276,7 +275,6 @@ pub(crate) mod tests {
 
         mod_platform::testing::with_mods(mods, || {
             crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-                let game = &*game;
                 game.with_here(|game, lp| {
                     let entity = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
                                   id: &str,

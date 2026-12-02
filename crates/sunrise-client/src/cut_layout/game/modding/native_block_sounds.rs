@@ -52,62 +52,67 @@ pub(crate) mod tests {
                 let creeper = Some((8, "minecraft:creeper"));
                 let sniffer = Some((9, "minecraft:sniffer"));
                 let sound =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>, block: &str, entity, cause| {
+                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &sunrise_gameplay_common::game::Turn<sunrise_gameplay::game::server_side::ServerSide>,
+                     block: &str,
+                     entity,
+                     cause| {
                         let state = registry.default_state(block).unwrap();
-                        let sound = game.selected_block_sound([5, 64, 5], state, entity, cause);
+                        let side = game.at_ref(lp);
+                        let sound = game.selected_block_sound(lp, &side, [5, 64, 5], state, entity, cause);
                         (sound.event.as_str().to_owned(), sound.volume, sound.pitch)
                     };
                 let stone = |event: &str| (format!("minecraft:block.stone.{event}"), 1.0, 1.0);
                 let wool = |event: &str| (format!("minecraft:block.wool.{event}"), 1.0, 1.0);
                 let answered = |event: &str| (format!("mymod:block.x.{event}"), 2.0, 1.5);
                 // No part: the state's own.
-                assert_eq!(sound(game, "minecraft:stone", creeper, Step), stone("step"));
+                assert_eq!(sound(game, lp2, "minecraft:stone", creeper, Step), stone("step"));
                 // A part answering every cause and entity, with the mod's own events.
                 assert_eq!(
-                    sound(game, "minecraft:glass", creeper, Step),
+                    sound(game, lp2, "minecraft:glass", creeper, Step),
                     answered("step")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:glass", creeper, Fall),
+                    sound(game, lp2, "minecraft:glass", creeper, Fall),
                     answered("fall")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:glass", player, Place),
+                    sound(game, lp2, "minecraft:glass", player, Place),
                     answered("place")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:glass", None, Break),
+                    sound(game, lp2, "minecraft:glass", None, Break),
                     answered("break")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:glass", sniffer, Dig),
+                    sound(game, lp2, "minecraft:glass", sniffer, Dig),
                     answered("hit")
                 );
                 // A part answering for a player only.
                 assert_eq!(
-                    sound(game, "minecraft:white_wool", player, Step),
+                    sound(game, lp2, "minecraft:white_wool", player, Step),
                     answered("step")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:white_wool", creeper, Step),
+                    sound(game, lp2, "minecraft:white_wool", creeper, Step),
                     wool("step")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:white_wool", None, Break),
+                    sound(game, lp2, "minecraft:white_wool", None, Break),
                     wool("break")
                 );
                 // The wrapper does not replace levels the mixer will interpret, and an unused
                 // event missing from the packs never hides the selected event.
                 assert_eq!(
-                    sound(game, "minecraft:red_wool", creeper, Step),
+                    sound(game, lp2, "minecraft:red_wool", creeper, Step),
                     ("mymod:block.x.step".to_owned(), -3.0, 0.25)
                 );
                 assert_eq!(
-                    sound(game, "minecraft:blue_wool", creeper, Step),
+                    sound(game, lp2, "minecraft:blue_wool", creeper, Step),
                     ("minecraft:block.amethyst_block.step".to_owned(), 2.0, 1.5)
                 );
                 assert_eq!(
-                    sound(game, "minecraft:blue_wool", None, Break),
+                    sound(game, lp2, "minecraft:blue_wool", None, Break),
                     ("mymod:missing".to_owned(), 2.0, 1.5)
                 );
                 // The server's placement (`BlockItem.place`) asks with the acting player, and with
@@ -240,19 +245,19 @@ pub(crate) mod tests {
                 // A panic drops only the unfinished edit and disables this mod's callback. It
                 // neither disables an unrelated mod nor reports the same panic a second time.
                 assert_eq!(
-                    sound(game, "minecraft:green_wool", creeper, Step),
+                    sound(game, lp2, "minecraft:green_wool", creeper, Step),
                     wool("step")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:glass", creeper, Step),
+                    sound(game, lp2, "minecraft:glass", creeper, Step),
                     ("minecraft:block.glass.step".to_owned(), 1.0, 1.0)
                 );
                 assert_eq!(
-                    sound(game, "minecraft:green_wool", creeper, Step),
+                    sound(game, lp2, "minecraft:green_wool", creeper, Step),
                     wool("step")
                 );
                 assert_eq!(
-                    sound(game, "minecraft:black_wool", creeper, Step),
+                    sound(game, lp2, "minecraft:black_wool", creeper, Step),
                     ("other_mod:audible".to_owned(), 2.0, 1.5)
                 );
                 let notices = mod_api::__private::take_hook_panics();

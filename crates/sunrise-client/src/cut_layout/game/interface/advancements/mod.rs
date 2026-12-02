@@ -124,7 +124,7 @@ pub(crate) mod tests {
                 adv::entity(
                     &Value::Object(predicate),
                     &view,
-                    &View(game),
+                    &View(game, lp),
                     [4.5, 200.0, 4.5],
                 )
             };
@@ -214,7 +214,7 @@ pub(crate) mod tests {
                 adv::entity(
                     &serde_json::json!({"minecraft:effects": effects}),
                     &view,
-                    &View(game),
+                    &View(game, lp),
                     [4.5, 200.0, 4.5],
                 )
             };
@@ -319,15 +319,18 @@ pub(crate) mod structure_tag_tests {
         .unwrap();
         let set = |s: &str| json!(s);
         game.with_turn(|game, lp| {
-            let holds = |game: &sunrise_gameplay::game::ServerGame<'_>, tag: &str, id: &str| {
-                id_matches(&set(tag), "worldgen/structure", id, &View(game))
+            let holds = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                         lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                         tag: &str,
+                         id: &str| {
+                id_matches(&set(tag), "worldgen/structure", id, &View(game, lp))
             };
             // A world without packs: the game's own tags.
             assert!(game.server.world_tables.0.is_none());
-            assert!(holds(game, "#minecraft:village", "minecraft:village_taiga"));
-            assert!(holds(game, "#shipwreck", "minecraft:shipwreck_beached"));
-            assert!(!holds(game, "#minecraft:village", "minecraft:shipwreck"));
-            assert!(!View(game).in_tag("worldgen/structure", "mypack:village", "minecraft:igloo"));
+            assert!(holds(game, lp,"#minecraft:village", "minecraft:village_taiga"));
+            assert!(holds(game, lp,"#shipwreck", "minecraft:shipwreck_beached"));
+            assert!(!holds(game, lp,"#minecraft:village", "minecraft:shipwreck"));
+            assert!(!View(game, lp).in_tag("worldgen/structure", "mypack:village", "minecraft:igloo"));
 
             // A pack's own tag (nesting the game's) and an addition to the game's.
             let dir =
@@ -370,15 +373,15 @@ pub(crate) mod structure_tag_tests {
                 .unwrap()
                 .tables;
             assert!(game.server.world_tables.0.is_some());
-            assert!(holds(game, "#mypack:village", "minecraft:igloo"));
-            assert!(holds(game, "#mypack:village", "minecraft:village_plains"));
-            assert!(!holds(game, "#mypack:village", "minecraft:shipwreck"));
+            assert!(holds(game, lp,"#mypack:village", "minecraft:igloo"));
+            assert!(holds(game, lp,"#mypack:village", "minecraft:village_plains"));
+            assert!(!holds(game, lp,"#mypack:village", "minecraft:shipwreck"));
             assert!(holds(
                 game,
                 "#minecraft:shipwreck",
                 "minecraft:ocean_ruin_cold"
             ));
-            assert!(holds(game, "#minecraft:shipwreck", "minecraft:shipwreck"));
+            assert!(holds(game, lp,"#minecraft:shipwreck", "minecraft:shipwreck"));
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

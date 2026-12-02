@@ -9,11 +9,11 @@ fn empty_mod_never_defers_taming_or_block_destruction() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = at.mob_world_base(&[]);
                 assert!(!world.asks_animal_tame && !world.asks_living_destroy_block);
                 let mut cancel = false;
                 game.native_animal_tame(lp, 1, 1, 2, "minecraft:horse", &mut cancel);
@@ -25,11 +25,11 @@ fn empty_mod_never_defers_taming_or_block_destruction() {
                     lp.common.lv.world.air,
                     &mut cancel,
                 );
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = at.mob_world_base(&[]);
                 assert!(!world.asks_animal_tame && !world.asks_living_destroy_block);
                 assert!(!cancel);
             });

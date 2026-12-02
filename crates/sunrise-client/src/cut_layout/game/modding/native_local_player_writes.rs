@@ -933,46 +933,60 @@ mod tests {
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
         };
 
-        fn check<'g, G: sunrise_gameplay_common::game::SideGame<'g> + mod_api::Host>(game: &mut G) {
-            let player =
-                sunrise_gameplay_common::game::native_server::NativeServerGameExt1::player(
-                    game, 456,
-                )
-                .unwrap();
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.set(0, 63, 0, stone).unwrap();
-            game.lv.world.set(0, 66, 0, stone).unwrap();
-            game.lv.world.set(2, 64, 0, stone).unwrap();
-
-            let mut move_and_read = |movement| {
-                game.move_local_player(MoverType::SelfMovement, movement, false)
+        macro_rules! check {
+            ($game:expr, $lp:expr, $at_ref:path) => {{
+                let game = &mut *$game;
+                let lp = &mut *$lp;
+                let player =
+                    sunrise_gameplay_common::game::native_server::NativeServerGameExt1::player(
+                        &*game, &*lp, 456,
+                    )
                     .unwrap();
-                player.collision_flags(game).unwrap().unwrap()
-            };
-            let ceiling = move_and_read(Vec3::new(0.0, 1.0, 0.0));
-            assert!(ceiling.vertical);
-            assert!(!ceiling.vertical_below);
-            assert!(!ceiling.horizontal);
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+                lp.common.lv.world.set(0, 66, 0, stone).unwrap();
+                lp.common.lv.world.set(2, 64, 0, stone).unwrap();
 
-            let floor = move_and_read(Vec3::new(0.0, -1.0, 0.0));
-            assert!(floor.vertical);
-            assert!(floor.vertical_below);
-            assert!(!floor.horizontal);
+                let mut move_and_read = |movement| {
+                    game.move_local_player(lp, MoverType::SelfMovement, movement, false)
+                        .unwrap();
+                    player
+                        .collision_flags(&$at_ref {
+                            g: &*game,
+                            lp: &*lp,
+                        })
+                        .unwrap()
+                        .unwrap()
+                };
+                let ceiling = move_and_read(Vec3::new(0.0, 1.0, 0.0));
+                assert!(ceiling.vertical);
+                assert!(!ceiling.vertical_below);
+                assert!(!ceiling.horizontal);
 
-            let wall = move_and_read(Vec3::new(3.0, 0.0, 0.0));
-            assert!(wall.horizontal);
-            assert!(!wall.minor_horizontal);
+                let floor = move_and_read(Vec3::new(0.0, -1.0, 0.0));
+                assert!(floor.vertical);
+                assert!(floor.vertical_below);
+                assert!(!floor.horizontal);
+
+                let wall = move_and_read(Vec3::new(3.0, 0.0, 0.0));
+                assert!(wall.horizontal);
+                assert!(!wall.minor_horizontal);
+            }};
         }
 
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 loaded_client(game, lp);
-                check(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp });
+                check!(
+                    game,
+                    lp,
+                    sunrise_client_gameplay::game::client_side::ClientAtRef
+                );
             });
         });
         with_game(|game| {
@@ -985,7 +999,7 @@ mod tests {
                 lp.lv
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-                check(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp });
+                check!(game, lp, sunrise_gameplay::game::server_side::ServerAtRef);
             });
         });
     }

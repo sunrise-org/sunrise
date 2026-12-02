@@ -12,8 +12,7 @@ pub(crate) fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         lp.common
@@ -27,8 +26,8 @@ pub(crate) fn game<'a>(
         )));
         game.reset_entity_residency(lp);
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
-        fixture
-    })
+    });
+    fixture
 }
 
 #[allow(unused_imports)]

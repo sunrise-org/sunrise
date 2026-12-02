@@ -207,6 +207,7 @@ fn the_failure_keeps_the_save_state_and_stores_nothing_new() {
         let stand = "00000246-0000-0000-0000-000000000001";
         fails_unchanged(
             game,
+            lp,
             &format!("data modify entity {stand} UUID[] set value \"bad\""),
         );
         assert!(game.run_command(

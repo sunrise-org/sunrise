@@ -103,26 +103,13 @@ fn is_fire_reads_the_fire_tag_and_rejects_a_bad_state() {
             crate::cut_layout::game::native_item_places_test_support::with_client_game(|game| {
                 game.with_here(|game, lp| {
                     assert!(game.native_tag_items().is_none());
-                    let fire = BlockStatesHost::block_state_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
-                        "minecraft:fire",
-                    )
-                    .unwrap();
-                    let soul = BlockStatesHost::block_state_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
-                        "minecraft:soul_fire",
-                    )
-                    .unwrap();
-                    let stone = BlockStatesHost::block_state_id(
-                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
-                        "minecraft:stone",
-                    )
-                    .unwrap();
+                    let mut at = sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };
+                    let fire = BlockStatesHost::block_state_id(&mut at, "minecraft:fire").unwrap();
+                    let soul = BlockStatesHost::block_state_id(&mut at, "minecraft:soul_fire").unwrap();
+                    let stone = BlockStatesHost::block_state_id(&mut at, "minecraft:stone").unwrap();
                     let invalid =
                         mod_api::__private::block_state_from_ordinal(fire.block(), u16::MAX);
-                    let facts =
-                        sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
-                            .block_states();
+                    let facts = at.block_states();
                     assert_eq!(facts.is_fire(fire), None);
                     assert_eq!(facts.is_fire(soul), None);
                     assert_eq!(facts.is_fire(stone), None);
@@ -138,23 +125,11 @@ fn is_fire_reads_the_fire_tag_and_rejects_a_bad_state() {
                     game.server.session_lock.0 =
                         Some(sunrise_sim::save::SessionLock::acquire(&dir).unwrap());
                     assert!(game.native_tag_items().is_some());
-                    let facts = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
-                        .block_states();
-                    let fire = BlockStatesHost::block_state_id(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                        "minecraft:fire",
-                    )
-                    .unwrap();
-                    let soul = BlockStatesHost::block_state_id(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                        "minecraft:soul_fire",
-                    )
-                    .unwrap();
-                    let stone = BlockStatesHost::block_state_id(
-                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                        "minecraft:stone",
-                    )
-                    .unwrap();
+                    let mut at = sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                    let fire = BlockStatesHost::block_state_id(&mut at, "minecraft:fire").unwrap();
+                    let soul = BlockStatesHost::block_state_id(&mut at, "minecraft:soul_fire").unwrap();
+                    let stone = BlockStatesHost::block_state_id(&mut at, "minecraft:stone").unwrap();
+                    let facts = at.block_states();
                     assert_eq!(facts.is_fire(fire), Some(true));
                     assert_eq!(facts.is_fire(soul), Some(true));
                     assert_eq!(facts.is_fire(stone), Some(false));

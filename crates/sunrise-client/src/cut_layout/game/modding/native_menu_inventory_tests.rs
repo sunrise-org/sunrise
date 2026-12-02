@@ -503,7 +503,14 @@ mod owner {
                         g.inventory[0] = Some(ItemStack::new("minecraft:stone", 64));
                     })
                     .unwrap();
-                let player = game.players().server_players()[1];
+                let player = {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    };
+                    let host: &dyn mod_api::Host = &at;
+                    host.players().server_players()[1]
+                };
                 assert_eq!(player.uuid(), 13);
                 let aborted: Result<(), TransactionError<()>> =
                     (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }

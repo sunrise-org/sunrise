@@ -64,14 +64,10 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
             let replace = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                            subject| {
-                let item = game
-                    .item_entity(
-                        lp,
-                        game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                            .unwrap(),
-                    )
-                    .unwrap();
-                let mut access = access(game, subject);
+                let id = lp.common.lv.entities.dropped[0].core.id;
+                let entity = game.entity(lp, id).unwrap();
+                let item = game.item_entity(lp, entity).unwrap();
+                let mut access = access(game, lp, subject);
                 let mut tick = BlockEntityScope::new(&mut access);
                 let (level, pos) = tick
                     .with_view(|mut view| {

@@ -587,6 +587,7 @@ fn opening_an_owned_menu_with_crafting_keeps_the_old_window() {
 #[ignore = "daily"]
 fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
     with_owned_menu(false, |game, rx, key| {
+        game.with_turn(|game, lp| {
         game.server
             .lan
             .as_mut()
@@ -596,12 +597,12 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             .update(0, |guest| {
                 guest.carried = Some(ItemStack::new("minecraft:stick", 2));
             });
-        let (window, menu) = open(game, key);
+        let (window, menu) = open(game, lp, key);
         sent(&rx);
         let cursor = menu.cursor();
         let stick = ItemStack::new("minecraft:stick", 1).try_into_api().unwrap();
         let resource = ItemResource::of(&stick);
-        game.storage_transaction(|host, tx| {
+        game.storage_transaction(lp, |host, tx| {
             assert_eq!(cursor.insert(host, tx, &resource, 3), Ok(3));
             Ok::<_, ()>(())
         })
@@ -609,18 +610,18 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
 
         // Establish what the client sees through a full menu sync, not a click prediction.
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        hub.resend_menu(1, window, &game.common.lv.world);
+        hub.resend_menu(1, window, &lp.common.lv.world);
         assert!(sent(&rx).iter().any(|p| matches!(p,
             C::ContainerSetContent(content) if content.container == window
                 && content.carried.as_ref().map(|item| item.count) == Some(3)
         )));
-        hub.sync_containers(&game.common.lv.world);
+        hub.sync_containers(&lp.common.lv.world);
         assert!(
             sent(&rx).is_empty(),
             "the full sync already sent the cursor"
         );
 
-        game.storage_transaction(|host, tx| {
+        game.storage_transaction(lp, |host, tx| {
             assert_eq!(cursor.extract(host, tx, &resource, 3), Ok(3));
             Ok::<_, ()>(())
         })
@@ -632,7 +633,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
         hub.send_inventory(0);
         assert!(matches!(&sent(&rx)[..], [C::ContainerSetContent(content)]
             if content.container == 0 && content.carried.as_ref().map(|item| item.count) == Some(2)));
-        hub.sync_containers(&game.common.lv.world);
+        hub.sync_containers(&lp.common.lv.world);
         let packets = sent(&rx);
         assert!(
             matches!(
@@ -641,8 +642,9 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             ),
             "{packets:?}"
         );
-        hub.sync_containers(&game.common.lv.world);
+        hub.sync_containers(&lp.common.lv.world);
         assert!(sent(&rx).is_empty(), "the empty cursor was already sent");
+        });
     });
 }
 
@@ -808,41 +810,43 @@ fn owned_click_prediction_applies_caps_and_the_server_corrects_an_override() {
         // Run the real client click path and apply those authoritative packets. Both sides
         // know the declared caps; only the server executes the part's override.
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            let _peer = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
+            game.with_turn(|game, lp| {
+            let _peer = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
             game.client.remote.as_mut().unwrap().builtin = std::sync::Arc::new(builtin);
             for packet in opening {
-                game.handle_packet(packet).unwrap();
+                game.handle_packet(lp,packet).unwrap();
             }
             assert_eq!(game.remote_menu_type(), Some(MOD_MENU));
             let [first, second] = [MOD_MENU_SLOT_BASE, MOD_MENU_SLOT_BASE + 1];
-            assert_eq!(game.slots(), [first, second]);
+            assert_eq!(game.slots(lp), [first, second]);
             let cursor = || {
                 C::SetCursorItem(SetCursorItem {
                     item: Some(seven.clone()),
                 })
             };
-            game.handle_packet(cursor()).unwrap();
-            assert!(game.menu_ops(&[(Some(first), 0, Input::Pickup)]));
-            assert_eq!(*game.slot_mut(first), stack(1));
-            assert_eq!(game.pl.carried, stack(6));
-            assert!(game.menu_ops(&[(Some(first), 0, Input::QuickMove)]));
-            assert_eq!(*game.slot_mut(first), stack(1));
+            game.handle_packet(lp,cursor()).unwrap();
+            assert!(game.menu_ops(lp, &[(Some(first), 0, Input::Pickup)]));
+            assert_eq!(*game.slot_mut(lp,first), stack(1));
+            assert_eq!(lp.common.pl.carried, stack(6));
+            assert!(game.menu_ops(lp, &[(Some(first), 0, Input::QuickMove)]));
+            assert_eq!(*game.slot_mut(lp,first), stack(1));
 
-            game.handle_packet(cursor()).unwrap();
-            assert!(game.menu_ops(&[(Some(second), 0, Input::Pickup)]));
-            assert_eq!(*game.slot_mut(second), stack(4));
-            assert_eq!(game.pl.carried, stack(3));
+            game.handle_packet(lp,cursor()).unwrap();
+            assert!(game.menu_ops(lp, &[(Some(second), 0, Input::Pickup)]));
+            assert_eq!(*game.slot_mut(lp,second), stack(4));
+            assert_eq!(lp.common.pl.carried, stack(3));
             for packet in corrections {
-                game.handle_packet(packet).unwrap();
+                game.handle_packet(lp,packet).unwrap();
             }
-            assert_eq!(*game.slot_mut(first), stack(1));
-            assert_eq!(*game.slot_mut(second), stack(1));
-            assert_eq!(game.pl.carried, stack(7));
+            assert_eq!(*game.slot_mut(lp,first), stack(1));
+            assert_eq!(*game.slot_mut(lp,second), stack(1));
+            assert_eq!(lp.common.pl.carried, stack(7));
             for packet in component_correction {
-                game.handle_packet(packet).unwrap();
+                game.handle_packet(lp,packet).unwrap();
             }
-            assert_eq!(*game.slot_mut(second), Some(named_one));
-            assert_eq!(game.pl.carried, Some(named));
+            assert_eq!(*game.slot_mut(lp,second), Some(named_one));
+            assert_eq!(lp.common.pl.carried, Some(named));
+            });
         });
     });
     });
@@ -1166,7 +1170,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
                 });
             };
             change_hand(game, |s| s.count = 3);
-            click(game, window, 1);
+            click(game, lp, window,1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1180,7 +1184,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
             change_hand(game, |s| {
                 s.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("Different".into()));
             });
-            click(game, window, 1);
+            click(game, lp, window,1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1200,7 +1204,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
                 .hub
                 .guests
                 .update(0, |g| g.offhand = None);
-            click(game, window, 1);
+            click(game, lp, window,1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -1226,7 +1230,7 @@ fn a_click_that_changes_the_opening_hand_cannot_run_the_default_pickup() {
             });
             sent(&rx);
             CLICK_ACTION.set(Some(ClickAction::InvalidateOpeningItem));
-            click(game, window, 0);
+            click(game, lp, window,0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1257,7 +1261,7 @@ fn a_click_panic_keeps_a_committed_owned_slot_edit_without_running_default() {
             let (window, menu) = open(game, lp, key);
             sent(&rx);
             CLICK_ACTION.set(Some(ClickAction::PanicAfterCommit));
-            click(game, window, 0);
+            click(game, lp, window,0);
             CLICK_ACTION.set(None);
             let expected = ItemStack::new("minecraft:stick", 1);
             assert_eq!(
@@ -1305,7 +1309,7 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
             CLICK_ACTION.set(Some(ClickAction::Close {
                 commit: Some(false),
             }));
-            click(game, window, 0);
+            click(game, lp, window,0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1322,7 +1326,7 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
             assert_inventory_cursor(game, &rx, &inventory_cursor);
 
             CLICK_ACTION.set(Some(ClickAction::Close { commit: Some(true) }));
-            click(game, window, 0);
+            click(game, lp, window,0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1414,7 +1418,7 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                 hub.resend_menu(1, window, &lp.common.lv.world);
                 sent(&rx);
                 let before = lp.common.lv.entities.dropped.len();
-                send_scoped_click(game, flow, window, slot, button, input);
+                send_scoped_click(game, lp,flow, window, slot, button, input);
                 let packets = sent(&rx);
                 let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
                 let expected = if matches!(flow, Flow::Cancel) {
@@ -1492,7 +1496,8 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
     use sunrise_sim::lan::menu::input::QUICK_CRAFT;
     with_owned_menu(false, |game, rx, key| {
         let stack = |count| Some(ItemStack::new("minecraft:stone", count));
-        let (window, _) = open(game, key);
+        game.with_turn(|game, lp| {
+        let (window, _) = open(game, lp, key);
         game.server
             .lan
             .as_mut()
@@ -1502,7 +1507,7 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
             .update(0, |g| g.carried = stack(6));
         sent(&rx);
         for (slot, step) in [(-999, 0), (0, 1), (1, 1), (-999, 2)] {
-            send_scoped_click(game, Flow::Cancel, window, slot, step, QUICK_CRAFT);
+            send_scoped_click(game, lp,Flow::Cancel, window, slot, step, QUICK_CRAFT);
             assert!(
                 sent(&rx)
                     .iter()
@@ -1512,18 +1517,19 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
             assert_eq!(g.native_menu, [None, None]);
             assert_eq!(g.carried, stack(6));
             // An enclosing abort must discard this step and its publications as well.
-            game.storage_scope(|game, _| {
-                send_scoped_click(game, Flow::Continue, window, slot, step, QUICK_CRAFT);
+            game.storage_scope(lp, |game, lp| {
+                send_scoped_click(game, lp,Flow::Continue, window, slot, step, QUICK_CRAFT);
                 assert!(sent(&rx).is_empty());
                 ((), false)
             });
             assert!(sent(&rx).is_empty());
-            send_scoped_click(game, Flow::Continue, window, slot, step, QUICK_CRAFT);
+            send_scoped_click(game, lp,Flow::Continue, window, slot, step, QUICK_CRAFT);
             sent(&rx);
         }
         let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
         assert_eq!(g.native_menu, [stack(1), stack(3)]);
         assert_eq!(g.carried, stack(2));
+        });
     });
 }
 
@@ -1587,7 +1593,7 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
                 RECORD_CLOSE.set(true);
                 CLICK_ACTION.set(Some(ClickAction::Close { commit: None }));
 
-                click(game, window, 0);
+                click(game, lp, window,0);
                 CLICK_ACTION.set(None);
                 assert_eq!(
                     menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1644,7 +1650,7 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
             CLOSE_NOTICES.set(0);
             CLICK_ACTION.set(Some(ClickAction::Replace { mod_menu: key }));
 
-            click(game, window, 0);
+            click(game, lp, window,0);
             CLICK_ACTION.set(None);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1714,7 +1720,7 @@ fn owned_slot_queries_use_the_rule_a_click_will_apply() {
                 ),
                 Some(false)
             );
-            click(game, window, 0);
+            click(game, lp, window,0);
             LOCK_FIRST_SLOT.set(false);
             let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
             assert_eq!(guest.native_menu[0], Some(stored));
@@ -2968,7 +2974,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
             .hub
             .guests
             .update(0, |g| g.carried = stick(3));
-        click(game, window, 0);
+        click(game, lp, window,0);
         assert_eq!(CHANGE_CALLS.get(), 1);
         assert_eq!(
             game.server
@@ -2990,7 +2996,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
             .hub
             .guests
             .update(0, |g| g.carried = dirt(2));
-        click(game, window, 2);
+        click(game, lp, window,2);
         assert_eq!(CHANGE_CALLS.get(), 1);
         assert_eq!(
             game.server
@@ -3006,7 +3012,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
 
         // Put dirt in slot 1: fires once (not re-fired by result output), populates result slot 2.
         sent(&rx);
-        click(game, window, 1);
+        click(game, lp, window,1);
         assert_eq!(
             CHANGE_CALLS.get(),
             2,
@@ -3025,7 +3031,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         )));
 
         // Removing slot 0 clears result slot 2.
-        click(game, window, 0);
+        click(game, lp, window,0);
         assert_eq!(CHANGE_CALLS.get(), 3);
         let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
         assert_eq!(guest.native_menu, [None, dirt(2), None]);
@@ -3040,7 +3046,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         ] {
             CHANGE_MODE.set(bad);
             sent(&rx);
-            click(game, window, 0);
+            click(game, lp, window,0);
             let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
             assert_eq!(
                 guest.native_menu,
@@ -3188,7 +3194,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
         sent(&rx);
 
         CANCEL_CLICK_MODE.set(CancelClickMode::InsertSlot0Stick);
-        click(game, window, 0);
+        click(game, lp, window,0);
         assert_eq!(
             CHANGE_CALLS.get(),
             3,
@@ -3222,7 +3228,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
         })
         .unwrap();
         CHANGE_MODE.set(ChangeMode::OverCap);
-        click(game, window, 0);
+        click(game, lp, window,0);
         assert_eq!(
             game.server
                 .lan
@@ -3400,7 +3406,7 @@ fn owned_menu_slot_changed_rolls_back_listener_item_place_writes_on_invalid_outp
                 });
                 CHANGE_MODE.set(bad);
                 sent(&rx);
-                click(game, window, 0);
+                click(game, lp, window,0);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
                 assert_eq!(
                     guest.native_menu,

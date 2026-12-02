@@ -125,11 +125,11 @@ fn the_panic_goal_looks_for_water_in_a_published_empty_shape() {
                     pig.fire_ticks = 20;
                     let mut goal = Panic::new(1.0);
                     let mut test_level = sunrise_sim::health::TestLevel::new(0);
-                    let w = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&[]);
+                    };
+                    let w = at.mob_world_base(&[]);
                     let mut cx = Cx {
                         w: &w,
                         level: &mut test_level.level(),

@@ -38,11 +38,11 @@ fn a_mod_halves_a_guests_visibility() {
                 seen.loaded = true;
                 game.server.lan.as_mut().unwrap().hub.guests.push(seen);
                 let view = game.lan_guest_views(lp)[0].1.clone();
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = at.mob_world_base(&[]);
                 assert!(world.mob_hooks.is_some(), "asked only while a mod listens");
                 assert_eq!(world.player_visibility(&view, 900, 0.8), 0.4);
                 assert_eq!(*heard.lock().unwrap(), [(24, Some(900), 0.8)]);
@@ -85,11 +85,11 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
                 let uuid = seen.uuid;
                 game.server.lan.as_mut().unwrap().hub.guests.push(seen);
                 let view = game.lan_guest_views(lp)[0].1.clone();
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = at.mob_world_base(&[]);
                 world.player_visibility(&view, 900, 0.8);
                 world
                     .mob_hooks

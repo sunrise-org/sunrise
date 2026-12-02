@@ -24,8 +24,7 @@ fn game<'a>(
     resources: &'a mut Option<Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         for x in -1..=1 {
@@ -55,8 +54,8 @@ fn game<'a>(
         }
         game.update_chunk_tickets(lp);
         assert!(lp.lv.chunk_ticking.tickets.levels().block_ticking(0, 0));
-        fixture
-    })
+    });
+    fixture
 }
 
 /// A block change beside the comparator, so it reads its input again, then

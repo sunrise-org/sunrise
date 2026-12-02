@@ -122,27 +122,29 @@ fn every_world_damage_type_round_trips_with_or_without_an_attacker() {
 fn damage_command_uses_the_worlds_fall_tags() {
     with_game(|game| {
         game.build_registries();
-        game.as_console(|game| {
+        game.with_turn(|game, lp| {
+        game.as_console(lp, |game, lp| {
             for (id, ty, health) in [
                 (1, "minecraft:ender_pearl", 7.4),
                 (2, "minecraft:fly_into_wall", 5.0),
             ] {
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "summon pig 0.5 64 0.5 {{UUID:[I;83,0,0,{id}],NoAI:1b}}"
                 )));
-                let pig = game.lv.entities.mobs.last_mut().unwrap();
+                let pig = lp.common.lv.entities.mobs.last_mut().unwrap();
                 pig.extra.set_slot_id(
                     sunrise_core::equipment_slot::EquipmentSlot::Feet as usize,
                     Some("minecraft:leather_boots".into()),
                 );
                 gear::upgrade(pig, gear::FEET, "minecraft:feather_falling", 4);
                 assert!(
-                    game.run_command(&format!("damage 00000053-0000-0000-0000-{id:012x} 5 {ty}"))
+                    game.run_command(lp, &format!("damage 00000053-0000-0000-0000-{id:012x} 5 {ty}"))
                 );
-                let pig = game.lv.entities.mobs.last().unwrap();
+                let pig = lp.common.lv.entities.mobs.last().unwrap();
                 assert_eq!(pig.health, health, "{ty}");
                 assert_eq!(source_damage_type(pig.last_damage.unwrap().0), ty);
             }
+        });
         });
     });
 }
@@ -152,15 +154,18 @@ fn damage_command_uses_the_worlds_fall_tags() {
 fn damage_command_keeps_explicit_explosion_with_an_attacker() {
     with_game(|game| {
         game.build_registries();
-        game.as_console(|game| {
-            assert!(game.run_command("summon pig 0.5 64 0.5 {UUID:[I;83,0,0,1],NoAI:1b}"));
-            assert!(game.run_command("summon pig 2.5 64 0.5 {UUID:[I;83,0,0,2],NoAI:1b}"));
+        game.with_turn(|game, lp| {
+        game.as_console(lp, |game, lp| {
+            assert!(game.run_command(lp, "summon pig 0.5 64 0.5 {UUID:[I;83,0,0,1],NoAI:1b}"));
+            assert!(game.run_command(lp, "summon pig 2.5 64 0.5 {UUID:[I;83,0,0,2],NoAI:1b}"));
             assert!(game.run_command(
+                lp,
                 "damage 00000053-0000-0000-0000-000000000001 1 minecraft:explosion by 00000053-0000-0000-0000-000000000002"
             ));
-            let hit = game.lv.entities.mobs[0].last_damage.unwrap().0;
-            assert_eq!(hit.attacker, Some(Who::Mob(game.lv.entities.mobs[1].core.id)));
+            let hit = lp.common.lv.entities.mobs[0].last_damage.unwrap().0;
+            assert_eq!(hit.attacker, Some(Who::Mob(lp.common.lv.entities.mobs[1].core.id)));
             assert_eq!(source_damage_type(hit), "minecraft:explosion");
+        });
         });
     });
 }
@@ -387,7 +392,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         );
         // `CreakingHeartBlockEntity.creakingHurt` from its protector starts the 100-tick emitter.
         use sunrise_level::containers::BlockEntity::CreakingHeart;
-        let heart_emitter = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp.common.lv
+        let heart_emitter = |lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp.common.lv
             .world
             .block_entities
             .get(&(8, 64, 8))
@@ -395,7 +400,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             Some(CreakingHeart(heart)) => heart.emitter,
             _ => panic!("the protecting heart is gone"),
         };
-        let clear_emitter = |game: &mut sunrise_gameplay::game::ServerGame<'_>| match lp.common.lv
+        let clear_emitter = |lp: &mut sunrise_gameplay::game::server_side::ServerTurn| match lp.common.lv
             .world
             .block_entities
             .get_mut(&(8, 64, 8))
@@ -504,7 +509,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
 
         // A player hit posts ENTITY_ACTION before the heart reacts; `creakingHurt` places
         // and sounds the resin before the Creaking sways.
-        assert_eq!(heart_emitter(game), 0);
+        assert_eq!(heart_emitter(lp), 0);
         TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = Some(Vec::new()));
         game.start_audio_capture();
         clear_anim(game, lp);
@@ -514,7 +519,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             )
         );
         assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
-        assert_eq!(heart_emitter(game), 100);
+        assert_eq!(heart_emitter(lp), 100);
         assert_eq!(
             lp.lv.lan_queues.entity_events,
             [(creaking_id as i32, 66)]
@@ -584,7 +589,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         // Live blasts: unowned TNT does not trigger without player credit, triggers with live
         // remembered player credit, and player-lit TNT replaces stale offline player credit.
         clear_anim(game, lp);
-        clear_emitter(game);
+        clear_emitter(lp);
         game.server.last_hurt_by_player.remove(&creaking_id);
         game.native_explode(
             lp, Some((unowned_tnt_id, Target::Tnt(unowned_tnt_id))),
@@ -596,7 +601,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         )
         .unwrap();
         assert_eq!(creaking_state(game, lp), (start_health, 0, 0));
-        assert_eq!(heart_emitter(game), 0);
+        assert_eq!(heart_emitter(lp), 0);
 
         assert!(
             game.run_command(
@@ -604,7 +609,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             )
         );
         clear_anim(game, lp);
-        clear_emitter(game);
+        clear_emitter(lp);
         game.native_explode(
             lp, Some((unowned_tnt_id, Target::Tnt(unowned_tnt_id))),
             [4.5, 64.0, 4.5],
@@ -615,10 +620,10 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         )
         .unwrap();
         assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
-        assert_eq!(heart_emitter(game), 100);
+        assert_eq!(heart_emitter(lp), 100);
 
         clear_anim(game, lp);
-        clear_emitter(game);
+        clear_emitter(lp);
         lp.common.lv
             .entities
             .mobs
@@ -642,7 +647,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         )
         .unwrap();
         assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
-        assert_eq!(heart_emitter(game), 100);
+        assert_eq!(heart_emitter(lp), 100);
 
         // The arrow's impact sound follows the Creaking's reaction to the live collision.
         // The heart is already emitting; observe the impact and the next real mob tick.
@@ -703,7 +708,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 "action": action,
                 "flashes": flashes.iter().filter(|e| is_flash(e)).count(),
                 "sounds": sounds.iter().filter(|s| is_hit_sound(&s.event)).map(|s| &s.event).collect::<Vec<_>>(),
-                "emitter": heart_emitter(game),
+                "emitter": heart_emitter(lp),
                 "animation": creaking_state(game, lp).1,
             })
         };

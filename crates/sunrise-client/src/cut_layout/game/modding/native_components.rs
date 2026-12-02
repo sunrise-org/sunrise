@@ -835,8 +835,8 @@ pub(crate) mod combat_query_tests {
     }
 
     fn knockback_mob<'a>(
-        game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
-        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> &'a mut sunrise_sim::mobs::Mob {
         lp.common

@@ -57,7 +57,7 @@ fn replayed_landing_reads_restitution_again_and_moves_identically() {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(3.5, 65.25, 5.5));
                 player.velocity.y = -1.0;
                 let meta = game.side_game_side_meta(lp2);
-                let side = game_side!(lp.common; 
+                let side = game_side!(lp2.common; 
                     game.common,
                     meta,
                     game.common.level.enabled_features.as_arc(),

@@ -90,8 +90,8 @@ fn cauldron_outer_abort_discards_effects_and_drops() {
             for slot in lp.common.pl.inventory.iter_mut().skip(1) {
                 *slot = Some(ItemStack::new("minecraft:stone", 64));
             }
-            game.storage_scope(|game, _| {
-                assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
+            game.storage_scope(lp, |game, lp, _| {
+                assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
                 assert_eq!(events(), 0);
                 assert!(game.server.pending_native_sounds.is_empty());
                 assert!(game.server.pending_sounds.is_empty());

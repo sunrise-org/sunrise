@@ -51,18 +51,19 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
         ModEntry::new("later_edit", Box::new(Observe)),
     ]
     .into();
-    fn check<'g, G>(
-        game: &mut G,
+    fn check<A>(
+        game: &mut A,
         side: LogicalSide,
         seen: &Arc<Mutex<Seen>>,
-        set_features: impl Fn(&mut G, [String; 2]),
-        mut before_build: impl FnMut(&mut G),
-        mut after_build: impl FnMut(&mut G),
+        set_features: impl Fn(&mut A, [String; 2]),
+        build: impl Fn(&mut A, CreativeTabPermissions),
+        mut before_build: impl FnMut(&mut A),
+        mut after_build: impl FnMut(&mut A),
     ) -> Arc<CreativeModeTabs>
     where
-        G: sunrise_gameplay_common::game::SideGame<'g> + mod_api::Host + ItemsHost,
+        A: mod_api::Host + ItemsHost,
     {
-        let flags = |game: &mut G, ids: [&str; 2]| {
+        let flags = |game: &mut A, ids: [&str; 2]| {
             set_features(game, ids.map(str::to_owned));
         };
         flags(game, ["test:alpha", "test:beta"]);
@@ -74,7 +75,7 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
             assert_eq!(reader.built_creative_tabs(), Ok(None));
             assert!(seen.lock().unwrap().events.is_empty());
         }
-        sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks::build_creative(game, CreativeTabPermissions::Normal).unwrap();
+        build(game, CreativeTabPermissions::Normal);
         let built_events = seen.lock().unwrap().events.len();
         let reader: &dyn mod_api::Host = game;
         let normal = reader.built_creative_tabs().unwrap().unwrap();
@@ -166,10 +167,11 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
         assert_eq!(book_level(&normal), 2);
         normal
     }
-    fn check_replacement<'g, G>(game: &mut G, old: &CreativeModeTabs, seen: &Arc<Mutex<Seen>>)
-    where
-        G: sunrise_gameplay_common::game::SideGame<'g> + ItemsHost,
-    {
+    fn check_replacement<A: ItemsHost>(
+        game: &mut A,
+        old: &CreativeModeTabs,
+        seen: &Arc<Mutex<Seen>>,
+    ) {
         // Registry installation must not dispatch; the next demand uses the changed definition.
         assert!(seen.lock().unwrap().events.is_empty());
         let fresh = ItemsHost::creative_tabs(game, CreativeTabPermissions::Normal).unwrap();
@@ -191,10 +193,13 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         LogicalSide::Server,
                         &seen,
-                        |game, flags| game.level.enabled_features = flags.into(),
-                        |game| {
+                        |at, flags| at.g.level.enabled_features = flags.into(),
+                        |at, permissions| {
+                            sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks::build_creative(&mut *at.g, &mut *at.lp, permissions).unwrap();
+                        },
+                        |at| {
                             assert_eq!(
-                                creative.stock_order(&game.stock_creative_lists()).of(
+                                creative.stock_order(&at.g.stock_creative_lists()).of(
                                     "minecraft:stick",
                                     sunrise_items::items::ItemStack::new("minecraft:stick", 1)
                                         .merge_kind()
@@ -202,9 +207,9 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
                                 Some(0)
                             );
                         },
-                        |game| {
+                        |at| {
                             assert_eq!(
-                                creative.stock_order(&game.stock_creative_lists()).of(
+                                creative.stock_order(&at.g.stock_creative_lists()).of(
                                     "minecraft:torch",
                                     sunrise_items::items::ItemStack::new("minecraft:torch", 1)
                                         .merge_kind()
@@ -239,16 +244,19 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
                         &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                         LogicalSide::Client,
                         &seen,
-                        |game, flags| {
-                            if let Some(remote) = &mut game.client.remote {
+                        |at, flags| {
+                            if let Some(remote) = &mut at.g.client.remote {
                                 remote.features = flags.into();
                             } else {
-                                game.level.enabled_features = flags.into();
+                                at.g.level.enabled_features = flags.into();
                             }
                         },
-                        |game| {
+                        |at, permissions| {
+                            sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks::build_creative(&mut *at.g, &mut *at.lp, permissions).unwrap();
+                        },
+                        |at| {
                             assert_eq!(
-                                game.stock_sort_order().of(
+                                at.g.stock_sort_order().of(
                                     "minecraft:stick",
                                     sunrise_items::items::ItemStack::new("minecraft:stick", 1)
                                         .merge_kind()
@@ -256,9 +264,9 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
                                 Some(0)
                             );
                         },
-                        |game| {
+                        |at| {
                             assert_eq!(
-                                game.stock_sort_order().of(
+                                at.g.stock_sort_order().of(
                                     "minecraft:torch",
                                     sunrise_items::items::ItemStack::new("minecraft:torch", 1)
                                         .merge_kind()

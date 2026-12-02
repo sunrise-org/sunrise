@@ -559,55 +559,58 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.lv.world = World::new(game.res.facts().air, 1);
-        for x in -1..=1 {
-            for z in -1..=1 {
-                game.lv
-                    .world
-                    .chunks
-                    .insert((x, z), Arc::new(Chunk::empty(x, z)));
+        game.with_turn(|game, lp| {
+            lp.common.lv.world = World::new(game.res.facts().air, 1);
+            for x in -1..=1 {
+                for z in -1..=1 {
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((x, z), Arc::new(Chunk::empty(x, z)));
+                }
             }
-        }
-        game.sync_tick_chunks();
-        game.set_mode_id(0);
-        game.pl.player = None;
-        game.pl.selected = 0;
-        let target = game
-            .pack
-            .assets
-            .registry
-            .default_state("ruby:frame")
-            .unwrap();
-        for (i, name) in ["ruby:empty", "ruby:filled"].iter().enumerate() {
-            let pos = [i as i32 * 2, 70, 0];
-            let hit = sunrise_gameplay_common::game::Hit {
-                pos,
+            game.sync_tick_chunks(lp);
+            game.set_mode_id(lp, 0);
+            lp.common.pl.player = None;
+            lp.common.pl.selected = 0;
+            let target = game
+                .pack
+                .assets
+                .registry
+                .default_state("ruby:frame")
+                .unwrap();
+            for (i, name) in ["ruby:empty", "ruby:filled"].iter().enumerate() {
+                let pos = [i as i32 * 2, 70, 0];
+                let hit = sunrise_gameplay_common::game::Hit {
+                    pos,
+                    face: [0, 1, 0],
+                    inside: false,
+                    point: [f64::from(pos[0]) + 0.5, 70.0, 0.5],
+                };
+                let stack = ItemStack::new(name, 2);
+                assert_eq!(game.items().get(name).unwrap().block, Some(target));
+                *game.held_mut(&mut lp.common) = Some(stack);
+                assert!(game.use_hand(lp, Some(&hit)).unwrap());
+                assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), target);
+                let held = game.held(&lp.common).unwrap();
+                assert_eq!((&*held.item, held.count), (*name, 1));
+            }
+            let blocked = sunrise_gameplay_common::game::Hit {
+                pos: [0, 70, 0],
                 face: [0, 1, 0],
                 inside: false,
-                point: [f64::from(pos[0]) + 0.5, 70.0, 0.5],
+                point: [0.5, 71.0, 0.5],
             };
-            let stack = ItemStack::new(name, 2);
-            assert_eq!(game.items().get(name).unwrap().block, Some(target));
-            *game.held_mut() = Some(stack);
-            assert!(game.use_hand(Some(&hit)).unwrap());
-            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), target);
-            let held = game.held().unwrap();
-            assert_eq!((&*held.item, held.count), (*name, 1));
-        }
-        let blocked = sunrise_gameplay_common::game::Hit {
-            pos: [0, 70, 0],
-            face: [0, 1, 0],
-            inside: false,
-            point: [0.5, 71.0, 0.5],
-        };
-        game.set_mode_id(2);
-        let before = game.held().cloned();
-        game.use_hand(Some(&blocked)).unwrap();
-        assert_eq!(
-            game.held(),
-            before.as_ref(),
-            "adventure refusal keeps the alias stack"
-        );
+            game.set_mode_id(lp, 2);
+            let before = game.held(&lp.common).cloned();
+            game.use_hand(lp, Some(&blocked)).unwrap();
+            assert_eq!(
+                game.held(&lp.common),
+                before.as_ref(),
+                "adventure refusal keeps the alias stack"
+            );
+        });
         drop(game);
 
         let settings = Settings::default();

@@ -217,9 +217,10 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                                  lp: &mut sunrise_client_gameplay::game::ClientTurn,
                                  hub: &mut Hub,
                                  server: &mut ServerGame<'_>,
+                                 server_lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                  dimension: &str| {
                                     hub.set_dimension(dimension);
-                                    let ctx = server.server_ctx(lp);
+                                    let ctx = server.server_ctx(server_lp);
                                     let change = hub.begin_level_change(
                                         0,
                                         [0.5, 64.0, 0.5],
@@ -254,7 +255,7 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                                 };
                             // The 0.2f32 strength exceeds the double threshold in Level.isRaining.
                             lp.common.lv.world.weather.set_levels(0.2, 0.5);
-                            transfer(client, lp2, &mut host.hub, server, WET);
+                            transfer(client, lp2, &mut host.hub, server, lp, WET);
                             assert_eq!(lp2.common.lv.world.weather.rain_level, (0.2, 0.2));
                             // PlayerList.sendLevelInfo uses Level.getThunderLevel(1), which scales by rain.
                             assert_eq!(lp2.common.lv.world.weather.thunder_level, (0.1, 0.1));
@@ -266,7 +267,14 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                             assert_eq!(lp2.common.lv.world.weather.rain_level, (0.2, 0.2));
 
                             lp.common.lv.world.weather = dry;
-                            transfer(client, lp2, &mut host.hub, server, "minecraft:overworld");
+                            transfer(
+                                client,
+                                lp2,
+                                &mut host.hub,
+                                server,
+                                lp,
+                                "minecraft:overworld",
+                            );
                             assert_eq!(client.weather_levels(lp2, 1.0), (0.0, 0.0));
                         });
                     });

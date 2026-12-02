@@ -610,9 +610,10 @@ fn a_failed_cross_level_trip_closes_the_retired_client_window() {
                 game.level_set_block(lp, level, CHEST, chest, BlockUpdateFlags::NEIGHBORS),
                 Ok(true)
             );
-            let host: &dyn ServerHost = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
-            let chest = host.block_entity(level, CHEST).unwrap();
-            let player = host.player(UUID).unwrap();
+            let (chest, player) = {
+                let host: &dyn ServerHost = &sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                (host.block_entity(level, CHEST).unwrap(), host.player(UUID).unwrap())
+            };
             let (tx, rx) = std::sync::mpsc::channel();
             game.server
                 .lan

@@ -407,7 +407,7 @@ mod tests {
                 assert_eq!(game.level_fluid_state(lp, level, [1, 4000, 1]), None);
                 game.options.execution_role =
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
-                game.with_level(|_, host, _| {
+                game.with_level(lp, |_, host, _| {
                     // Not an authoritative level: tags are not the server's, so they read None.
                     assert_eq!(stone_key.is_in_tag(host.tags(), base_stone_tag), None);
                     assert_eq!(water_key.is_in_tag(host.tags(), water_tag), None);
@@ -433,7 +433,7 @@ mod tests {
                     ))
                     .try_into_api()
                     .unwrap();
-                game.with_level(|_, host, ticks| {
+                game.with_level(lp, |_, host, ticks| {
                     assert_eq!(
                         host.block_state_id("minecraft:oak_slab[waterlogged=true]"),
                         parsed
@@ -498,7 +498,7 @@ mod tests {
                     };
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                         sunrise_sim::health::DamageLevel::of(
-                            &mut common.lv.world,
+                            &mut lp.common.lv.world,
                             common.pack.assets.registry,
                             Some(items),
                             Some(&common.pack.block_registries),

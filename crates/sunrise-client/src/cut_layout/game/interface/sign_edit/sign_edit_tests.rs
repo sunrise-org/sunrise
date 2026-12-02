@@ -74,7 +74,7 @@ impl<'a> Edits<'a> {
         .unwrap();
         // A placed sign opens its editor for a live server player, whose
         // handle needs the open world's epoch.
-        game.with_turn(|game, lp| {
+        let inbox = game.with_turn(|game, lp| {
             game.native_lifecycle_open_started(lp);
             game.build_registries();
             game.set_allow_commands(true);
@@ -146,12 +146,13 @@ impl<'a> Edits<'a> {
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                 inbox.push((conn, rx));
             }
-            Self {
-                game,
-                inbox,
-                sequence: 0,
-            }
-        })
+            inbox
+        });
+        Self {
+            game,
+            inbox,
+            sequence: 0,
+        }
     }
     fn host(&mut self) -> &mut LanHost {
         self.game
@@ -162,11 +163,14 @@ impl<'a> Edits<'a> {
     }
     /// Runs `packet` as if `conn`'s client had sent it.
     fn packet(&mut self, conn: u32, packet: S) {
-        self.game.lan_guest_packet(conn, packet);
+        self.game
+            .with_turn(|game, lp| game.lan_guest_packet(lp, conn, packet));
     }
     /// `Level.tickBlockEntities`.
     fn tick(&mut self) {
-        self.game.tick_block_entities().unwrap();
+        self.game
+            .with_turn(|game, lp| game.tick_block_entities(lp))
+            .unwrap();
     }
     /// `PlayerList.remove` for `conn`.
     fn leave(&mut self, conn: u32) {
@@ -201,17 +205,19 @@ impl<'a> Edits<'a> {
             }),
         );
     }
-    fn sign(&self, pos: [i32; 3]) -> &SignData {
-        match self
-            .game
-            .lv
-            .world
-            .block_entities
-            .get(&(pos[0], pos[1], pos[2]))
-        {
-            Some(BlockEntity::Sign(sign)) => sign,
-            other => panic!("no sign at {pos:?}: {other:?}"),
-        }
+    fn sign(&mut self, pos: [i32; 3]) -> SignData {
+        self.game.with_turn(|_, lp| {
+            match lp
+                .common
+                .lv
+                .world
+                .block_entities
+                .get(&(pos[0], pos[1], pos[2]))
+            {
+                Some(BlockEntity::Sign(sign)) => sign,
+                other => panic!("no sign at {pos:?}: {other:?}"),
+            }
+        })
     }
     /// Puts `stack` in `conn`'s main hand and selects it.
     fn hold(&mut self, conn: u32, stack: ItemStack) {

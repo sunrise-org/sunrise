@@ -67,11 +67,11 @@ fn a_mod_keeps_one_stared_at_enderman_calm() {
                 view.eye = [8.0, eye, 2.0];
                 view.look = [0.0, 0.0, 1.0];
                 view.head = None;
-                let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let mut world = at.mob_world_base(&[]);
                 assert!(world.mob_hooks.is_some(), "asked only while a mod listens");
                 world.player = Some(view);
                 assert!(!stared_at(&endermen[0], &world), "the mod keeps it calm");
@@ -130,11 +130,11 @@ fn a_mod_says_whether_a_worn_head_item_masks_the_stare() {
                 view.eye = [8.0, eye, 2.0];
                 view.look = [0.0, 0.0, 1.0];
                 view.head = Some("minecraft:carved_pumpkin".into());
-                let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let mut world = at.mob_world_base(&[]);
                 assert!(world.mob_hooks.is_some(), "asked only while a mod listens");
                 world.player = Some(view.clone());
                 assert!(

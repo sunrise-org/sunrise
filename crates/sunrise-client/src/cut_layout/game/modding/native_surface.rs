@@ -523,7 +523,7 @@ mod tests {
                 Ok(true)
             );
             let facts = game.res.facts();
-            let side = game_side!(lp.common; game, game.side_game_side_meta(lp2));
+            let side = game_side!(lp2.common; game, game.side_game_side_meta(lp2));
             let view = FrictionLevel {
                 world: &lp2.common.lv.world,
                 registry,
@@ -570,7 +570,7 @@ mod tests {
                 (3, 64, 3),
                 sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
             );
-            let side = game_side!(lp.common; game, game.side_game_side_meta(lp2));
+            let side = game_side!(lp2.common; game, game.side_game_side_meta(lp2));
             let coefficient = |_: sunrise_world::registry::BlockStateId| None;
             let view = FrictionView(
                 FrictionLevel {
@@ -667,7 +667,8 @@ mod tests {
                     .map(|m| m.seen(None, game.items()))
                     .collect();
                 {
-                    let world = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&snapshot);
+                    let at_ref = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+                    let world = at_ref.mob_world_base(&snapshot);
                     let mut mob = Mob::new(10, horse.clone(), at, 0.0);
                     mob.ground.on_ground = true;
                     mob.core.velocity = Vec3::new(0.2, 0.0, 0.0);
@@ -716,7 +717,8 @@ mod tests {
             let path = registry.default_state("minecraft:dirt_path").unwrap();
             lp.common.lv.world.set(5, 64, 5, wool).unwrap();
             lp.common.lv.world.set(6, 64, 5, path).unwrap();
-            let world = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.mob_world_base(&[]);
+            let at_ref = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
+            let world = at_ref.mob_world_base(&[]);
             let mut edge = Mob::new(12, horse, Vec3::new(6.25, 65.0, 5.5), 0.0);
             edge.core.velocity = Vec3::new(0.0, -0.08, 0.0);
             edge.travel(&world, &mut damage.level(), Vec3::ZERO, &mut Vec::new());

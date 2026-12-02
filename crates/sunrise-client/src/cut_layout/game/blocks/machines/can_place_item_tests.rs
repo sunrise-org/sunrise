@@ -166,7 +166,7 @@ fn source(
 
 fn target<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
 ) -> &'a ModBlockEntity {
     let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&TARGET) else {
         panic!("expected mod block entity");
@@ -624,7 +624,7 @@ fn storage_rechecks_the_entity_after_an_accepted_write_in_the_same_attempt() {
                 ItemResource::of(&ItemStack::new("minecraft:stone", 1).try_into_api().unwrap());
             assert_eq!(
                 game.storage_transaction(lp, |host, lp, tx| handler
-                    .insert(host, tx, &resource, 65)),
+                    .insert(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, tx, &resource, 65)),
                 Ok(64)
             );
             // Slot 2 would take the remainder if the query still saw slot 1 empty.
@@ -642,14 +642,14 @@ fn loot_replace_block_uses_the_container_rule_for_each_slot() {
     fixture(|game| {
         game.with_turn(|game, lp| {
         game.build_registries();
-        let result = |game: &mut sunrise_gameplay::game::ServerGame<'_>, slot| {
-            game.as_console(|game| game.run_command(&format!(
+        let result = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, slot| {
+            game.as_console(lp, |game, lp| game.run_command(lp, &format!(
             r#"loot replace block 8 64 8 container.{slot} 1 loot {{"pools":[{{"rolls":1,"entries":[{{"type":"minecraft:item","name":"minecraft:stone"}}]}}]}}"#
         )))
         };
-        result(game, 0);
+        result(game, lp, 0);
         assert!(target(game, lp).items.iter().all(Option::is_none));
-        assert!(result(game, 1));
+        assert!(result(game, lp, 1));
         assert_eq!(
             target(game, lp).items,
             [None, Some(ItemStack::new("minecraft:stone", 1)), None]

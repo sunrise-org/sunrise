@@ -30,8 +30,8 @@ fn lodestone_world(
         assert!(game.run_command(lp, "fill 0 63 0 15 63 15 stone"));
         assert!(game.run_command(lp, "setblock 5 64 5 lodestone"));
         assert!(game.run_command(lp, "setblock 7 64 7 lodestone"));
-        fixture
-    })
+    });
+    fixture
 }
 
 fn tracker(dimension: &str, pos: [i32; 3]) -> String {

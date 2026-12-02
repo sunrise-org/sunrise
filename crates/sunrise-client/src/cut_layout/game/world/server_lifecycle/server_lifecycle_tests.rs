@@ -638,9 +638,9 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                         std::fs::remove_dir_all(root).unwrap();
                     };
                     if config_panic {
-                        with_guests(run_case);
+                        with_guests(|game| game.with_turn(run_case));
                     } else {
-                        with_game(run_case);
+                        with_game(|game| game.with_turn(run_case));
                     }
                 },
             );
@@ -795,15 +795,15 @@ fn world_save_start_panic_during_shutdown() {
                         .world
                         .set(POS_HEALTHY[0], POS_HEALTHY[1], POS_HEALTHY[2], stone)
                         .unwrap();
-                    let stone_api = (&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
+                    let stone_api = (&sunrise_gameplay::game::server_side::ServerAt {
+                        g: &mut *game,
+                        lp: &mut *lp,
                     } as &dyn ServerHost)
                         .block_state_id("minecraft:stone")
                         .unwrap();
-                    let iron_api = (&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
+                    let iron_api = (&sunrise_gameplay::game::server_side::ServerAt {
+                        g: &mut *game,
+                        lp: &mut *lp,
                     } as &dyn ServerHost)
                         .block_state_id("minecraft:iron_block")
                         .unwrap();

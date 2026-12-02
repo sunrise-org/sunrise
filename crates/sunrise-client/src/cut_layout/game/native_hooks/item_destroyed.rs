@@ -151,8 +151,8 @@ mod item_destroyed_tests {
                         0,
                     );
                     let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
-                    assert!(game.as_console(|g| {
-                        g.run_command("damage @e[type=item,limit=1] 10 minecraft:generic")
+                    assert!(game.as_console(lp, |g, lp| {
+                        g.run_command(lp, "damage @e[type=item,limit=1] 10 minecraft:generic")
                     }));
                     assert!(
                         lp.common
@@ -474,7 +474,7 @@ mod item_destroyed_tests {
                         [0.0; 3],
                         0,
                     );
-                    assert!(game.as_console(|g| g.run_command("kill @e[type=item]")));
+                    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=item]")));
                     assert!(
                         lp.common.lv.entities.dropped.is_empty(),
                         "/kill must remove without drops"
@@ -595,8 +595,8 @@ mod item_destroyed_tests {
                     // the original bundle contents, and event.drops starts with them.
                     let bundle = make_bundle(game);
                     game.spawn_item(lp, bundle, [3.5, 64.0, 3.5], [0.0; 3], 0);
-                    assert!(game.as_console(|g| {
-                        g.run_command("damage @e[type=item,limit=1] 10 minecraft:on_fire")
+                    assert!(game.as_console(lp, |g, lp| {
+                        g.run_command(lp, "damage @e[type=item,limit=1] 10 minecraft:on_fire")
                     }));
                     assert_eq!(*observed.lock().unwrap(), vec![(1, 1, 1)]);
                     assert_eq!(lp.common.lv.entities.dropped.len(), 1);
@@ -698,8 +698,8 @@ mod item_destroyed_tests {
 
                     game.spawn_item(lp, bundle, [3.5, 64.0, 3.5], [0.0; 3], 0);
                     let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
-                    assert!(game.as_console(|g| {
-                        g.run_command("damage @e[type=item,limit=1] 10 minecraft:on_fire")
+                    assert!(game.as_console(lp, |g, lp| {
+                        g.run_command(lp, "damage @e[type=item,limit=1] 10 minecraft:on_fire")
                     }));
 
                     // Destroyed item is still removed; scoreboard write and panicking drops rolled back;

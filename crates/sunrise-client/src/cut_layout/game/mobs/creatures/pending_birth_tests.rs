@@ -1214,7 +1214,7 @@ fn a_noop_birth_listener_leaves_goal_position_age_and_random_unchanged() {
     };
     let mut ordinary = None;
     mod_platform::testing::with_mods(Vec::new().into(), || {
-        with_game(|game| ordinary = Some(tick(game)))
+        with_game(|game| ordinary = Some(game.with_turn(|game, lp| tick(game, lp))))
     });
     with_baby(
         |host, event| {
@@ -1222,7 +1222,7 @@ fn a_noop_birth_listener_leaves_goal_position_age_and_random_unchanged() {
             assert_eq!(nbt.get(&"InLove".into()), Some(&mod_api::Tag::Int(600)));
             Flow::Continue
         },
-        |game| assert_eq!(Some(tick(game)), ordinary),
+        |game| assert_eq!(Some(game.with_turn(|game, lp| tick(game, lp))), ordinary),
     );
 }
 

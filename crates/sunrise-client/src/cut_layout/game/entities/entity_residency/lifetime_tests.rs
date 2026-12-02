@@ -26,37 +26,37 @@ static VALUE: AttachmentType<i32> = AttachmentType {
 // published batch alive when dropping the actual owner: neither may retain
 // registration authority. Moving the actual owner out and back must retain it.
 macro_rules! check_list {
-    (core: $game:ident, $($field:tt).+) => {
-        check_list!(@id $game$(.$field)+[0].core.id, $game, $($field).+)
+    (core: $game:ident, $lp:ident, $($field:tt).+) => {
+        check_list!(@id $lp.common$(.$field)+[0].core.id, $game, $lp, $($field).+)
     };
-    ($game:ident, $($field:tt).+) => {
-        check_list!(@id $game$(.$field)+[0].id, $game, $($field).+)
+    ($game:ident, $lp:ident, $($field:tt).+) => {
+        check_list!(@id $lp.common$(.$field)+[0].id, $game, $lp, $($field).+)
     };
-    (@id $owner_id:expr, $game:ident, $($field:tt).+) => {{
+    (@id $owner_id:expr, $game:ident, $lp:ident, $($field:tt).+) => {{
         let id = $owner_id;
-        let holder = $game.entity(id).expect(stringify!($($field).+));
+        let holder = $game.entity($lp, id).expect(stringify!($($field).+));
         let id = NonZeroU32::new(id).unwrap();
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let key = ("test".into(), "resident_family_lifetime".into());
         let mut values = Attachments::default();
         VALUE.set(&mut values, Holder::Entity(id.get()), 31).unwrap();
-        let result = $game.with_resident_slot(&DimensionKey::OVERWORLD, id, |slot| {
+        let result = $game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |slot| {
             slot.bind(&mut values, &index, holder);
             slot.registration().unwrap()
         });
         let SlotAccess::Done(registration) = result else { panic!("{} unavailable", stringify!($($field).+)) };
-        $game$(.$field)+.update(0, |owner| assert!(registration.same_registration(&owner.attachment_lifetime().registration().unwrap())));
+        $lp.common$(.$field)+.update(0, |owner| assert!(registration.same_registration(&owner.attachment_lifetime().registration().unwrap())));
         let before = index.lock().unwrap().snapshot(&key);
         assert_eq!(before.len(), 1, "{} did not publish", stringify!($($field).+));
-        let lifted = $game$(.$field)+.lift();
-        assert_eq!($game.with_resident_slot(&DimensionKey::OVERWORLD, id, |_| ()), SlotAccess::Taken);
+        let lifted = $lp.common$(.$field)+.lift();
+        assert_eq!($game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |_| ()), SlotAccess::Taken);
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        $game$(.$field)+.restore(lifted, RestoreOrder::SurvivorsFirst);
-        assert_eq!($game.with_resident_slot(&DimensionKey::OVERWORLD, id, |slot| registration.same_registration(&slot.registration().unwrap())), SlotAccess::Done(true));
-        $game$(.$field)+.clear();
+        $lp.common$(.$field)+.restore(lifted, RestoreOrder::SurvivorsFirst);
+        assert_eq!($game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |slot| registration.same_registration(&slot.registration().unwrap())), SlotAccess::Done(true));
+        $lp.common$(.$field)+.clear();
         assert!(index.lock().unwrap().snapshot(&key).is_empty(), "{} registration survived actual owner drop", stringify!($($field).+));
         assert_eq!(before.len(), 1);
-        assert_eq!($game.with_resident_slot(&DimensionKey::OVERWORLD, id, |_| ()), SlotAccess::Missing);
+        assert_eq!($game.with_resident_slot($lp, &DimensionKey::OVERWORLD, id, |_| ()), SlotAccess::Missing);
         VALUE.set(&mut values, Holder::Entity(id.get()), 32).unwrap();
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
     }};
@@ -75,20 +75,20 @@ fn resident_new_family_lifetimes_bind_move_and_retire() {
             game.summon_with_nbt(lp, "minecraft:marker", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(game, server.lv.others.0);
+            check_list!(game, lp, lv.others.0);
 
             game.add_fangs(lp, [0.5, 70.0, 0.5], 0.0, 0, 0);
-            check_list!(game, lv.entities.fangs.list);
+            check_list!(game, lp, lv.entities.fangs.list);
 
             game.summon_with_nbt(lp, "minecraft:end_crystal", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(game, lv.entities.crystals);
+            check_list!(game, lp, lv.entities.crystals);
 
             game.summon_with_nbt(lp, "minecraft:tnt", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(core: game, lv.entities.tnts);
+            check_list!(core: game, lp, lv.entities.tnts);
 
             game.server.next_entity += 1;
             let id = game.server.next_entity;
@@ -107,7 +107,7 @@ fn resident_new_family_lifetimes_bind_move_and_retire() {
                     silent: false,
                     glowing: false,
                 });
-            check_list!(game, lv.entities.knots);
+            check_list!(game, lp, lv.entities.knots);
 
             game.summon_with_nbt(
                 lp,
@@ -117,12 +117,12 @@ fn resident_new_family_lifetimes_bind_move_and_retire() {
             )
             .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(core: game, lv.entities.rockets);
+            check_list!(core: game, lp, lv.entities.rockets);
 
             game.summon_with_nbt(lp, "minecraft:trident", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(core: game, lv.entities.tridents);
+            check_list!(core: game, lp, lv.entities.tridents);
 
             game.add_ominous_item_spawner(
                 lp,
@@ -130,12 +130,12 @@ fn resident_new_family_lifetimes_bind_move_and_retire() {
                 [0.5, 70.0, 0.5],
                 60,
             );
-            check_list!(game, lv.entities.ominous_spawners);
+            check_list!(game, lp, lv.entities.ominous_spawners);
 
             game.summon_with_nbt(lp, "minecraft:area_effect_cloud", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids(lp);
-            check_list!(game, lv.entities.breath_clouds);
+            check_list!(game, lp, lv.entities.breath_clouds);
 
             game.summon_with_nbt(lp, "minecraft:ender_dragon", [0.5, 70.0, 0.5], "{}")
                 .unwrap();

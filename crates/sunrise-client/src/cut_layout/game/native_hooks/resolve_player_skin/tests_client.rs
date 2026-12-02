@@ -82,6 +82,7 @@ fn live_skin_selection_reaches_the_hand_body_and_preview_and_restores_vanilla() 
                     // A complete frame must sample the chosen sprite, not merely expose the answer
                     // from the hook. Parts outside the sprite do not count (armor, items, GUI chrome).
                     let draw = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                                lp: &mut sunrise_client_gameplay::game::ClientTurn,
                                 key: &str| {
                         let Rect { u0, v0, u1, v1, .. } = game.client.gui.atlas.sprites[key];
                         let inside = |[u, v]: [f32; 2]| u0 <= u && u < u1 && v0 <= v && v < v1;
@@ -90,7 +91,7 @@ fn live_skin_selection_reaches_the_hand_body_and_preview_and_restores_vanilla() 
                         let mut preview = false;
                         let before_calls = choice.lock().unwrap().calls;
                         let rendered = game
-                            .render_with(|_, frame| {
+                            .render_with(lp, |_, frame: &sunrise_client_render::gfx::Frame<'_>| {
                                 hand.extend(
                                     frame.hand.iter().filter(|v| inside(v.uv)).map(|v| v.pos),
                                 );
@@ -107,17 +108,17 @@ fn live_skin_selection_reaches_the_hand_body_and_preview_and_restores_vanilla() 
                         (hand, body, preview)
                     };
 
-                    let vanilla_hand = draw(game, vanilla).0;
+                    let vanilla_hand = draw(game, lp,vanilla).0;
                     assert!(!vanilla_hand.is_empty(), "the vanilla arm draws");
                     choice.lock().unwrap().selection =
                         Some(PlayerSkinOverride::new(wide.clone(), PlayerModel::Wide));
                     let wide_name = skin_slot_name(game, &wide);
-                    assert_eq!(draw(game, &wide_name).0, vanilla_hand);
+                    assert_eq!(draw(game, lp,&wide_name).0, vanilla_hand);
 
                     choice.lock().unwrap().selection =
                         Some(PlayerSkinOverride::new(slim.clone(), PlayerModel::Slim));
                     let slim_name = skin_slot_name(game, &slim);
-                    let slim_hand = draw(game, &slim_name).0;
+                    let slim_hand = draw(game, lp,&slim_name).0;
                     assert!(!slim_hand.is_empty(), "the new texture draws on the arm");
                     assert_ne!(
                         slim_hand, vanilla_hand,
@@ -126,7 +127,7 @@ fn live_skin_selection_reaches_the_hand_body_and_preview_and_restores_vanilla() 
 
                     game.apply_camera_type(lp, CameraType::ThirdPersonBack);
                     game.client.screen = Screen::Inventory;
-                    let (_, body, preview) = draw(game, &slim_name);
+                    let (_, body, preview) = draw(game, lp,&slim_name);
                     assert!(body, "the world avatar uses the selection");
                     assert!(preview, "the inventory avatar uses that same selection");
 
@@ -134,14 +135,14 @@ fn live_skin_selection_reaches_the_hand_body_and_preview_and_restores_vanilla() 
                     game.client.screen = Screen::Playing;
                     choice.lock().unwrap().selection = None;
                     assert_eq!(
-                        draw(game, vanilla).0,
+                        draw(game, lp,vanilla).0,
                         vanilla_hand,
                         "clearing restores vanilla"
                     );
                     choice.lock().unwrap().selection =
                         Some(PlayerSkinOverride::new(wrong_size, PlayerModel::Slim));
                     assert_eq!(
-                        draw(game, vanilla).0,
+                        draw(game, lp,vanilla).0,
                         vanilla_hand,
                         "wrong size keeps both values"
                     );
@@ -152,7 +153,7 @@ fn live_skin_selection_reaches_the_hand_body_and_preview_and_restores_vanilla() 
                         game.release_dynamic_texture(&slim).unwrap();
                     }
                     assert_eq!(
-                        draw(game, vanilla).0,
+                        draw(game, lp,vanilla).0,
                         vanilla_hand,
                         "freed id keeps both values"
                     );

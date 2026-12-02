@@ -52,6 +52,7 @@ pub(crate) mod entity_ticking_tests {
                     game,
                     difficulty: 2,
                     centers: &centers,
+                    lp,
                 };
                 assert!(level.is_position_entity_ticking([8, 64, 8]));
                 assert!(!level.is_position_entity_ticking([6 * 16 + 8, 64, 8]));

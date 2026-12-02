@@ -189,7 +189,7 @@ fn only_a_compass_ticks_its_lodestone_tracker() {
             stack
                 .data_mut()
                 .set_other("minecraft:lodestone_tracker", Some(tracker([5, 70, 5])));
-            *game.stack_in_mut(&lp.common, slot) = Some(stack);
+            *game.stack_in_mut(&mut lp.common, slot) = Some(stack);
         }
         game.tick_lodestone_compasses(lp);
         let target = |slot: usize| {

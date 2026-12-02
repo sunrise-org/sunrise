@@ -57,9 +57,8 @@ fn lifecycle(heal: bool) {
         )]
         .into(),
         || {
-            with_game(
-                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
-                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+            with_game(|game| {
+                game.with_turn(|game, lp| {
                     game.build_registries();
                     game.load_server_loot();
                     lp.common
@@ -129,8 +128,8 @@ fn lifecycle(heal: bool) {
                             assert!(!guest.death_canceled);
                             assert_eq!(guest.death_time, 0);
                         });
-                },
-            )
+                });
+            })
         },
     );
 }

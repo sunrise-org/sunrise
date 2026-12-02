@@ -42,19 +42,13 @@ pub(crate) mod tests {
                     .unwrap();
                 let item = game.item_entity(lp, entity).unwrap();
                 assert_eq!(item.entity(), entity);
+                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(
-                    item.with_stack(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
-                        |read| (
-                            read.item()
-                                .id(&sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                }),
-                            read.count(),
-                            read.damage()
-                        )
-                    ),
+                    item.with_stack(&at, |read| (
+                        read.item().id(&at),
+                        read.count(),
+                        read.damage()
+                    )),
                     Some((Some("minecraft:diamond_pickaxe"), 1, 17))
                 );
                 let mut changed = stack;

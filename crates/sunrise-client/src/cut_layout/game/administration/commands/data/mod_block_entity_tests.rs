@@ -24,8 +24,8 @@ const BLOCK: &str = "fixture:machine";
 const ENTITY: &str = "fixture:machine_entity";
 
 fn entity<'a>(
-    game: &'a sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    _game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
 ) -> &'a ModBlockEntity {
     let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&KEY) else {
         panic!("fixture mod block entity missing");

@@ -1653,17 +1653,15 @@ pub(crate) mod tests {
                 );
                 assert_eq!(lp.common.pl.inventory[3], Some(sword.clone()));
                 assert_eq!(lp.common.pl.offhand, Some(shield.clone()));
+                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(
                     player.with_hand_item(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &at,
                         Hand::Main,
                         |stack| (
                             stack
                                 .item()
-                                .id(&sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                }),
+                                .id(&at),
                             stack.count()
                         )
                     ),
@@ -1671,15 +1669,12 @@ pub(crate) mod tests {
                 );
                 assert_eq!(
                     player.with_hand_item(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &at,
                         Hand::Off,
                         |stack| (
                             stack
                                 .item()
-                                .id(&sunrise_gameplay::game::server_side::ServerAtRef {
-                                    g: game,
-                                    lp: &*lp
-                                }),
+                                .id(&at),
                             stack.count()
                         )
                     ),

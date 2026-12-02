@@ -332,12 +332,13 @@ fn watches_journal_nested_changes_and_preserve_explicit_abort_notices() {
                     )
                     .unwrap();
                 assert!(
-                    game.storage_transaction(|host, _| {
-                        host.transaction(|host, _| {
-                            observer.watch_contents(host, source_pos(), false).unwrap();
-                            Ok::<_, ()>(())
-                        })
-                        .unwrap();
+                    game.storage_transaction(lp, |host, lp, _| {
+                        sunrise_gameplay::game::server_side::ServerAt { g: host, lp }
+                            .transaction(|host, _| {
+                                observer.watch_contents(host, source_pos(), false).unwrap();
+                                Ok::<_, ()>(())
+                            })
+                            .unwrap();
                         Err::<(), ()>(())
                     })
                     .is_err()
@@ -345,9 +346,9 @@ fn watches_journal_nested_changes_and_preserve_explicit_abort_notices() {
                 notify(game, lp, level, SOURCE);
                 assert_eq!(take(&watcher).len(), 2);
                 assert_eq!(
-                    game.storage_transaction(|host, _| {
+                    game.storage_transaction(lp, |host, lp, _| {
                         assert!(
-                            host.transaction(|host, _| {
+                            sunrise_gameplay::game::server_side::ServerAt { g: host, lp }.transaction(|host, _| {
                                 observer.watch_contents(host, source_pos(), false).unwrap();
                                 Err::<(), ()>(())
                             })
@@ -506,8 +507,8 @@ fn observer_unload_reload_requires_explicit_reregistration_and_replacement_retir
                     )
                     .unwrap();
                 // Removing an observer tentatively also journals its watch membership.
-                game.storage_scope(|game, _| {
-                    game.journal_remove_block_entity((18, 64, 0));
+                game.storage_scope(lp, |game, lp, _| {
+                    game.journal_remove_block_entity(lp, (18, 64, 0));
                     notify(game, lp, level, SOURCE);
                     assert!(take(&watcher).is_empty());
                     ((), false)

@@ -77,7 +77,7 @@ fn a_part_keeps_or_stops_a_use_whatever_the_hand_holds() {
                     // A bow in the apple's place goes on when the part says so,
                     // and the use's stack is the bow from then on.
                     *ANSWER.lock().unwrap() = Some(true);
-                    *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bow", 1));
+                    *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:bow", 1));
                     game.tick_using_server(lp);
                     assert_eq!(lp.common.pl.using.map(|u| u.1), Some(6));
                     assert_eq!(asked(), [(false, Some(game.own_entity_id(lp)), false)]);

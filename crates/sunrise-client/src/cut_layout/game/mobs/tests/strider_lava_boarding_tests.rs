@@ -14,11 +14,11 @@ fn scan_fluids(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     let fluids = {
-        let w = sunrise_gameplay::game::server_side::ServerAtRef {
+        let at = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
-        }
-        .mob_world_base(&[]);
+        };
+        let w = at.mob_world_base(&[]);
         let m = &lp.common.lv.entities.mobs[0];
         w.fluids(m.bounds(), m.eye_y())
     };
@@ -51,7 +51,7 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
         strider.set_saddle(Some(ItemStack::new("minecraft:saddle", 1)));
         lp.common.lv.entities.mobs.clear();
         lp.common.lv.entities.mobs.push(strider);
-        *game.held_mut(&lp.common) = None;
+        *game.held_mut(&mut lp.common) = None;
 
         // Lava over the strider's feet and its eye (y + 1.445, 0.85 of its 1.7).
         for y in [64, 65] {

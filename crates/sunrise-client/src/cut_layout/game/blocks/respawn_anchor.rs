@@ -239,9 +239,10 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
                 )
             );
             drop(host);
-            drop(fixture);
             std::fs::remove_dir_all(scratch).unwrap();
         });
+        drop(game);
+        drop(fixture);
     }
 }
 

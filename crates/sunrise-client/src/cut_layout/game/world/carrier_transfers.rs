@@ -148,9 +148,11 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn an_empty_assembly_refuses() {
-        with_game(|game| match game.carrier_assemble(51, &[]) {
-            Err(TransferError::EmptySelection) => {}
-            other => panic!("an empty selection must refuse, got {other:?}"),
+        with_game(|game| {
+            game.with_turn(|game, lp| match game.carrier_assemble(lp, 51, &[]) {
+                Err(TransferError::EmptySelection) => {}
+                other => panic!("an empty selection must refuse, got {other:?}"),
+            })
         });
     }
     /// (item 7) A destination arithmetic that overflows refuses instead

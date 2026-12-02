@@ -638,9 +638,9 @@ fn block_use_nested_originals_and_replacements_are_isolated() {
                 Some(ItemStack::new("minecraft:glowstone", 5));
             g.with_block_use_original(lp, Hand::Main, |g, lp| {
                 g.consume_held(lp);
-                *g.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bucket", 1));
+                *g.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:bucket", 1));
                 g.with_block_use_original(lp, Hand::Main, |g, lp| {
-                    *g.held_mut(&lp.common) = Some(ItemStack::new("minecraft:water_bucket", 1));
+                    *g.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:water_bucket", 1));
                     g.finish_block_use(lp, [3, 64, 4], Hand::Main);
                 });
                 g.finish_block_use(lp, [3, 64, 4], Hand::Main);
@@ -723,7 +723,9 @@ fn block_use_registry_guard_final_hand_matches_original() {
             );
         };
     mod_platform::testing::with_mods(Arc::from([]), || {
-        sunrise_gameplay::game::native_guest_turn_tests::with_guests(scan_registry);
+        sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(scan_registry)
+        });
     });
 }
 

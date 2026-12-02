@@ -55,7 +55,7 @@ mod tests {
 
     fn mob<'a>(
         game: &'a sunrise_gameplay::game::ServerGame<'_>,
-        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
     ) -> &'a Mob {
         let id = handle.entity().id();
@@ -70,7 +70,7 @@ mod tests {
 
     fn mob_mut<'a>(
         game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
-        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
     ) -> &'a mut Mob {
         let id = handle.entity().id();

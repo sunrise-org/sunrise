@@ -430,7 +430,8 @@ fn replacing_a_title_screen_opens_the_mods_screen_over_the_title() {
             lp.common.pl.player = None;
             game.client.title.0 = Some(game.new_title(saves));
             game.settle_title_mode(lp);
-            let back: [fn(&mut sunrise_client_gameplay::game::ClientGame<'_>); 1] = [|game| {
+            let back = [|game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                          lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                 game.key_pressed(lp, KeyCode::Escape, KeyCode::Escape)
                     .unwrap()
             }];
@@ -454,7 +455,7 @@ fn replacing_a_title_screen_opens_the_mods_screen_over_the_title() {
                 ));
                 assert_eq!(take(log), ["opening title->world_select", "closing title"]);
                 *answer.lock().unwrap() = None;
-                back(game);
+                back(game, lp);
                 assert_eq!(game.client.screen, Screen::Playing);
                 assert!(matches!(
                     game.client.title.0.as_ref().unwrap().mode,

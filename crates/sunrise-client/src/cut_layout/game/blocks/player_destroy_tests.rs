@@ -188,7 +188,7 @@ fn a_part_keeping_the_block_replaces_player_will_destroy_in_creative() {
                 lp.common.lv.world.block_entities.remove(&key);
             }
             // TripWireBlock.playerWillDestroy disarms the tripwire before the part keeps it.
-            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:shears", 1));
+            *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:shears", 1));
             let tripwire = place(game, lp, "minecraft:tripwire");
             let disarmed = game.with_props(tripwire, &[("disarmed", "true")]).unwrap();
             game.break_block(lp, POS).unwrap();
@@ -232,7 +232,7 @@ fn the_parts_answer_decides_the_tool_wear_and_the_statistics() {
                 } else {
                     place(game, lp, block);
                 }
-                *game.held_mut(&lp.common) = Some(ItemStack::new(tool, 1));
+                *game.held_mut(&mut lp.common) = Some(ItemStack::new(tool, 1));
                 let used = lp.common.pl.stats.get("used", tool);
                 let mined = lp.common.pl.stats.get("mined", block);
                 game.break_block(lp, POS).unwrap();
@@ -274,7 +274,7 @@ fn the_mods_harvest_answer_is_read_once_after_the_removal() {
             // (tool, whether it harvests stone: vanilla's pickaxe requirement)
             for (tool, harvests) in [(None, false), (Some("minecraft:iron_pickaxe"), true)] {
                 place(game, lp, "minecraft:stone");
-                *game.held_mut(&lp.common) = tool.map(|tool| ItemStack::new(tool, 1));
+                *game.held_mut(&mut lp.common) = tool.map(|tool| ItemStack::new(tool, 1));
                 lp.common.lv.entities.dropped.clear();
                 game.break_block(lp, POS).unwrap();
                 assert_eq!(at(game, lp), air, "{tool:?}: vanilla's removal");
@@ -309,7 +309,7 @@ fn a_pots_harvest_listener_runs_once_and_sees_it_cracked() {
         game.with_turn(|game, lp| {
             let scratch = breaking_player(game, lp);
             place(game, lp, "minecraft:decorated_pot");
-            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:iron_pickaxe", 1));
+            *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:iron_pickaxe", 1));
             game.break_block(lp, POS).unwrap();
             assert_eq!(
                 mod_platform::__private::part_tests::take_pot_harvest_reads(),

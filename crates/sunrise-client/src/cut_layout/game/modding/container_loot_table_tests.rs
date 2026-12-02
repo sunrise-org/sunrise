@@ -280,7 +280,9 @@ fn a_data_merge_keeps_a_mod_containers_waiting_table() {
                 ),
                 Ok(true)
             );
-            assert!(game.as_console(|g| g.run_command("data merge block 2 64 2 {fuel:5}")));
+            assert!(game.as_console(lp, |g, lp| {
+                g.run_command(lp, "data merge block 2 64 2 {fuel:5}")
+            }));
             let saved_data = saved(game, lp);
             assert_eq!(saved_data.get("fuel"), Some(&Tag::Int(5)));
             assert_eq!(

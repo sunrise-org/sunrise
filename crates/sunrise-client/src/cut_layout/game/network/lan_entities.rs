@@ -150,29 +150,27 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn tracking_ids_only_number_the_spawn_buffer_during_a_taken_pass() {
         macro_rules! check {
-            ($kind:expr, $nbt:expr, $game:ident, $list:expr) => {
-                crate::game::native_entity_refs::tests::with_game(|$game| {
-                    $game
-                        .summon_with_nbt($kind, [1.0, 70.0, 1.0], $nbt)
-                        .unwrap();
-                    pending!($list);
-                    let taken = $list.lift();
-                    $game
-                        .summon_with_nbt($kind, [2.0, 70.0, 1.0], $nbt)
-                        .unwrap();
-                    pending!($list);
-                    let base = $game.server.next_entity;
-                    $game.lan_assign_ids();
-                    assert_eq!(taken[0].id, 0);
-                    assert_eq!($list[0].id, base + 1);
-                    $list.restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                    $game.lan_assign_ids();
-                    assert_eq!(
-                        $list.iter().map(|p| p.id).collect::<Vec<_>>(),
-                        [base + 2, base + 1]
-                    );
-                    assert_eq!($game.server.next_entity, base + 2);
-                });
+            ($game:ident, $lp:ident, $kind:expr, $nbt:expr, $list:expr) => {
+                $game
+                    .summon_with_nbt($lp, $kind, [1.0, 70.0, 1.0], $nbt)
+                    .unwrap();
+                pending!($list);
+                let taken = $list.lift();
+                $game
+                    .summon_with_nbt($lp, $kind, [2.0, 70.0, 1.0], $nbt)
+                    .unwrap();
+                pending!($list);
+                let base = $game.server.next_entity;
+                $game.lan_assign_ids($lp);
+                assert_eq!(taken[0].id, 0);
+                assert_eq!($list[0].id, base + 1);
+                $list.restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                $game.lan_assign_ids($lp);
+                assert_eq!(
+                    $list.iter().map(|p| p.id).collect::<Vec<_>>(),
+                    [base + 2, base + 1]
+                );
+                assert_eq!($game.server.next_entity, base + 2);
             };
         }
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
@@ -203,18 +201,28 @@ pub(crate) mod tests {
                 assert_eq!(game.server.next_entity, base + 2);
             });
         });
-        check!(
-            "minecraft:area_effect_cloud",
-            "{Duration:200,Radius:3.0f}",
-            game,
-            game.lv.entities.breath_clouds
-        );
-        check!(
-            "minecraft:ominous_item_spawner",
-            "{}",
-            game,
-            game.lv.entities.ominous_spawners
-        );
+        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                check!(
+                    game,
+                    lp,
+                    "minecraft:area_effect_cloud",
+                    "{Duration:200,Radius:3.0f}",
+                    lp.common.lv.entities.breath_clouds
+                );
+            });
+        });
+        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                check!(
+                    game,
+                    lp,
+                    "minecraft:ominous_item_spawner",
+                    "{}",
+                    lp.common.lv.entities.ominous_spawners
+                );
+            });
+        });
     }
     #[test]
     #[ignore = "daily"]

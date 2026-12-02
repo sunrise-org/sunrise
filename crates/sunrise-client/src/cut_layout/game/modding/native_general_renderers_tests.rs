@@ -387,7 +387,7 @@ fn a_row_is_drawn_by_its_types_renderer_at_the_frames_pose_reading_its_synced_fi
                 ] {
                     game.handle_packet(lp, spawn(id, "test:missile", at))
                         .unwrap();
-                    snapshot(game, id as u32, 99);
+                    snapshot(game, lp, id as u32, 99);
                 }
                 let out = frame(game, lp, 0.25);
                 assert_eq!(
@@ -484,7 +484,7 @@ fn general_submission_keeps_lookup_order_across_removal_and_reentry() {
             }
             snapshot(game, lp, 8, 1);
             let submitted = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
-                sunrise_client_gameplay::game::client_side::native_render_pair_tests::submitted_bodies(game, lp, |game| frame(game, lp, 1.0)).1
+                sunrise_client_gameplay::game::client_side::native_render_pair_tests::submitted_bodies(game, lp, |game, lp| frame(game, lp, 1.0)).1
             };
             assert_eq!(submitted(game, lp), [5, 71, 12, 42, 8]);
             // The row is drawable from spawn. Sync updates its fields without moving its slot.

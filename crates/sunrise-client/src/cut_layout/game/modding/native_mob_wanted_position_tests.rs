@@ -59,11 +59,11 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
                 Some(1.0)
             );
             let mut taken = lp.common.lv.entities.mobs.lift();
-            let w = sunrise_gameplay::game::server_side::ServerAtRef {
+            let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
+            };
+            let w = view.mob_world_base(&[]);
             let mut test_level = sunrise_sim::health::TestLevel::new(0);
             let mut level = test_level.level();
             let mut events = Vec::new();
@@ -84,11 +84,11 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
                 .mobs
                 .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
             let mut taken = lp.common.lv.entities.mobs.lift();
-            let w = sunrise_gameplay::game::server_side::ServerAtRef {
+            let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
+            };
+            let w = view.mob_world_base(&[]);
             let mut goal =
                 sunrise_sim::mobs::goals::Stroll::new(1.25).position(|_, _| Some([2.5, 65.0, 8.5]));
             goal.force = true;

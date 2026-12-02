@@ -469,7 +469,7 @@ fn tick_level(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    tick_level_moving(game, lp, |_| {});
+    tick_level_moving(game, lp, |_, _| {});
 }
 
 /// [`tick_level`] with a mod moving its colliders during the tick, after the colliders were
@@ -477,13 +477,16 @@ fn tick_level(
 fn tick_level_moving(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    moving: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
+    moving: impl FnOnce(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ),
 ) {
     let placed = game.placed_moving_colliders(lp);
     sunrise_world::moving_colliders::in_level(placed.clone(), || {
         game.tick_world(lp, true).unwrap()
     });
-    moving(game);
+    moving(game, lp);
     // Then the bodies on a collider that moved are carried with it, as the level's tick does.
     game.carry_pass(lp, &placed);
 }
@@ -727,12 +730,15 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let time = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                     ticks: usize,
                     mut each: Option<
-            &mut dyn FnMut(&mut sunrise_gameplay::game::ServerGame<'_>),
+            &mut dyn FnMut(
+                &mut sunrise_gameplay::game::ServerGame<'_>,
+                &mut sunrise_gameplay::game::server_side::ServerTurn,
+            ),
         >| {
             let start = Instant::now();
             for _ in 0..ticks {
                 if let Some(each) = each.as_mut() {
-                    each(game);
+                    each(game, lp);
                 }
                 tick_level(game, lp);
             }
@@ -789,8 +795,8 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let from: Vec<f64> = on.iter().map(|id| item_at(game, lp, *id).x).collect();
         let began = Instant::now();
         for _ in 0..40 {
-            tick_level_moving(game, |g| {
-                g.lv.entities
+            tick_level_moving(game, lp, |_, lp| {
+                lp.common.lv.entities
                     .mobs
                     .update(index, |m| m.core.position.x += 0.05);
             });
@@ -909,8 +915,8 @@ fn a_body_on_a_moving_collider_is_carried() {
             );
             let beside_x = item_at(game, lp, beside).x;
             for _ in 0..20 {
-                tick_level_moving(game, lp, |g| {
-                    shift_stand(g, holder, Vec3::new(0.1, 0.0, 0.05))
+                tick_level_moving(game, lp, |g, lp| {
+                    shift_stand(g, lp, holder, Vec3::new(0.1, 0.0, 0.05))
                 });
             }
             let to = item_at(game, lp, rider);
@@ -956,10 +962,10 @@ fn a_turning_collider_carries_the_body_along_the_arc() {
             };
             // Nine turns of 10 degrees: a quarter turn. Local +x (1 block out) goes to -z.
             for step in 1..=9 {
-                tick_level_moving(game, lp, |g| {
+                tick_level_moving(game, lp, |g, lp| {
                     holder_ref
                         .set_collider_pose(
-                            g,
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                             ColliderPose::default().with_rotation(yaw(10.0 * step as f32)),
                         )
                         .unwrap()
@@ -991,8 +997,8 @@ fn a_rising_collider_carries_the_body_up() {
             settle(game, lp);
             let from = item_at(game, lp, rider);
             for _ in 0..10 {
-                tick_level_moving(game, lp, |g| {
-                    shift_stand(g, holder, Vec3::new(0.0, 0.3, 0.0))
+                tick_level_moving(game, lp, |g, lp| {
+                    shift_stand(g, lp, holder, Vec3::new(0.0, 0.3, 0.0))
                 });
             }
             let to = item_at(game, lp, rider);
@@ -1020,10 +1026,10 @@ fn a_tilting_collider_lifts_the_body_by_its_contact_point() {
             let rider = drop_item(game, lp, [9.0, 70.0, 8.0]);
             settle(game, lp);
             let roll = 15.0_f32.to_radians() / 2.0;
-            tick_level_moving(game, lp, |g| {
+            tick_level_moving(game, lp, |g, lp| {
                 holder_ref
                     .set_collider_pose(
-                        g,
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         ColliderPose::default().with_rotation([0.0, 0.0, roll.sin(), roll.cos()]),
                     )
                     .unwrap()
@@ -1067,8 +1073,8 @@ fn a_carried_body_stops_at_a_wall_and_the_collider_goes_on() {
             let rider = drop_item(game, lp, [8.5, 70.0, 8.0]);
             settle(game, lp);
             for _ in 0..15 {
-                tick_level_moving(game, lp, |g| {
-                    shift_stand(g, holder, Vec3::new(0.1, 0.0, 0.0))
+                tick_level_moving(game, lp, |g, lp| {
+                    shift_stand(g, lp, holder, Vec3::new(0.1, 0.0, 0.0))
                 });
             }
             let at = item_at(game, lp, rider);
@@ -1132,8 +1138,8 @@ fn a_collider_on_a_collider_passes_the_displacement_on() {
                         "the rider stands on the small deck: {from:?}"
                     );
                     for _ in 0..10 {
-                        tick_level_moving(game, lp, |g| {
-                            shift_stand(g, c1, Vec3::new(0.1, 0.0, 0.0))
+                        tick_level_moving(game, lp, |g, lp| {
+                            shift_stand(g, lp, c1, Vec3::new(0.1, 0.0, 0.0))
                         });
                     }
                     let (to_c2, to) = (item_at(game, lp, c2), item_at(game, lp, rider));
@@ -1202,8 +1208,8 @@ fn a_listener_hears_a_carry_and_may_cancel_it() {
             let from = item_at(game, lp, rider);
             mod_platform::testing::with_mods(mods, || {
                 // Cancelled: heard, and the body does not move.
-                tick_level_moving(game, lp, |g| {
-                    shift_stand(g, holder, Vec3::new(0.5, 0.0, 0.0))
+                tick_level_moving(game, lp, |g, lp| {
+                    shift_stand(g, lp, holder, Vec3::new(0.5, 0.0, 0.0))
                 });
                 assert!(
                     near(item_at(game, lp, rider), from, 0.01),
@@ -1218,8 +1224,8 @@ fn a_listener_hears_a_carry_and_may_cancel_it() {
                 );
                 // Allowed: the same carry goes through.
                 cancel.store(false, Ordering::Relaxed);
-                tick_level_moving(game, lp, |g| {
-                    shift_stand(g, holder, Vec3::new(0.5, 0.0, 0.0))
+                tick_level_moving(game, lp, |g, lp| {
+                    shift_stand(g, lp, holder, Vec3::new(0.5, 0.0, 0.0))
                 });
                 assert!(
                     near(
@@ -1287,8 +1293,8 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
                 before[1].y > before[0].y && before[2].y > before[1].y,
                 "{before:?}"
             );
-            tick_level_moving(game, lp, |g| {
-                shift_stand(g, holder, Vec3::new(0.5, 0.0, 0.0))
+            tick_level_moving(game, lp, |g, lp| {
+                shift_stand(g, lp, holder, Vec3::new(0.5, 0.0, 0.0))
             });
             for (id, was) in [vehicle, middle, top].into_iter().zip(before) {
                 let now = position(game, lp, id);
@@ -1391,9 +1397,12 @@ fn a_body_standing_on_a_collider_turning_about_a_far_pivot_is_carried_along_the_
             // Nine 10-degree yaw steps about world pivot (8, 70, 2): local (0.5, 0, 0) is (-5.5, 0, 0)
             // from the pivot, so 90 degrees (+x -> -z) sends it to (0, 0, +5.5) -> world (8, 70, 7.5).
             for step in 1..=9 {
-                tick_level_moving(game, lp, |g| {
+                tick_level_moving(game, lp, |g, lp| {
                     holder_ref
-                        .set_collider_pose(g, ColliderPose::new(yaw(10.0 * step as f32), pivot))
+                        .set_collider_pose(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
+                            ColliderPose::new(yaw(10.0 * step as f32), pivot),
+                        )
                         .unwrap();
                 });
             }
@@ -1438,10 +1447,10 @@ fn a_tilting_collider_with_a_step_height_zero_body_does_not_embed_it() {
             let at_pivot = drop_dirt(game, lp, [8.0, 70.0, 8.0]);
             settle(game, lp);
             let roll = 15.0_f32.to_radians() / 2.0;
-            tick_level_moving(game, lp, |g| {
+            tick_level_moving(game, lp, |g, lp| {
                 holder_ref
                     .set_collider_pose(
-                        g,
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
                         ColliderPose::default().with_rotation([0.0, 0.0, roll.sin(), roll.cos()]),
                     )
                     .unwrap();
@@ -1520,13 +1529,31 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
                     .unwrap()
                     .no_gravity = true;
 
-                tick_level_moving(game, lp, |g| {
+                tick_level_moving(game, lp, |g, lp| {
                     if teleport_first {
-                        assert!(holder_ref.teleport_to(g, end_pos, None));
-                        holder_ref.set_collider_pose(g, end_pose).unwrap();
+                        assert!(holder_ref.teleport_to(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
+                            end_pos,
+                            None
+                        ));
+                        holder_ref
+                            .set_collider_pose(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
+                                end_pose,
+                            )
+                            .unwrap();
                     } else {
-                        holder_ref.set_collider_pose(g, end_pose).unwrap();
-                        assert!(holder_ref.teleport_to(g, end_pos, None));
+                        holder_ref
+                            .set_collider_pose(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
+                                end_pose,
+                            )
+                            .unwrap();
+                        assert!(holder_ref.teleport_to(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
+                            end_pos,
+                            None
+                        ));
                     }
                 });
 
@@ -1592,10 +1619,11 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
 #[cfg(feature = "client")]
 fn tick_client(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     wire: &mut sunrise_protocol::connection::Connection,
 ) {
     use sunrise_protocol::packets::play::Serverbound;
-    game.tick().unwrap();
+    game.tick(lp).unwrap();
     loop {
         let (id, bytes) = wire.recv().unwrap();
         if matches!(
@@ -1684,7 +1712,7 @@ fn a_client_collider_turning_before_the_tick_carries_the_local_player() {
                         remote.level_load.finish();
 
                         // Initial tick settles on_ground and snapshots the unturned collider pose.
-                        tick_client(game, &mut wire);
+                        tick_client(game, lp, &mut wire);
 
                         const STEPS: usize = 15;
                         for step in 1..=STEPS {
@@ -1700,7 +1728,7 @@ fn a_client_collider_turning_before_the_tick_carries_the_local_player() {
                                 }),
                             )
                             .unwrap();
-                            tick_client(game, &mut wire);
+                            tick_client(game, lp, &mut wire);
                         }
 
                         let total = f64::from(deg_per_tick * STEPS as f32).to_radians();
@@ -1831,7 +1859,7 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
                         remote.level_load.finish();
 
                         // Settle on the platform before descent begins.
-                        tick_client(game, &mut wire);
+                        tick_client(game, lp, &mut wire);
 
                         let mut y = 70.0;
                         for tick in 0..TICKS {
@@ -1854,7 +1882,7 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
                                 }))
                             };
                             game.handle_packet(lp, packet).unwrap();
-                            tick_client(game, &mut wire);
+                            tick_client(game, lp, &mut wire);
                             let at = lp.common.pl.player.as_ref().unwrap().position;
                             assert!(
                                 (at.x - 9.0).abs() < 1.0e-9 && (at.z - 8.0).abs() < 1.0e-9,

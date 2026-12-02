@@ -97,7 +97,7 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             let calls = |p: &Probe| std::mem::take(&mut *p.calls.lock().unwrap());
             // Vetoed: the death is asked during the command and refused.
             probe.veto.store(true, Ordering::Relaxed);
-            let posted = deaths(game, |g| assert!(run(g, &format!("kill {PIG}")).0));
+            let posted = deaths(game, |g| assert!(run(g, lp, &format!("kill {PIG}")).0));
             assert_eq!(calls(&probe).len(), 1, "the veto is asked during /kill");
             assert_eq!(posted, [], "no event for a vetoed death");
             let m = lp.common.lv
@@ -112,7 +112,7 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
                 "listener's healing survives"
             );
             assert_eq!(porkchops(game, lp), 0, "no loot");
-            let later = deaths(game, |g| g.tick_creature_entities().unwrap());
+            let later = deaths(game, |g| g.tick_creature_entities(lp).unwrap());
             assert_eq!((calls(&probe).len(), later), (0, vec![]), "nothing more");
             assert!(
                 lp.common.lv
@@ -123,13 +123,13 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             );
             // Allowed: one call, one event, one loot drop, and no more next tick.
             probe.veto.store(false, Ordering::Relaxed);
-            let posted = deaths(game, |g| assert!(run(g, &format!("kill {PIG}")).0));
+            let posted = deaths(game, |g| assert!(run(g, lp, &format!("kill {PIG}")).0));
             let allowed = calls(&probe);
             assert_eq!(allowed.iter().map(|c| c.0).collect::<Vec<_>>(), [pig]);
             assert_eq!(posted.len(), 1, "one death event");
             assert_eq!(porkchops(game, lp), 1, "its loot, during the command");
-            let again = deaths(game, |g| assert!(run(g, &format!("kill {PIG}")).0));
-            let later = deaths(game, |g| g.tick_creature_entities().unwrap());
+            let again = deaths(game, |g| assert!(run(g, lp, &format!("kill {PIG}")).0));
+            let later = deaths(game, |g| g.tick_creature_entities(lp).unwrap());
             assert_eq!(
                 (calls(&probe).len(), again, later, porkchops(game, lp)),
                 (0, vec![], vec![], 1),

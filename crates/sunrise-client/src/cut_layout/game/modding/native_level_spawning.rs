@@ -259,11 +259,11 @@ mod tests {
                             sunrise_world::food::Difficulty::Normal;
                         let at = [8, 64, 8];
                         let real = {
-                            let natural = sunrise_gameplay::game::server_side::ServerAtRef {
+                            let at = sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,
                                 lp: &*lp,
-                            }
-                            .natural_level();
+                            };
+                            let natural = at.natural_level();
                             (
                                 SpawnLevel::block_light(&natural, 8, 64, 8),
                                 SpawnLevel::sky_light(&natural, 8, 64, 8),
@@ -788,11 +788,11 @@ mod tests {
             is_mob: true,
             persistent: false,
         }];
-        let level = sunrise_gameplay::game::server_side::ServerAtRef {
+        let at = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
-        }
-        .natural_level();
+        };
+        let level = at.natural_level();
         let state =
             game.natural_spawn_state(lp, &level, 289, player(), Default::default(), &zombie);
         let categories = game.natural_categories(lp, &state);

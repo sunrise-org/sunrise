@@ -231,11 +231,11 @@ fn path_to_exact_goal(
     let mut mobs = lp.common.lv.entities.mobs.lift();
     let index = mobs.iter().position(|m| m.core.id == id).unwrap();
     let started = {
-        let world = sunrise_gameplay::game::server_side::ServerAtRef {
+        let at = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
-        }
-        .mob_world_base(&[]);
+        };
+        let world = at.mob_world_base(&[]);
         let path = mobs[index].create_path_to(&world, [10, 65, 3], 0);
         mobs[index].nav_move_to_path(&world, path, 1.0)
     };

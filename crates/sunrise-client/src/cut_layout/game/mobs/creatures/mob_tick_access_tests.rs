@@ -305,17 +305,17 @@ fn scoped_despawn_view_tracks_peer_turns_and_defers_mid_pass_spawns() {
                 observer.ground.on_ground = true;
                 lp.common.lv.entities.mobs.push(observer);
                 crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-                    |game| {
+                    |game, lp| {
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                         let mut spawned = Mob::new(74, kind, Vec3::new(10.0, 80.0, 0.5), 0.0);
                         spawned.no_ai = true;
                         spawned.no_gravity = true;
                         spawned.ground.on_ground = true;
-                        game.lv.entities.mobs.push(spawned);
+                        lp.common.lv.entities.mobs.push(spawned);
                         // The ordinary host can already read the spawn buffer.
                         // Only the scoped view must keep it outside this pass.
-                        let entity = game.entity(74).expect("spawn has a resident handle");
-                        assert!(game.mob(entity).is_some());
+                        let entity = game.entity(lp, 74).expect("spawn has a resident handle");
+                        assert!(game.mob(lp, entity).is_some());
                         assert_eq!(entity.position(game), Some([10.0, 80.0, 0.5]));
                     },
                     || game.tick_creature_entities(lp).unwrap(),

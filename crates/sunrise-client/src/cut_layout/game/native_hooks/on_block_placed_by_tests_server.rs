@@ -222,7 +222,7 @@ pub(crate) fn place(
     pos: [i32; 3],
     stack: ItemStack,
 ) {
-    *game.held_mut(&lp.common) = Some(stack);
+    *game.held_mut(&mut lp.common) = Some(stack);
     game.server.guest_use = Some(GuestUse::on_block(mod_api::Hand::Main));
     let [x, y, z] = pos;
     let hit = Hit {

@@ -365,11 +365,11 @@ fn a_block_part_gives_its_block_a_path_type() {
                     registry.default_state("minecraft:oak_door").unwrap(),
                 )
                 .unwrap();
-            let world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
+            };
+            let world = view.mob_world_base(&[]);
             // The same state answers differently by position; None keeps vanilla's special cases.
             assert_eq!(world.path_type_from_state(4, 64, 1), PathType::Damaging);
             assert_eq!(world.path_type_from_state(2, 64, 1), PathType::Blocked);
@@ -436,11 +436,11 @@ fn a_block_part_gives_the_nodes_beside_its_block_a_path_type() {
                 .world
                 .set(7, 64, 7, state("minecraft:seagrass"))
                 .unwrap();
-            let world = sunrise_gameplay::game::server_side::ServerAtRef {
+            let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
-            }
-            .mob_world_base(&[]);
+            };
+            let world = view.mob_world_base(&[]);
             // First neighbour is (0,64,0), whose own type is Blocked, not the node's Walkable.
             // Some(Walkable) ends the scan even though it equals the node's incoming type.
             assert_eq!(

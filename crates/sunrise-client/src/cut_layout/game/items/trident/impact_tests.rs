@@ -45,17 +45,18 @@ fn an_already_discarded_trident_is_not_ticked_before_sweep() {
             let handle = aim_trident_at_wall(game, lp);
             let scope = game.storage_scope_guard(lp, journaled);
             let actor = &mut *scope.game;
-            assert!(actor.entity_discard(handle));
-            assert!(actor.entity(71).is_none());
+            let slp = &mut *scope.lp;
+            assert!(actor.entity_discard(slp, handle));
+            assert!(actor.entity(slp, 71).is_none());
             let (age, at) = (
-                actor.lv.entities.tridents[0].age,
-                actor.lv.entities.tridents[0].core.position,
+                slp.common.lv.entities.tridents[0].age,
+                slp.common.lv.entities.tridents[0].core.position,
             );
-            actor.tick_tridents();
+            actor.tick_tridents(slp);
             assert_eq!(
                 (
-                    actor.lv.entities.tridents[0].age,
-                    actor.lv.entities.tridents[0].core.position
+                    slp.common.lv.entities.tridents[0].age,
+                    slp.common.lv.entities.tridents[0].core.position
                 ),
                 (age, at)
             );

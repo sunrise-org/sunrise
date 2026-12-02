@@ -226,12 +226,13 @@ pub(crate) mod tests {
         };
         fn open(
             game: &sunrise_gameplay_common::game::CommonGame<'_>,
+            lp: &sunrise_gameplay_common::game::CommonTurn,
             x: i32,
             y: i32,
             z: i32,
         ) -> bool {
             let b = game.res.behaviours();
-            b.table.bool(game.lv.world.block(x, y, z), b.props.open)
+            b.table.bool(lp.lv.world.block(x, y, z), b.props.open)
         }
         let blocks = mod_api::SoundSource::Blocks.index();
 
@@ -330,7 +331,7 @@ pub(crate) mod tests {
                                 assert!(answer.consumes_action());
                                 client.predict_use(lp, &dry, 1);
                                 assert!(
-                                    open(client, x, y, z),
+                                    open(client, &lp.common, x, y, z),
                                     "the gate opens without a server round trip"
                                 );
                                 let capture = client.client.audio.0.capture.as_mut().unwrap();
@@ -354,7 +355,7 @@ pub(crate) mod tests {
                                     )
                                     .unwrap()
                                 );
-                                assert!(open(game, x, y, z));
+                                assert!(open(game, &lp2.common, x, y, z));
                                 game.lan_broadcast_effects(lp2);
                                 assert!(sounds(game, &actor).is_empty(), "no echo to the clicker");
                                 assert_eq!(
@@ -364,7 +365,7 @@ pub(crate) mod tests {
                             }
 
                             game.explosion_trigger_blocks(lp2, &mut [pos]).unwrap();
-                            assert!(!open(game, x, y, z));
+                            assert!(!open(game, &lp2.common, x, y, z));
                             game.lan_broadcast_effects(lp2);
                             for listener in [&actor, &other] {
                                 assert_eq!(
@@ -379,11 +380,11 @@ pub(crate) mod tests {
                                 .registry
                                 .default_state("minecraft:redstone_block")
                                 .unwrap();
-                            assert!(game.with_level(|b, level, ticks| {
+                            assert!(game.with_level(lp2, |b, level, ticks| {
                                 b.set_block(level, ticks, BlockPos::new(x + 1, y, z), power, 3)
                             }));
                             game.server_process_level_events(lp2).unwrap();
-                            assert!(open(game, x, y, z));
+                            assert!(open(game, &lp2.common, x, y, z));
                             game.lan_broadcast_effects(lp2);
                             for listener in [&actor, &other] {
                                 assert_eq!(

@@ -149,7 +149,7 @@ fn tag_id_frames(name: &str, draws: TerrainDraws) {
                     ),
                 ]
             };
-            let Some(_event_loop) = scene_of(game, matches!(draws, TerrainDraws::Flat), blocks)
+            let Some(_event_loop) = scene_of(game, lp, matches!(draws, TerrainDraws::Flat), blocks)
             else {
                 sunrise_client_render::gfx::test_gpu::skip_or_fail(format_args!(
                     "{name}: this adapter has no flat section draws"

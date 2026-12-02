@@ -74,7 +74,8 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                         for (occupy_target, z) in [(false, 2), (true, 7)] {
                             trace.lock().unwrap().occupy_target = occupy_target;
                             lp.common.lv.world.set(4, 64, z, stone).unwrap();
-                            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stone", 2));
+                            *game.held_mut(&mut lp.common) =
+                                Some(ItemStack::new("minecraft:stone", 2));
                             game.server.guest_use = Some(GuestUse::on_block(mod_api::Hand::Main));
                             let hit = Hit {
                                 pos: [4, 63, z],
@@ -224,7 +225,7 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                         // distinct from a dispenser facing south.
                         lp.common.pl.yaw = 0.0;
                         lp.common.pl.pitch = 15.0;
-                        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stone", 2));
+                        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stone", 2));
                         game.server.guest_use = Some(GuestUse::on_block(mod_api::Hand::Main));
                         let hit = Hit {
                             pos: [4, 63, 4],
@@ -400,7 +401,7 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
                         point: [4.5, 64.0, f64::from(z) + 0.5],
                         inside: false,
                     };
-                    *game.held_mut(&lp.common) = Some(ItemStack::new(item, 2));
+                    *game.held_mut(&mut lp.common) = Some(ItemStack::new(item, 2));
                     game.server.guest_use = Some(GuestUse::on_block(mod_api::Hand::Main));
                     assert!(game.use_hand(lp, Some(&hit)).unwrap());
                     assert_eq!(game.held(&lp.common).unwrap().count, remaining);

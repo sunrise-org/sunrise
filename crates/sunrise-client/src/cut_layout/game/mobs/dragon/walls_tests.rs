@@ -137,11 +137,11 @@ fn block_parts_answer_what_the_dragon_and_the_wither_may_destroy() {
                 lp.common.lv.world.set(1, 64, 1, stone).unwrap();
                 lp.common.lv.world.set(2, 64, 1, bedrock).unwrap();
                 lp.common.lv.world.set(4, 64, 1, dirt).unwrap();
-                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                let world_at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let world = world_at.mob_world_base(&[]);
                 assert!(!world.can_entity_destroy(id, [1, 64, 1], true));
                 assert!(world.can_entity_destroy(id, [2, 64, 1], false));
                 assert!(!world.can_entity_destroy(id, [4, 64, 1], false));

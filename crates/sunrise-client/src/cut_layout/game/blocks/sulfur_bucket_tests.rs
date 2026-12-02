@@ -225,7 +225,7 @@ fn the_sulfur_bucket_carries_the_live_cube_s_age_lock_and_body() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
     game.with_turn(|game, lp| {
-        let id = mob(game, "minecraft:sulfur_cube", |m| {
+        let id = mob(game, lp, "minecraft:sulfur_cube", |m| {
             m.extra.age = 1200;
             m.extra.age_locked = true;
             m.extra.set_body(Some("minecraft:oak_planks".into()));

@@ -51,7 +51,7 @@ impl Hooks for MutatesQuery {
     }
 }
 
-fn water_column(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
+fn water_column(game: &mut sunrise_gameplay_common::game::CommonGame<'_>, lp: &mut sunrise_gameplay_common::game::CommonTurn) {
     let water = game
         .pack
         .assets
@@ -59,7 +59,7 @@ fn water_column(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
         .default_state("minecraft:water")
         .unwrap();
     for y in 64..=66 {
-        game.lv.world.set(4, y, 4, water).unwrap();
+        lp.lv.world.set(4, y, 4, water).unwrap();
     }
 }
 
@@ -105,7 +105,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     game.client
                         .streaming
                         .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-                    water_column(game);
+                    water_column(game, &mut lp.common);
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.5, 4.5));
                     player.entity_id = 42;
                     lp.common.pl.player = Some(Box::new(player));
@@ -223,7 +223,7 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                         lp.lv
                             .streaming
                             .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-                        water_column(game);
+                        water_column(game, &mut lp.common);
                         let mut ids = Vec::new();
                         for (conn, position, boots) in [
                             (1, [4.5, 64.5, 4.5], "minecraft:leather_boots"),

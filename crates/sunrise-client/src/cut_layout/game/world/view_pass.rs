@@ -130,7 +130,7 @@ pub(crate) mod tests {
         let home = std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap()).join(name);
         let _ = std::fs::remove_dir_all(&home);
         let mut game = open_game(resources, &root, &home);
-        game.with_turn(|game, lp| {
+        let (rx, all) = game.with_turn(|game, lp| {
             let rx = host_a_viewer(game, lp);
             let area = ChunkArea {
                 level: Dim::Nether.id().into(),
@@ -156,8 +156,9 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
             all.chunks.sort_unstable();
-            (game, rx, all)
-        })
+            (rx, all)
+        });
+        (game, rx, all)
     }
     /// The view pass generates, postprocesses and sends a `Loaded` area's chunks in a level nobody
     /// is in, keeps them loaded across ticks (`lan_update_streaming`'s rebuild keeps the area), never ticks

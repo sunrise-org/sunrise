@@ -136,7 +136,7 @@ pub(crate) mod tests {
                         .enumerate()
                         {
                             let stack = ItemStack::new(item, 1);
-                            *game.stack_in_mut(&lp.common, slot) = Some(stack.clone());
+                            *game.stack_in_mut(&mut lp.common, slot) = Some(stack.clone());
                             game.client.visible_hands[i] = (slot, Some(stack));
                         }
                         let atlas = Rect {

@@ -456,14 +456,15 @@ fn moves_through_kept_handlers_conserve_every_item_when_some_abort() {
                 // Where each cache's kept handler lives: an aborted move must not make it look again.
                 let kept =
                     |cache: &mut BlockCapabilityCache<dyn ResourceHandler<ItemResource>>,
-                     game: &mut sunrise_gameplay::game::ServerGame<'_>| {
+                     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         cache
                             .get(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                             .map(|handler| {
                                 &**handler as *const dyn ResourceHandler<ItemResource> as *const ()
                             })
                     };
-                let kept_before = (kept(&mut from, game), kept(&mut to, game));
+                let kept_before = (kept(&mut from, game, lp), kept(&mut to, game, lp));
                 let entities =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
@@ -507,7 +508,7 @@ fn moves_through_kept_handlers_conserve_every_item_when_some_abort() {
                         "round {round}: the same block entities"
                     );
                     assert_eq!(
-                        (kept(&mut from, game), kept(&mut to, game)),
+                        (kept(&mut from, game, lp), kept(&mut to, game, lp)),
                         kept_before,
                         "round {round}: kept, not looked up again"
                     );

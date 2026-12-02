@@ -105,8 +105,8 @@ fn hit_emitters_follow_vehicles_and_finish_at_the_removed_body() {
                     );
                     let boat_body = |x| (Crit, [x, 65.0, 0.0], 1.375, 0.5625);
                     let cart_body = |x| (EnchantedHit, [x, 65.0, 0.0], 0.98, 0.7);
-                    animate(game, boat, 1);
-                    animate(game, cart, 2);
+                    animate(game, lp, boat, 1);
+                    animate(game, lp, cart, 2);
                     assert_bursts(game, &mut random, &[boat_body(4.0), cart_body(24.0)]);
 
                     lp.common
@@ -211,8 +211,8 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
                     };
                     let first = position(game);
                     assert_ne!(first, potion_at);
-                    animate(game, cloud, 1);
-                    animate(game, potion, 2);
+                    animate(game, lp, cloud, 1);
+                    animate(game, lp, potion, 2);
                     assert_bursts(
                         game,
                         &mut random,
@@ -324,7 +324,7 @@ fn replacing_a_general_entity_keeps_its_emitters_separate() {
                                 .unwrap(),
                             }),
                         );
-                        animate(game, id, 1);
+                        animate(game, lp, id, 1);
                         let old_body = (Crit, old, 0.5, 1.25);
                         assert_bursts(game, &mut random, &[old_body]);
 
@@ -344,7 +344,7 @@ fn replacing_a_general_entity_keeps_its_emitters_separate() {
                                 .rows
                                 .contains_key(&id)
                         );
-                        animate(game, id, 2);
+                        animate(game, lp, id, 2);
                         let new_body = (EnchantedHit, new, 0.98, 0.7);
                         assert_bursts(game, &mut random, &[new_body]);
                         game.tick_particle_engine(lp);

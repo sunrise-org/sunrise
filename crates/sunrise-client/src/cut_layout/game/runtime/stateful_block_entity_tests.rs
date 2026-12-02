@@ -294,7 +294,7 @@ fn stateful_creation_fixture(strict: bool) {
             Some(&Tag::Int(37))
         );
         // The placement and survival view reads the same live entity.
-        game.with_level(|_, level, ticks| {
+        game.with_level(lp, |_, level, ticks| {
             let view = level.view(ticks);
             let data = mod_api::LevelHost::block_entity_data(&view, second)
                 .expect("the view forwards a block entity's data");

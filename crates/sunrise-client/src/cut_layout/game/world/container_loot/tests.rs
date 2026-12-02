@@ -75,7 +75,7 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
                     .unwrap()
                     .slots_mut()
                     .fill(None);
-                game.with_level(|_, level, _| assert_eq!(level.container_signal(at.pos), Some(0)));
+                game.with_level(lp, |_, level, _| assert_eq!(level.container_signal(at.pos), Some(0)));
                 assert_eq!(
                     count(game, lp, POS, "minecraft:diamond"),
                     0,
@@ -386,10 +386,11 @@ fn comparator_first_read_unpacks_and_measures() {
         g.with_turn(|g, lp| {
             place(g, lp, POS, TABLE, 37);
             assert!(g.run_command(lp, "setblock 9 64 8 minecraft:comparator[facing=west]"));
-            let tick = |g: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                g.with_level(|b, l, t| b.scheduled_block_tick(l, t, BlockPos::new(9, 64, 8)));
+            let tick = |g: &mut sunrise_gameplay::game::ServerGame<'_>,
+                        lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                g.with_level(lp, |b, l, t| b.scheduled_block_tick(l, t, BlockPos::new(9, 64, 8)));
             };
-            tick(g);
+            tick(g, lp);
             consumed(g, lp, POS);
             assert_eq!(count(g, lp, POS, "minecraft:diamond"), 1);
             assert!(
@@ -402,7 +403,7 @@ fn comparator_first_read_unpacks_and_measures() {
                     .unwrap_or(0)
                     > 0
             );
-            tick(g);
+            tick(g, lp);
             assert_eq!(count(g, lp, POS, "minecraft:diamond"), 1);
         });
     });
@@ -701,7 +702,7 @@ fn detector_rail_comparator_unpacks_cart_once() {
             );
             assert!(g.run_command(lp, "setblock 9 64 8 minecraft:comparator[facing=west]"));
             for _ in 0..2 {
-                g.with_level(|b, l, t| b.scheduled_block_tick(l, t, BlockPos::new(9, 64, 8)));
+                g.with_level(lp, |b, l, t| b.scheduled_block_tick(l, t, BlockPos::new(9, 64, 8)));
                 let c = lp
                     .common
                     .lv

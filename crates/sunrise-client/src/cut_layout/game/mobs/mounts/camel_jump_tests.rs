@@ -176,6 +176,7 @@ fn scene(
     }
     let (ok, said) = run(
         game,
+        lp,
         &format!("ride {GUEST} mount 0000ca3e-0000-0000-0000-000000000001"),
     );
     assert!(ok, "{said:?}");
@@ -210,9 +211,13 @@ fn jump(
     );
 }
 
-fn selected(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Option<String> {
+fn selected(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<String> {
     let (ok, said) = run(
         game,
+        lp,
         &format!("data get block {SENSOR} listener.selector.event.game_event"),
     );
     ok.then(|| said.concat())
@@ -236,7 +241,7 @@ fn a_saddled_camels_riding_jump_posts_entity_action() {
             .find(|m| m.species() == sunrise_sim::mobs::Species::Camel)
             .expect("the camel");
         assert!(camel.extra.flag2, "the camel dashes");
-        let event = selected(game);
+        let event = selected(game, lp);
         assert!(
             event
                 .as_deref()
@@ -254,12 +259,14 @@ fn a_jump_without_power_or_saddle_posts_nothing() {
     game.with_turn(|game, lp| {
         scene(game, lp, true);
         jump(game, lp, 0);
-        assert_eq!(selected(game), None, "no power");
-        let mut resources = None;
-        let mut game = self::game(&mut resources);
+        assert_eq!(selected(game, lp), None, "no power");
+    });
+    let mut resources = None;
+    let mut game = self::game(&mut resources);
+    game.with_turn(|game, lp| {
         scene(game, lp, false);
         jump(game, lp, 100);
-        assert_eq!(selected(game), None, "no saddle");
+        assert_eq!(selected(game, lp), None, "no saddle");
     });
 }
 
@@ -275,7 +282,7 @@ fn the_scene_sensor_hears_a_mob_beside_it() {
             "summon pig 11.5 100 10.5 {NoAI:1b,Silent:1b,UUID:[I;51774,0,1,1]}"
         ));
         assert!(game.run_command(lp, "damage 0000ca3e-0000-0000-0000-000100000001 1"));
-        let event = selected(game);
+        let event = selected(game, lp);
         assert!(
             event
                 .as_deref()
@@ -317,8 +324,10 @@ fn control_each_accepted_jump_posts_one_entity_action() {
             2,
             "two accepted, one refused"
         );
-        let mut resources = None;
-        let mut game = self::game(&mut resources);
+    });
+    let mut resources = None;
+    let mut game = self::game(&mut resources);
+    game.with_turn(|game, lp| {
         scene(game, lp, false);
         assert_eq!(posted_actions(game, lp, &[100]), 0, "refused: no saddle");
     });

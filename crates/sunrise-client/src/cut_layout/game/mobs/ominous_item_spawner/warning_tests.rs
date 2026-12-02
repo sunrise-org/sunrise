@@ -164,10 +164,11 @@ fn taken_spawner_tick_keeps_survivors_before_both_spawns() {
             let second = lp.common.lv.entities.ominous_spawners[1].id;
             let next = game.server.next_entity;
             crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-                |game| {
-                    assert!(game.lv.entities.ominous_spawners.is_empty());
+                |game, lp| {
+                    assert!(lp.common.lv.entities.ominous_spawners.is_empty());
                     for delay in [200, 300] {
                         game.add_ominous_item_spawner(
+                            lp,
                             ItemStack::new("minecraft:air", 1),
                             [0.0, 80.0, 0.0],
                             delay,
@@ -205,18 +206,23 @@ fn lifecycle_spawner_commands_unload_park_and_remote_metadata() {
     };
     LifecycleFixture {
         seed: |game, entries| {
-            game.lv.entities.ominous_spawners.clear();
-            for &(id, at) in entries {
-                game.add_remote_ominous_item_spawner(id, at);
-            }
+            game.with_turn(|game, lp| {
+                lp.common.lv.entities.ominous_spawners.clear();
+                for &(id, at) in entries {
+                    game.add_remote_ominous_item_spawner(&mut lp.common, id, at);
+                }
+            });
         },
         ids: |game| {
-            game.lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .map(|s| s.id)
-                .collect()
+            game.with_turn(|_, lp| {
+                lp.common
+                    .lv
+                    .entities
+                    .ominous_spawners
+                    .iter()
+                    .map(|s| s.id)
+                    .collect()
+            })
         },
         target: Target::Spawner,
         unloads_with_chunk: true,
@@ -246,37 +252,43 @@ fn lifecycle_spawner_commands_unload_park_and_remote_metadata() {
         RemoteLifecycle {
             prepare: |game| {
                 let (client, _server) = Pipe::pair();
-                game.connect_local(client, "Lifecycle").unwrap();
+                game.with_here(|game, lp| {
+                    game.connect_local(lp, client, "Lifecycle").unwrap();
+                });
             },
             apply: |game, remove, update| {
-                let item = game
-                    .client
-                    .remote
-                    .as_ref()
-                    .unwrap()
-                    .builtin
-                    .get("minecraft:item")
-                    .unwrap()
-                    .id("minecraft:emerald")
-                    .unwrap();
-                game.remote_object_data(
-                    update as i32,
-                    &[(
-                        8,
-                        serializer::ITEM_STACK,
-                        Value::Item(Some(Stack::new(item, 7))),
-                    )],
-                );
-                let changed = game
-                    .lv
-                    .entities
-                    .ominous_spawners
-                    .iter()
-                    .find(|s| s.id == update)
-                    .unwrap();
-                assert_eq!(changed.item.item.as_ref(), "minecraft:emerald");
-                assert_eq!(changed.item.count, 7);
-                game.remove_remote_object(remove);
+                game.with_here(|game, lp| {
+                    let item = game
+                        .client
+                        .remote
+                        .as_ref()
+                        .unwrap()
+                        .builtin
+                        .get("minecraft:item")
+                        .unwrap()
+                        .id("minecraft:emerald")
+                        .unwrap();
+                    game.remote_object_data(
+                        lp,
+                        update as i32,
+                        &[(
+                            8,
+                            serializer::ITEM_STACK,
+                            Value::Item(Some(Stack::new(item, 7))),
+                        )],
+                    );
+                    let changed = lp
+                        .common
+                        .lv
+                        .entities
+                        .ominous_spawners
+                        .iter()
+                        .find(|s| s.id == update)
+                        .unwrap();
+                    assert_eq!(changed.item.item.as_ref(), "minecraft:emerald");
+                    assert_eq!(changed.item.count, 7);
+                    game.remove_remote_object(lp, remove);
+                });
             },
         },
     );
@@ -307,11 +319,9 @@ fn residency_command_positions_and_client_spawner_clock() {
                 [-32.0, 90.0, -48.0]
             );
             #[cfg(feature = "client")]
-            with_spawner_client(game, |client| {
-                client.with_here(|client, lp2| {
-                    client.tick_remote_ominous_item_spawners(lp2);
-                    assert_eq!(lp2.common.lv.entities.ominous_spawners[0].tick_count, 1);
-                });
+            with_spawner_client(game, lp, |client, lp2| {
+                client.tick_remote_ominous_item_spawners(lp2);
+                assert_eq!(lp2.common.lv.entities.ominous_spawners[0].tick_count, 1);
             });
         });
     });
@@ -321,7 +331,7 @@ fn residency_command_positions_and_client_spawner_clock() {
 fn with_spawner_client(
     server: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>),
+    test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>, &mut sunrise_client_gameplay::game::ClientTurn),
 ) {
     crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
         client.with_here(|client, lp2| {
@@ -331,7 +341,7 @@ fn with_spawner_client(
                 .entities
                 .ominous_spawners
                 .append(&mut lp.common.lv.entities.ominous_spawners);
-            test(client);
+            test(client, lp2);
         });
     });
 }

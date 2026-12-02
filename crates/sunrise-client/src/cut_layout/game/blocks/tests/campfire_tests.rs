@@ -62,7 +62,7 @@ fn campfire_game<'a>(
         player.health.food.food = 6;
         lp.common.pl.player = Some(Box::new(player));
         lp.common.pl.creative = false;
-        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:beef", 4));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:beef", 4));
         game.server.forced_hit = Some(Hit {
             pos,
             inside: false,

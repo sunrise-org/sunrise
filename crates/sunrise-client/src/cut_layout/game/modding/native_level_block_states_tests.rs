@@ -73,7 +73,7 @@ fn a_random_tick_part_reads_a_neighbours_weathering_facts_through_the_level() {
                 lp.common.lv.world.set(1, 64, 0, exposed).unwrap();
                 let mut handled = false;
                 game.as_guest(lp, 12, |game, lp| {
-                    game.with_level(|_, level, ticks| {
+                    game.with_level(lp, |_, level, ticks| {
                         level.native_random_tick(
                             ticks,
                             LevelDimension::Overworld,

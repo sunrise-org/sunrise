@@ -388,18 +388,19 @@ fn the_camera_entitys_effect_lifecycle_is_vanillas() {
             // nightVision: 1 above 200 ticks left and for the infinite -1 only; else the flicker.
             fn night_vision(
                 game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                lp: &mut sunrise_client_gameplay::game::ClientTurn,
                 duration: i32,
             ) -> f32 {
-                update(game, ZOMBIE, "minecraft:night_vision", duration, 0);
+                update(game, lp, ZOMBIE, "minecraft:night_vision", duration, 0);
                 view(game, lp).night_vision
             }
-            assert_eq!(night_vision(game, 201), 1.0);
-            assert_eq!(night_vision(game, -1), 1.0);
-            assert_eq!(night_vision(game, 200), 0.6530526);
-            assert_eq!(night_vision(game, 37), 0.43270847);
-            assert_eq!(night_vision(game, 0), 0.653081);
+            assert_eq!(night_vision(game, lp, 201), 1.0);
+            assert_eq!(night_vision(game, lp, -1), 1.0);
+            assert_eq!(night_vision(game, lp, 200), 0.6530526);
+            assert_eq!(night_vision(game, lp, 37), 0.43270847);
+            assert_eq!(night_vision(game, lp, 0), 0.653081);
             // A negative duration other than -1 is not infinite (`isInfiniteDuration`).
-            assert_eq!(night_vision(game, -2), 0.40369618);
+            assert_eq!(night_vision(game, lp, -2), 0.40369618);
             // A count below 0 isn't counted down (`hasRemainingDuration`).
             game.tick_remote_entities(lp, true);
             assert_eq!(view(game, lp).night_vision, 0.40369618);
@@ -662,9 +663,10 @@ pub(crate) const FRAME_CASE: &str = "SUNRISE_CAMERA_VIEW_FRAME_CASE";
 #[cfg(test)]
 pub(crate) fn framed(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
 ) -> (glam::DVec3, glam::DVec3, [i32; 2]) {
     let mut seen = None;
-    game.render_with(|_, frame| {
+    game.render_with(lp, |_, frame| {
         seen = Some((frame.camera, frame.eye, frame.pack.view.eye_light));
         Ok(true)
     })
@@ -744,7 +746,7 @@ pub(crate) fn run_the_camera_entitys_effects_match_vanilla_frame_by_frame() {
                         "tick" => game.tick_remote_entities(lp, !step["frozen"].as_bool().unwrap()),
                         "carry" => {
                             let on = step["on"].as_bool().unwrap();
-                            ride(game, id, if on { vec![OWN] } else { Vec::new() });
+                            ride(game, lp, id, if on { vec![OWN] } else { Vec::new() });
                         }
                         other => panic!("{name}: unknown step {other}"),
                     }

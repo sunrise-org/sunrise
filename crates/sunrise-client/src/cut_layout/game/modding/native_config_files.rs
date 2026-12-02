@@ -163,12 +163,12 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.server.world_root.clear();
                 let host: &dyn mod_api::ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    &sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
                 assert_eq!(host.world_dir(), None);
 
                 game.load_world(lp, request(true)).unwrap();
                 let host: &dyn mod_api::ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    &sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
                 instance_file = host.instance_dir().join("sunrise-mod-data/fd/server-cache");
                 fs::create_dir_all(instance_file.parent().unwrap()).unwrap();
                 fs::write(&instance_file, b"game-cache").unwrap();
@@ -195,7 +195,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.load_world(lp, request(false)).unwrap();
                 let host: &dyn mod_api::ServerHost =
-                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    &sunrise_gameplay::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
                 let tiles = host
                     .world_dir()
                     .unwrap()

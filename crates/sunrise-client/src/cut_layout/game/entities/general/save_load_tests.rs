@@ -75,7 +75,7 @@ fn with_types_and(
     let mut mods = vec![mod_api::ModEntry::new("mymod", Box::new(Declare))];
     mods.extend(observer);
     mod_platform::testing::with_mods(mods.into(), || {
-        with_game(|game| resident_origin(game, test))
+        with_game(|game| game.with_turn(|game, lp| resident_origin(game, lp, test)))
     });
 }
 

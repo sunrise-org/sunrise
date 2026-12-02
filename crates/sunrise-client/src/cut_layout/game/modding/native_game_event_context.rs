@@ -12,8 +12,7 @@ mod tests {
     use sunrise_level::chunk::Chunk;
 
     fn sensor<'a>(
-        game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
-        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> Option<&'a mut sunrise_level::sculk::SculkEntity> {
         match lp.common.lv.world.block_entities.get_mut(&(1, 64, 1)) {
             Some(sunrise_level::containers::BlockEntity::Sculk(entity)) => Some(entity),
@@ -126,7 +125,7 @@ mod tests {
                         affected_state: Some(stone)
                     }
                 ));
-                let vibration = &mut sensor(game, lp).unwrap().vibration;
+                let vibration = &mut sensor(lp).unwrap().vibration;
                 let (info, _) = vibration.selector.current.take().unwrap();
                 assert_eq!(info.source, Some(EventSource::Entity(source.id())));
                 assert_eq!(
@@ -144,7 +143,7 @@ mod tests {
                     }
                 ));
                 assert!(
-                    sensor(game, lp)
+                    sensor(lp)
                         .unwrap()
                         .vibration
                         .selector
@@ -167,7 +166,7 @@ mod tests {
                     }
                 ));
                 assert!(
-                    sensor(game, lp)
+                    sensor(lp)
                         .unwrap()
                         .vibration
                         .selector
@@ -181,7 +180,7 @@ mod tests {
                     at,
                     GameEventContext::default()
                 ));
-                let (info, _) = sensor(game, lp)
+                let (info, _) = sensor(lp)
                     .unwrap()
                     .vibration
                     .selector

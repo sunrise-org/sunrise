@@ -679,7 +679,9 @@ fn a_pickup_hears_what_left_the_slot_and_what_stayed() {
             let mut menu = Menu::new(Kind::Mod(pot_type(SLOTS, None)));
             menu.set_registry_id(Some(MENU));
             menu.load_slot(0, stone(5));
-            menu.click(&game.menu_env(), 0, 0, Input::Pickup).unwrap();
+            let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp);
+            menu.click(&game.menu_env(lp, &at), 0, 0, Input::Pickup)
+                .unwrap();
             assert_eq!(menu.carried.as_ref().map(|c| c.count), Some(5));
             assert!(heard().is_empty());
         });

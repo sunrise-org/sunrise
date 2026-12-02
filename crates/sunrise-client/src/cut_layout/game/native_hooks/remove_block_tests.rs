@@ -76,7 +76,7 @@ fn removal_exposes_default_and_honours_the_parts_answer() {
                 let pos = BlockPos::new(2, 64, 2);
                 lp.common.lv.world.set(2, 64, 2, state).unwrap();
                 let removed =
-                    game.with_level(|b, level, ticks| b.remove_block(level, ticks, pos, false));
+                    game.with_level(lp, |b, level, ticks| b.remove_block(level, ticks, pos, false));
                 assert!(removed);
                 assert_eq!(lp.common.lv.world.block(2, 64, 2), air);
                 assert_eq!(*probe.heard.lock().unwrap(), [air.try_into_api().unwrap()]);
@@ -85,7 +85,7 @@ fn removal_exposes_default_and_honours_the_parts_answer() {
                 lp.common.lv.world.set(2, 64, 2, state).unwrap();
                 probe.replace.store(true, Ordering::SeqCst);
                 let removed =
-                    game.with_level(|b, level, ticks| b.remove_block(level, ticks, pos, true));
+                    game.with_level(lp, |b, level, ticks| b.remove_block(level, ticks, pos, true));
                 assert!(
                     !removed,
                     "the single setBlock returns false for an equal state"

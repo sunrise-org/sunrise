@@ -7,20 +7,30 @@ fn failed_item_part_still_tries_the_off_hand() {
     fn check<'g, S: sunrise_gameplay_common::game::SideGame<'g>>(
         observer: &Observer,
         game: &mut S,
+        enter: impl Fn(
+            &mut S,
+            &mut dyn FnMut(&mut S, &mut sunrise_gameplay_common::game::Turn<S::TurnSide>),
+        ),
         trigger: impl FnOnce(&mut S),
     ) {
         *observer.0.lock().unwrap() = Controls {
             part_answer: Some(Answer::Fail),
             ..Controls::default()
         };
-        let selected = game.pl.selected;
-        game.pl.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
-        game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
-        game.set_test_forced_hit(None);
-        game.pl.swing = Default::default();
+        enter(game, &mut |game, lp| {
+            let selected = lp.common.pl.selected;
+            lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+            game.set_test_forced_hit(None);
+            lp.common.pl.swing = Default::default();
+        });
         trigger(game);
-        assert!(!game.pl.swing.swinging());
-        assert!(game.pl.using.is_none());
+        let mut state = (false, false);
+        enter(game, &mut |_, lp| {
+            state = (lp.common.pl.swing.swinging(), lp.common.pl.using.is_some());
+        });
+        assert!(!state.0);
+        assert!(!state.1);
         assert_eq!(
             observer
                 .0
@@ -40,19 +50,29 @@ fn failed_item_part_still_tries_the_off_hand() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
-            check(&observer, game, |game| {
-                game.with_turn(|game, lp| {
-                    game.server.guest_use = None;
-                    assert_eq!(game.use_item_as_player(lp).unwrap(), None);
-                });
-            });
+            check(
+                &observer,
+                game,
+                |game, f| game.with_turn(|game, lp| f(game, lp)),
+                |game| {
+                    game.with_turn(|game, lp| {
+                        game.server.guest_use = None;
+                        assert_eq!(game.use_item_as_player(lp).unwrap(), None);
+                    });
+                },
+            );
         });
         with_interaction_client_game(|game| {
-            check(&observer, game, |game| {
-                game.with_here(|game, lp| {
-                    game.remote_use_hands(lp, Hand::Main, mod_api::InteractionAttempt::Press, None);
-                });
-            });
+            check(
+                &observer,
+                game,
+                |game, f| game.with_here(|game, lp| f(game, lp)),
+                |game| {
+                    game.with_here(|game, lp| {
+                        game.remote_use_hands(lp, Hand::Main, mod_api::InteractionAttempt::Press, None);
+                    });
+                },
+            );
         });
     });
 }
@@ -63,6 +83,10 @@ fn item_part_results_control_real_server_and_client_use() {
     fn check_answers<'g, S: InteractionSide<'g>>(
         observer: &Observer,
         game: &mut S,
+        enter: impl Fn(
+            &mut S,
+            &mut dyn FnMut(&mut S, &mut sunrise_gameplay_common::game::Turn<S::TurnSide>),
+        ),
         label: &str,
         mut before_use: impl FnMut(&mut S),
     ) {
@@ -79,15 +103,21 @@ fn item_part_results_control_real_server_and_client_use() {
                 part_answer: Some(answer),
                 ..Controls::default()
             };
-            let selected = game.pl.selected;
-            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
-            game.pl.offhand = None;
-            game.pl.using = None;
-            game.pl.swing = Default::default();
+            enter(game, &mut |_, lp| {
+                let selected = lp.common.pl.selected;
+                lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
+                lp.common.pl.offhand = None;
+                lp.common.pl.using = None;
+                lp.common.pl.swing = Default::default();
+            });
             before_use(game);
             let actual = S::interaction_use_item_as_player(game);
+            let mut state = (false, false);
+            enter(game, &mut |_, lp| {
+                state = (lp.common.pl.using.is_some(), lp.common.pl.swing.swinging());
+            });
             assert_eq!(
-                (actual, game.pl.using.is_some(), game.pl.swing.swinging()),
+                (actual, state.0, state.1),
                 (handled, using, swing),
                 "{label}, answer={answer:?}"
             );
@@ -107,6 +137,7 @@ fn item_part_results_control_real_server_and_client_use() {
                 check_answers(
                     &observer,
                     game,
+                    |game, f| game.with_turn(|game, lp| f(game, lp)),
                     &format!("client=false, guest={guest}"),
                     |game| {
                         game.server.use_failed = false;
@@ -117,7 +148,13 @@ fn item_part_results_control_real_server_and_client_use() {
             }
         });
         with_interaction_client_game(|game| {
-            check_answers(&observer, game, "client=true", |_| {});
+            check_answers(
+                &observer,
+                game,
+                |game, f| game.with_here(|game, lp| f(game, lp)),
+                "client=true",
+                |_| {},
+            );
         });
     });
 }

@@ -2958,7 +2958,7 @@ mod tests {
                         game.client.remote.is_none(),
                         "unnegotiated or unloaded group target must disconnect"
                     );
-                    continue;
+                    return;
                 }
                 deliver_group_bundle(
                     game,

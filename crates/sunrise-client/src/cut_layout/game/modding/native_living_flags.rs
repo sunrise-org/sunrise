@@ -50,9 +50,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn start_gliding_sets_the_live_flag_and_refuses_other_kinds() {
         with_game(|game| {
-            let mob = cow(game, 12);
-            let game = &mut *game;
-             game.with_turn(|game, lp| {assert_eq!(game.living_is_gliding(lp, mob), Some(false));
+             game.with_turn(|game, lp| {let mob = cow(game, lp, 12);assert_eq!(game.living_is_gliding(lp, mob), Some(false));
             assert!(game.living_start_gliding(lp, mob));
             assert!(lp.common.lv.entities.mobs[0].extra.fall_flying);
             assert_eq!(game.living_is_gliding(lp, mob), Some(true));
@@ -82,11 +80,9 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn mob_flags_write_the_stored_state_and_survive_the_save() {
         with_game(|game| {
-            let mob = cow(game, 12);
-            let game = &mut *game;
             // The mob flags: off, on, and what each write leaves behind.
             // They are MobRef's own methods (Mob.isNoAi and its kin).
-             game.with_turn(|game, lp| {let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
+             game.with_turn(|game, lp| {let mob = cow(game, lp, 12);let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
             assert_eq!(game.mob_no_ai(lp, mob_ref), Some(false));
             assert!(game.mob_set_no_ai(lp, mob_ref, true));
             assert!(lp.common.lv.entities.mobs[0].no_ai);
@@ -862,7 +858,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn living_flags_villager_sleep_rejects_invalid_beds_without_mutation() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, balance| { game.with_turn(|game, lp| {
+            |game, lp, balance| {
                 guest_server(game, lp, true, false);
                 let kind = game
                     .res
@@ -955,7 +951,7 @@ pub(crate) mod tests {
                         .map(String::as_str),
                     Some("false")
                 );
-            });},
+            },
         );
     }
     #[test]

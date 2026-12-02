@@ -316,11 +316,11 @@ fn placement_listener_draws_after_the_registered_predicate_on_the_callers_stream
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.set_difficulty_forced(lp, 2);
-                    let level = sunrise_gameplay::game::server_side::ServerAtRef {
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .natural_level();
+                    };
+                    let level = at.natural_level();
                     let zombie = level.mob_type("minecraft:zombie").unwrap();
                     let mut random = LegacyRandom::new(7);
                     assert!(!check_spawn_rules(

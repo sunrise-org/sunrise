@@ -181,13 +181,13 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
             mate.extra.in_love = 600;
             let others = [mate.seen(None, game.items())];
             let run = || {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let world = MobWorld {
                     others: &others,
-                    ..sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
-                    }
-                    .mob_world_base(&[])
+                    ..at.mob_world_base(&[])
                 };
                 assert!(!world.asks_baby_spawn);
                 let mut parent = Mob::new(1, kind.clone(), Vec3::new(0.0, 64.0, 0.0), 0.0);

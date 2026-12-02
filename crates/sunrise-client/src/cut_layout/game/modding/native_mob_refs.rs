@@ -1612,11 +1612,11 @@ pub(crate) mod tests {
                 assert!(lp.common.lv.entities.mobs[i].extra.flag);
                 // SlimeMoveControl.tick turns the slime to the yaw and starts the hop.
                 let mut taken = lp.common.lv.entities.mobs.lift();
-                let w = sunrise_gameplay::game::server_side::ServerAtRef {
+                let view = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
-                }
-                .mob_world_base(&[]);
+                };
+                let w = view.mob_world_base(&[]);
                 let mut events = Vec::new();
                 taken[i].move_control_tick(&w, &mut events);
                 assert_eq!(taken[i].yaw, 90.0);

@@ -101,7 +101,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                     let line = cmd.strip_prefix('/').unwrap_or(cmd);
                     game.server.chat_capture = Some(Vec::new());
                     game.server.cmds.0.results = Some(Vec::new());
-                    game.as_console(|g| g.run_command(line));
+                    game.as_console(lp, |g, lp| g.run_command(lp, line));
                     let messages = game.server.chat_capture.take().unwrap_or_default();
                     let results = game.server.cmds.0.results.take().unwrap_or_default();
                     if step["record"].as_bool() != Some(false) {

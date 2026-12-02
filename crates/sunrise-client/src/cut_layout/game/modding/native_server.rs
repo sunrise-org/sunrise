@@ -527,15 +527,19 @@ pub(crate) mod tests {
                                 game.build_registries();
                                 game.build_native_commands(lp, &[]);
 
-                                game.storage_transaction(|game, outer| {
+                                game.storage_transaction(lp, |game, lp, outer| {
                                     let (failure, outcome) =
-                                        game.recording_command_outcome(|game| {
-                                            game.execute_line("journalboom", game.server_source())
+                                        game.recording_command_outcome(lp, |game, lp| {
+                                            game.execute_line(
+                                                lp,
+                                                "journalboom",
+                                                game.server_source(lp),
+                                            )
                                         });
                                     assert_eq!(failure.unwrap_err().key, "command.failed");
                                     assert_eq!(outcome, None);
                                     assert_eq!(
-                                        game.lv.world.block(
+                                        lp.common.lv.world.block(
                                             JOURNALED[0],
                                             JOURNALED[1],
                                             JOURNALED[2]
@@ -543,7 +547,10 @@ pub(crate) mod tests {
                                         air
                                     );
                                     assert!(mod_api::ServerHost::transaction_matches(
-                                        game,
+                                        &sunrise_gameplay::game::server_side::ServerAt {
+                                            g: &mut *game,
+                                            lp: &mut *lp,
+                                        },
                                         Some(outer)
                                     ));
                                     Ok::<_, ()>(())
@@ -1332,7 +1339,12 @@ pub(crate) mod fake_action_tests {
                     None
                 );
                 assert_eq!(
-                    game.as_guest(lp, conn, |g, lp| mob.set_target(g, Some(target))),
+                    game.as_guest(lp, conn, |g, lp| {
+                        mob.set_target(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
+                            Some(target),
+                        )
+                    }),
                     Some(false)
                 );
                 assert_eq!(
@@ -1481,7 +1493,7 @@ pub(crate) mod fake_action_tests {
                     FakeEffect::ChangeDimension,
                 ] {
                     assert_eq!(
-                        game.as_guest(lp, real_conn, |g, lp| g.fake_blocks(effect)),
+                        game.as_guest(lp, real_conn, |g, lp| g.fake_blocks(lp, effect)),
                         Some(false)
                     );
                 }
@@ -1508,7 +1520,7 @@ pub(crate) mod fake_action_tests {
                     Ok(true)
                 );
                 assert_eq!(
-                    game.as_guest(lp, real_conn, |g, lp| g.native_may_board(99)),
+                    game.as_guest(lp, real_conn, |g, lp| g.native_may_board(lp, 99)),
                     Some(true)
                 );
             });

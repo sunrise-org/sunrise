@@ -46,15 +46,15 @@ mod tests {
                 let slime = spawn(game, lp, 13, "minecraft:slime");
                 let sulfur = spawn(game, lp, 14, "minecraft:sulfur_cube");
                 let bunny = spawn(game, lp, 15, "minecraft:rabbit");
-                let source = |game: &sunrise_gameplay::game::ServerGame<'_>, e| {
-                    game.entity_sound_source(lp, e)
-                };
-                assert_eq!(source(game, cow), Some(SoundSource::Neutral));
-                assert_eq!(source(game, zombie), Some(SoundSource::Hostile));
-                assert_eq!(source(game, ghast), Some(SoundSource::Hostile));
-                assert_eq!(source(game, slime), Some(SoundSource::Hostile));
-                assert_eq!(source(game, sulfur), Some(SoundSource::Neutral));
-                assert_eq!(source(game, bunny), Some(SoundSource::Neutral));
+                let source = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                              e| { game.entity_sound_source(lp, e) };
+                assert_eq!(source(game, lp, cow), Some(SoundSource::Neutral));
+                assert_eq!(source(game, lp, zombie), Some(SoundSource::Hostile));
+                assert_eq!(source(game, lp, ghast), Some(SoundSource::Hostile));
+                assert_eq!(source(game, lp, slime), Some(SoundSource::Hostile));
+                assert_eq!(source(game, lp, sulfur), Some(SoundSource::Neutral));
+                assert_eq!(source(game, lp, bunny), Some(SoundSource::Neutral));
                 lp.common
                     .lv
                     .entities
@@ -64,12 +64,12 @@ mod tests {
                     .unwrap()
                     .extra
                     .variant = sunrise_sim::mobs::rabbit::EVIL;
-                assert_eq!(source(game, bunny), Some(SoundSource::Hostile));
+                assert_eq!(source(game, lp, bunny), Some(SoundSource::Hostile));
                 acting_player(game, lp);
                 let player = game.entity(lp, 7).unwrap();
-                assert_eq!(source(game, player), Some(SoundSource::Players));
+                assert_eq!(source(game, lp, player), Some(SoundSource::Players));
                 let stale = EntityRef::new(WorldEpoch::new(cow.epoch().get() + 1), 10);
-                assert_eq!(source(game, stale), None);
+                assert_eq!(source(game, lp, stale), None);
             });
         });
     }

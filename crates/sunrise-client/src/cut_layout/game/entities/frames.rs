@@ -68,7 +68,7 @@ pub(crate) mod map_limit_tests {
                 game.maps.data.insert(8, map_tracking(256));
 
                 // ItemFrame.interact: FAIL, the frame stays empty and the map is kept.
-                *game.held_mut(&lp.common) = Some(filled_map(7));
+                *game.held_mut(&mut lp.common) = Some(filled_map(7));
                 assert!(
                     game.interact_frame(lp, at(1)),
                     "the refusal ends the interaction"
@@ -80,7 +80,7 @@ pub(crate) mod map_limit_tests {
                 );
 
                 // At the limit (not over it) the map goes in.
-                *game.held_mut(&lp.common) = Some(filled_map(8));
+                *game.held_mut(&mut lp.common) = Some(filled_map(8));
                 assert!(game.interact_frame(lp, at(2)));
                 let framed = lp.common.lv.entities.item_frames[1].item.as_ref();
                 assert_eq!(framed.and_then(|s| s.data()?.map_id), Some(8));
@@ -146,7 +146,7 @@ pub(crate) mod game_event_tests {
                 .item_frames
                 .extend(vec![frame(1, [0, 64, 1], None)]);
             let center = [0.5, 64.5, 1.03125];
-            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stick", 3));
+            *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stick", 3));
 
             let expected = [("minecraft:block_change", center, Some(Who::Player))];
             reset();

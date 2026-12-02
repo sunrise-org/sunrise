@@ -333,7 +333,7 @@ fn damage_command_uses_effective_item_resistance() {
                 drop_stack(game, lp, input, [4.5, 64.0, 4.5]);
                 let command =
                     format!("damage @e[type=minecraft:item,limit=1] 4 minecraft:{damage}");
-                let success = game.as_console(|game| game.run_command(&command));
+                let success = game.as_console(lp, |game, lp| game.run_command(lp, &command));
                 assert_eq!(success, expected_health == 1, "{input}: {command}");
                 assert_eq!(
                     lp.common.lv.entities.dropped[0].health, expected_health,
@@ -380,7 +380,7 @@ fn dropped_item_hurt_uses_default_and_stack_fire_resistance() {
                 drop_stack(game, lp, input, [4.5, 64.0, 4.5]);
                 let command =
                     format!("damage @e[type=minecraft:item,limit=1] 4 minecraft:{damage}");
-                let success = game.as_console(|game| game.run_command(&command));
+                let success = game.as_console(lp, |game, lp| game.run_command(lp, &command));
                 assert_eq!(success, expected_health == 1, "{input}: {command}");
                 assert_eq!(
                     lp.common.lv.entities.dropped[0].health, expected_health,

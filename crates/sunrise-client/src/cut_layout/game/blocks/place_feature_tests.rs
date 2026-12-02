@@ -94,8 +94,13 @@ fn run(
     (ok, text)
 }
 
-fn block_is(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: &str, block: &str) -> bool {
-    run(game, &format!("execute if block {at} {block}")).0
+fn block_is(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    at: &str,
+    block: &str,
+) -> bool {
+    run(game, lp, &format!("execute if block {at} {block}")).0
 }
 
 #[test]
@@ -121,11 +126,11 @@ fn an_inline_simple_block_feature_places_like_a_named_one() {
         ),
     ] {
         assert!(
-            block_is(game, at, "minecraft:air"),
+            block_is(game, lp, at,"minecraft:air"),
             "{at} starts empty"
         );
         assert_eq!(
-            run(game, &format!("place feature {feature} {at}")),
+            run(game, lp, &format!("place feature {feature} {at}")),
             (
                 true,
                 Some(format!("Placed feature at {}", at.replace(' ', ", ")))
@@ -133,7 +138,7 @@ fn an_inline_simple_block_feature_places_like_a_named_one() {
             "{feature}"
         );
         assert!(
-            block_is(game, at, placed),
+            block_is(game, lp, at,placed),
             "{feature}: {placed} at {at}"
         );
     }
@@ -141,10 +146,10 @@ fn an_inline_simple_block_feature_places_like_a_named_one() {
     assert!(game.run_command(lp, "setblock 5 100 1 glass"));
     let air = r#"{type:"minecraft:simple_block",to_place:{id:"minecraft:air"}}"#;
     assert_eq!(
-        run(game, &format!("place feature {air} 5 100 1")),
+        run(game, lp, &format!("place feature {air} 5 100 1")),
         (true, Some("Placed feature at 5, 100, 1".to_owned()))
     );
-    assert!(block_is(game, "5 100 1", "minecraft:air"));});
+    assert!(block_is(game, lp, "5 100 1", "minecraft:air"));});
 }
 
 /// A feature that does not place fails the command the same way, inline or
@@ -158,11 +163,11 @@ fn inline_and_named_features_fail_and_succeed_alike() {
     let dandelion = r#"{type:"minecraft:simple_block",to_place:{id:"minecraft:dandelion"}}"#;
     game.with_turn(|game, lp| {
         assert_eq!(
-            run(game, &format!("place feature {dandelion} 1 100 6")),
+            run(game, lp, &format!("place feature {dandelion} 1 100 6")),
             (false, failed.clone())
         );
         assert!(
-            block_is(game, "1 100 6", "minecraft:air"),
+            block_is(game, lp, "1 100 6", "minecraft:air"),
             "a dandelion cannot stand on stone"
         );
         assert_eq!(
@@ -176,7 +181,7 @@ fn inline_and_named_features_fail_and_succeed_alike() {
                 Some("Placed \"minecraft:patch_fire\" at 5, 100, 6".to_owned())
             )
         );
-        assert!(block_is(game, "5 100 6", "minecraft:fire"));
+        assert!(block_is(game, lp, "5 100 6", "minecraft:fire"));
     });
 }
 
@@ -196,10 +201,12 @@ fn an_inline_feature_draws_the_level_random_as_its_named_twin() {
             .expect("the vanilla feature");
     let inline: String = json.split_whitespace().collect::<Vec<_>>().join(" ");
     game.with_turn(|game, lp| {
-        let flower = |game: &mut sunrise_gameplay::game::ServerGame<'_>, at: &str| {
+        let flower = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                      at: &str| {
             ["minecraft:poppy", "minecraft:dandelion"]
                 .into_iter()
-                .find(|f| block_is(game, at, f))
+                .find(|f| block_is(game, lp, at, f))
         };
         let mut seen = Vec::new();
         for (i, seed) in [1i64, 2, 3, 99, -7, 12345].into_iter().enumerate() {
@@ -212,16 +219,17 @@ fn an_inline_feature_draws_the_level_random_as_its_named_twin() {
             assert!(
                 run(
                     game,
+                    lp,
                     &format!("place feature minecraft:flower_default {named_at}")
                 )
                 .0
             );
-            let named = flower(game, &named_at);
+            let named = flower(game, lp, &named_at);
             let named_next = lp.common.lv.world.random.clone().next_long();
             lp.common.lv.world.random.set_seed(seed);
             let inline_at = format!("{x} 100 12");
-            assert!(run(game, &format!("place feature {inline} {inline_at}")).0);
-            assert_eq!(flower(game, &inline_at), named, "seed {seed}");
+            assert!(run(game, lp, &format!("place feature {inline} {inline_at}")).0);
+            assert_eq!(flower(game, lp, &inline_at), named, "seed {seed}");
             assert_eq!(
                 lp.common.lv.world.random.clone().next_long(),
                 named_next,

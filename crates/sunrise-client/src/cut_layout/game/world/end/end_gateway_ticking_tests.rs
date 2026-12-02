@@ -132,11 +132,9 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
         // A dedicated server with nobody on it: the console runs the command, on
         // the command registries (as block_entity_anims' gateway test does).
         game.build_registries();
-        assert!(
-            game.as_console(
-                |game| game.run_command("setblock 40 64 8 minecraft:end_gateway{Age:0L}")
-            )
-        );
+        assert!(game.as_console(lp, |game, lp| {
+            game.run_command(lp, "setblock 40 64 8 minecraft:end_gateway{Age:0L}")
+        }));
         game.update_chunk_tickets(lp);
         assert!(game.block_ticking_area(lp)(40, 8));
         // What `/data get block` and the chunk save encode (`TheEndGatewayBlockEntity.saveAdditional`).

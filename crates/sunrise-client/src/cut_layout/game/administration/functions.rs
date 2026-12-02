@@ -50,7 +50,7 @@ pub(crate) mod tests {
                         std::fs::write(&tag_file, r#"{"replace":true,"values":["minecraft:fox"]}"#)
                             .unwrap();
                         // This unopened-world fixture has no operator player. Run at console authority.
-                        assert!(game.as_console(|game| game.run_command("reload")));
+                        assert!(game.as_console(lp, |game, lp| game.run_command(lp, "reload")));
                         let world = sunrise_gameplay::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,

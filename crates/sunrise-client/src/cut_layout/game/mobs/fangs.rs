@@ -26,10 +26,10 @@ pub(crate) mod tests {
                 let second = lp.common.lv.entities.fangs.list[1].id;
                 let next = game.server.next_entity;
                 crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-                    |game| {
-                        assert!(game.lv.entities.fangs.list.is_empty());
-                        game.add_fangs([2.0, 80.0, 0.0], 0.0, 40, 0);
-                        game.add_fangs([3.0, 80.0, 0.0], 0.0, 50, 0);
+                    |game, lp| {
+                        assert!(lp.common.lv.entities.fangs.list.is_empty());
+                        game.add_fangs(lp, [2.0, 80.0, 0.0], 0.0, 40, 0);
+                        game.add_fangs(lp, [3.0, 80.0, 0.0], 0.0, 50, 0);
                     },
                     || game.tick_fangs(lp),
                 );

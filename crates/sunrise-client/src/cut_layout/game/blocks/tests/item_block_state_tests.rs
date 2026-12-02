@@ -71,7 +71,7 @@ fn a_block_state_component_does_not_update_neighbours() {
             point: [f64::from(LAMP[0]), f64::from(LAMP[1]) + 0.5, 0.5],
             inside: false,
         };
-        *game.held_mut(&lp.common) =
+        *game.held_mut(&mut lp.common) =
             Some(with_block_state("minecraft:lever", &[("powered", "true")]));
         assert!(game.use_hand(lp, Some(&hit)).unwrap());
         let lever = [LAMP[0] - 1, LAMP[1], LAMP[2]];
@@ -97,7 +97,7 @@ fn a_block_state_component_does_not_update_neighbours() {
             ],
             inside: false,
         };
-        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:redstone_block", 1));
+        *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:redstone_block", 1));
         assert!(game.use_hand(lp, Some(&beside)).unwrap());
         let placed = lp.common.lv.world.block(BESIDE[0], BESIDE[1], BESIDE[2]);
         assert_eq!(

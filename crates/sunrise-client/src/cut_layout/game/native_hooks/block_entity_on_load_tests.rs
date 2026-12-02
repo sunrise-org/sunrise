@@ -227,8 +227,8 @@ mod tests {
                         "count".into(),
                         sunrise_core::nbt::Tag::Int(7),
                     )]));
-                    game.tick_remote_level_with(|game| {
-                        game.fire_pending_block_entity_loads();
+                    game.tick_remote_level_with(lp, |game, lp| {
+                        game.fire_pending_block_entity_loads(lp);
                         Ok(())
                     })
                     .unwrap();

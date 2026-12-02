@@ -116,7 +116,7 @@ fn rockets_skip_misses_deflections_and_a_closed_gate_but_keep_lifetime_expiry() 
                         .unwrap();
                     lp.common.lv.world.set(2, 64, 0, stone).unwrap();
                 }
-                launch(game, if case >= 3 { 0 } else { 100 });
+                launch(game, lp, if case >= 3 { 0 } else { 100 });
                 if case == 4 {
                     // A plain rocket still reports its block hit, but does not
                     // explode on that hit even when it is allowed.

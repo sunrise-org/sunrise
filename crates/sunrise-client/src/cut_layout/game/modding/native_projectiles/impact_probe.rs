@@ -303,7 +303,7 @@ pub(crate) fn with_probe(
             let save = tempfile::tempdir().unwrap();
             crate::game::server_side::visibility_unwind_tests::with_save_game(save.path(), check);
         } else {
-            with_game(check);
+            with_game(|game| game.with_turn(|game, lp| check(game, lp)));
         }
     });
 }

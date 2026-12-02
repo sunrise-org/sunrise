@@ -61,6 +61,7 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
+    let (tx, rx) = mpsc::channel();
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
@@ -105,7 +106,6 @@ fn game<'a>(
             },
         )
         .unwrap();
-        let (tx, rx) = mpsc::channel();
         let mut guest = Guest::new(
             Joined {
                 conn: 2,
@@ -128,8 +128,8 @@ fn game<'a>(
         // Its view, as the client sent it: straight down.
         guest.pitch = 90.0;
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        (game, rx)
-    })
+    });
+    (game, rx)
 }
 
 /// Runs `command`: whether it succeeded and what the issuer was told.
@@ -188,7 +188,7 @@ fn grant(
     recipe: &str,
 ) -> Vec<Vec<i32>> {
     let _ = added(rx);
-    let (ok, said) = run(game, &format!("recipe give {GUEST} {recipe}"));
+    let (ok, said) = run(game, lp, &format!("recipe give {GUEST} {recipe}"));
     assert!(ok, "{said:?}");
     // The book's packets go out with a later tick's sync (measured: the next
     // one but one); two ticks take them all.
@@ -206,7 +206,7 @@ fn a_recipe_with_eight_displays_sends_eight_entries() {
         // The join's own book (a new player knows the crafting table) settles on
         // these ticks; then the book is emptied.
         step(game, lp, 3);
-        let _ = run(game, &format!("recipe take {GUEST} *"));
+        let _ = run(game, lp, &format!("recipe take {GUEST} *"));
         step(game, lp, 2);
         let _ = added(&rx);
         let ordinary = grant(game, lp, &rx, "minecraft:crafting_table");

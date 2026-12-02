@@ -198,8 +198,7 @@ pub(crate) fn setup_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.options.dedicated = None;
         let mut player =
             sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 17.5));
@@ -269,8 +268,8 @@ pub(crate) fn setup_game<'a>(
         ] {
             let _ = game.run_command(lp, command);
         }
-        fixture
-    })
+    });
+    fixture
 }
 
 pub(crate) fn clear_arena(
@@ -1759,6 +1758,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "rocket".into(),
                     ReviewTracked::Rocket(summon_rocket_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:firework_rocket 3.5 64.5 4.5 {{LifeTime:0,ShotAtAngle:1b,Motion:[0.0d,0.0d,0.0d],FireworksItem:{STAR_FIREWORK_ITEM}}}"
                         ),
@@ -1873,6 +1873,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "wind".into(),
                     ReviewTracked::Proj(summon_proj_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:wind_charge 1.5 65.0 4.5 {{acceleration_power:0.0d,Motion:[1.0d,0.0d,0.0d],Owner:{owner},LeftOwner:1b}}"
                         ),
@@ -1943,6 +1944,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "arrow".into(),
                     ReviewTracked::Proj(summon_proj_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:arrow 2.5 64.8 4.5 {{Motion:[2.0d,0.0d,0.0d],damage:2.0d,Owner:{owner},LeftOwner:0b}}"
                         ),
@@ -1962,6 +1964,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "rocket".into(),
                     ReviewTracked::Rocket(summon_rocket_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:firework_rocket 1.5 64.5 4.5 {{LifeTime:20,ShotAtAngle:1b,Motion:[0.5d,0.0d,0.0d],FireworksItem:{STAR_FIREWORK_ITEM}}}"
                         ),
@@ -2061,6 +2064,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                         "proj".into(),
                         ReviewTracked::Proj(summon_proj_seeded(
                             game,
+                            lp,
                             &format!(
                                 "summon minecraft:arrow 1.5 64.5 4.5 {{Motion:[1.5d,0.0d,0.0d],damage:2.0d,Owner:{owner},LeftOwner:1b}}"
                             ),
@@ -2072,6 +2076,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                         "proj".into(),
                         ReviewTracked::Trident(summon_trident_seeded(
                             game,
+                            lp,
                             &format!(
                                 "summon minecraft:trident 1.5 64.5 4.5 {{Motion:[1.5d,0.0d,0.0d],Owner:{owner},LeftOwner:1b}}"
                             ),
@@ -2086,6 +2091,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                         k.into(),
                         ReviewTracked::Mob(summon_mob_seeded(
                             game,
+                            lp,
                             &format!(
                                 "summon minecraft:zombie {x} 64.0 4.5 {{NoAI:1b,Silent:1b,Health:20.0f}}"
                             ),
@@ -2115,6 +2121,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "rocket".into(),
                     ReviewTracked::Rocket(summon_rocket_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:firework_rocket 1.5 64.5 4.5 {{LifeTime:20,ShotAtAngle:1b,Motion:[1.0d,0.0d,0.0d],FireworksItem:{STAR_FIREWORK_ITEM}}}"
                         ),
@@ -2195,6 +2202,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "trident".into(),
                     ReviewTracked::Trident(summon_trident_seeded(
                         game,
+                        lp,
                         &format!(
                             r#"summon minecraft:trident 1.5 64.5 4.5 {{Motion:[1.0d,0.0d,0.0d],Owner:{owner},LeftOwner:1b,item:{{id:"minecraft:trident",count:1,components:{{"minecraft:enchantments":{{"minecraft:channeling":1}}}}}}}}"#
                         ),
@@ -2239,6 +2247,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "arrow".into(),
                     ReviewTracked::Proj(summon_proj_seeded(
                         game,
+                        lp,
                         &format!(
                             r#"summon minecraft:arrow 3.5 65.5 4.5 {{Motion:[{vx},-1.0d,0.0d],damage:1.0d,weapon:{{id:"minecraft:bow",count:1,components:{{"minecraft:enchantments":{{"minecraft:punch":1}}}}}}}}"#
                         ),
@@ -2278,6 +2287,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "spit".into(),
                     ReviewTracked::Proj(summon_proj_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:llama_spit 1.5 65.0 4.5 {{Motion:[1.0d,0.0d,0.0d],Owner:{llama_uuid},LeftOwner:1b}}"
                         ),
@@ -2312,6 +2322,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "arrow".into(),
                     ReviewTracked::Proj(summon_proj_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:arrow 1.5 64.5 4.5 {{Motion:[1.0d,0.0d,0.0d],damage:2.0d,Owner:{owner},LeftOwner:1b}}"
                         ),
@@ -2331,6 +2342,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "fireball".into(),
                     ReviewTracked::Proj(summon_proj_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:fireball 1.5 64.5 4.5 {{ExplosionPower:1b,acceleration_power:0.0d,Motion:[1.0d,0.0d,0.0d],Owner:{owner},LeftOwner:1b}}"
                         ),
@@ -2396,6 +2408,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "rocket".into(),
                     ReviewTracked::Rocket(summon_rocket_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:firework_rocket 2.5 64.3 4.5 {{LifeTime:20,ShotAtAngle:1b,Motion:[1.0d,0.0d,0.0d],FireworksItem:{STAR_FIREWORK_ITEM}}}"
                         ),
@@ -2409,6 +2422,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "rocket".into(),
                     ReviewTracked::Rocket(summon_rocket_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:firework_rocket 2.5 64.5 4.5 {{LifeTime:20,ShotAtAngle:1b,Motion:[2.0d,0.0d,0.0d],FireworksItem:{PLAIN_FIREWORK_ITEM}}}"
                         ),
@@ -2450,6 +2464,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     "rocket".into(),
                     ReviewTracked::Rocket(summon_rocket_seeded(
                         game,
+                        lp,
                         &format!(
                             "summon minecraft:firework_rocket 3.5 64.5 4.5 {{LifeTime:1,ShotAtAngle:1b,Motion:[0.0d,0.0d,0.0d],FireworksItem:{STAR_FIREWORK_ITEM}}}"
                         ),
@@ -2544,6 +2559,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                             "proj".into(),
                             ReviewTracked::Rocket(summon_rocket_seeded(
                                 game,
+                                lp,
                                 &format!(
                                     "summon minecraft:firework_rocket 2.5 64.75 4.5 {{LifeTime:20,ShotAtAngle:1b,Motion:[2.0d,0.0d,0.0d],HasBeenShot:1b,FireworksItem:{PLAIN_FIREWORK_ITEM}}}"
                                 ),

@@ -1119,34 +1119,34 @@ fn a_refused_trade_restores_a_replaced_transient_in_place() {
 fn exploration_trade_maps_share_nested_reservations() {
     use sunrise_gameplay_common::game::maps::MapData;
     with_guests(|game| {
-        let start = game.peek_map_id();
-        let make = || MapData::fresh(0.0, 0.0, 0, "minecraft:overworld");
-        for commit in [false, true] {
-            let trade_id = game.storage_scope(|game, _| {
-                assert_eq!(game.new_map_id(make()), start);
-                let trade_id = game.storage_scope(|game, _| {
-                    let trade_id = game.peek_map_id();
-                    assert_eq!(trade_id, start + 1);
-                    game.register_exploration_maps(vec![(
-                        trade_id,
-                        [640, 64, -640],
-                        2,
-                        String::new(),
-                    )]);
-                    (trade_id, true)
+        game.with_turn(|game, lp| {
+            let start = game.peek_map_id();
+            let make = || MapData::fresh(0.0, 0.0, 0, "minecraft:overworld");
+            for commit in [false, true] {
+                let trade_id = game.storage_scope(lp, |game, lp, _| {
+                    assert_eq!(game.new_map_id(make()), start);
+                    let trade_id = game.storage_scope(lp, |game, lp, _| {
+                        let trade_id = game.peek_map_id();
+                        assert_eq!(trade_id, start + 1);
+                        game.register_exploration_maps(
+                            lp,
+                            vec![(trade_id, [640, 64, -640], 2, String::new())],
+                        );
+                        (trade_id, true)
+                    });
+                    assert_eq!(game.new_map_id(make()), start + 2);
+                    assert!(!game.maps.data.contains_key(&trade_id));
+                    (trade_id, commit)
                 });
-                assert_eq!(game.new_map_id(make()), start + 2);
-                assert!(!game.maps.data.contains_key(&trade_id));
-                (trade_id, commit)
-            });
-            assert_eq!(game.peek_map_id(), if commit { start + 3 } else { start });
-            if commit {
-                assert!(game.maps.data[&trade_id].unlimited);
-                assert!(!game.maps.data[&(start + 2)].unlimited);
-            } else {
-                assert!(!game.maps.data.contains_key(&trade_id));
+                assert_eq!(game.peek_map_id(), if commit { start + 3 } else { start });
+                if commit {
+                    assert!(game.maps.data[&trade_id].unlimited);
+                    assert!(!game.maps.data[&(start + 2)].unlimited);
+                } else {
+                    assert!(!game.maps.data.contains_key(&trade_id));
+                }
             }
-        }
+        });
     });
 }
 
@@ -1315,8 +1315,8 @@ fn a_committed_take_publishes_success_packets() {
                     answer: true,
                     ..Script::default()
                 });
-                game.storage_scope(|game, _| {
-                    assert!(game.lan_merchant_click(12, &click));
+                game.storage_scope(lp, |game, lp, _| {
+                    assert!(game.lan_merchant_click(lp, 12, &click));
                     assert!(packets(&rx).is_empty());
                     ((), true)
                 });
@@ -1405,11 +1405,11 @@ fn an_outer_abort_undoes_an_accepted_trade() {
                 let click = open(game, lp, 2);
                 script(Script::default());
                 let rx = record_packets(game);
-                game.storage_scope(|game, _| {
-                    assert!(game.lan_merchant_click(12, &click));
+                game.storage_scope(lp, |game, lp, _| {
+                    assert!(game.lan_merchant_click(lp, 12, &click));
                     assert_eq!((result(game), dirt(game), stat(game)), (1, 0, 1));
                     assert!(
-                        game.lv.entities.orbs.is_empty(),
+                        lp.common.lv.entities.orbs.is_empty(),
                         "orb creation waits for root commit"
                     );
                     assert!(packets(&rx).is_empty());

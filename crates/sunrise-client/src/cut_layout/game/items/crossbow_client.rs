@@ -32,7 +32,7 @@ pub(crate) mod tests {
             game.start_audio_capture();
             let mut crossbow = ItemStack::new("minecraft:crossbow", 1);
             crossbow.data_mut().charged = vec![ItemStack::new(ARROW, 1)];
-            *game.held_mut(&lp.common) = Some(crossbow);
+            *game.held_mut(&mut lp.common) = Some(crossbow);
             game.shoot_crossbow(lp);
             let shot = std::mem::take(&mut game.server.pending_sounds);
             let at: Vec<_> = shot
@@ -81,7 +81,7 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.with_turn(|game, lp| {
+        let feet = game.with_turn(|game, lp| {
             lp.common.pl.creative = true;
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -89,7 +89,8 @@ pub(crate) mod tests {
             )));
             let p = lp.common.pl.player.as_ref().expect("a player").position;
             game.start_audio_capture();
-            (game, [p.x, p.y, p.z])
-        })
+            [p.x, p.y, p.z]
+        });
+        (game, feet)
     }
 }

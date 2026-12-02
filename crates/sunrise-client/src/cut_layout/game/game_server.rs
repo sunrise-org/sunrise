@@ -29,7 +29,7 @@ pub(crate) mod nested_orb_spawn_tests {
                     .map(|o| (o.core.id, o.core.join))
                     .collect();
                 sunrise_gameplay::game::entity_server::taken_pass_tests::with_spawn(
-                    |g| g.add_orb([3.5, 80.0, 3.5], 1),
+                    |g, turn| g.add_orb(turn, [3.5, 80.0, 3.5], 1),
                     || game.tick_experience(lp),
                 );
                 assert_eq!(lp.common.lv.entities.orbs.len(), 3);

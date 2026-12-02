@@ -50,9 +50,7 @@ pub fn request(root: &Path) -> sunrise_gameplay::game::world_loading::WorldReque
     request.save_root = root.to_owned();
     request
 }
-fn host<'g, 'a, G: sunrise_gameplay_common::game::SideGame<'g> + mod_api::Host>(
-    game: &'a G,
-) -> &'a dyn mod_api::Host {
+fn host<'a, G: mod_api::Host>(game: &'a G) -> &'a dyn mod_api::Host {
     game
 }
 fn id(value: &str) -> mod_api::Identifier {
@@ -72,9 +70,7 @@ fn registry_lists(host: &dyn mod_api::Host, registry: &str, expected: &str) -> b
 }
 
 // Feed the same server-built snapshot to both Host implementations.
-fn check_rejected_sync_tags<'g, G: sunrise_gameplay_common::game::SideGame<'g> + mod_api::Host>(
-    game: &G,
-) {
+fn check_rejected_sync_tags<G: mod_api::Host>(game: &G) {
     for (registry, name) in [
         ("minecraft:enchantment", "minecraft:sharpness"),
         ("minecraft:entity_type", "minecraft:zombie"),

@@ -332,6 +332,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
             ] {
                 set_fixture_mode(
                     game,
+                    lp,
                     if creative {
                         GameMode::Creative
                     } else {
@@ -354,20 +355,19 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                     for y in 64..=66 {
                         lp.common.lv.world.set(2, y, 2, water).unwrap();
                     }
-                    let common = &mut game.common;
-                    let player = common.pl.player.as_mut().unwrap();
+                    let player = lp.common.pl.player.as_mut().unwrap();
                     MotionWorld {
                         entities: &[],
                         player,
-                        scene: &mut common.lv.world,
-                        assets: &common.pack.assets,
-                        collision_binding: common.collision,
-                        resources: common.motion,
-                        health: &common.health_resources,
+                        scene: &mut lp.common.lv.world,
+                        assets: &game.common.pack.assets,
+                        collision_binding: game.common.collision,
+                        resources: game.common.motion,
+                        health: &game.common.health_resources,
                         tag_items: None,
-                        loop_context: &common.loop_context,
+                        loop_context: &game.common.loop_context,
                         side: dry_side(),
-                        damage_hooks: &common.damage_hooks,
+                        damage_hooks: &game.common.damage_hooks,
                         block_registries: None,
                     }
                     .update_fluids()
@@ -504,7 +504,7 @@ fn mod_layers_draw_in_their_place_and_hide_like_vanilla_layers() {
                 (VanillaGuiLayer::ContextualInfoBar, "contextual paint"),
                 (VanillaGuiLayer::Chat, "chat paint"),
             ] {
-                game.gui_layer(lp, layer, &mut batch, &mut |_, _| log(paint));
+                game.gui_layer(lp, layer, &mut batch, &mut |_, _, _| log(paint));
             }
             game.draw_mod_gui_layers(lp, None, &mut batch);
             game.client.hud_layer_next = None;
@@ -566,7 +566,7 @@ fn mod_layers_draw_in_their_place_and_hide_like_vanilla_layers() {
                 lp,
                 VanillaGuiLayer::SleepOverlay,
                 &mut batch,
-                &mut |_, _| log("sleep paint"),
+                &mut |_, _, _| log("sleep paint"),
             );
             game.draw_mod_gui_layers(lp, None, &mut batch);
             assert_eq!(
@@ -856,7 +856,7 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
                 let yellow = rgba(255, 255, 0, 255);
                 let mut paint_calls = 0;
                 batch.fill(&game.client.gui.atlas, 0.0, 0.0, 4.0, 4.0, white);
-                game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |g, batch| {
+                game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |g, _, batch| {
                     log("vanilla paint");
                     let start = batch.vertices.len();
                     let color = [green, yellow][paint_calls];
@@ -904,8 +904,8 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
                 );
 
                 let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |_, _| {
-                        assert_eq!(current_native_mod(), None);
+                    game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |_, _, _| {
+assert_eq!(current_native_mod(), None);
                         assert!(!mod_api::__private::game::retained_callback_active());
                         panic!("vanilla paint failed");
                     });
@@ -919,7 +919,7 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
                 assert_eq!(current_native_mod(), None);
                 assert!(take_hook_panics().is_empty());
 
-                game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |_, _| {
+                game.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |_, _, _| {
                     log("vanilla paint");
                 });
                 assert_eq!(take(), ["outer", "inner", "vanilla paint"]);

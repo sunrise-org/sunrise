@@ -9,8 +9,7 @@ fn end_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         assert_eq!(
@@ -32,8 +31,8 @@ fn end_game<'a>(
         // for the center column to be lit; the surrounding eight are already resident.
         lp.common.lv.world.dirty_light.insert((0, 0));
         assert!(game.run_command(lp, "forceload add 0 0"));
-        fixture
-    })
+    });
+    fixture
 }
 
 #[test]

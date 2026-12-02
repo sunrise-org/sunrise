@@ -65,8 +65,7 @@ pub(crate) fn server_with_guests<'a>(
     Vec<mpsc::Receiver<Out>>,
 ) {
     let mut fixture = server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let receivers = fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         game.lan_host(
@@ -123,8 +122,9 @@ pub(crate) fn server_with_guests<'a>(
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
             receivers.push(rx);
         }
-        (fixture, receivers)
-    })
+        receivers
+    });
+    (fixture, receivers)
 }
 
 /// PlayerList.broadcastSystemMessage: a guest's roll reaches every player,

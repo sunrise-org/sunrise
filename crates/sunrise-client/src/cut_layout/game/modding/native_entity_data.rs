@@ -118,9 +118,8 @@ mod tests {
                     ])),
                 );
 
-                let tags = mob
-                    .tags(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                let tags = mob.tags(&at).unwrap();
                 let expected: [&[u16]; 3] =
                     [&[0x0074, 0x0061, 0x0067], &[0xD83D, 0xDE80], &[0xD800]];
                 assert_eq!(tags.iter_utf16().collect::<Vec<_>>(), expected);

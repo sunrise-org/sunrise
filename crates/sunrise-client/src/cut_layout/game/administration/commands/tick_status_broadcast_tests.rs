@@ -62,8 +62,7 @@ fn lan_game<'a>(
     mpsc::Receiver<sunrise_sim::lan::Out>,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let mut game = fixture.game_mut();
-    game.with_turn(|game, lp| {
+    let rx = fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
@@ -123,8 +122,9 @@ fn lan_game<'a>(
         // An operator (`PlayerList.isOp`): listed in ops.json.
         hub.ops.insert(7, 2);
         hub.guests.push(guest);
-        (fixture, rx)
-    })
+        rx
+    });
+    (fixture, rx)
 }
 
 #[test]

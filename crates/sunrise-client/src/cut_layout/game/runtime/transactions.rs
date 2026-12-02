@@ -584,7 +584,8 @@ pub(crate) mod tests {
                 })
                 .unwrap_err();
                 // Player clicks and shift-clicks use the menu's separate slot rules.
-                let env = game.menu_env();
+                let at = game.at_ref(lp);
+                let env = game.menu_env(lp, &at);
                 let mut menu = sunrise_sim::menu::Menu::new(sunrise_sim::menu::Kind::Chest(1));
                 menu.set_container_limits(vec![Some(10); 9]);
                 menu.carried = Some(ItemStack::new("minecraft:stick", 20));
@@ -895,7 +896,9 @@ pub(crate) mod tests {
                     Ok(())
                 });
             assert_eq!(ancestor_check, Ok(()));
-            assert!(game.transaction_matches(None));
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            assert!(host.transaction_matches(None));
             assert_eq!(chest_items(game, lp), [(0, 3)]);
             assert!(game.transactions.is_empty());
 
@@ -930,7 +933,9 @@ pub(crate) mod tests {
                     });
                 }));
                 assert!(inner_panic.is_err());
-                assert!(game.transaction_matches(Some(outer)));
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert!(host.transaction_matches(Some(outer)));
                 assert_eq!(chest_items(game, lp), [(0, 4)]);
                 Err(())
             });
@@ -1605,7 +1610,7 @@ pub(crate) mod mod_capability_tests {
                     );
                     assert_eq!(energy(host, fresh), None);
 
-                    game.storage_scope(|game, _| {
+                    game.storage_scope(lp, |game, _, _| {
                         game.server.pl.lan_acting_uuid = Some(guest);
                         std::mem::swap(
                             &mut game.common.pl.player_attachments,
